@@ -208,3 +208,14 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .modal.small-modal { width: min(900px, 100%); height: min(720px, 100%); }
 .info-btn { padding: 1px 8px; }
 .equip-detail { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin-bottom: 4px; }
+
+/* Accounts / home */
+.landing.narrow { max-width: 460px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.tabs button { flex: 1; }
+.notice { background: #3a2d10; border: 1px solid var(--gold); border-radius: 8px; padding: 8px 12px; }
+.home-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.home-head h1, .home-head h2 { margin: 0; }
+.invite-card { display: flex; flex-direction: column; gap: 6px; background: var(--bg2); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 12px; }
+.narrow-form { max-width: 380px; }
+.landing .panel { margin-bottom: 16px; }

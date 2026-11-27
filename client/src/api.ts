@@ -1,64 +1,114 @@
+import type { Catalog, Character, ItemDef, MonsterDef } from '@rpg/shared';
+
+/** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
   code: string;
-  role: 'dm' | 'player';
-  token: string; // dmToken or playerToken
-  name?: string;
+  token: string;
 }
 
-const KEY = 'rpg:sessions';
+export interface AuthState {
+  token: string;
+  user: { id: string; username: string };
+}
 
-export function loadSessions(): Record<string, Session> {
+const AUTH_KEY = 'rpg:auth';
+
+export const getAuth = (): AuthState | null => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const a = JSON.parse(localStorage.getItem(AUTH_KEY) ?? 'null');
+    return a?.token && a?.user ? (a as AuthState) : null;
   } catch {
-    return {};
+    return null;
+  }
+};
+export const setAuth = (a: AuthState) => localStorage.setItem(AUTH_KEY, JSON.stringify(a));
+export const clearAuth = () => localStorage.removeItem(AUTH_KEY);
+
+// ---- legacy rooms (made before accounts): the browser still holds their secret DM key and can hand it over ----
+
+export interface LegacyRoom {
+  code: string;
+  dmToken: string;
+}
+export function legacyDmRooms(): LegacyRoom[] {
+  try {
+    const all = JSON.parse(localStorage.getItem('rpg:sessions') ?? '{}') as Record<string, { code: string; role: string; token: string }>;
+    return Object.values(all)
+      .filter((s) => s.role === 'dm')
+      .map((s) => ({ code: s.code, dmToken: s.token }));
+  } catch {
+    return [];
+  }
+}
+export function forgetLegacy(code: string): void {
+  try {
+    const all = JSON.parse(localStorage.getItem('rpg:sessions') ?? '{}');
+    delete all[code];
+    localStorage.setItem('rpg:sessions', JSON.stringify(all));
+  } catch {
+    /* ignore */
   }
 }
 
-export function saveSession(s: Session): void {
-  const all = loadSessions();
-  all[s.code] = s;
-  localStorage.setItem(KEY, JSON.stringify(all));
-}
+// ---- requests ----
 
-export function forgetSession(code: string): void {
-  const all = loadSessions();
-  delete all[code];
-  localStorage.setItem(KEY, JSON.stringify(all));
-}
+/** Thrown for a 401, so the app can drop a dead session and show the login screen. */
+export class Unauthorized extends Error {}
 
-async function call<T>(url: string, body?: unknown): Promise<T> {
+async function call<T>(url: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = opts.auth === false ? null : getAuth()?.token;
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, {
-    method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && token) throw new Unauthorized((data as { error?: string }).error ?? 'A munkamenet lejárt.');
   if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
   return data as T;
 }
 
-import type { Catalog, ItemDef, MonsterDef } from '@rpg/shared';
+const enc = encodeURIComponent;
+
+export interface RoomSummary {
+  code: string;
+  name: string;
+  rulesetId: string;
+  role: 'dm' | 'player';
+  owner: string;
+  players: number;
+}
 
 export const api = {
-  items: (code: string, token: string) =>
-    fetch(`/api/rooms/${encodeURIComponent(code)}/items`, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Hiba (${r.status})`);
-      return (await r.json()) as ItemDef[];
-    }),
-  monsters: (code: string, dmToken: string) =>
-    fetch(`/api/rooms/${encodeURIComponent(code)}/monsters`, { headers: { Authorization: `Bearer ${dmToken}` } }).then(async (r) => {
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Hiba (${r.status})`);
-      return (await r.json()) as MonsterDef[];
-    }),
-  catalog: () => call<Catalog>('/api/catalog'),
-  rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets'),
-  createRoom: (name: string, rulesetId: string) =>
-    call<{ code: string; dmToken: string }>('/api/rooms', { name, rulesetId }),
-  roomInfo: (code: string) => call<{ code: string; name: string }>(`/api/rooms/${encodeURIComponent(code)}`),
-  join: (code: string, name: string, playerToken?: string) =>
-    call<{ playerId: string; playerToken: string }>(`/api/rooms/${encodeURIComponent(code)}/join`, {
-      name,
-      playerToken,
-    }),
+  // account
+  register: (username: string, password: string) => call<AuthState>('/api/auth/register', { body: { username, password }, auth: false }),
+  login: (username: string, password: string) => call<AuthState>('/api/auth/login', { body: { username, password }, auth: false }),
+  logout: () => call<{ ok: true }>('/api/auth/logout', { body: {} }),
+  me: () => call<AuthState['user']>('/api/auth/me'),
+
+  // rules
+  rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets', { auth: false }),
+  catalog: (rulesetId: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}`, { auth: false }),
+
+  // adventures
+  myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
+  createRoom: (name: string, rulesetId: string) => call<{ code: string }>('/api/rooms', { body: { name, rulesetId } }),
+  roomInfo: (code: string) => call<{ code: string; name: string; rulesetId: string; owner: string | null }>(`/api/rooms/${enc(code)}`, { auth: false }),
+  join: (code: string) => call<{ role: 'dm' | 'player' }>(`/api/rooms/${enc(code)}/join`, { body: {} }),
+  claim: (code: string, dmToken: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/claim`, { body: { dmToken } }),
+
+  // the account's character library
+  myCharacters: () => call<Character[]>('/api/characters'),
+  createCharacter: (rulesetId: string, character: Partial<Character>) => call<Character>('/api/characters', { body: { rulesetId, character } }),
+  updateCharacter: (c: Character) => call<Character>(`/api/characters/${enc(c.id)}`, { method: 'PUT', body: { character: c } }),
+  deleteCharacter: (id: string) => call<{ ok: true }>(`/api/characters/${enc(id)}`, { method: 'DELETE' }),
+
+  itemsFor: (rulesetId: string) => call<ItemDef[]>(`/api/items?ruleset=${enc(rulesetId)}`),
+
+  // per adventure (role-filtered by the server)
+  items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
+  monsters: (code: string) => call<MonsterDef[]>(`/api/rooms/${enc(code)}/monsters`),
 };

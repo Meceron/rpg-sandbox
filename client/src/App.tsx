@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Terrain } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
-import { api, forgetSession, loadSessions, type Session } from './api';
-import { Landing } from './Landing';
+import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
+import { AuthScreen } from './AuthScreen';
+import { Home } from './Home';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
@@ -14,33 +15,55 @@ import { useRoom } from './useRoom';
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
 
 export function App() {
+  const [auth, setAuthState] = useState<AuthState | null>(getAuth());
   const [code, setCode] = useState(readHash());
-  const [sessions, setSessions] = useState(loadSessions());
 
   useEffect(() => {
-    const onHash = () => {
-      setCode(readHash());
-      setSessions(loadSessions());
-    };
+    const onHash = () => setCode(readHash());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const session = code ? sessions[code] : undefined;
-
-  const enter = (s: Session) => {
-    setSessions(loadSessions());
-    location.hash = s.code;
-    setCode(s.code);
+  const loggedOut = () => setAuthState(null);
+  const open = (c: string) => {
+    location.hash = c;
+    setCode(c);
   };
   const leave = () => {
     history.replaceState(null, '', location.pathname);
     setCode('');
-    setSessions(loadSessions());
   };
 
-  if (!session) return <Landing initialCode={code} onEnter={enter} />;
-  return <RoomScreen key={session.code + session.token} session={session} onLeave={leave} />;
+  if (!auth) return <AuthScreen onAuth={setAuthState} note={code ? `Meghívót kaptál a(z) ${code} kalandhoz: jelentkezz be, vagy hozz létre egy fiókot, és csatlakozol.` : undefined} />;
+  if (code) return <RoomGate key={code + auth.token} code={code} auth={auth} onLeave={leave} onLoggedOut={loggedOut} />;
+  return <Home auth={auth} onOpenRoom={open} onLoggedOut={loggedOut} />;
+}
+
+/** Opening an adventure by its invite key admits the user (idempotent) and then connects. */
+function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: AuthState; onLeave: () => void; onLoggedOut: () => void }) {
+  const [state, setState] = useState<'joining' | 'ready' | { error: string }>('joining');
+
+  useEffect(() => {
+    api
+      .join(code)
+      .then(() => setState('ready'))
+      .catch((e) => {
+        if (e instanceof Unauthorized) {
+          clearAuth();
+          onLoggedOut();
+        } else setState({ error: (e as Error).message });
+      });
+  }, [code, onLoggedOut]);
+
+  if (state === 'joining') return <div className="landing muted">Csatlakozás…</div>;
+  if (typeof state === 'object')
+    return (
+      <div className="landing">
+        <p className="error">{state.error}</p>
+        <button onClick={onLeave}>Vissza a főoldalra</button>
+      </div>
+    );
+  return <RoomScreen session={{ code, token: auth.token }} onLeave={onLeave} />;
 }
 
 function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => void }) {
@@ -55,17 +78,17 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [seenFocus, setSeenFocus] = useState<string | null>(null);
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
-  const isDmSession = session.role === 'dm';
+  const role = view?.you.role;
 
   // Item catalog for the pickers (the server filters it by role: players only get mundane gear).
   useEffect(() => {
-    api.items(session.code, session.token).then(setItems).catch(() => setItems([]));
-  }, [session.code, session.token]);
+    api.items(session.code).then(setItems).catch(() => setItems([]));
+  }, [session.code]);
 
-  // The bestiary is DM-only; load it once per session.
+  // The bestiary is DM-only; load it once the server has told us we are the DM.
   useEffect(() => {
-    if (isDmSession) api.monsters(session.code, session.token).then(setMonsters).catch(() => setMonsters([]));
-  }, [isDmSession, session.code, session.token]);
+    if (role === 'dm') api.monsters(session.code).then(setMonsters).catch(() => setMonsters([]));
+  }, [role, session.code]);
 
   // Drop selection if the token disappeared (deleted / hidden by the DM).
   useEffect(() => {
@@ -75,15 +98,8 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   if (status === 'denied')
     return (
       <div className="landing">
-        <p className="error">Nem sikerült csatlakozni (a szoba nem létezik, vagy lejárt a belépésed).</p>
-        <button
-          onClick={() => {
-            forgetSession(session.code);
-            onLeave();
-          }}
-        >
-          Vissza
-        </button>
+        <p className="error">Nem sikerült csatlakozni ehhez a kalandhoz (nem vagy a tagja, vagy lejárt a belépésed).</p>
+        <button onClick={onLeave}>Vissza</button>
       </div>
     );
   if (!view) return <div className="landing muted">Kapcsolódás…</div>;

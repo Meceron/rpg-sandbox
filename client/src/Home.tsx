@@ -1,0 +1,246 @@
+import { useCallback, useEffect, useState } from 'react';
+import { getRuleset, type Character } from '@rpg/shared';
+import { api, clearAuth, forgetLegacy, legacyDmRooms, Unauthorized, type AuthState, type RoomSummary } from './api';
+import { CharacterLibraryModal } from './CharacterLibrary';
+
+interface RulesetInfo {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** The logged-in user's home: their adventures, the ones they joined, an invite-key box and their character library. */
+export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpenRoom: (code: string) => void; onLoggedOut: () => void }) {
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [characters, setCharacters] = useState<Character[] | null>(null);
+  const [rulesets, setRulesets] = useState<RulesetInfo[]>([]);
+  const [error, setError] = useState('');
+  const [libraryOpen, setLibraryOpen] = useState(false);
+
+  // new adventure form
+  const [advName, setAdvName] = useState('');
+  const [advRuleset, setAdvRuleset] = useState('dnd5e-wow');
+  // invite box
+  const [inviteCode, setInviteCode] = useState('');
+  const [invite, setInvite] = useState<{ code: string; name: string; rulesetId: string; owner: string | null } | null>(null);
+  const [legacy, setLegacy] = useState(legacyDmRooms());
+  const [busy, setBusy] = useState(false);
+
+  const handle = useCallback(
+    (e: unknown) => {
+      if (e instanceof Unauthorized) {
+        clearAuth();
+        onLoggedOut();
+      } else setError((e as Error).message);
+    },
+    [onLoggedOut],
+  );
+
+  const refresh = useCallback(() => {
+    api.myRooms().then(setRooms).catch(handle);
+    api.myCharacters().then(setCharacters).catch(handle);
+  }, [handle]);
+
+  useEffect(() => {
+    refresh();
+    api.rulesets().then(setRulesets).catch(() => undefined);
+  }, [refresh]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      handle(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createAdventure = () =>
+    run(async () => {
+      const r = await api.createRoom(advName, advRuleset);
+      onOpenRoom(r.code);
+    });
+
+  const lookup = () =>
+    run(async () => {
+      const code = inviteCode.trim().toUpperCase();
+      if (!code) throw new Error('Add meg a meghívó kulcsot.');
+      setInvite(await api.roomInfo(code));
+    });
+
+  const logout = async () => {
+    await api.logout().catch(() => undefined);
+    clearAuth();
+    onLoggedOut();
+  };
+
+  const mine = (rooms ?? []).filter((r) => r.role === 'dm');
+  const joined = (rooms ?? []).filter((r) => r.role === 'player');
+  const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? getRuleset(id).name;
+  const copyLink = (code: string) => navigator.clipboard?.writeText(`${location.origin}/#${code}`);
+
+  const roomRow = (r: RoomSummary) => (
+    <li key={r.code} className="init-row" onClick={() => onOpenRoom(r.code)}>
+      <b className="grow ellipsis">{r.name}</b>
+      <span className="muted small">
+        {rulesetName(r.rulesetId)} · {r.role === 'dm' ? `${r.players} játékos` : `DM: ${r.owner}`}
+      </span>
+      <span className="chip code">{r.code}</span>
+      {r.role === 'dm' && (
+        <button
+          title="Meghívó link másolása"
+          onClick={(e) => {
+            e.stopPropagation();
+            copyLink(r.code);
+          }}
+        >
+          🔗
+        </button>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="landing">
+      <div className="home-head">
+        <h1>⬡ Hexa RPG</h1>
+        <span className="grow" />
+        <span className="chip">👤 {auth.user.username}</span>
+        <button onClick={logout}>Kilépés</button>
+      </div>
+      {error && <p className="error">{error}</p>}
+
+      <div className="cards">
+        <section className="panel">
+          <h2>Kalandjaim (DM)</h2>
+          {rooms === null ? <p className="muted">Betöltés…</p> : !mine.length ? <p className="muted small">Még nem vezetsz kalandot.</p> : <ul className="list">{mine.map(roomRow)}</ul>}
+          <h4>Új kaland</h4>
+          <label>
+            Neve
+            <input value={advName} onChange={(e) => setAdvName(e.target.value)} placeholder="Pl. Elwynn erdő" onKeyDown={(e) => e.key === 'Enter' && createAdventure()} />
+          </label>
+          <label>
+            Szabálykönyv
+            <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
+              {rulesets.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
+          <button className="primary" disabled={busy} onClick={createAdventure}>
+            Kaland létrehozása
+          </button>
+        </section>
+
+        <section className="panel">
+          <h2>Játszott kalandok</h2>
+          {rooms === null ? <p className="muted">Betöltés…</p> : !joined.length ? <p className="muted small">Még nem csatlakoztál más kalandjához.</p> : <ul className="list">{joined.map(roomRow)}</ul>}
+          <h4>Csatlakozás meghívó kulccsal</h4>
+          <label>
+            A DM-től kapott kulcs
+            <input
+              value={inviteCode}
+              onChange={(e) => {
+                setInviteCode(e.target.value.toUpperCase());
+                setInvite(null);
+              }}
+              placeholder="ABC123"
+              maxLength={8}
+              onKeyDown={(e) => e.key === 'Enter' && lookup()}
+            />
+          </label>
+          {!invite ? (
+            <button disabled={busy || !inviteCode.trim()} onClick={lookup}>
+              Keresés
+            </button>
+          ) : (
+            <div className="invite-card">
+              <b>{invite.name}</b>
+              <span className="muted small">
+                DM: {invite.owner ?? 'vendég'} · {rulesetName(invite.rulesetId)}
+              </span>
+              <button className="primary" onClick={() => onOpenRoom(invite.code)}>
+                Csatlakozás
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="home-head">
+          <h2>Karaktereim</h2>
+          <span className="grow" />
+          <button className="primary" onClick={() => setLibraryOpen(true)}>
+            📜 Karakterek kezelése
+          </button>
+        </div>
+        {characters === null ? (
+          <p className="muted">Betöltés…</p>
+        ) : !characters.length ? (
+          <p className="muted small">Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.</p>
+        ) : (
+          <ul className="list">
+            {characters.map((c) => (
+              <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
+                <b className="grow ellipsis">{c.name}</b>
+                <span className="muted small">
+                  {c.level}. szint · {rulesetName(c.rulesetId)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {legacy.length > 0 && (
+        <section className="panel">
+          <h3>Régi (vendég) szobáid átvétele</h3>
+          <p className="muted small">Ezeket a böngésződben még megvan a titkos DM kulcs. Átvétel után a kaland a fiókodhoz tartozik.</p>
+          <ul className="list">
+            {legacy.map((l) => (
+              <li key={l.code} className="init-row">
+                <span className="chip code">{l.code}</span>
+                <span className="grow" />
+                <button
+                  className="primary"
+                  onClick={() =>
+                    run(async () => {
+                      await api.claim(l.code, l.dmToken).catch((e: Error) => {
+                        // somebody (maybe you, on another device) already took it: just forget the stale key
+                        if (!/már van gazdája|Nincs ilyen/.test(e.message)) throw e;
+                      });
+                      forgetLegacy(l.code);
+                      setLegacy(legacyDmRooms());
+                      refresh();
+                    })
+                  }
+                >
+                  Átvétel
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {libraryOpen && (
+        <CharacterLibraryModal
+          characters={characters ?? []}
+          rulesets={rulesets}
+          onChanged={refresh}
+          onClose={() => {
+            setLibraryOpen(false);
+            refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}

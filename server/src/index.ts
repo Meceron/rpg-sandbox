@@ -293,6 +293,13 @@ app.get('/api/rooms/:code/items', (req, res) => {
   res.json(actor.role === 'dm' ? items : items.filter(isMundane));
 });
 
+// Items for the account's character sheets (outside any adventure): the mundane gear of a ruleset, for logged-in users.
+app.get('/api/items', (req, res) => {
+  if (!accounts.authenticate(bearerToken(req))) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  res.json(catalogOf(ruleset.id).items.filter(isMundane));
+});
+
 // Static client (production build)
 if (existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST));
