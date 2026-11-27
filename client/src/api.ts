@@ -130,6 +130,13 @@ export const api = {
   saveWorldEntry: <T>(kind: 'items' | 'monsters', entry: Partial<T>, id?: string) =>
     call<T>(id ? `/api/world/${kind}/${enc(id)}` : `/api/world/${kind}`, { method: id ? 'PUT' : 'POST', body: { entry } }),
   deleteWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
+  uploadWorldImage: async (kind: 'items' | 'monsters', id: string, file: File): Promise<{ image: string }> => {
+    const res = await fetch(`/api/world/${kind}/${enc(id)}/image`, { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as { image: string };
+  },
+  deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 

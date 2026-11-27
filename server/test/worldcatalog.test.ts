@@ -107,3 +107,32 @@ test('world catalog: monsters work the same way and everything survives a restar
     assert.deepEqual(again.editedIds().monsters.sort(), [orc.id, 'goblin|wow'].sort());
   });
 });
+
+test('world catalog: pictures belong to the entry, survive form saves and go away with a reset', () => {
+  withCatalog((w) => {
+    // an imported item gets a picture: it becomes an edited entry with the same id
+    assert.equal(w.setImage('items', SWORD, 'aaaaaaaaaaaaaaaa.png'), null);
+    assert.equal(w.apply(BASE).items.find((i) => i.id === SWORD.id)!.image, 'aaaaaaaaaaaaaaaa.png');
+    assert.deepEqual(w.editedIds().items, [SWORD.id]);
+    assert.deepEqual([...w.usedImages()], ['aaaaaaaaaaaaaaaa.png']);
+
+    // a form save keeps the picture and cannot set one (only the upload can)
+    const withPic = w.apply(BASE).items[0];
+    const saved = w.saveItem({ name: 'Longsword +1', image: 'bbbbbbbbbbbbbbbb.png' } as never, withPic);
+    assert.equal(saved.image, 'aaaaaaaaaaaaaaaa.png');
+    assert.equal(sanitizeItemDef({ name: 'Új', image: 'bbbbbbbbbbbbbbbb.png' } as never, null, rand).image, undefined);
+
+    // replacing returns the old file (to delete); clearing removes the field
+    assert.equal(w.setImage('items', saved, 'cccccccccccccccc.png'), 'aaaaaaaaaaaaaaaa.png');
+    assert.equal(w.setImage('items', w.apply(BASE).items[0], null), 'cccccccccccccccc.png');
+    assert.equal('image' in w.apply(BASE).items[0], false);
+    assert.equal(w.usedImages().size, 0);
+
+    // monsters too, and a reset brings the picture-less original back
+    w.setImage('monsters', BASE.monsters[0], 'dddddddddddddddd.webp');
+    assert.equal(w.apply(BASE).monsters[0].image, 'dddddddddddddddd.webp');
+    w.reset('monsters', 'goblin|wow');
+    assert.equal(w.apply(BASE).monsters[0].image, undefined);
+    assert.equal(w.usedImages().size, 0);
+  });
+});

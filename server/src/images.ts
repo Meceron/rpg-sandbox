@@ -48,6 +48,13 @@ export function pruneUploads(dir: string, used: Set<string>): string[] {
   return removed;
 }
 
+/** The folder of the item / monster pictures that world editors upload. */
+export function catalogImagesDir(dataDir: string): string {
+  const dir = path.join(dataDir, 'catalog-images');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** The folder of the global atlas' images. */
 export function atlasDir(dataDir: string): string {
   const dir = path.join(dataDir, 'atlas');

@@ -38,6 +38,9 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, '')
     .slice(0, 30);
 
+/** URL of an item / monster picture (an <img> cannot send headers, so the session token is in the query). */
+export const catalogImageUrl = (file: string, token: string): string => `/api/catalog-images/${encodeURIComponent(file)}?t=${encodeURIComponent(token)}`;
+
 /** Entries made by editors get an id with this prefix, so they never clash with imported ones. */
 export const newEntryId = (name: string, rand: () => string): string => `wx-${slug(name) || 'uj'}-${rand()}`;
 
@@ -74,6 +77,7 @@ export function sanitizeItemDef(input: Partial<ItemDef>, base: ItemDef | null, r
   if (str(input.damage, 60)) out.damage = str(input.damage, 60);
   if (typeof input.attune === 'string') out.attune = str(input.attune, 100);
   if (str(input.bonus, 60)) out.bonus = str(input.bonus, 60);
+  if (base?.image) out.image = base.image; // pictures only change through the upload, never through a form save
   return out;
 }
 
@@ -115,5 +119,6 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
   if (str(input.hpFormula, 30)) out.hpFormula = str(input.hpFormula, 30);
   const passive = optNum(input.passive, 0, 40);
   if (passive !== undefined) out.passive = passive;
+  if (base?.image) out.image = base.image;
   return out;
 }

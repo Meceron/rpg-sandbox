@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, formatValue, type ItemCategory, type ItemDef } from '@rpg/shared';
+import { CatalogImage } from './CatalogImage';
 
 const RARITY_ORDER = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
 const RARITY_LABEL: Record<string, string> = { '': 'hétköznapi', common: 'gyakori', uncommon: 'szokatlan', rare: 'ritka', 'very rare': 'nagyon ritka', legendary: 'legendás', artifact: 'artefaktum' };
@@ -21,6 +22,7 @@ export function ItemDetail({ item }: { item: ItemDef }) {
   ];
   return (
     <div className="statblock">
+      {item.image && <CatalogImage file={item.image} size={96} className="sb-img" />}
       <h3>{item.name}</h3>
       <p className="muted small">{item.source}</p>
       {facts
@@ -87,7 +89,10 @@ export function ItemPickerModal({ items, title, onPick, onClose }: { items: Item
             {items !== null && !items.length && <p className="muted small">A tárgy-katalógus üres. Futtasd az importert (README).</p>}
             {list.map((i) => (
               <button key={i.id} className={`char-item ${selectedId === i.id ? 'sel' : ''}`} onClick={() => setSelectedId(i.id)}>
-                <b>{i.name}</b>
+                <b>
+                  <CatalogImage file={i.image} size={22} className="inline" />
+                  {i.name}
+                </b>
                 <span className="muted small">
                   {ITEM_CATEGORIES[i.category]}
                   {i.rarity ? ` · ${RARITY_LABEL[i.rarity] ?? i.rarity}` : ''}

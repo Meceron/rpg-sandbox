@@ -11,6 +11,7 @@ import {
   type Trait,
 } from '@rpg/shared';
 import { api } from './api';
+import { CatalogImage } from './CatalogImage';
 
 type Kind = 'items' | 'monsters';
 /** Change some fields of the entry being edited (items and monsters share the form plumbing). */
@@ -92,6 +93,25 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
       setDraft(structuredClone(saved));
       setInfo('Mentve.');
     });
+  const upload = (file: File) =>
+    run(async () => {
+      if (!draft?.id) return;
+      const r = await api.uploadWorldImage(kind, draft.id, file);
+      setDraft((d) => (d ? ({ ...d, image: r.image } as Entry) : d));
+      await load();
+      setInfo('A kép feltöltve.');
+    });
+  const removeImage = () =>
+    run(async () => {
+      if (!draft?.id) return;
+      await api.deleteWorldImage(kind, draft.id);
+      setDraft((d) => {
+        if (!d) return d;
+        const { image: _drop, ...rest } = d;
+        return rest as Entry;
+      });
+      await load();
+    });
   const remove = () =>
     run(async () => {
       if (!draft?.id || !confirm(`Törlöd: ${draft.name}?${edited.includes(draft.id) ? '' : ' (Az importált bejegyzés elrejtődik, az „Eredeti visszaállítása” hozza vissza.)'}`)) return;
@@ -130,6 +150,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
         <ul className="list">
           {shown.map((e) => (
             <li key={e.id} className={`init-row ${e.id === selected ? 'sel' : ''}`} onClick={() => pick(e)}>
+              <CatalogImage file={e.image} size={24} />
               <span className="grow ellipsis">{e.name}</span>
               {edited.includes(e.id) && <span className="chip small" title="A szerkesztők módosították vagy készítették">✎</span>}
               <span className="muted small">{'cr' in e ? `CR ${e.cr}` : ITEM_CATEGORIES[e.category]}</span>
@@ -160,6 +181,25 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 </label>
               ) : (
                 <span className="chip">{draft.source}</span>
+              )}
+            </div>
+            <div className="btn-row image-row">
+              {draft.image ? <CatalogImage file={draft.image} size={96} className="big" /> : <span className="muted small">Nincs kép.</span>}
+              {draft.id ? (
+                <>
+                  <label className="primary-btn small-btn">
+                    {draft.image ? 'Kép cseréje' : 'Kép feltöltése'}
+                    <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+                  </label>
+                  {draft.image && (
+                    <button disabled={busy} onClick={removeImage}>
+                      Kép törlése
+                    </button>
+                  )}
+                  <span className="muted small">PNG / JPG / GIF / WebP, legfeljebb 2 MB.</span>
+                </>
+              ) : (
+                <span className="muted small">A képet az első mentés után töltheted fel.</span>
               )}
             </div>
             {kind === 'items' ? <ItemForm d={draft as ItemDef} patch={patch} /> : <MonsterForm d={draft as MonsterDef} patch={patch} />}

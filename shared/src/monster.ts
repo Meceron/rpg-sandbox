@@ -32,6 +32,8 @@ export interface MonsterDef {
   bonus: Trait[];
   reactions: Trait[];
   legendary: Trait[];
+  /** A picture uploaded by a world editor (stored file name, see catalogImageUrl). */
+  image?: string;
 }
 
 export const SIZE_NAMES: Record<string, string> = { T: 'Apró', S: 'Kicsi', M: 'Közepes', L: 'Nagy', H: 'Hatalmas', G: 'Óriási' };

@@ -339,3 +339,10 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .party-marker { position: absolute; transform: translate(-50%, -50%); font-size: 30px; line-height: 1; cursor: grab; filter: drop-shadow(0 2px 3px #000); text-shadow: 0 0 6px var(--gold); }
 .free-pin { position: absolute; right: 10px; bottom: 10px; max-width: 320px; }
 .free-desc { padding: 0 12px 8px; margin: 0; }
+
+/* item / monster pictures */
+.cat-img { object-fit: cover; border-radius: 4px; border: 1px solid var(--line); flex: none; background: rgba(0, 0, 0, 0.3); }
+.cat-img.inline { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.cat-img.big { width: 96px; height: 96px; }
+.cat-img.sb-img { float: right; margin: 0 0 8px 10px; }
+.image-row { align-items: center; }

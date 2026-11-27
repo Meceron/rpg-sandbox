@@ -14,7 +14,7 @@ import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -455,6 +455,38 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     catalogCall(res, () => {
       if (!current(req.params.id)) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
       worldCatalog.remove(kind, req.params.id, new Set(importedCatalog[kind].map((e) => e.id)));
+      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      rebuildCatalog();
+      return { ok: true };
+    });
+  });
+
+  // the entry's picture: upload (the raw body) and removal
+  app.post(`/api/world/${kind}/:id/image`, express.raw({ type: () => true, limit: 2 * 1024 * 1024 }), (req, res) => {
+    if (!requireEditor(req, res)) return;
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
+    const img = detectImage(body);
+    if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+    const entry = current(req.params.id);
+    if (!entry) return res.status(404).json({ error: `Nincs ilyen ${KIND_NAME[kind]}.` });
+    const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+    writeFileSync(path.join(catalogImagesDir(DATA_DIR), file), body);
+    catalogCall(res, () => {
+      worldCatalog.setImage(kind, entry, file);
+      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      rebuildCatalog();
+      return { id: entry.id, image: file };
+    });
+  });
+
+  app.delete(`/api/world/${kind}/:id/image`, (req, res) => {
+    if (!requireEditor(req, res)) return;
+    catalogCall(res, () => {
+      const entry = current(req.params.id);
+      if (!entry) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
+      worldCatalog.setImage(kind, entry, null);
+      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
       rebuildCatalog();
       return { ok: true };
     });
@@ -465,11 +497,23 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     if (!requireEditor(req, res)) return;
     catalogCall(res, () => {
       if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
+      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
       rebuildCatalog();
       return { ok: true, restored: imported(req.params.id) };
     });
   });
 }
+
+// Item / monster pictures: any logged-in user (the file names are random and only appear in the catalog entries one may see).
+app.get('/api/catalog-images/:file', (req, res) => {
+  if (!accounts.authenticate(tokenOf(req))) return res.status(401).end();
+  const file = req.params.file;
+  if (!isSafeImageName(file)) return res.status(404).end();
+  res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.sendFile(path.join(catalogImagesDir(DATA_DIR), file), (err) => err && !res.headersSent && res.status(404).end());
+});
 
 // Static client (production build)
 if (existsSync(CLIENT_DIST)) {

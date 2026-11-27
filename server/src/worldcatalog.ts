@@ -75,6 +75,26 @@ export class WorldCatalog {
     return monster;
   }
 
+  /** Set (or clear, with null) the picture of an entry; an imported entry becomes an edited one. Returns the file it replaced. */
+  setImage(kind: 'items' | 'monsters', current: ItemDef | MonsterDef, file: string | null): string | null {
+    const d = this.store.data;
+    const own = d[kind] as (ItemDef | MonsterDef)[];
+    const old = own.find((e) => e.id === current.id)?.image ?? current.image ?? null;
+    const next = { ...current };
+    if (file) next.image = file;
+    else delete next.image;
+    (d[kind] as (ItemDef | MonsterDef)[]) = [...own.filter((e) => e.id !== current.id), next];
+    d.removed[kind] = d.removed[kind].filter((x) => x !== current.id);
+    this.store.save();
+    return old;
+  }
+
+  /** Picture files some entry still uses (the rest of the folder is garbage). */
+  usedImages(): Set<string> {
+    const d = this.store.data;
+    return new Set([...d.items, ...d.monsters].map((e) => e.image).filter((f): f is string => !!f));
+  }
+
   /** Take an entry out: an editor-made one disappears, an imported one is hidden (reset brings it back). */
   remove(kind: 'items' | 'monsters', id: string, importedIds: Set<string>): void {
     const d = this.store.data;

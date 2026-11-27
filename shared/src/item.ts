@@ -57,6 +57,8 @@ export interface ItemDef {
   attune?: string; // "" = attunement required, otherwise the requirement text
   bonus?: string; // "+1 attack/damage", "+2 AC"
   text: string; // description, tags stripped
+  /** A picture / icon uploaded by a world editor (stored file name, see catalogImageUrl). */
+  image?: string;
 }
 
 /** Copper -> "75 gp", "5 sp", "3 cp". */

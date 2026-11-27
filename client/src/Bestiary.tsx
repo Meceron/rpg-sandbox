@@ -10,6 +10,7 @@ import {
   fmtMod,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
+import { CatalogImage } from './CatalogImage';
 
 type Send = (m: ClientMsg) => void;
 
@@ -37,6 +38,7 @@ const line = (label: string, values: string[]) =>
 export function StatBlock({ m }: { m: MonsterDef }) {
   return (
     <div className="statblock">
+      {m.image && <CatalogImage file={m.image} size={110} className="sb-img" />}
       <h3>{m.name}</h3>
       <p className="muted small">
         {SIZE_NAMES[m.size] ?? m.size} {m.type} · CR {m.cr} · {m.source}
@@ -139,7 +141,10 @@ export function BestiaryModal({ monsters, send, onClose }: { monsters: MonsterDe
             {monsters !== null && !monsters.length && <p className="muted small">A bestiary üres. Futtasd az importert (README).</p>}
             {list.map((m) => (
               <button key={m.id} className={`char-item ${selectedId === m.id ? 'sel' : ''}`} onClick={() => setSelectedId(m.id)}>
-                <b>{m.name}</b>
+                <b>
+                  <CatalogImage file={m.image} size={22} className="inline" />
+                  {m.name}
+                </b>
                 <span className="muted small">
                   CR {m.cr} · {m.type} · {SIZE_NAMES[m.size] ?? m.size}
                 </span>
