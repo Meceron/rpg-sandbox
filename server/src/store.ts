@@ -47,6 +47,10 @@ export class Store {
     this.scheduleSave(room.code);
   }
 
+  all(): Room[] {
+    return [...this.rooms.values()];
+  }
+
   size(): number {
     return this.rooms.size;
   }

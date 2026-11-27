@@ -39,16 +39,18 @@ import {
 } from '@rpg/shared';
 
 export interface Player {
-  id: string;
+  id: string; // for account users this is the user id
   name: string;
-  token: string; // secret
+  token: string; // secret; empty for account users (they authenticate with their session)
+  userId?: string;
 }
 
 export interface Room {
   code: string;
   name: string;
   rulesetId: string;
-  dmToken: string; // secret
+  dmToken: string; // secret; legacy access for rooms created before accounts existed
+  ownerUserId?: string | null; // the account that runs (DMs) this adventure
   players: Record<string, Player>;
   characters: Record<string, Character>;
   adventure: Adventure;
@@ -99,9 +101,10 @@ export function newCode(): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
-export function createRoom(code: string, name: string, rulesetId: string): Room {
+export function createRoom(code: string, name: string, rulesetId: string, ownerUserId: string | null = null): Room {
   return {
     code,
+    ownerUserId,
     name: name.trim().slice(0, 60) || 'Új kaland',
     rulesetId: getRuleset(rulesetId).id,
     dmToken: newId(16),
@@ -127,10 +130,22 @@ export function addLog(room: Room, text: string, dmOnly = false): void {
   if (room.log.length > 150) room.log.splice(0, room.log.length - 150);
 }
 
-export function addPlayer(room: Room, name: string): Player {
+/**
+ * Add a player. Account users (opts.userId) keep their user id as player id, have no room token and join without a
+ * starter token (they bring a character sheet). Anonymous legacy players get a secret token and a starter PC token.
+ */
+export function addPlayer(room: Room, name: string, opts: { userId?: string } = {}): Player {
+  if (opts.userId) {
+    const existing = room.players[opts.userId];
+    if (existing) return existing;
+    const player: Player = { id: opts.userId, userId: opts.userId, name: name.trim().slice(0, 30) || 'Játékos', token: '' };
+    room.players[player.id] = player;
+    addLog(room, `${player.name} csatlakozott.`);
+    return player;
+  }
   const player: Player = { id: newId(4), name: name.trim().slice(0, 30) || 'Játékos', token: newId(16) };
   room.players[player.id] = player;
-  // Every new player gets a starter PC token; the DM can edit it afterwards.
+  // Every new anonymous player gets a starter PC token; the DM can edit it afterwards.
   const used = room.battle.tokens.filter((t) => t.kind === 'pc').length;
   const spot = freeSpot(room);
   if (spot) {
@@ -147,6 +162,20 @@ export function addPlayer(room: Room, name: string): Player {
   }
   addLog(room, `${player.name} csatlakozott.`);
   return player;
+}
+
+/**
+ * Who is this caller in this room? Account users are the DM when they own the room, a player when they joined it.
+ * Legacy rooms (created before accounts) still accept their secret DM / player tokens.
+ */
+export function actorFor(room: Room, token: string, userId: string | null): Actor | null {
+  if (userId) {
+    if (room.ownerUserId === userId) return { role: 'dm', playerId: null };
+    return room.players[userId] ? { role: 'player', playerId: userId } : null;
+  }
+  if (token && token === room.dmToken) return { role: 'dm', playerId: null };
+  const p = token ? Object.values(room.players).find((x) => x.token && x.token === token) : undefined;
+  return p ? { role: 'player', playerId: p.id } : null;
 }
 
 // ---------- helpers ----------

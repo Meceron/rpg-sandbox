@@ -8,7 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_RULESET, RULESETS, isMundane, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
-import { type Actor, type Room, UserError, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -69,6 +69,9 @@ app.get('/api/auth/me', (req, res) => {
   res.json(user);
 });
 
+// One place decides who a caller is in a room: an account (owner = DM, member = player) or a legacy room token.
+const actorOf = (room: Room, token: string): Actor | null => actorFor(room, token, accounts.authenticate(token)?.id ?? null);
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
 
 app.get('/api/rulesets', (_req, res) =>
@@ -80,29 +83,78 @@ app.get('/api/catalog', (_req, res) => res.json({ ...getCatalog(), monsters: [],
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
 app.get('/api/rooms/:code/monsters', (req, res) => {
   const room = store.get(req.params.code);
-  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-  if (!room || !token || token !== room.dmToken) return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
+  if (!room || actorOf(room, bearerToken(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
   res.json(getCatalog().monsters);
 });
 
 app.post('/api/rooms', (req, res) => {
+  // A logged-in user owns (DMs) the adventure; the legacy anonymous flow still works until the client stops using it.
+  const user = accounts.authenticate(bearerToken(req));
   let code = newCode();
   while (store.get(code)) code = newCode();
-  const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET));
+  const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET), user?.id ?? null);
   store.put(room);
-  res.json({ code: room.code, dmToken: room.dmToken });
+  res.json(user ? { code: room.code } : { code: room.code, dmToken: room.dmToken });
+});
+
+// Adventures of the logged-in user: the ones they run and the ones they joined.
+app.get('/api/me/rooms', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  const mine = store.all().filter((r) => r.ownerUserId === user.id || r.players[user.id]);
+  res.json(
+    mine.map((r) => ({
+      code: r.code,
+      name: r.name,
+      rulesetId: r.rulesetId,
+      role: r.ownerUserId === user.id ? 'dm' : 'player',
+      owner: r.ownerUserId ? (accounts.getUser(r.ownerUserId)?.username ?? '?') : 'vendég',
+      players: Object.keys(r.players).length,
+    })),
+  );
+});
+
+// A legacy room (made before accounts) is taken over by whoever proves they hold its secret DM token.
+app.post('/api/rooms/:code/claim', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  const room = store.get(req.params.code);
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
+  if (room.ownerUserId) return res.status(409).json({ error: 'Ennek a kalandnak már van gazdája.' });
+  if (!req.body?.dmToken || req.body.dmToken !== room.dmToken) return res.status(403).json({ error: 'Hibás DM kulcs.' });
+  room.ownerUserId = user.id;
+  store.touch(room);
+  res.json({ ok: true });
 });
 
 app.get('/api/rooms/:code', (req, res) => {
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
-  res.json({ code: room.code, name: room.name, rulesetId: room.rulesetId });
+  res.json({
+    code: room.code,
+    name: room.name,
+    rulesetId: room.rulesetId,
+    owner: room.ownerUserId ? (accounts.getUser(room.ownerUserId)?.username ?? null) : null,
+  });
 });
 
 app.post('/api/rooms/:code/join', (req, res) => {
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
-  const existing = Object.values(room.players).find((p) => p.token === req.body?.playerToken);
+  // Account flow: the invite key admits the logged-in user as a player (the owner is the DM and needs no joining).
+  const user = accounts.authenticate(bearerToken(req));
+  if (user) {
+    if (room.ownerUserId === user.id) return res.json({ role: 'dm' });
+    if (!room.players[user.id] && Object.keys(room.players).length >= 12) return res.status(400).json({ error: 'A kaland megtelt.' });
+    const fresh = !room.players[user.id];
+    addPlayer(room, user.username, { userId: user.id });
+    if (fresh) {
+      store.touch(room);
+      broadcast(room);
+    }
+    return res.json({ role: 'player', playerId: user.id });
+  }
+  const existing = Object.values(room.players).find((p) => p.token && p.token === req.body?.playerToken);
   if (existing) return res.json({ playerId: existing.id, playerToken: existing.token });
   const name = String(req.body?.name ?? '').trim();
   if (!name) return res.status(400).json({ error: 'Adj meg egy nevet.' });
@@ -121,8 +173,7 @@ const tokenOf = (req: express.Request): string =>
 // Upload (DM only): the body is the raw image. ?name= names a new map, ?mapId= replaces the image of an existing one.
 app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
   const room = store.get(req.params.code);
-  const token = tokenOf(req);
-  if (!room || !token || token !== room.dmToken) return res.status(403).json({ error: 'Csak a DM tölthet fel térképet.' });
+  if (!room || actorOf(room, tokenOf(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM tölthet fel térképet.' });
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
@@ -209,11 +260,7 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => onConnect(room, actor, ws));
 });
 
-function authenticate(room: Room, token: string): Actor | null {
-  if (token && token === room.dmToken) return { role: 'dm', playerId: null };
-  const p = Object.values(room.players).find((x) => x.token === token);
-  return p ? { role: 'player', playerId: p.id } : null;
-}
+const authenticate = actorOf;
 
 function send(ws: WebSocket, msg: ServerMsg): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));

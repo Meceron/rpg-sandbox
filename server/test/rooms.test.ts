@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeCatalogs, type Adventure } from '@rpg/shared';
-import { addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
+import { actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -388,4 +388,38 @@ test('items: itemId travels from loot to the character equipment and survives sa
   const eq = room.characters[sheet.id].equipment;
   assert.equal(eq[0].itemId, 'longsword-xphb');
   assert.equal(eq[1].itemId, undefined);
+});
+
+// ---------- accounts: ownership and membership ----------
+
+test('actorFor: owner is the DM, members are players, strangers get nothing', () => {
+  const room = createRoom('OWN123', 'Saját', 'dnd5e-wow', 'user-owner');
+  addPlayer(room, 'Jaina', { userId: 'user-jaina' });
+  assert.deepEqual(actorFor(room, 'whatever', 'user-owner'), { role: 'dm', playerId: null });
+  assert.deepEqual(actorFor(room, 'whatever', 'user-jaina'), { role: 'player', playerId: 'user-jaina' });
+  assert.equal(actorFor(room, 'whatever', 'user-stranger'), null);
+  assert.equal(actorFor(room, '', null), null);
+  // the legacy secret tokens do not work for a room that has an owner account... unless presented without an account
+  assert.deepEqual(actorFor(room, room.dmToken, null), { role: 'dm', playerId: null });
+});
+
+test('account players keep their user id, have no token and get no starter token; joining twice is idempotent', () => {
+  const room = createRoom('OWN124', 'Saját', 'dnd5e-wow', 'user-owner');
+  const p = addPlayer(room, 'Jaina', { userId: 'user-jaina' });
+  assert.equal(p.id, 'user-jaina');
+  assert.equal(p.token, '');
+  assert.equal(room.battle.tokens.length, 0);
+  assert.equal(addPlayer(room, 'Other name', { userId: 'user-jaina' }), p);
+  assert.equal(Object.keys(room.players).length, 1);
+  // an empty token must never authenticate as an account player
+  assert.equal(actorFor(room, '', null), null);
+});
+
+test('legacy anonymous players still work: secret token + starter token', () => {
+  const room = createRoom('OLD123', 'Régi', 'dnd5e-wow');
+  assert.equal(room.ownerUserId, null);
+  const p = addPlayer(room, 'Vendég');
+  assert.ok(p.token.length > 10);
+  assert.equal(room.battle.tokens.length, 1);
+  assert.deepEqual(actorFor(room, p.token, null), { role: 'player', playerId: p.id });
 });
