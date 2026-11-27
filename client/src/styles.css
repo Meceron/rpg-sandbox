@@ -234,3 +234,7 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .pick-detail { grid-column: 1 / -1; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; }
 .abilities select { width: 80px; }
 label.skill { flex-direction: row; align-items: center; margin: 0; font-size: 14px; color: var(--text); }
+
+/* who is logged in */
+.chip.user { border-color: var(--blue); color: #bcd6f5; font-weight: 600; }
+.chip.role { border-color: var(--gold); color: var(--gold); }

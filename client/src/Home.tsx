@@ -108,7 +108,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
       <div className="home-head">
         <h1>⬡ Hexa RPG</h1>
         <span className="grow" />
-        <span className="chip">👤 {auth.user.username}</span>
+        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">👤 {auth.user.username}</span>
         <button onClick={logout}>Kilépés</button>
       </div>
       {error && <p className="error">{error}</p>}

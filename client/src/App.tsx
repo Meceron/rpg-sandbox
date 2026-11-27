@@ -63,10 +63,15 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
         <button onClick={onLeave}>Vissza a főoldalra</button>
       </div>
     );
-  return <RoomScreen session={{ code, token: auth.token }} onLeave={onLeave} />;
+  const logout = async () => {
+    await api.logout().catch(() => undefined);
+    clearAuth();
+    onLoggedOut();
+  };
+  return <RoomScreen session={{ code, token: auth.token }} username={auth.user.username} onLeave={onLeave} onLogout={logout} />;
 }
 
-function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => void }) {
+function RoomScreen({ session, username, onLeave, onLogout }: { session: Session; username: string; onLeave: () => void; onLogout: () => void }) {
   const { view, status, error, send } = useRoom(session);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [brush, setBrush] = useState<Terrain | null>(null);
@@ -115,7 +120,10 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
           ⬡
         </button>
         <strong className="ellipsis">{view.name}</strong>
-        <span className="chip">{isDm ? 'DM' : view.you.name}</span>
+        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
+          👤 {username}
+        </span>
+        <span className="chip role">{isDm ? 'DM' : 'Játékos'}</span>
         <span className="chip code" title="Szoba kód">
           {view.code}
         </span>
@@ -154,6 +162,9 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
           ))}
         </span>
         {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
+        <button onClick={onLogout} title={`Kilépés (${username})`}>
+          Kilépés
+        </button>
       </header>
 
       <main className="layout">
