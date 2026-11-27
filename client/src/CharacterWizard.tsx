@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ABILITIES,
+  ABILITY_NAMES,
+  POINT_BUY_BUDGET,
+  POINT_BUY_MAX,
+  POINT_BUY_MIN,
+  SKILLS,
+  STANDARD_ARRAY,
+  type Ability,
+  type Catalog,
+  type Character,
+  type EquipmentItem,
+  type ItemDef,
+  deriveStats,
+  emptyCharacter,
+  fmtMod,
+  pointBuyCost,
+  pointBuySpent,
+  rollAbilityPool,
+} from '@rpg/shared';
+import { api } from './api';
+import { ItemPickerModal } from './Items';
+
+type Method = 'standard' | 'pointbuy' | 'roll';
+const STEPS = ['Szabálykönyv', 'Faj', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
+
+const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
+
+/**
+ * Step-by-step character creation for a rulebook: rulebook + name -> race -> class -> ability scores
+ * (standard array, point buy or rolled) -> skills -> equipment -> summary. The result is created in the account
+ * and can be refined on the full sheet afterwards.
+ */
+export function CharacterWizard({
+  rulesets,
+  onCreated,
+  onCancel,
+}: {
+  rulesets: { id: string; name: string; description: string }[];
+  onCreated: (c: Character) => void;
+  onCancel: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  const [rulesetId, setRulesetId] = useState(rulesets[0]?.id ?? 'dnd5e-wow');
+  const [name, setName] = useState('');
+  const [raceId, setRaceId] = useState('');
+  const [classId, setClassId] = useState('');
+  const [method, setMethod] = useState<Method>('standard');
+  const [assigned, setAssigned] = useState<Record<Ability, number | null>>(blank());
+  const [pool, setPool] = useState<number[]>([...STANDARD_ARRAY]); // values to distribute (standard array / rolled)
+  const [bought, setBought] = useState<Record<Ability, number>>({ str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 });
+  const [skills, setSkills] = useState<string[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [items, setItems] = useState<ItemDef[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setCatalog(null);
+    setItems(null);
+    setRaceId('');
+    setClassId('');
+    setSkills([]);
+    setEquipment([]);
+    api.catalog(rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [] }));
+    api.itemsFor(rulesetId).then(setItems).catch(() => setItems([]));
+  }, [rulesetId]);
+
+  const race = catalog?.races.find((r) => r.id === raceId);
+  const cls = catalog?.classes.find((k) => k.id === classId);
+
+  // ability scores according to the chosen method
+  const scores: Record<Ability, number | null> = method === 'pointbuy' ? bought : assigned;
+  const complete = ABILITIES.every((a) => scores[a] !== null);
+  const spent = pointBuySpent(ABILITIES.map((a) => bought[a]));
+  const abilitiesOk = method === 'pointbuy' ? spent <= POINT_BUY_BUDGET : complete;
+
+  const switchMethod = (m: Method) => {
+    setMethod(m);
+    setAssigned(blank());
+    setPool(m === 'roll' ? rollAbilityPool() : [...STANDARD_ARRAY]);
+  };
+
+  const used = ABILITIES.map((a) => assigned[a]).filter((v): v is number => v !== null);
+  const available = (current: number | null) => {
+    // a pool value may appear several times (rolled duplicates): count how many are still free
+    const free = [...pool];
+    for (const v of used) {
+      const i = free.indexOf(v);
+      if (i >= 0) free.splice(i, 1);
+    }
+    return current !== null ? [current, ...free].sort((x, y) => y - x) : free.sort((x, y) => y - x);
+  };
+
+  const skillOptions = useMemo(() => (cls ? (cls.skillOptions.length ? SKILLS.filter((s) => cls.skillOptions.includes(s.id)) : SKILLS) : []), [cls]);
+  const skillLimit = cls?.skillCount ?? 0;
+
+  const draft: Character = useMemo(() => {
+    const c = emptyCharacter('draft', null, rulesetId);
+    c.name = name.trim() || 'Új karakter';
+    c.raceId = raceId;
+    c.classId = classId;
+    for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
+    c.skillProf = skills;
+    c.equipment = equipment;
+    return c;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment]);
+  const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
+
+  const canNext = [
+    !!rulesetId && name.trim().length > 0,
+    !!race,
+    !!cls,
+    abilitiesOk,
+    skills.length === Math.min(skillLimit, skillOptions.length),
+    true,
+    true,
+  ][step];
+
+  const create = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { id: _id, ownerId: _o, rulesetId: _r, ...rest } = draft;
+      onCreated(await api.createCharacter(rulesetId, { ...rest, level: 1 }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const catalogEmpty = catalog !== null && !catalog.races.length && !catalog.classes.length;
+
+  return (
+    <div className="wizard">
+      <div className="steps">
+        {STEPS.map((s, i) => (
+          <span key={s} className={`step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}>
+            {i + 1}. {s}
+          </span>
+        ))}
+      </div>
+
+      <div className="wizard-body">
+        {step === 0 && (
+          <div className="form narrow-form">
+            <label>
+              Szabálykönyv
+              <select value={rulesetId} onChange={(e) => setRulesetId(e.target.value)}>
+                {rulesets.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="muted small">{rulesets.find((r) => r.id === rulesetId)?.description}</p>
+            <p className="muted small">A karakter csak ugyanilyen szabálykönyvű kalandba vihető. A választás később nem módosítható.</p>
+            {catalogEmpty && <p className="error small">Ehhez a szabálykönyvhöz még nincs importált faj vagy osztály (lásd README, importer).</p>}
+            <label>
+              A karakter neve
+              <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </label>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="pick-grid">
+            {(catalog?.races ?? []).map((r) => (
+              <button key={r.id} className={`pick ${raceId === r.id ? 'sel' : ''}`} onClick={() => setRaceId(r.id)}>
+                <b>{r.name}</b>
+                <span className="muted small">
+                  Sebesség {r.speed} láb · {r.size ?? 'M'}
+                  {Object.keys(r.abilityBonus).length ? ` · ${Object.entries(r.abilityBonus).map(([k, v]) => `${ABILITY_NAMES[k as Ability].slice(0, 3)} ${fmtMod(v as number)}`).join(', ')}` : ''}
+                </span>
+              </button>
+            ))}
+            {!catalog && <p className="muted">Betöltés…</p>}
+            {race && (
+              <div className="pick-detail">
+                <h3>{race.name}</h3>
+                {!Object.keys(race.abilityBonus).length && <p className="muted small">Ennek a fajnak nincs fix képességbónusza (a 2024-es szabályok szerint a háttér adja).</p>}
+                {race.traits.map((t, i) => (
+                  <p key={i} className="sb-entry">
+                    <b>{t.name}.</b> {t.text}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="pick-grid">
+            {(catalog?.classes ?? []).map((k) => (
+              <button key={k.id} className={`pick ${classId === k.id ? 'sel' : ''}`} onClick={() => { setClassId(k.id); setSkills([]); }}>
+                <b>{k.name}</b>
+                <span className="muted small">
+                  d{k.hitDie} · mentők: {k.saves.map((s) => ABILITY_NAMES[s].slice(0, 3)).join(', ')}
+                  {k.spellcasting ? ` · varázslás (${ABILITY_NAMES[k.spellcasting].slice(0, 3)})` : ''}
+                </span>
+              </button>
+            ))}
+            {!catalog && <p className="muted">Betöltés…</p>}
+            {cls && (
+              <div className="pick-detail">
+                <h3>{cls.name}</h3>
+                <p className="small">
+                  Életerő kocka: d{cls.hitDie} · képzettségek: {cls.skillCount} választható
+                </p>
+                {cls.features
+                  .filter((f) => f.level === 1)
+                  .map((f, i) => (
+                    <p key={i} className="sb-entry">
+                      <b>{f.name}.</b> {f.text}
+                    </p>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 3 && (
+          <div>
+            <div className="tabs">
+              {([['standard', 'Standard tömb'], ['pointbuy', 'Pontvásárlás'], ['roll', 'Dobás (4d6, a legkisebb elhagyva)']] as [Method, string][]).map(([m, label]) => (
+                <button key={m} className={method === m ? 'primary' : ''} onClick={() => switchMethod(m)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {method === 'pointbuy' && (
+              <p className="small">
+                Pontok: <b className={spent > POINT_BUY_BUDGET ? 'error' : 'gold'}>{POINT_BUY_BUDGET - spent}</b> / {POINT_BUY_BUDGET} maradt (értékek {POINT_BUY_MIN}–{POINT_BUY_MAX})
+              </p>
+            )}
+            {method === 'roll' && (
+              <p className="small">
+                Dobott értékek: <b>{pool.join(', ')}</b>{' '}
+                <button onClick={() => { setPool(rollAbilityPool()); setAssigned(blank()); }}>🎲 Újradobás</button>
+              </p>
+            )}
+            {method === 'standard' && <p className="small">Értékek: <b>{STANDARD_ARRAY.join(', ')}</b> – oszd ki a képességek között.</p>}
+            <div className="abilities">
+              {ABILITIES.map((a) => {
+                const base = scores[a];
+                const final = (base ?? 10) + (race?.abilityBonus[a] ?? 0);
+                return (
+                  <div key={a} className="ability">
+                    <span className="muted small">{ABILITY_NAMES[a]}</span>
+                    {method === 'pointbuy' ? (
+                      <span className="row">
+                        <button disabled={bought[a] <= POINT_BUY_MIN} onClick={() => setBought((b) => ({ ...b, [a]: b[a] - 1 }))}>−</button>
+                        <b className="big">{bought[a]}</b>
+                        <button disabled={bought[a] >= POINT_BUY_MAX || spent - pointBuyCost(bought[a]) + pointBuyCost(bought[a] + 1) > POINT_BUY_BUDGET} onClick={() => setBought((b) => ({ ...b, [a]: b[a] + 1 }))}>+</button>
+                      </span>
+                    ) : (
+                      <select value={assigned[a] ?? ''} onChange={(e) => setAssigned((s) => ({ ...s, [a]: e.target.value === '' ? null : Number(e.target.value) }))}>
+                        <option value="">–</option>
+                        {available(assigned[a]).map((v, i) => (
+                          <option key={`${v}-${i}`} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <span className="muted small">
+                      végső: {base === null ? '–' : final} ({base === null ? '–' : fmtMod(Math.floor((final - 10) / 2))})
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div>
+            <p className="small">
+              Válassz <b>{Math.min(skillLimit, skillOptions.length)}</b> képzettséget az osztályodhoz ({cls?.name}). Kiválasztva: <b>{skills.length}</b>.
+            </p>
+            <div className="skills">
+              {skillOptions.map((s) => {
+                const on = skills.includes(s.id);
+                return (
+                  <label key={s.id} className={`skill ${on ? 'on' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={!on && skills.length >= skillLimit}
+                      onChange={() => setSkills((l) => (on ? l.filter((x) => x !== s.id) : [...l, s.id]))}
+                    />
+                    <span className="grow">{s.name}</span>
+                    <span className="muted small">{ABILITY_NAMES[s.ability].slice(0, 3)}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {step === 5 && (
+          <div>
+            <p className="small">Válaszd ki a kezdő felszerelésedet a katalógusból (később a lapon bármikor módosítható).</p>
+            <div className="equip">
+              {equipment.map((e) => (
+                <div key={e.id} className="equip-row">
+                  <span className="grow">
+                    {e.name}
+                    {e.kind === 'armor' ? ` (AC ${e.ac})` : e.kind === 'shield' ? ` (+${e.ac} AC)` : ''}
+                  </span>
+                  <button className="danger" onClick={() => setEquipment((l) => l.filter((x) => x.id !== e.id))}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {!equipment.length && <p className="muted small">Még nincs kiválasztott tárgy.</p>}
+              <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
+            </div>
+          </div>
+        )}
+
+        {step === 6 && derived && (
+          <div>
+            <h3>
+              {draft.name} – {race?.name} {cls?.name}
+            </h3>
+            <div className="stats">
+              <div className="stat"><span className="muted small">Max HP</span><b className="big">{derived.maxHp}</b></div>
+              <div className="stat"><span className="muted small">AC</span><b className="big">{derived.ac}</b></div>
+              <div className="stat"><span className="muted small">Sebesség</span><b className="big">{derived.speed}</b></div>
+              <div className="stat"><span className="muted small">Kezdeményezés</span><b className="big">{fmtMod(derived.initiative)}</b></div>
+              {derived.spellSaveDc !== undefined && <div className="stat"><span className="muted small">Varázs DC</span><b className="big">{derived.spellSaveDc}</b></div>}
+            </div>
+            <p className="small">
+              Képességek:{' '}
+              {ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${derived.scores[a]} (${fmtMod(derived.mods[a])})`).join(' · ')}
+            </p>
+            <p className="small">Képzettségek: {skills.map((s) => SKILLS.find((x) => x.id === s)?.name).join(', ') || '–'}</p>
+            <p className="small">Felszerelés: {equipment.map((e) => e.name).join(', ') || '–'}</p>
+            {error && <p className="error">{error}</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="btn-row wizard-nav">
+        <button onClick={onCancel}>Mégse</button>
+        <span className="grow" />
+        <button disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
+          ← Vissza
+        </button>
+        {step < STEPS.length - 1 ? (
+          <button className="primary" disabled={!canNext} onClick={() => setStep((s) => s + 1)}>
+            Tovább →
+          </button>
+        ) : (
+          <button className="primary" disabled={busy} onClick={create}>
+            ✔ Karakter létrehozása
+          </button>
+        )}
+      </div>
+
+      {pickerOpen && (
+        <ItemPickerModal
+          items={items}
+          title="Kezdő felszerelés"
+          onClose={() => setPickerOpen(false)}
+          onPick={(i) => setEquipment((l) => [...l, { id: Math.random().toString(36).slice(2, 8), name: i.name, qty: 1, kind: i.kind, equipped: false, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id }])}
+        />
+      )}
+    </div>
+  );
+}

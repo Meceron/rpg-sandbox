@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Catalog, Character, ItemDef } from '@rpg/shared';
 import { api } from './api';
 import { CharacterSheet } from './CharacterSheet';
+import { CharacterWizard } from './CharacterWizard';
 
 /** The account's character library: create, edit and delete the characters you can bring into adventures. */
 export function CharacterLibraryModal({
@@ -11,7 +12,7 @@ export function CharacterLibraryModal({
   onClose,
 }: {
   characters: Character[];
-  rulesets: { id: string; name: string }[];
+  rulesets: { id: string; name: string; description: string }[];
   onChanged: () => void;
   onClose: () => void;
 }) {
@@ -24,10 +25,7 @@ export function CharacterLibraryModal({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // new character
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newRuleset, setNewRuleset] = useState('dnd5e-wow');
+  const [creating, setCreating] = useState(false); // the creation wizard is open
 
   const rulesetId = draft?.rulesetId;
   useEffect(() => {
@@ -82,17 +80,14 @@ export function CharacterLibraryModal({
       onChanged();
     });
 
-  const create = () =>
-    run(async () => {
-      const c = await api.createCharacter(newRuleset, { name: newName.trim() || 'Új karakter' });
-      setList((l) => [...l, c]);
-      setSelected(c.id);
-      setDraft(structuredClone(c));
-      setDirty(false);
-      setCreating(false);
-      setNewName('');
-      onChanged();
-    });
+  const created = (c: Character) => {
+    setList((l) => [...l, c]);
+    setSelected(c.id);
+    setDraft(structuredClone(c));
+    setDirty(false);
+    setCreating(false);
+    onChanged();
+  };
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose()}>
@@ -120,30 +115,7 @@ export function CharacterLibraryModal({
           <div className="char-editor">
             {error && <p className="error">{error}</p>}
             {creating ? (
-              <div className="form narrow-form">
-                <h3>Új karakter</h3>
-                <label>
-                  Szabálykönyv
-                  <select value={newRuleset} onChange={(e) => setNewRuleset(e.target.value)}>
-                    {rulesets.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="muted small">A karakter csak ugyanilyen szabálykönyvű kalandba vihető.</p>
-                <label>
-                  Neve
-                  <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} autoFocus />
-                </label>
-                <div className="btn-row">
-                  <button className="primary" disabled={busy} onClick={create}>
-                    Létrehozás
-                  </button>
-                  <button onClick={() => setCreating(false)}>Mégse</button>
-                </div>
-              </div>
+              <CharacterWizard rulesets={rulesets} onCreated={created} onCancel={() => setCreating(false)} />
             ) : !draft ? (
               <p className="muted">Válassz egy karaktert, vagy hozz létre újat.</p>
             ) : !catalog ? (

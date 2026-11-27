@@ -219,3 +219,18 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .invite-card { display: flex; flex-direction: column; gap: 6px; background: var(--bg2); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 12px; }
 .narrow-form { max-width: 380px; }
 .landing .panel { margin-bottom: 16px; }
+
+/* Character wizard */
+.wizard { display: flex; flex-direction: column; gap: 12px; }
+.steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.step { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bg3); border: 1px solid var(--line); color: var(--muted); }
+.step.on { border-color: var(--gold); color: var(--text); background: #4a3810; }
+.step.done { color: var(--green); }
+.wizard-body { min-height: 300px; }
+.wizard-nav { position: sticky; bottom: -14px; background: var(--bg2); padding: 10px 0; border-top: 1px solid var(--line); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; align-items: start; }
+.pick { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.pick.sel { border-color: var(--gold); background: #3a2d10; }
+.pick-detail { grid-column: 1 / -1; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; }
+.abilities select { width: 80px; }
+label.skill { flex-direction: row; align-items: center; margin: 0; font-size: 14px; color: var(--text); }

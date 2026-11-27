@@ -301,3 +301,29 @@ export function sanitizeCharacter(
     notes: str(i.notes, 4000),
   };
 }
+
+// ---------- ability score generation (character wizard) ----------
+
+export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
+export const POINT_BUY_BUDGET = 27;
+export const POINT_BUY_MIN = 8;
+export const POINT_BUY_MAX = 15;
+
+/** 5e point-buy cost of a base score (8..15). */
+export function pointBuyCost(score: number): number {
+  if (score < POINT_BUY_MIN || score > POINT_BUY_MAX) return Infinity;
+  if (score <= 13) return score - 8;
+  return score === 14 ? 7 : 9;
+}
+
+export const pointBuySpent = (scores: number[]): number => scores.reduce((sum, s) => sum + pointBuyCost(s), 0);
+
+/** Six scores by rolling 4d6 and dropping the lowest die, highest first. */
+export function rollAbilityPool(rng: () => number = Math.random): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const dice = Array.from({ length: 4 }, () => 1 + Math.floor(rng() * 6)).sort((a, b) => a - b);
+    out.push(dice[1] + dice[2] + dice[3]);
+  }
+  return out.sort((a, b) => b - a);
+}

@@ -100,3 +100,25 @@ test('catalogFor keeps only the rulebooks of a ruleset (builtin fallback always 
   assert.deepEqual(base.races.map((r) => r.id), ['r-xphb', 'r-phb', 'r-b']);
   assert.deepEqual(base.classes, []);
 });
+
+test('point buy costs and budget', async () => {
+  const { pointBuyCost, pointBuySpent, POINT_BUY_BUDGET } = await import('../src/index');
+  assert.deepEqual([8, 9, 10, 11, 12, 13, 14, 15].map(pointBuyCost), [0, 1, 2, 3, 4, 5, 7, 9]);
+  assert.equal(pointBuyCost(7), Infinity);
+  assert.equal(pointBuyCost(16), Infinity);
+  assert.equal(pointBuySpent([15, 15, 15, 8, 8, 8]), 27);
+  assert.equal(pointBuySpent([15, 14, 13, 12, 10, 8]), 9 + 7 + 5 + 4 + 2 + 0); // the standard array costs 27
+  assert.equal(pointBuySpent([15, 14, 13, 12, 10, 8]), POINT_BUY_BUDGET);
+});
+
+test('rolled ability pool: six scores, 3..18, sorted, lowest die dropped', async () => {
+  const { rollAbilityPool } = await import('../src/index');
+  assert.deepEqual(rollAbilityPool(() => 0.999), [18, 18, 18, 18, 18, 18]);
+  assert.deepEqual(rollAbilityPool(() => 0), [3, 3, 3, 3, 3, 3]);
+  // first score: dice 1,6,6,6 -> drop the 1 -> 18; second: 6,1,1,1 -> drop a 1 -> 8; the rest: 4,4,4,4 -> 12
+  const seq = [0, 0.99, 0.99, 0.99, 0.99, 0, 0, 0, ...Array(16).fill(0.5)];
+  let i = 0;
+  const pool = rollAbilityPool(() => seq[i++]);
+  assert.deepEqual(pool, [18, 12, 12, 12, 12, 8]);
+  assert.deepEqual([...pool].sort((a, b) => b - a), pool);
+});
