@@ -273,3 +273,10 @@ svg.map.has-bg .hex.t-water { fill: rgba(40, 120, 220, 0.24); stroke: rgba(255, 
 svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(255, 255, 255, 0.14); stroke-width: 0.8; }
 .bg-tools .row { margin-bottom: 6px; }
 .bg-tools input[type=range] { width: 120px; }
+
+/* fog of war: players get black over the unseen and a dim veil over the remembered; the DM only a light tint */
+.fog .fog-hidden { fill: #04050a; fill-opacity: 1; stroke: none; }
+.fog .fog-seen { fill: #04050a; fill-opacity: 0.55; stroke: none; }
+.fog-dm .fog-hidden { fill-opacity: 0.5; }
+.fog-dm .fog-seen { fill-opacity: 0.2; }
+.fog-tools .row { margin-bottom: 6px; }

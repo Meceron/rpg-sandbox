@@ -208,6 +208,21 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, combat, terrain, tokens, cols, rows]);
 
+  // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (cells are row by row).
+  const fog = useMemo(() => {
+    const rowsText = battle.fog?.rows;
+    if (!rowsText) return null;
+    const hidden: string[] = [];
+    const remembered: string[] = [];
+    cells.forEach((c, i) => {
+      const state = rowsText[Math.floor(i / cols)]?.[i % cols] ?? '0';
+      if (state === '2') return;
+      // slightly oversized so no hairline of the picture shows between two covered cells
+      (state === '1' ? remembered : hidden).push(`M${hexCorners(c.x, c.y, SIZE + 0.7).split(' ').join('L')}Z`);
+    });
+    return { hidden: hidden.join(''), remembered: remembered.join('') };
+  }, [battle.fog, cells, cols]);
+
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
   const paintPreview = paintBrush !== null ? pending : null;
 
@@ -256,6 +271,13 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
             <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />
           )}
 
+          {fog && (
+            <g className={`fog ${isDm ? 'fog-dm' : ''}`} pointerEvents="none">
+              <path d={fog.remembered} className="fog-seen" />
+              <path d={fog.hidden} className="fog-hidden" />
+            </g>
+          )}
+
           {tokens.map((t) => (
             <TokenGlyph
               key={t.id}
@@ -270,6 +292,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
 
       <div className="map-hud">
         {combat.active && <span className="chip">{combat.round}. kör</span>}
+        {fog && <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">🌫 köd</span>}
         {dist !== null && (
           <span className="chip">
             {dist} mező · {dist * feet} láb

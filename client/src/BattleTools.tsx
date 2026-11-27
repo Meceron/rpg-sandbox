@@ -140,3 +140,39 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
     </section>
   );
 }
+
+/** DM panel: fog of war (on by default for a map with a picture) - what the party can see and has discovered. */
+export function FogTools({ view, send }: { view: RoomView; send: Send }) {
+  const fog = view.battle.fog;
+  const [feet, setFeet] = useState(fog?.visionFt ?? 60);
+  if (!view.battle.background && !fog) return null; // fog belongs to maps with a picture (it can still be switched on via the grid)
+  return (
+    <section className="panel fog-tools">
+      <h3>Köd (belátás)</h3>
+      <label className="inline">
+        <input type="checkbox" checked={!!fog} onChange={(e) => send({ type: 'setFog', enabled: e.target.checked })} /> A játékosok csak azt látják, amit a kalandozóik látnak
+      </label>
+      {fog && (
+        <>
+          <div className="row">
+            <label className="inline">
+              Látótáv <NumInput width={58} value={feet} min={5} max={300} onCommit={(n) => { const v = Math.min(300, Math.max(5, n)); setFeet(v); send({ type: 'setFog', visionFt: v }); }} /> láb
+            </label>
+          </div>
+          <p className="muted small">A falak eltakarják a kilátást, a falakat és a még nem látott részeket a játékosok nem látják. A térképen nálad halvány sötétítés mutatja, mit nem ismernek még.</p>
+          <div className="btn-row">
+            <button title="A járható mezők mind felfedezettek lesznek" onClick={() => send({ type: 'setFog', reveal: 'all' })}>
+              Mindent felfed
+            </button>
+            <button
+              title="A játékosok elfelejtik, amit eddig felfedeztek"
+              onClick={() => confirm('Törlöd a felfedezett részeket? A játékosok újra a sötétből indulnak.') && send({ type: 'setFog', reveal: 'none' })}
+            >
+              Felderítés törlése
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

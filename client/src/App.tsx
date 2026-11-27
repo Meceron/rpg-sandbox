@@ -7,7 +7,7 @@ import { Home } from './Home';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
-import { BattleBackgroundTools } from './BattleTools';
+import { BattleBackgroundTools, FogTools } from './BattleTools';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
@@ -189,6 +189,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
           {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
+          {isDm && <FogTools view={view} send={send} />}
           <JournalPanel view={view} send={send} />
           <LogPanel view={view} send={send} />
         </aside>
