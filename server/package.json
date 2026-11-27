@@ -7,7 +7,8 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "import:5etools": "tsx src/import/cli.ts",
-    "seed:demo": "tsx src/seed/demo.ts"
+    "seed:demo": "tsx src/seed/demo.ts",
+    "import:maps": "tsx src/import/maps-cli.ts"
   },
   "dependencies": {
     "@rpg/shared": "*",

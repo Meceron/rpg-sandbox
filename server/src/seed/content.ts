@@ -173,18 +173,32 @@ export interface PinSpec {
 }
 
 export interface MapSpec {
-  key: 'elwynn' | 'deadmines' | 'kingdoms';
   name: string;
   shared: boolean;
+  /** Key of an official WoW book map (see import/maps.ts); used when `npm run import:maps` has been run. */
+  real?: string;
+  /** Generated stand-in used when the real image is not on this machine (its pins differ: fallbackPins). */
+  fallback?: 'elwynn' | 'deadmines' | 'kingdoms';
   pins: PinSpec[];
+  fallbackPins?: PinSpec[];
 }
 
+// Pin positions are fractions of the image (x: left→right, y: top→bottom); on the real maps they sit on the places
+// the story talks about (Eastern Kingdoms in the south-east of the world map, the Deadmines' named halls).
 export const MAPS: MapSpec[] = [
   {
-    key: 'kingdoms',
-    name: 'Keleti Királyságok',
+    name: 'Azeroth világtérkép',
     shared: true,
+    real: 'azeroth-player',
+    fallback: 'kingdoms',
     pins: [
+      { title: 'Stormwind', x: 0.79, y: 0.6, kind: 'castle', publicNote: 'Az emberek fővárosa, a kaland helyszíne: a környező Elwynn-erdő a külön térképen látható.', note: 'A Defias Testvériség az Elwynn-erdőben tanyázik.', revealed: true },
+      { title: 'Ironforge', x: 0.83, y: 0.53, kind: 'mountain', publicNote: 'A törpék hegyi fővárosa.', note: 'A hegy gyomrában gőzmozdonyok járnak.', revealed: true },
+      { title: 'Lordaeron', x: 0.824, y: 0.31, kind: 'town', publicNote: 'Az északi királyság, ma romokban.', note: 'Későbbi kampányszál: a Pestis földje.', revealed: true },
+      { title: 'Northrend', x: 0.49, y: 0.17, kind: 'danger', publicNote: 'A fagyos észak. Nagyon veszélyes.', note: 'A Lich King birodalma, egy későbbi kampány helyszíne.', revealed: true },
+      { title: 'Westfall', x: 0.775, y: 0.72, kind: 'quest', publicNote: 'Gazdák földje, nyugtalan hírekkel.', note: 'A kaland utáni lehetséges folytatás.', revealed: false },
+    ],
+    fallbackPins: [
       { title: 'Stormwind', x: 0.55, y: 0.62, kind: 'castle', publicNote: 'Az emberek fővárosa, innen indul a kaland.', note: '', revealed: true },
       { title: 'Ironforge', x: 0.5, y: 0.42, kind: 'mountain', publicNote: 'A törpék hegyi fővárosa.', note: 'A hegy gyomrában gőzmozdonyok járnak.', revealed: true },
       { title: 'Lordaeron', x: 0.56, y: 0.14, kind: 'town', publicNote: 'Az északi királyság, ma romokban.', note: 'Későbbi kampányszál: a Pestis földje.', revealed: true },
@@ -193,9 +207,15 @@ export const MAPS: MapSpec[] = [
     ],
   },
   {
-    key: 'elwynn',
+    name: 'Azeroth – DM változat',
+    shared: false,
+    real: 'azeroth-dm',
+    pins: [],
+  },
+  {
     name: 'Elwynn-erdő',
     shared: true,
+    fallback: 'elwynn',
     pins: [
       { title: 'Stormwind', x: 0.27, y: 0.09, kind: 'castle', publicNote: 'A fővárost védő falak és tornyok.', note: 'Ide térnek vissza a hősök az epilógusban.', revealed: true, scene: 'sc-epilogus' },
       { title: 'Északi Apátság', x: 0.15, y: 0.23, kind: 'town', publicNote: 'Béke és gyógyítás. A kezdő papok otthona.', note: '', revealed: true },
@@ -206,15 +226,34 @@ export const MAPS: MapSpec[] = [
     ],
   },
   {
-    key: 'deadmines',
-    name: 'A Moonbrook-i bánya',
+    name: 'A Halottbánya – DM térkép',
     shared: false,
+    real: 'deadmines-dm',
+    fallback: 'deadmines',
     pins: [
+      { title: 'Bejárat – a bánya járatai', x: 0.12, y: 0.17, kind: 'dungeon', publicNote: 'A bánya beomlott kapuja.', note: 'A 3. jelenet kezdőpontja (Mine Tunnels).', revealed: false, scene: 'sc-bejarat' },
+      { title: 'Beomlott folyosó', x: 0.4, y: 0.17, kind: 'danger', publicNote: '', note: 'Szűk átjáró, jó hely egy rajtaütéshez.', revealed: false },
+      { title: 'Az árbocterem – a művezető', x: 0.2, y: 0.6, kind: 'danger', publicNote: '', note: 'Rhahk’Zor és a fel imp (3. jelenet).', revealed: false, scene: 'sc-bejarat' },
+      { title: 'Goblin öntöde – Sneed műhelye', x: 0.32, y: 0.83, kind: 'danger', publicNote: '', note: 'A fakitermelő gép. Olajoshordók! (4. jelenet)', revealed: false, scene: 'sc-muhely' },
+      { title: 'Vaspáncélos-öböl', x: 0.83, y: 0.2, kind: 'danger', publicNote: '', note: 'A föld alatti kikötő, Greenskin kapitány őrjárata.', revealed: false, scene: 'sc-hajo' },
+      { title: 'A Juggernaut – a kalózhajó', x: 0.78, y: 0.55, kind: 'danger', publicNote: '', note: 'Greenskin kapitány és a legénység (5. jelenet).', revealed: false, scene: 'sc-hajo' },
+      { title: 'VanCleef kabinja', x: 0.775, y: 0.41, kind: 'secret', publicNote: '', note: 'A végső összecsapás helyszíne (6. jelenet).', revealed: false, scene: 'sc-vancleef' },
+    ],
+    fallbackPins: [
       { title: 'Bejárat', x: 0.09, y: 0.5, kind: 'dungeon', publicNote: 'A bánya beomlott kapuja.', note: '3. jelenet kezdőpontja.', revealed: false, scene: 'sc-bejarat' },
       { title: 'A művezető terme', x: 0.48, y: 0.36, kind: 'danger', publicNote: '', note: 'Rhahk’Zor és a fel imp.', revealed: false, scene: 'sc-bejarat' },
       { title: 'Sneed műhelye', x: 0.52, y: 0.57, kind: 'danger', publicNote: '', note: 'A fakitermelő gép. Olajoshordók!', revealed: false, scene: 'sc-muhely' },
       { title: 'A föld alatti kikötő', x: 0.76, y: 0.8, kind: 'danger', publicNote: '', note: 'Greenskin kapitány és a hajó.', revealed: false, scene: 'sc-hajo' },
       { title: 'VanCleef kabinja', x: 0.86, y: 0.26, kind: 'secret', publicNote: '', note: 'A végső összecsapás helyszíne.', revealed: false, scene: 'sc-vancleef' },
+    ],
+  },
+  {
+    name: 'A Halottbánya – játékos térkép',
+    shared: false, // the DM shares it when the party reaches the mine
+    real: 'deadmines-player',
+    pins: [
+      { title: 'A bánya bejárata', x: 0.12, y: 0.17, kind: 'dungeon', publicNote: 'A beomlott kapun át lehet bejutni a bánya járataiba.', note: '', revealed: true },
+      { title: 'A Juggernaut', x: 0.78, y: 0.55, kind: 'danger', publicNote: 'Egy óriási kalózhajó a föld alatti öbölben.', note: 'Csak akkor fedd fel, ha a csapat már látta a hajót.', revealed: false },
     ],
   },
 ];

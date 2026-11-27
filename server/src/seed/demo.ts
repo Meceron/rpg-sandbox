@@ -2,18 +2,22 @@
 // It talks to a RUNNING server over HTTP/WebSocket (like a real DM and real players would), so it is safe to run next to it:
 //   docker compose exec server npm run seed:demo -w server
 //   BASE=http://localhost:5173 npm run seed:demo -w server        (from the host, through the dev proxy)
-//   ... -- --update   rewrites the adventure module (scenes, hints, loot) from content.ts; everything else is kept
+//   ... -- --update   rewrites the adventure module (scenes, hints, loot) and the maps from content.ts; everything else is kept
+// Maps: the official WoW book maps are used when `npm run import:maps -w server` has downloaded them, otherwise generated stand-ins.
 // The demo accounts share ONE well-known password (DEMO_PASSWORD, default below): use this on a local/dev server only.
 // Running it again is safe: existing accounts, characters and the adventure are reused and not duplicated.
+import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
 import { inBounds, offsetToAxial, type ItemDef, type MonsterDef } from '@rpg/shared';
 import { ADVENTURE_NAME, BACKSTORY, DEMO_USERS, HANDOUT, LEVEL, MAPS, PARTY, SCENES, XP, type CharacterSpec } from './content';
 import { deadminesMap, elwynnMap, kingdomsMap } from './maps';
+import { WOW_MAPS, cachedMapPath } from '../import/maps';
 
 const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-jelszo-2026';
 const RULESET = 'dnd5e-wow';
 const UPDATE = process.argv.includes('--update');
+const DATA_DIR = process.env.DATA_DIR ?? '/data';
 const enc = encodeURIComponent;
 
 async function http<T = any>(url: string, token: string | null, body?: unknown, method = body !== undefined ? 'POST' : 'GET'): Promise<{ status: number; data: T }> {
@@ -256,30 +260,51 @@ async function main() {
     log(`  kaland-modul mentve: ${scenes.length} jelenet`);
   }
 
+  if (UPDATE) {
+    for (const m of [...dm.view.world.maps]) await dm.send({ type: 'deleteMap', id: m.id }); // replaced below (the files are removed with them)
+  }
   if (!dm.view.world.maps.length) {
-    const images = { elwynn: elwynnMap(), deadmines: deadminesMap(), kingdoms: kingdomsMap() };
+    const generated = { elwynn: elwynnMap, deadmines: deadminesMap, kingdoms: kingdomsMap };
     for (const spec of MAPS) {
+      // official image if it was imported, else the generated stand-in (with the pins that fit it), else skip
+      const real = WOW_MAPS.find((w) => w.key === spec.real);
+      const realPath = real ? cachedMapPath(DATA_DIR, real) : null;
+      let body: Buffer;
+      let mime = 'image/png';
+      let pins = spec.pins;
+      let origin = 'hivatalos WoW térkép';
+      if (realPath && existsSync(realPath)) {
+        body = readFileSync(realPath);
+        mime = 'image/webp';
+      } else if (spec.fallback) {
+        body = generated[spec.fallback]();
+        pins = spec.fallbackPins ?? spec.pins;
+        origin = spec.real ? 'generált térkép (a hivatalosért futtasd: npm run import:maps)' : 'generált térkép (ehhez nincs hivatalos kép a WoW könyvben)';
+      } else {
+        log(`  térkép kihagyva (nincs letöltött kép): ${spec.name}`);
+        continue;
+      }
       const up = await fetch(`${BASE}/api/rooms/${code}/maps?name=${enc(spec.name)}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${dmToken}`, 'Content-Type': 'image/png' },
-        body: images[spec.key],
+        headers: { Authorization: `Bearer ${dmToken}`, 'Content-Type': mime },
+        body,
       });
       const uploaded = (await up.json()) as { id?: string; error?: string };
       if (!up.ok || !uploaded.id) throw new Error(`térkép feltöltés (${spec.name}): ${uploaded.error ?? up.status}`);
       // the upload broadcast a new state; make sure our view has the map before adding pins
       for (let i = 0; i < 20 && !dm.view.world.maps.some((m: any) => m.id === uploaded.id); i++) await new Promise((r) => setTimeout(r, 100));
-      for (const p of spec.pins) {
+      for (const p of pins) {
         await dm.send({ type: 'addPin', mapId: uploaded.id, x: p.x, y: p.y, kind: p.kind });
-        const pins = dm.view.world.maps.find((m: any) => m.id === uploaded.id).pins;
+        const mapPins = dm.view.world.maps.find((m: any) => m.id === uploaded.id).pins;
         await dm.send({
           type: 'updatePin',
           mapId: uploaded.id,
-          pinId: pins[pins.length - 1].id,
+          pinId: mapPins[mapPins.length - 1].id,
           patch: { title: p.title, note: p.note, publicNote: p.publicNote, revealed: p.revealed, sceneId: p.scene ?? null },
         });
       }
       if (spec.shared) await dm.send({ type: 'updateMap', id: uploaded.id, patch: { shared: true } });
-      log(`  térkép kész: ${spec.name} (${spec.pins.length} pin${spec.shared ? ', megosztva' : ''})`);
+      log(`  térkép kész: ${spec.name} (${pins.length} pin${spec.shared ? ', megosztva' : ''}) – ${origin}`);
     }
   }
 

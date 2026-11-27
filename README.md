@@ -62,11 +62,14 @@ A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a sz
 
 ## Demó adatok (csak fejlesztéshez)
 
-Egy kész kampány kipróbáláshoz: 5 fiók (DM + 4 játékos), 6 karakter (mágus, paladin, sámán, pap, zsivány, harcos – WoW fajokkal és osztályokkal), és egy 7 jelenetes kaland (**„A Defias Testvériség árnyékában”**: fogadó, murloc-tó, bánya, gépműhely, kalózhajó, VanCleef, epilógus) történettel, felolvasandó szöveggel, nyomokkal, a bestiaryból vett ellenfelekkel és katalógus-tárgyakból álló zsákmánnyal. Mellé 3 generált térkép pinekkel (Keleti Királyságok, Elwynn-erdő, a bánya), egy festett harci térkép és útinapló.
+Egy kész kampány kipróbáláshoz: 5 fiók (DM + 4 játékos), 6 karakter (mágus, paladin, sámán, pap, zsivány, harcos – WoW fajokkal és osztályokkal), és egy 7 jelenetes kaland (**„A Defias Testvériség árnyékában”**: fogadó, murloc-tó, bánya, gépműhely, kalózhajó, VanCleef, epilógus) történettel, felolvasandó szöveggel, nyomokkal, a bestiaryból vett ellenfelekkel és katalógus-tárgyakból álló zsákmánnyal. Mellé 5 térkép pinekkel (Azeroth világtérkép és a Halottbánya a **hivatalos WoW könyv térképeivel**, mindkettő DM és játékos változatban; az Elwynn-erdő generált), egy festett harci térkép és útinapló.
 
 ```powershell
+docker compose exec server npm run import:maps -w server   # a hivatalos WoW térképek letöltése (egyszer)
 docker compose exec server npm run seed:demo -w server
 ```
+
+A `import:maps` a WoW könyv 4 térképét (Azeroth és Halottbánya, DM és játékos változat, ~1,7 MB) tölti le a nyilvános 5etools képtükörből a `DATA_DIR/import-cache/img` mappába. **Ezek Blizzard/Wizards művei, csak a saját gépeden maradnak** (a Git nem követi őket, a tárba nem kerülnek); a demó nélkülük generált térképekkel indul. Már létező demó kalandnál: `seed:demo -- --update`.
 
 A szkript a futó szerver ugyanazon API-ján át dolgozik (mint egy valódi DM és játékosok), újrafuttatva nem duplikál; a `-- --update` a kaland-modul szövegeit írja újra. A fiókok közös jelszava a `DEMO_PASSWORD` környezeti változó (alapból `Demo-jelszo-2026`, a README-ben és a kódban nyilvános), ezért **éles szerveren ne futtasd**. Fiókok: `Tirion_DM` (a kaland DM-je), `Jaina_P`, `Thrall_P`, `Selene_P`, `Valeera_P` (játékosok).
 
