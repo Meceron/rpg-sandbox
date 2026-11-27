@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { detectTerrain, fitCols, mapImageUrl, type ClientMsg, type RoomView } from '@rpg/shared';
+import { atlasImageUrl, detectTerrain, fitCols, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
 type Send = (m: ClientMsg) => void;
+
+/** URL of the picture under the battle grid: an atlas map's or one of the adventure's own (null without a picture). */
+export function battleImageUrl(session: Session, battle: BattleView): string | null {
+  const bg = battle.background;
+  if (!bg || !battle.backgroundImage) return null;
+  return bg.atlas ? atlasImageUrl(session.code, bg.mapId, battle.backgroundImage, session.token) : mapImageUrl(session.code, bg.mapId, battle.backgroundImage, session.token);
+}
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -120,7 +127,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
               setBusy(true);
               setError('');
               try {
-                const rows = await terrainFromPicture(mapImageUrl(session.code, bg.mapId, view.battle.backgroundImage!, session.token), view.battle.cols, view.battle.rows);
+                const rows = await terrainFromPicture(battleImageUrl(session, view.battle)!, view.battle.cols, view.battle.rows);
                 send({ type: 'setTerrainRows', rows });
                 const all = rows.join('');
                 setDetected(`${(all.match(/#/g) ?? []).length} fal, ${(all.match(/~/g) ?? []).length} víz, ${(all.match(/\./g) ?? []).length} járható mező`);

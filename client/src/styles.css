@@ -325,3 +325,17 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .trait-row textarea { width: 100%; }
 .editor-pane .row { flex-wrap: wrap; }
 .editor-pane label { min-width: 0; }
+
+/* the middle column: where the party is + the map (a free map or the hex battle) */
+.center-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.center-col > .map-wrap { flex: 1; }
+.location-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--bg2); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.btn-link { background: none; border: none; padding: 0; color: var(--gold); cursor: pointer; text-decoration: underline; }
+.free-map { flex: 1; min-height: 0; display: flex; flex-direction: column; background: radial-gradient(circle at 50% 40%, var(--map-1), var(--map-2)); position: relative; }
+.free-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 8px; }
+.free-canvas { position: relative; display: inline-block; line-height: 0; user-select: none; touch-action: none; }
+.free-canvas img { max-width: 100%; max-height: calc(100vh - 170px); display: block; border: 1px solid var(--line); }
+.free-empty { padding: 60px; line-height: 1.4; }
+.party-marker { position: absolute; transform: translate(-50%, -50%); font-size: 30px; line-height: 1; cursor: grab; filter: drop-shadow(0 2px 3px #000); text-shadow: 0 0 6px var(--gold); }
+.free-pin { position: absolute; right: 10px; bottom: 10px; max-width: 320px; }
+.free-desc { padding: 0 12px 8px; margin: 0; }

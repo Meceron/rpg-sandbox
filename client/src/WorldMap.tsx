@@ -232,7 +232,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                         <button className={pin.revealed ? 'primary' : ''} onClick={() => patchPin({ revealed: !pin.revealed })}>
                           {pin.revealed ? '👁 Felfedve' : '🙈 Rejtett'}
                         </button>
-                        {view.battle.background?.mapId === map.id && (
+                        {!view.battle.background?.atlas && view.battle.background?.mapId === map.id && (
                           <button title="Az összes játékos tokent ennek a pinnek a közelébe viszi" onClick={() => send({ type: 'gatherParty', x: pin.x, y: pin.y })}>
                             👥 Csapat ide
                           </button>

@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { Terrain } from '@rpg/shared';
-import { mapImageUrl, type ItemDef, type MonsterDef } from '@rpg/shared';
+import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
-import { BattleBackgroundTools, FogTools } from './BattleTools';
+import { BattleBackgroundTools, FogTools, battleImageUrl } from './BattleTools';
 import { PartyPanel } from './Party';
+import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
@@ -174,18 +175,25 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
       <main className={`layout ${isDm ? 'has-party' : ''}`}>
         {isDm && <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
-        <HexMap
-          battle={view.battle}
-          rulesetId={view.rulesetId}
-          isDm={isDm}
-          playerId={view.you.playerId}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
-          paintBrush={isDm ? brush : null}
-          onPaint={(cells) => send({ type: 'paint', cells })}
-          imageUrl={view.battle.background && view.battle.backgroundImage ? mapImageUrl(session.code, view.battle.background.mapId, view.battle.backgroundImage, session.token) : null}
-        />
+        <div className="center-col">
+          <LocationBar view={view} send={send} />
+          {view.atlas.location?.kind === 'free' ? (
+            <FreeMap view={view} send={send} session={session} />
+          ) : (
+          <HexMap
+            battle={view.battle}
+            rulesetId={view.rulesetId}
+            isDm={isDm}
+            playerId={view.you.playerId}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
+            paintBrush={isDm ? brush : null}
+            onPaint={(cells) => send({ type: 'paint', cells })}
+            imageUrl={battleImageUrl(session, view.battle)}
+          />
+          )}
+        </div>
         <aside className="sidebar">
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
