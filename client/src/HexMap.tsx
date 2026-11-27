@@ -1,0 +1,307 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type BattleView,
+  type Hex,
+  type Terrain,
+  type TokenView,
+  SQRT3,
+  TERRAINS,
+  distance,
+  getRuleset,
+  hexCorners,
+  hexKey,
+  hexToPixel,
+  inBounds,
+  offsetToAxial,
+  pixelToHex,
+  reachable,
+  terrainAt,
+} from '@rpg/shared';
+
+const SIZE = 32;
+
+interface Props {
+  battle: BattleView;
+  rulesetId: string;
+  isDm: boolean;
+  playerId: string | null;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onMove: (id: string, q: number, r: number) => void;
+  paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
+  onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
+}
+
+interface Cell {
+  q: number;
+  r: number;
+  key: string;
+  x: number;
+  y: number;
+  points: string;
+}
+
+function useCells(cols: number, rows: number) {
+  return useMemo(() => {
+    const cells: Cell[] = [];
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (let row = 0; row < rows; row++)
+      for (let col = 0; col < cols; col++) {
+        const { q, r } = offsetToAxial(col, row);
+        const { x, y } = hexToPixel(q, r, SIZE);
+        cells.push({ q, r, key: hexKey(q, r), x, y, points: hexCorners(x, y, SIZE - 1) });
+        minX = Math.min(minX, x - (SQRT3 * SIZE) / 2);
+        maxX = Math.max(maxX, x + (SQRT3 * SIZE) / 2);
+        minY = Math.min(minY, y - SIZE);
+        maxY = Math.max(maxY, y + SIZE);
+      }
+    const pad = 12;
+    return { cells, box: { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad } };
+  }, [cols, rows]);
+}
+
+const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Record<string, Terrain> }) {
+  return (
+    <g>
+      {cells.map((c) => (
+        <polygon key={c.key} points={c.points} fill={TERRAINS[terrain[c.key] ?? 'floor'].color} className="hex" />
+      ))}
+    </g>
+  );
+});
+
+function hoverPoints(h: Hex): string {
+  const { x, y } = hexToPixel(h.q, h.r, SIZE);
+  return hexCorners(x, y, SIZE - 1);
+}
+
+const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
+
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect, onMove, paintBrush, onPaint }: Props) {
+  const { cols, rows, terrain, tokens, combat } = battle;
+  const ruleset = getRuleset(rulesetId);
+  const { cells, box } = useCells(cols, rows);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const gRef = useRef<SVGGElement>(null);
+  const [view, setView] = useState({ tx: 0, ty: 0, k: 1 });
+  const [hover, setHover] = useState<Hex | null>(null);
+  const [pending, setPending] = useState<Map<string, Terrain>>(new Map());
+  const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; mode: 'pan' | 'paint' } | null>(null);
+
+  const selected = tokens.find((t) => t.id === selectedId) ?? null;
+  const canControl = (t: TokenView) => isDm || (t.kind === 'pc' && t.ownerId === playerId);
+
+  // Server confirmed the painting -> drop the local preview.
+  useEffect(() => setPending(new Map()), [terrain]);
+
+  // Wheel zoom (needs a non-passive listener to prevent page scroll).
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const m = svg.getScreenCTM();
+      if (!m) return;
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      setView((v) => {
+        const k = Math.min(4, Math.max(0.35, v.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        return { k, tx: p.x - ((p.x - v.tx) * k) / v.k, ty: p.y - ((p.y - v.ty) * k) / v.k };
+      });
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
+    const m = gRef.current?.getScreenCTM();
+    if (!m) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const h = pixelToHex(p.x, p.y, SIZE);
+    return inBounds(cols, rows, h.q, h.r) ? h : null;
+  };
+
+  const paintAt = (h: Hex | null) => {
+    if (!h || !paintBrush) return;
+    setPending((prev) => {
+      const key = hexKey(h.q, h.r);
+      if (prev.get(key) === paintBrush) return prev;
+      const next = new Map(prev);
+      next.set(key, paintBrush);
+      return next;
+    });
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    svgRef.current?.setPointerCapture(e.pointerId);
+    const painting = paintBrush !== null && e.button === 0;
+    drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, moved: false, mode: painting ? 'paint' : 'pan' };
+    if (painting) paintAt(hexFromEvent(e));
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const h = hexFromEvent(e);
+    setHover((prev) => (prev && h && prev.q === h.q && prev.r === h.r ? prev : h));
+    const d = drag.current;
+    if (!d) return;
+    if (d.mode === 'paint') {
+      paintAt(h);
+      d.moved = true;
+      return;
+    }
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    d.moved = true;
+    const scale = svgRef.current?.getScreenCTM()?.a ?? 1;
+    setView((v) => ({ ...v, tx: d.tx + dx / scale, ty: d.ty + dy / scale }));
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.mode === 'paint') {
+      if (pending.size) {
+        onPaint(
+          [...pending].map(([key, terrain]) => {
+            const [q, r] = key.split(',').map(Number);
+            return { q, r, terrain };
+          }),
+        );
+      }
+      return;
+    }
+    if (d.moved) return;
+    const h = hexFromEvent(e);
+    if (!h) return onSelect(null);
+    const tok = tokens.find((t) => t.q === h.q && t.r === h.r);
+    if (tok) return onSelect(tok.id === selectedId ? null : tok.id);
+    if (selected && canControl(selected)) onMove(selected.id, h.q, h.r);
+    else onSelect(null);
+  };
+
+  // Movement preview for the selected token (what the server will allow on a player's turn).
+  const reach = useMemo(() => {
+    if (!selected || !canControl(selected)) return null;
+    const isTurn = combat.active && combat.turnTokenId === selected.id;
+    const budget = Math.floor(selected.speed / ruleset.hexFeet) - (combat.active ? selected.movementUsed : 0);
+    if (combat.active && !isTurn && !isDm) return null;
+    return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
+      inBounds: (q, r) => inBounds(cols, rows, q, r),
+      cost: (q, r) => {
+        const c = TERRAINS[terrainAt(terrain, q, r)].cost;
+        if (c === null) return null;
+        const occ = tokens.find((t) => t.q === q && t.r === r && t.id !== selected.id);
+        return occ && occ.kind !== selected.kind ? null : c;
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, combat, terrain, tokens, cols, rows]);
+
+  const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
+  const paintPreview = paintBrush !== null ? pending : null;
+
+  const dist = selected && hover ? distance(selected, hover) : null;
+
+  return (
+    <div className="map-wrap">
+      <svg
+        ref={svgRef}
+        className={`map ${paintBrush ? 'painting' : ''}`}
+        viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={() => setHover(null)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
+          <Grid cells={cells} terrain={terrain} />
+
+          {paintPreview &&
+            cells
+              .filter((c) => paintPreview.has(c.key))
+              .map((c) => (
+                <polygon key={c.key} points={c.points} fill={TERRAINS[paintPreview.get(c.key)!].color} className="hex preview" />
+              ))}
+
+          {reach &&
+            cells
+              .filter((c) => reach.has(c.key) && !occupied.has(c.key))
+              .map((c) => <polygon key={c.key} points={c.points} className="hex reach" pointerEvents="none" />)}
+
+          {hover && (
+            <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />
+          )}
+
+          {tokens.map((t) => (
+            <TokenGlyph
+              key={t.id}
+              t={t}
+              selected={t.id === selectedId}
+              turn={combat.active && combat.turnTokenId === t.id}
+              conditions={ruleset.conditions}
+            />
+          ))}
+        </g>
+      </svg>
+
+      <div className="map-hud">
+        {combat.active && <span className="chip">{combat.round}. kör</span>}
+        {dist !== null && (
+          <span className="chip">
+            {dist} mező · {dist * ruleset.hexFeet} láb
+          </span>
+        )}
+        <button className="chip btn-mini" onClick={() => setView({ tx: 0, ty: 0, k: 1 })} title="Nézet visszaállítása">
+          ⌖
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TokenGlyph({
+  t,
+  selected,
+  turn,
+  conditions,
+}: {
+  t: TokenView;
+  selected: boolean;
+  turn: boolean;
+  conditions: { id: string; short: string; name: string }[];
+}) {
+  const { x, y } = hexToPixel(t.q, t.r, SIZE);
+  const R = SIZE * 0.68;
+  const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
+  const conds = conditions.filter((c) => t.conditions.includes(c.id)).slice(0, 3);
+  return (
+    <g transform={`translate(${x} ${y})`} className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''}`} pointerEvents="none">
+      {turn && <circle r={R + 6} className="ring-turn" />}
+      {selected && <circle r={R + 3} className="ring-sel" />}
+      <circle r={R} fill={t.color} className={`body ${t.kind}`} />
+      <text className="tok-initials" dy=".35em" textAnchor="middle">
+        {t.down ? '✕' : initials(t.name)}
+      </text>
+      {hpPct !== null && (
+        <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
+          <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
+          <rect width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
+        </g>
+      )}
+      {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
+      {conds.map((c, i) => (
+        <g key={c.id} transform={`translate(${R * 0.7} ${-R * 0.9 + i * 11})`}>
+          <circle r="6" fill="#111c" stroke="#fff6" strokeWidth=".6" />
+          <text className="cond" dy=".35em" textAnchor="middle">
+            {c.short.slice(0, 2)}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}
