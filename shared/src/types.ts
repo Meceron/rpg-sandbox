@@ -1,5 +1,6 @@
 import { hexKey } from './hex';
 import type { Character } from './character';
+import type { Adventure, JournalEntry } from './adventure';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
 
@@ -83,6 +84,10 @@ export interface RoomView {
   log: LogEntry[];
   /** DM: all characters; player: only their own. */
   characters: Character[];
+  /** DM only (null for players). */
+  adventure: Adventure | null;
+  /** What the DM shared with the table; visible to everyone. */
+  journal: JournalEntry[];
 }
 
 export type TokenPatch = Partial<
@@ -107,6 +112,15 @@ export type ClientMsg =
   | { type: 'roll'; expr: string }
   | { type: 'saveCharacter'; character: Partial<Character> & { id?: string } }
   | { type: 'deleteCharacter'; id: string }
+  /** DM: replace the whole adventure (the editor saves as one document). */
+  | { type: 'saveAdventure'; adventure: Adventure }
+  /** DM: add a journal entry for the players; hintId marks that hint as revealed. */
+  | { type: 'shareJournal'; title: string; text: string; hintId?: string }
+  | { type: 'deleteJournal'; id: string }
+  /** DM: spawn every monster of a scene's encounter list. */
+  | { type: 'spawnEncounter'; sceneId: string }
+  /** DM: give a scene's loot item to a character (added to their equipment). */
+  | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
   | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
   /** Create (or re-sync) the battle token of a character. */

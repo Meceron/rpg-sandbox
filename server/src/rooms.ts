@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import {
+  ADVENTURE_LIMITS,
+  type Adventure,
+  type JournalEntry,
+  emptyAdventure,
+  sanitizeAdventure,
   BUILTIN_CATALOG,
   type Catalog,
   type Character,
@@ -39,6 +44,8 @@ export interface Room {
   dmToken: string; // secret
   players: Record<string, Player>;
   characters: Record<string, Character>;
+  adventure: Adventure;
+  journal: JournalEntry[];
   battle: BattleState;
   log: LogEntry[];
   createdAt: number;
@@ -92,6 +99,8 @@ export function createRoom(code: string, name: string, rulesetId: string): Room 
     dmToken: newId(16),
     players: {},
     characters: {},
+    adventure: emptyAdventure(),
+    journal: [],
     battle: {
       cols: 20,
       rows: 14,
@@ -383,44 +392,63 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'spawnMonster': {
       ensureDm(actor);
-      const m = catalog.monsters.find((x) => x.id === msg.monsterId);
-      if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
-      const count = clampInt(msg.count, 1, 20, 1);
-      if (b.tokens.length + count > 200) throw new UserError('Túl sok token.');
-      const existing = b.tokens.filter((t) => t.monsterId === m.id);
-      // Name groups "Goblin 1, Goblin 2, ..."; a lone earlier token gets its number retroactively.
-      const total = existing.length + count;
-      if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
-      const color = TYPE_COLORS[m.type] ?? '#e0524d';
-      for (let i = 1; i <= count; i++) {
-        const spot = freeSpot(room);
-        if (!spot) throw new UserError('Nincs szabad hely a pályán.');
-        let hp = m.hp;
-        if (msg.rollHp && m.hpFormula) {
-          try {
-            hp = Math.max(1, rollDice(m.hpFormula).total);
-          } catch {
-            /* unparsable formula: keep the average */
-          }
-        }
-        b.tokens.push(
-          makeToken(room, {
-            name: total > 1 ? `${m.name} ${existing.length + i}` : m.name,
-            kind: 'npc',
-            monsterId: m.id,
-            hidden: !!msg.hidden,
-            color,
-            hp,
-            maxHp: hp,
-            ac: m.ac,
-            speed: m.speed,
-            initBonus: m.initBonus,
-            q: spot.q,
-            r: spot.r,
-          }),
-        );
-      }
-      addLog(room, `👹 ${count}× ${m.name} a pályán${msg.hidden ? ' (rejtve)' : ''}.`, true);
+      spawnMonsters(room, msg.monsterId, clampInt(msg.count, 1, 20, 1), !!msg.hidden, !!msg.rollHp);
+      return;
+    }
+
+    case 'saveAdventure': {
+      ensureDm(actor);
+      room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
+      return;
+    }
+
+    case 'shareJournal': {
+      ensureDm(actor);
+      const title = cleanStr(msg.title, 80);
+      const body = typeof msg.text === 'string' ? msg.text.trim().slice(0, 6000) : '';
+      if (!title && !body) throw new UserError('Üres bejegyzést nem lehet megosztani.');
+      if (room.journal.length >= ADVENTURE_LIMITS.journal) throw new UserError('Az útinapló megtelt, törölj régi bejegyzéseket.');
+      room.journal.push({ id: newId(4), t: Date.now(), title: title || 'Jegyzet', text: body });
+      // Sharing a hint marks it as revealed in the adventure, so the DM sees what is still hidden.
+      if (msg.hintId) for (const s of room.adventure.scenes) for (const h of s.hints) if (h.id === msg.hintId) h.revealed = true;
+      addLog(room, `📜 Új bejegyzés az útinaplóban: ${title || 'Jegyzet'}`);
+      return;
+    }
+
+    case 'deleteJournal': {
+      ensureDm(actor);
+      room.journal = room.journal.filter((e) => e.id !== msg.id);
+      return;
+    }
+
+    case 'spawnEncounter': {
+      ensureDm(actor);
+      const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
+      if (!scene) throw new UserError('Nincs ilyen jelenet.');
+      if (!scene.encounters.length) throw new UserError('Ennek a jelenetnek nincsenek ellenfelei.');
+      const missing = scene.encounters.filter((e) => !catalog.monsters.some((m) => m.id === e.monsterId));
+      if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
+      for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false);
+      return;
+    }
+
+    case 'awardLoot': {
+      ensureDm(actor);
+      const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
+      const loot = scene?.loot.find((l) => l.id === msg.lootId);
+      if (!scene || !loot) throw new UserError('Nincs ilyen zsákmány.');
+      if (loot.awardedTo) throw new UserError('Ezt a zsákmányt már odaadtad.');
+      const c = room.characters[msg.characterId];
+      if (!c) throw new UserError('Nincs ilyen karakter.');
+      const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
+      if (same) same.qty = Math.min(9999, same.qty + loot.qty);
+      else if (c.equipment.length >= 80) throw new UserError('A karakter felszerelés-listája megtelt.');
+      else c.equipment.push({ id: newId(3), name: loot.name, qty: loot.qty, kind: loot.kind, equipped: false, ac: loot.ac, dexCap: loot.dexCap });
+      loot.awardedTo = c.id;
+      // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
+      const linked = b.tokens.find((t) => t.characterId === c.id);
+      if (linked) syncTokenFromCharacter(linked, c);
+      addLog(room, `💰 ${c.name} megkapta: ${loot.qty > 1 ? `${loot.qty}× ` : ''}${loot.name}`);
       return;
     }
 
@@ -502,6 +530,48 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     default:
       throw new UserError('Ismeretlen művelet.');
   }
+}
+
+/** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
+function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean): void {
+  const b = room.battle;
+  const m = catalog.monsters.find((x) => x.id === monsterId);
+  if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
+  if (b.tokens.length + count > 200) throw new UserError('Túl sok token.');
+  const existing = b.tokens.filter((t) => t.monsterId === m.id);
+  // Name groups "Goblin 1, Goblin 2, ..."; a lone earlier token gets its number retroactively.
+  const total = existing.length + count;
+  if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
+  const color = TYPE_COLORS[m.type] ?? '#e0524d';
+  for (let i = 1; i <= count; i++) {
+    const spot = freeSpot(room);
+    if (!spot) throw new UserError('Nincs szabad hely a pályán.');
+    let hp = m.hp;
+    if (rollHp && m.hpFormula) {
+      try {
+        hp = Math.max(1, rollDice(m.hpFormula).total);
+      } catch {
+        /* unparsable formula: keep the average */
+      }
+    }
+    b.tokens.push(
+      makeToken(room, {
+        name: total > 1 ? `${m.name} ${existing.length + i}` : m.name,
+        kind: 'npc',
+        monsterId: m.id,
+        hidden,
+        color,
+        hp,
+        maxHp: hp,
+        ac: m.ac,
+        speed: m.speed,
+        initBonus: m.initBonus,
+        q: spot.q,
+        r: spot.r,
+      }),
+    );
+  }
+  addLog(room, `👹 ${count}× ${m.name} a pályán${hidden ? ' (rejtve)' : ''}.`, true);
 }
 
 /** Copy the combat-relevant derived stats of a sheet onto its token (current HP is kept, only clamped). */
@@ -608,5 +678,8 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
     characters: Object.values(room.characters ?? {}).filter((c) => dm || c.ownerId === actor.playerId),
+    // The adventure never leaves the DM's view; players only get what was shared into the journal.
+    adventure: dm ? room.adventure : null,
+    journal: room.journal,
   };
 }

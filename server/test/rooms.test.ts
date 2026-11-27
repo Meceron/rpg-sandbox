@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs } from '@rpg/shared';
+import { mergeCatalogs, type Adventure } from '@rpg/shared';
 import { addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -200,4 +200,99 @@ test('bestiary: rolled HP stays within the formula range; players never see mons
   } finally {
     setCatalog(prev);
   }
+});
+
+// ---------- adventure module ----------
+
+const adventure = (): Adventure => ({
+  title: 'Elwynn',
+  backstory: 'Titkos előtörténet',
+  currentSceneId: 's1',
+  scenes: [
+    {
+      id: 's1', title: 'Az erdő széle', story: 'DM jegyzet', readAloud: 'Sűrű köd van.',
+      hints: [{ id: 'h1', text: 'A kapitány nem mond igazat', revealed: false }],
+      encounters: [{ monsterId: 'goblin', count: 2, hidden: true }],
+      loot: [{ id: 'l1', name: 'Láncing', qty: 1, kind: 'armor', ac: 16, dexCap: 2, note: '', awardedTo: null }],
+      done: false,
+    },
+  ],
+});
+
+test('adventure: only the DM edits and sees it; journal entries are for everybody', () => {
+  const { room, p, player } = setup();
+  assert.throws(() => handleMessage(room, player, { type: 'saveAdventure', adventure: adventure() as never }), UserError);
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
+
+  const playerView = buildView(room, { role: 'player', playerId: p.id }, new Set());
+  assert.equal(playerView.adventure, null);
+  assert.equal(JSON.stringify(playerView).includes('Titkos előtörténet'), false);
+  assert.equal(buildView(room, dm, new Set()).adventure!.scenes[0].title, 'Az erdő széle');
+
+  handleMessage(room, dm, { type: 'shareJournal', title: 'Előtörténet', text: 'Régen…' });
+  assert.deepEqual(buildView(room, { role: 'player', playerId: p.id }, new Set()).journal.map((j) => j.title), ['Előtörténet']);
+  assert.throws(() => handleMessage(room, player, { type: 'shareJournal', title: 'x', text: 'y' }), UserError);
+});
+
+test('adventure: sharing a hint marks it revealed; empty entries rejected; delete works', () => {
+  const { room } = setup();
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
+  handleMessage(room, dm, { type: 'shareJournal', title: 'Nyom', text: 'A kapitány nem mond igazat', hintId: 'h1' });
+  assert.equal(room.adventure.scenes[0].hints[0].revealed, true);
+  assert.throws(() => handleMessage(room, dm, { type: 'shareJournal', title: ' ', text: '  ' }), /Üres/);
+  handleMessage(room, dm, { type: 'deleteJournal', id: room.journal[0].id });
+  assert.equal(room.journal.length, 0);
+});
+
+test('adventure: scene encounter spawns all its monsters', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, player } = setup();
+    handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
+    assert.throws(() => handleMessage(room, player, { type: 'spawnEncounter', sceneId: 's1' }), UserError);
+    assert.throws(() => handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 'nope' }), /jelenet/);
+    handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
+    const gobs = room.battle.tokens.filter((t) => t.monsterId === 'goblin');
+    assert.deepEqual(gobs.map((t) => [t.name, t.hidden]), [['Goblin 1', true], ['Goblin 2', true]]);
+
+    // a scene that references a monster missing from the bestiary fails before spawning anything
+    const bad = adventure();
+    bad.scenes[0].encounters = [{ monsterId: 'goblin', count: 1, hidden: false }, { monsterId: 'lich-king', count: 1, hidden: false }];
+    handleMessage(room, dm, { type: 'saveAdventure', adventure: bad as never });
+    const before = room.battle.tokens.length;
+    assert.throws(() => handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' }), /lich-king/);
+    assert.equal(room.battle.tokens.length, before);
+  } finally {
+    setCatalog(prev);
+  }
+});
+
+test('adventure: awarding loot adds it to the character sheet once', () => {
+  const { room, player } = setup();
+  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas', raceId: 'human', classId: 'fighter' } });
+  const sheet = Object.values(room.characters)[0];
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
+
+  assert.throws(() => handleMessage(room, player, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id }), UserError);
+  assert.throws(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: 'nobody' }), /karakter/);
+  handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id });
+
+  const item = room.characters[sheet.id].equipment[0];
+  assert.deepEqual([item.name, item.kind, item.ac, item.dexCap, item.equipped], ['Láncing', 'armor', 16, 2, false]);
+  assert.equal(room.adventure.scenes[0].loot[0].awardedTo, sheet.id);
+  assert.throws(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id }), /már odaadtad/);
+  assert.ok(room.log.some((l) => l.text.includes('megkapta') && !l.dmOnly));
+});
+
+test('adventure: stackable loot merges into an existing item', () => {
+  const { room, player } = setup();
+  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas', equipment: [{ id: 'e1', name: 'Fáklya', qty: 2, kind: 'item' }] } as never });
+  const sheet = Object.values(room.characters)[0];
+  const adv = adventure();
+  adv.scenes[0].loot = [{ id: 'l2', name: 'Fáklya', qty: 3, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }];
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
+  handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l2', characterId: sheet.id });
+  assert.equal(room.characters[sheet.id].equipment.length, 1);
+  assert.equal(room.characters[sheet.id].equipment[0].qty, 5);
 });

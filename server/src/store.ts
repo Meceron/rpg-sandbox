@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { emptyAdventure } from '@rpg/shared';
 import type { Room } from './rooms';
 
 /**
@@ -20,7 +21,10 @@ export class Store {
       try {
         const room = JSON.parse(readFileSync(path.join(this.dir, f), 'utf8')) as Room;
         if (room?.code) {
-          room.characters ??= {}; // rooms saved before the character module existed
+          // rooms saved before these modules existed
+          room.characters ??= {};
+          room.adventure ??= emptyAdventure();
+          room.journal ??= [];
           this.rooms.set(room.code, room);
         }
       } catch (e) {
