@@ -1,13 +1,15 @@
 import http from 'node:http';
 import path from 'node:path';
-import { existsSync, mkdirSync, watch } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_RULESET, RULESETS, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
-import { type Actor, type Room, UserError, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog } from './rooms';
+import { type Actor, type Room, UserError, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -72,11 +74,69 @@ app.post('/api/rooms/:code/join', (req, res) => {
   res.json({ playerId: player.id, playerToken: player.token });
 });
 
+// ---------- world map images ----------
+
+const tokenOf = (req: express.Request): string =>
+  (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (typeof req.query.t === 'string' ? req.query.t : '');
+
+// Upload (DM only): the body is the raw image. ?name= names a new map, ?mapId= replaces the image of an existing one.
+app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
+  const room = store.get(req.params.code);
+  const token = tokenOf(req);
+  if (!room || !token || token !== room.dmToken) return res.status(403).json({ error: 'Csak a DM tölthet fel térképet.' });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
+  const img = detectImage(body);
+  if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  try {
+    const dir = uploadsDir(DATA_DIR, room.code);
+    const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+    writeFileSync(path.join(dir, file), body);
+    const mapId = typeof req.query.mapId === 'string' ? req.query.mapId : '';
+    let map;
+    if (mapId) {
+      setMapImage(room, mapId, file);
+      map = room.world.maps.find((m) => m.id === mapId);
+    } else {
+      map = addMap(room, typeof req.query.name === 'string' ? req.query.name : '', file);
+    }
+    pruneUploads(dir, usedMapFiles(room)); // the replaced image is no longer referenced
+    store.touch(room);
+    broadcast(room);
+    res.json({ id: map?.id, file });
+  } catch (e) {
+    pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room)); // do not keep a file that ended up unreferenced
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    console.error('upload failed', e);
+    res.status(500).json({ error: 'A feltöltés nem sikerült.' });
+  }
+});
+
+// Image download: <img> tags cannot send headers, so the token may also come as ?t=. Players only get shared maps.
+app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, tokenOf(req)) : null;
+  const map = room?.world.maps.find((m) => m.id === req.params.mapId);
+  if (!room || !actor || !map?.file || (actor.role !== 'dm' && !map.shared)) return res.status(404).end();
+  if (!isSafeImageName(map.file)) return res.status(404).end();
+  res.setHeader('Content-Type', MIME_BY_EXT[map.file.split('.')[1]] ?? 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
+  res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), map.file));
+});
+
 // Static client (production build)
 if (existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST));
   app.get(/^\/(?!api|ws).*/, (_req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
 }
+
+// JSON errors (e.g. an upload above the size limit) instead of Express' HTML page.
+app.use((err: Error & { status?: number; type?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'A fájl túl nagy (legfeljebb 8 MB).' });
+  console.error(err);
+  res.status(err.status ?? 500).json({ error: 'Szerverhiba.' });
+});
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -139,6 +199,7 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
     }
     try {
       handleMessage(room, actor, msg);
+      if (msg.type === 'deleteMap') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
       store.touch(room);
       broadcast(room);
     } catch (e) {
