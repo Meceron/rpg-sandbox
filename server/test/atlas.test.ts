@@ -1,0 +1,106 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { ATLAS_LIMITS } from '@rpg/shared';
+import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows } from '../src/atlas';
+
+function withStore(fn: (a: AtlasStore, dir: string) => void) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'rpg-atlas-'));
+  try {
+    fn(new AtlasStore(dir), dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('atlas: maps form a tree; free and battle maps differ in their battle data', () => {
+  withStore((a) => {
+    const azeroth = a.create({ name: 'Azeroth' });
+    const kalimdor = a.create({ name: 'Kalimdor', parentId: azeroth.id });
+    const mines = a.create({ name: 'Halottbánya', parentId: kalimdor.id, kind: 'battle' });
+    assert.equal(azeroth.kind, 'free');
+    assert.equal(azeroth.battle, null);
+    assert.equal(mines.kind, 'battle');
+    assert.ok(mines.battle && mines.battle.cols >= 4, 'a battle map starts with a grid');
+    assert.throws(() => a.create({ name: 'X', parentId: 'nope' }), AtlasError);
+    assert.equal(atlasMapView(azeroth).battle, null);
+    assert.equal(a.views().length, 3);
+  });
+});
+
+test('atlas: a map cannot move under itself; deleting needs an empty branch and unlinks pins', () => {
+  withStore((a) => {
+    const top = a.create({ name: 'Top' });
+    const mid = a.create({ name: 'Mid', parentId: top.id });
+    const leaf = a.create({ name: 'Leaf', parentId: mid.id });
+    assert.throws(() => a.update(top.id, { parentId: leaf.id }), /saját része/);
+    assert.throws(() => a.update(top.id, { parentId: top.id }), /saját része/);
+    a.update(leaf.id, { parentId: top.id }); // moving is fine
+    const pin = a.addPin(top.id, { x: 0.2, y: 0.3 });
+    a.updatePin(top.id, pin.id, { linkMapId: mid.id });
+    assert.throws(() => a.remove(top.id), /alá tartozó/);
+    a.remove(mid.id);
+    assert.equal(a.get(mid.id), undefined);
+    assert.equal(a.get(top.id)!.pins[0].linkMapId, null, 'the pin that led to the deleted map is unlinked');
+    assert.throws(() => a.remove('nope'), /Nincs ilyen/);
+  });
+});
+
+test('atlas: battle settings are clamped and the terrain always fits the grid', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Dungeon', kind: 'battle' });
+    a.update(m.id, { battle: { cols: 9999, rows: 1, feetPerHex: 0, terrain: ['##x##', 'abc'], entrance: { x: 5, y: -1 } } });
+    const b = a.get(m.id)!.battle!;
+    assert.deepEqual([b.cols, b.rows, b.feetPerHex], [ATLAS_LIMITS.terrainCols, 4, 1]);
+    assert.equal(b.terrain.length, 4);
+    assert.ok(b.terrain.every((l) => l.length === b.cols));
+    assert.equal(b.terrain[0].slice(0, 5), '##.##', 'unknown characters become floor');
+    assert.deepEqual(b.entrance, { x: 1, y: 0 });
+    // a free map ignores battle data, and switching it to battle gives it a grid
+    const f = a.create({ name: 'Zone' });
+    a.update(f.id, { battle: { cols: 10 } });
+    assert.equal(a.get(f.id)!.battle, null);
+    a.update(f.id, { kind: 'battle' });
+    assert.ok(a.get(f.id)!.battle);
+    assert.deepEqual(normalizeTerrainRows(undefined, 3, 2), ['...', '...']);
+  });
+});
+
+test('atlas: pins are clamped, can link to other maps but not to their own', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Barrens' });
+    const target = a.create({ name: 'Deadmines', kind: 'battle', parentId: m.id });
+    const pin = a.addPin(m.id, { x: 9, y: -3, kind: 'dungeon' });
+    assert.deepEqual([pin.x, pin.y, pin.kind], [1, 0, 'dungeon']);
+    assert.equal(a.addPin(m.id, { kind: 'nonsense' }).kind, 'place');
+    a.updatePin(m.id, pin.id, { title: '  Halottbánya  ', linkMapId: target.id });
+    assert.deepEqual([pin.title, pin.linkMapId], ['Halottbánya', target.id]);
+    assert.throws(() => a.updatePin(m.id, pin.id, { linkMapId: m.id }), /saját/);
+    assert.throws(() => a.updatePin(m.id, pin.id, { linkMapId: 'nope' }), AtlasError);
+    assert.throws(() => a.updatePin(m.id, 'nope', {}), /pin/);
+    a.deletePin(m.id, pin.id);
+    assert.equal(a.get(m.id)!.pins.length, 1);
+    for (let i = 0; i < ATLAS_LIMITS.pins; i++) {
+      try {
+        a.addPin(m.id, {});
+      } catch {
+        break;
+      }
+    }
+    assert.throws(() => a.addPin(m.id, {}), /pin-helyek/);
+  });
+});
+
+test('atlas: images are tracked per map and survive a restart of the store', () => {
+  withStore((a, dir) => {
+    const m = a.create({ name: 'Azeroth' });
+    assert.equal(a.setImage(m.id, 'aaaaaaaaaaaaaaaa.png'), null);
+    assert.equal(a.setImage(m.id, 'bbbbbbbbbbbbbbbb.png'), 'aaaaaaaaaaaaaaaa.png', 'returns the replaced file');
+    assert.deepEqual([...a.usedFiles()], ['bbbbbbbbbbbbbbbb.png']);
+    a.flush();
+    const again = new AtlasStore(dir);
+    assert.equal(again.get(m.id)!.file, 'bbbbbbbbbbbbbbbb.png');
+  });
+});
