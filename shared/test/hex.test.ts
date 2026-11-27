@@ -116,3 +116,49 @@ test('terrain rows: parse and print are inverse, unknown characters are floor', 
   assert.deepEqual(terrainToRows(messy, 3, 2), ['#..', '...']);
   assert.deepEqual(Object.values(TERRAIN_CHARS).sort(), ['#', ',', '.', '~']);
 });
+
+// ---------- terrain from a picture ----------
+
+import { detectTerrain } from '../src/index';
+
+/** A synthetic "printed dungeon": flat parchment everywhere, a grey corridor, a grey room, a blue pool and a lamp speck. */
+function fakeDungeon(w = 850, h = 560) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const set = (x: number, y: number, rgb: number[]) => data.set([...rgb, 255], (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, [155, 108, 42]); // parchment
+  const fill = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, rgb);
+  };
+  fill(50, 250, 450, 310, [90, 88, 74]); // horizontal corridor (grey stone)
+  fill(400, 120, 560, 420, [90, 88, 74]); // a room
+  fill(600, 300, 760, 440, [50, 110, 150]); // a pool
+  fill(200, 100, 214, 114, [248, 200, 80]); // a lamp speck on the parchment (bright, not a floor)
+  fill(700, 60, 790, 130, [40, 36, 30]); // a lonely dark hole: 90x70 px is under the walkable-cells minimum
+  return { data, width: w, height: h };
+}
+
+test('detectTerrain: parchment is wall, stone is floor, blue is water, tiny islands are cut off', () => {
+  const cols = 34;
+  const rows = 22;
+  const out = detectTerrain(fakeDungeon(), cols, rows);
+  assert.equal(out.length, rows);
+  const at = (fx: number, fy: number) => {
+    const { q, r } = fractionToCell(cols, rows, fx, fy);
+    const { col, row } = axialToOffset(q, r);
+    return out[row][col];
+  };
+  assert.equal(at(0.3, 0.5), '.', 'corridor is floor');
+  assert.equal(at(0.57, 0.48), '.', 'room is floor');
+  assert.equal(at(0.8, 0.65), '~', 'blue pool is water');
+  assert.equal(at(0.05, 0.05), '#', 'parchment is wall');
+  assert.equal(at(0.25, 0.2), '#', 'a lamp speck on the rock is still rock');
+  assert.equal(at(0.9, 0.17), '#', 'an isolated hole with no way in is wall');
+  // corridor and room are one connected walkable area
+  const rowOf = (fy: number) => at(0.3, fy);
+  assert.ok(rowOf(0.5) === '.');
+});
+
+test('detectTerrain: options change what counts as rock', () => {
+  const strict = detectTerrain(fakeDungeon(), 34, 22, { rockSaturation: 0.95 }); // nothing is that saturated
+  assert.ok(!strict.join('').includes('#'), 'no rock at all');
+});

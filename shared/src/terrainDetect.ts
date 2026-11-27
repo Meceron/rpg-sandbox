@@ -1,0 +1,166 @@
+// Terrain from a map picture: a first draft of the walkable area, which the DM then corrects with the brush.
+// Printed dungeon maps (like the WoW book's) draw the rock as flat, saturated parchment around the stone floors, so
+// "parchment" = wall; blue areas = water. Pure functions on RGBA pixels, so the same code runs in the browser and in tests.
+import { cellCenterFraction, neighbors, hexKey, offsetToAxial } from './hex';
+import { TERRAIN_CHARS } from './types';
+
+export interface RgbaImage {
+  data: ArrayLike<number>; // RGBA bytes, like canvas ImageData.data
+  width: number;
+  height: number;
+}
+
+export interface DetectOptions {
+  /** Hue range (degrees) of the "rock" colour (parchment orange-brown). */
+  rockHue: [number, number];
+  /** Minimum saturation / brightness (0..1) for a pixel to count as rock. */
+  rockSaturation: number;
+  rockValue: number;
+  /** A rock patch smaller than this share of the picture is a speck (a lamp, a wooden plank), not rock. */
+  minRockShare: number;
+  /** Share of a cell that must be rock / water for the cell to become wall / water. */
+  cellShare: number;
+  /** Walkable areas smaller than this many cells are cut off from everything and become wall (noise, tiny islets). */
+  minWalkableCells: number;
+}
+
+export const DEFAULT_DETECT: DetectOptions = {
+  rockHue: [26, 40],
+  rockSaturation: 0.56,
+  rockValue: 0.48,
+  minRockShare: 0.0017,
+  cellShare: 0.5,
+  minWalkableCells: 20,
+};
+
+function hsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
+  const rr = r / 255;
+  const gg = g / 255;
+  const bb = b / 255;
+  const mx = Math.max(rr, gg, bb);
+  const d = mx - Math.min(rr, gg, bb);
+  if (!d) return { h: 0, s: 0, v: mx };
+  let h = mx === rr ? ((gg - bb) / d) % 6 : mx === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return { h, s: d / mx, v: mx };
+}
+
+const isWater = (p: { h: number; s: number; v: number }) => p.h > 165 && p.h < 250 && p.s > 0.18 && p.v > 0.12;
+
+/** Rows of terrain characters (see TERRAIN_CHARS) for a cols x rows hex grid laid over the picture. */
+export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: Partial<DetectOptions> = {}): string[] {
+  const o = { ...DEFAULT_DETECT, ...opts };
+  const { data, width: w, height: h } = img;
+  const px = (x: number, y: number) => {
+    const i = (Math.min(h - 1, Math.max(0, Math.floor(y))) * w + Math.min(w - 1, Math.max(0, Math.floor(x)))) * 4;
+    return hsv(data[i], data[i + 1], data[i + 2]);
+  };
+
+  // 1) rock mask at reduced resolution (cheap, and it smooths the printed texture)
+  const f = Math.max(1, Math.round(w / 425));
+  const mw = Math.max(1, Math.floor(w / f));
+  const mh = Math.max(1, Math.floor(h / f));
+  const mask = new Uint8Array(mw * mh);
+  for (let y = 0; y < mh; y++)
+    for (let x = 0; x < mw; x++) {
+      let hit = 0;
+      let n = 0;
+      for (let dy = 0; dy < f; dy += 2)
+        for (let dx = 0; dx < f; dx += 2) {
+          const p = px(x * f + dx, y * f + dy);
+          n++;
+          if (p.h >= o.rockHue[0] && p.h <= o.rockHue[1] && p.s >= o.rockSaturation && p.v >= o.rockValue) hit++;
+        }
+      mask[y * mw + x] = hit / n >= 0.7 ? 1 : 0;
+    }
+
+  // 2) keep only big rock regions (4-connected); lamps and wooden planks that look like rock are specks
+  const label = new Int32Array(mw * mh).fill(-1);
+  const big: boolean[] = [];
+  const minArea = Math.max(4, o.minRockShare * mw * mh);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || label[i] >= 0) continue;
+    const id = big.length;
+    let area = 0;
+    const stack = [i];
+    label[i] = id;
+    while (stack.length) {
+      const p = stack.pop()!;
+      area++;
+      const x = p % mw;
+      const y = (p / mw) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
+        const q = ny * mw + nx;
+        if (mask[q] && label[q] < 0) {
+          label[q] = id;
+          stack.push(q);
+        }
+      }
+    }
+    big.push(area >= minArea);
+  }
+  const isRock = (x: number, y: number) => {
+    const mx = Math.min(mw - 1, Math.max(0, Math.floor(x / f)));
+    const my = Math.min(mh - 1, Math.max(0, Math.floor(y / f)));
+    const l = label[my * mw + mx];
+    return l >= 0 && big[l];
+  };
+
+  // 3) per cell: share of rock samples -> wall, share of blue samples -> water
+  const hexW = w / (cols + 0.5); // hex width in picture pixels
+  const grid: string[][] = [];
+  for (let row = 0; row < rows; row++) {
+    const line: string[] = [];
+    for (let col = 0; col < cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      const c = cellCenterFraction(cols, rows, q, r);
+      const cx = c.x * w;
+      const cy = c.y * h;
+      let rock = 0;
+      let water = 0;
+      let n = 0;
+      for (let a = -1; a <= 1; a += 0.5)
+        for (let b = -1; b <= 1; b += 0.5) {
+          const x = cx + a * hexW * 0.4;
+          const y = cy + b * hexW * 0.4;
+          n++;
+          if (isRock(x, y)) rock++;
+          else if (isWater(px(x, y))) water++;
+        }
+      line.push(rock / n >= o.cellShare ? TERRAIN_CHARS.wall : water / n >= o.cellShare ? TERRAIN_CHARS.water : TERRAIN_CHARS.floor);
+    }
+    grid.push(line);
+  }
+
+  // 4) walkable islets that connect to nothing big are noise: make them wall
+  const wall = TERRAIN_CHARS.wall;
+  const seen = new Set<string>();
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      const start = offsetToAxial(col, row);
+      if (grid[row][col] === wall || seen.has(hexKey(start.q, start.r))) continue;
+      const cells = [{ col, row }];
+      const stack = [start];
+      seen.add(hexKey(start.q, start.r));
+      while (stack.length) {
+        const cur = stack.pop()!;
+        for (const nb of neighbors(cur)) {
+          const k = hexKey(nb.q, nb.r);
+          if (seen.has(k)) continue;
+          const row2 = nb.r;
+          const col2 = nb.q + (nb.r - (nb.r & 1)) / 2;
+          if (col2 < 0 || col2 >= cols || row2 < 0 || row2 >= rows || grid[row2][col2] === wall) continue;
+          seen.add(k);
+          cells.push({ col: col2, row: row2 });
+          stack.push(nb);
+        }
+      }
+      if (cells.length < o.minWalkableCells) for (const cell of cells) grid[cell.row][cell.col] = wall;
+    }
+
+  return grid.map((l) => l.join(''));
+}
