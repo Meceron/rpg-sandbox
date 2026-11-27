@@ -1,0 +1,54 @@
+// Importer: downloads 5etools data files from the public GitHub mirror and converts them into DATA_DIR/catalog/<name>.json
+//   docker compose exec server npm run import:5etools            (default source: WoW)
+//   npm run import:5etools -- --source WoW,XPHB --refresh
+// The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { convertCatalog } from './convert';
+
+const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
+
+const args = process.argv.slice(2);
+const opt = (name: string, fallback: string) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+const sources = opt('source', 'WoW').split(',').map((s) => s.trim()).filter(Boolean);
+const refresh = args.includes('--refresh');
+const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
+const cacheDir = path.join(dataDir, 'import-cache');
+const outDir = path.join(dataDir, 'catalog');
+const outFile = path.join(outDir, `${sources[0].toLowerCase()}.json`);
+
+async function getJson(rel: string): Promise<any> {
+  const file = path.join(cacheDir, rel);
+  if (!refresh && existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const res = await fetch(`${MIRROR}/${rel}`, { headers: { 'User-Agent': 'hexa-rpg-importer' } });
+  if (!res.ok) throw new Error(`${rel}: HTTP ${res.status}`);
+  const text = await res.text();
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  console.log(`  downloaded ${rel} (${(text.length / 1024).toFixed(0)} KB)`);
+  return JSON.parse(text);
+}
+
+console.log(`Importing sources: ${sources.join(', ')}  ->  ${outFile}`);
+const races = await getJson('races.json');
+const index = (await getJson('class/index.json')) as Record<string, string>;
+const classFiles = [];
+for (const file of Object.values(index)) classFiles.push(await getJson(`class/${file}`));
+
+const { catalog, report } = convertCatalog({ races, classFiles }, { sources });
+mkdirSync(outDir, { recursive: true });
+writeFileSync(
+  outFile,
+  JSON.stringify({ _meta: { generatedAt: new Date().toISOString(), from: '5etools-mirror-3/5etools-src', sources }, ...catalog }, null, 1),
+);
+
+console.log(`\n${catalog.races.length} faj: ${catalog.races.map((r) => r.name).join(', ')}`);
+console.log(`${catalog.classes.length} osztály: ${catalog.classes.map((c) => c.name).join(', ')}`);
+if (report.warnings.length) {
+  console.log(`\n${report.warnings.length} figyelmeztetés:`);
+  for (const w of [...new Set(report.warnings)].slice(0, 40)) console.log('  - ' + w);
+}
+console.log('\nKész. A szerver magától újratölti a katalógust.');

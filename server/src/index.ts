@@ -1,6 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, watch } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -17,6 +17,14 @@ const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../cl
 const store = new Store(DATA_DIR);
 setCatalog(loadCatalog(DATA_DIR));
 
+// Reload the rules catalog when the importer writes a new file into DATA_DIR/catalog.
+const catalogDir = path.join(DATA_DIR, 'catalog');
+mkdirSync(catalogDir, { recursive: true });
+let reloadTimer: NodeJS.Timeout | undefined;
+watch(catalogDir, () => {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => setCatalog(loadCatalog(DATA_DIR)), 400);
+});
 const app = express();
 app.use(express.json({ limit: '32kb' }));
 

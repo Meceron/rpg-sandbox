@@ -12,7 +12,8 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 - Távolság mérés (mező / láb), elérhető mezők kiemelése
 - Kockadobás napló (`2d6+3`, előny `2d20kh1`, hátrány `2d20kl1`)
 - **Karakterlap** (📜 gomb a fejlécben): faj, osztály, szint/XP, képességek (standard tömb gomb), mentők, 18 képzettség (jártasság + szakértelem), felszerelés (páncél/pajzs számolja az AC-t), HP/AC/sebesség/kezdeményezés automatikusan számolva, osztály- és fajtulajdonságok szint szerint. A „Token a pályára” gomb létrehozza vagy frissíti a harci tokent a lap értékeiből (az aktuális HP megmarad). A játékos csak a saját lapjait látja, a DM mindet
-- Szabályadat-katalógus: beépített mini katalógus + `DATA_DIR/catalog/*.json` (az importer ide ír), id szerint felülírják egymást
+- Szabályadat-katalógus: `DATA_DIR/catalog/*.json` (az importer ide ír); ha még nincs import, egy beépített mini katalógus a tartalék
+- **5e.tools importer** (nyilvános GitHub-tükörből, csak saját gépre): 17 WoW faj és 13 WoW osztály tulajdonságokkal. Futtatás Dockerben: `docker compose exec server npm run import:5etools -w server` (más forrás: `-- --source WoW,XPHB`, újraletöltés: `-- --refresh`). A letöltött fájlok a `data/import-cache` mappába kerülnek, a Git nem követi. A WoW faj a 2024-es szabályokat követi, ezért nincs fix képességbónusz (az a háttérből jön, a lapon az alappontszámba írd bele)
 - Valós idejű szinkron WebSocketen, szerver-oldali szabályellenőrzés, szobák mentése fájlba
 
 ## Futtatás
