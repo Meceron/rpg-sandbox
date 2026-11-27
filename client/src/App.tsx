@@ -8,6 +8,7 @@ import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
+import { WorldMapModal } from './WorldMap';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -50,6 +51,8 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [adventureOpen, setAdventureOpen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
+  const [seenFocus, setSeenFocus] = useState<string | null>(null);
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
   const isDmSession = session.role === 'dm';
 
@@ -106,6 +109,18 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         <button className="primary" onClick={() => setSheetsOpen(true)}>
           📜 Karakterlap
         </button>
+        {(isDm || view.world.maps.length > 0) && (
+          <button
+            className={view.world.focusMapId && view.world.focusMapId !== seenFocus ? 'primary' : ''}
+            onClick={() => {
+              setWorldOpen(true);
+              setSeenFocus(view.world.focusMapId);
+            }}
+            title="Világtérkép"
+          >
+            🗺 Térkép{view.world.focusMapId && view.world.focusMapId !== seenFocus ? ' ✨' : ''}
+          </button>
+        )}
         {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
         <span className="grow" />
@@ -140,6 +155,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         </aside>
       </main>
 
+      {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} onClose={() => setSheetsOpen(false)} />}
