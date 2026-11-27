@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, setAuth, type AuthState } from './api';
+import { ThemePicker } from './ThemePicker';
 
 /** Login / registration. `note` explains why the user is here (e.g. they followed an invite link). */
 export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; note?: string }) {
@@ -28,7 +29,11 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
 
   return (
     <div className="landing narrow">
-      <h1>⬡ Hexa RPG</h1>
+      <div className="home-head">
+        <h1>⬡ Hexa RPG</h1>
+        <span className="grow" />
+        <ThemePicker />
+      </div>
       <p className="muted">Harci térkép, karakterek és kalandok a baráti asztalhoz – a beszélgetés marad Discordon.</p>
       {note && <p className="notice">{note}</p>}
 

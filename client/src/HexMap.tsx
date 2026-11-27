@@ -67,7 +67,7 @@ const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Re
   return (
     <g>
       {cells.map((c) => (
-        <polygon key={c.key} points={c.points} fill={TERRAINS[terrain[c.key] ?? 'floor'].color} className="hex" />
+        <polygon key={c.key} points={c.points} fill={TERRAINS[terrain[c.key] ?? 'floor'].color} className={`hex t-${terrain[c.key] ?? 'floor'}`} />
       ))}
     </g>
   );
@@ -227,7 +227,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
             cells
               .filter((c) => paintPreview.has(c.key))
               .map((c) => (
-                <polygon key={c.key} points={c.points} fill={TERRAINS[paintPreview.get(c.key)!].color} className="hex preview" />
+                <polygon key={c.key} points={c.points} fill={TERRAINS[paintPreview.get(c.key)!].color} className={`hex preview t-${paintPreview.get(c.key)}`} />
               ))}
 
           {reach &&

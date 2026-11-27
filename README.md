@@ -4,6 +4,7 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 
 ## Állapot (v0.2 – harci térkép, karakter, bestiary, kaland, világtérkép)
 
+- **Megjelenés:** két téma, a fejlécben a 🎨 választóval váltható (a böngésző megjegyzi): **Klasszikus** (sötét, az eredeti kinézet) és **WoW fantasy** (bronz keretek, arany címek, kő és fa árnyalatok, serif betűk). A témák CSS-változókra épülnek (`client/src/styles.css` az alap, `theme-wow.css` a WoW téma), új téma egy új `[data-theme='…']` blokk
 - **Fiókok:** regisztráció és belépés felhasználónévvel + jelszóval (scrypt, 30 napos munkamenet). Aki létrehoz egy kalandot, az annak a DM-je; a játékosok **véletlen meghívó kulccsal** (a kaland kódja vagy a meghívó link) csatlakoznak. Egy fiók egyszerre lehet DM a saját kalandjaiban és játékos másokéban
 - **Karaktereim:** a karakter a fiókhoz tartozik, **élő és közös** – amit az egyik kalandban szerez (szint, tárgy), azt a többiben is megkapja; a kalandba a játékos „behozza” (legfeljebb 3-at), és csak azonos szabálykönyvű kalandba vihető. A **karakterkészítő varázsló** végigvezet a szabálykönyv adatain: faj → osztály → képességek (standard tömb, pontvásárlás vagy dobás) → képzettségek → felszerelés → összegzés
 - **Szabálykönyvek** (`shared/src/rulesets.ts`): minden szabályrendszer megmondja, mely könyvek tartalma tartozik hozzá; a faj-, osztály-, szörny- és tárgylista ehhez igazodik (a szerveren érvényesítve)

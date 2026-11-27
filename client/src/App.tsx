@@ -10,6 +10,7 @@ import { AdventureModal, JournalPanel } from './Adventure';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
+import { ThemePicker } from './ThemePicker';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -150,21 +151,23 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         )}
         {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
-        <span className="grow" />
-        <span className="players">
-          {view.players.map((p) => (
-            <span key={p.id} className={`chip ${p.online ? 'online' : 'offline'}`}>
-              {p.name}
-            </span>
-          ))}
-        </span>
-        {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
-        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
-          👤 {username}
-        </span>
-        <button onClick={onLogout} title={`Kilépés (${username})`}>
-          Kilépés
-        </button>
+        <div className="topbar-right">
+          <span className="players">
+            {view.players.map((p) => (
+              <span key={p.id} className={`chip ${p.online ? 'online' : 'offline'}`}>
+                {p.name}
+              </span>
+            ))}
+          </span>
+          {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
+          <ThemePicker />
+          <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
+            👤 {username}
+          </span>
+          <button onClick={onLogout} title={`Kilépés (${username})`}>
+            Kilépés
+          </button>
+        </div>
       </header>
 
       <main className="layout">

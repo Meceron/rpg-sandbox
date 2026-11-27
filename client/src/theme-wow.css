@@ -1,0 +1,172 @@
+/*
+ * "WoW fantasy" theme: dark stone and weathered wood, bronze frames, WoW-gold titles and parchment text.
+ * Active when <html data-theme="wow">. The classic look needs no rules: it is the default of styles.css.
+ * Everything here only overrides the colour variables and adds decoration; the layout is shared.
+ */
+
+[data-theme='wow'] {
+  --bg: #120d08;
+  --bg2: #1b140c;
+  --bg3: #2c2114;
+  --line: #6b4f24;
+  --text: #eadfc4;
+  --muted: #b0a07a;
+  --gold: #ffd100;
+  --red: #e0524d;
+  --green: #6fd36f;
+  --blue: #3b9bff;
+  --primary: #7a1a12;
+  --accent-0: #2d2110;
+  --accent-1: #5a3f12;
+  --accent-2: #3f2d10;
+  --accent-3: #5a4215;
+  --accent-line: #7a5a22;
+  --danger-text: #ff9a8a;
+  --danger-line: #8a2a22;
+  --toast-bg: #4a1410;
+  --map-1: #2b2013;
+  --map-2: #0c0804;
+  --viewer-bg: #090603;
+  --cond-bg: #3a2250;
+  --cond-line: #9b6bd8;
+  --user-text: #a9d0ff;
+  --serif: 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', Georgia, serif;
+  --display: 'Trajan Pro', 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  scrollbar-color: #6b4f24 #120d08;
+}
+
+[data-theme='wow'] body {
+  font-family: var(--serif);
+  font-size: 15px;
+  background:
+    radial-gradient(ellipse at 50% -10%, #3a2a14 0%, rgba(58, 42, 20, 0) 60%),
+    repeating-linear-gradient(45deg, rgba(255, 220, 140, 0.012) 0 2px, rgba(0, 0, 0, 0) 2px 6px),
+    linear-gradient(#17100a, #0a0704) fixed;
+}
+[data-theme='wow'] ::selection { background: #7a5a1a; color: #fff; }
+
+/* headings: engraved gold */
+[data-theme='wow'] h1,
+[data-theme='wow'] h2,
+[data-theme='wow'] h3 {
+  font-family: var(--display);
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 0 #000, 0 0 10px rgba(255, 209, 0, 0.18);
+}
+[data-theme='wow'] h1 { font-size: 30px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--gold); }
+[data-theme='wow'] h2 { color: #f4d27a; }
+[data-theme='wow'] h3 { color: var(--gold); }
+[data-theme='wow'] h4 { font-family: var(--display); color: #c9a45a; letter-spacing: 0.12em; }
+[data-theme='wow'] h4::before { content: '◆ '; color: #8a6a2a; font-size: 9px; vertical-align: 2px; }
+[data-theme='wow'] .landing > h1::after,
+[data-theme='wow'] .home-head h1::after {
+  content: '';
+  display: block;
+  height: 2px;
+  margin-top: 6px;
+  background: linear-gradient(90deg, #ffd100, rgba(255, 209, 0, 0));
+}
+
+/* frames */
+[data-theme='wow'] .panel {
+  background: linear-gradient(180deg, #241a0f 0%, #17110a 100%);
+  border: 1px solid #7a5a22;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 0 3px #2d200f, inset 0 1px 12px rgba(255, 209, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+[data-theme='wow'] .topbar {
+  background: linear-gradient(#2e2112, #170f08);
+  border-bottom: 2px solid #8a6a2a;
+  box-shadow: 0 2px 0 #000, 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+[data-theme='wow'] .sidebar { background: #130d07; border-left: 2px solid #5c4524; }
+[data-theme='wow'] .modal {
+  background: linear-gradient(180deg, #281d10, #150f08);
+  border: 2px solid #8a6a2a;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #000, 0 0 0 5px #35260f, 0 14px 70px #000;
+}
+[data-theme='wow'] .modal-head { background: linear-gradient(#33250f, #1d140a); border-bottom: 2px solid #6b4f24; }
+[data-theme='wow'] .modal-head h2 { color: var(--gold); }
+[data-theme='wow'] .modal-back { background: rgba(5, 3, 1, 0.82); }
+[data-theme='wow'] .char-list { background: #130d07; }
+[data-theme='wow'] .statblock,
+[data-theme='wow'] .pick-detail,
+[data-theme='wow'] .equip-detail,
+[data-theme='wow'] .invite-card { background: #120c07; border-color: #7a5a22; }
+[data-theme='wow'] .journal-entry { border-left-color: var(--gold); background: #1c140b; }
+[data-theme='wow'] .log { background: #0e0a05; border: 1px solid #3a2a14; }
+[data-theme='wow'] .toast { border-color: #d24a3a; }
+
+/* controls */
+[data-theme='wow'] button {
+  background: linear-gradient(#4b361a, #2a1d0e);
+  border: 1px solid #8a6a2a;
+  border-radius: 3px;
+  color: #f2d98f;
+  font-family: var(--serif);
+  text-shadow: 0 1px 0 #000;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.18), 0 1px 2px #000;
+}
+[data-theme='wow'] button:hover:not(:disabled) { border-color: var(--gold); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.3), 0 0 10px rgba(255, 209, 0, 0.35); }
+[data-theme='wow'] button:active:not(:disabled) { transform: translateY(1px); }
+[data-theme='wow'] button.primary {
+  background: linear-gradient(#a8291c, #5a120b);
+  border-color: #d8b04a;
+  color: #ffe8a8;
+}
+[data-theme='wow'] button.primary:hover:not(:disabled) { background: linear-gradient(#c23323, #6e170e); }
+[data-theme='wow'] button.danger { background: linear-gradient(#4a1c16, #2a0e0b); }
+[data-theme='wow'] input,
+[data-theme='wow'] select,
+[data-theme='wow'] textarea {
+  background: #0d0905;
+  border: 1px solid #6b4f24;
+  border-radius: 3px;
+  color: #f2e7cc;
+  font-family: var(--serif);
+  box-shadow: inset 0 1px 4px #000;
+}
+[data-theme='wow'] input:focus,
+[data-theme='wow'] select:focus,
+[data-theme='wow'] textarea:focus { border-color: var(--gold); box-shadow: inset 0 1px 4px #000, 0 0 6px rgba(255, 209, 0, 0.35); }
+[data-theme='wow'] label { color: #b8a77f; }
+[data-theme='wow'] .chip { background: #2a1e10; border-color: #6b4f24; color: #e8d9ae; }
+[data-theme='wow'] .chip.code { color: var(--gold); letter-spacing: 0.25em; }
+[data-theme='wow'] .chip.user { border-color: #3b9bff; background: #10202f; }
+[data-theme='wow'] .chip.role { border-color: var(--gold); background: #3a2a0c; }
+[data-theme='wow'] .notice { background: #3a2a0c; border-color: var(--gold); }
+
+/* lists and selections: item-quality gold */
+[data-theme='wow'] .init-row,
+[data-theme='wow'] .char-item,
+[data-theme='wow'] .pick { background: #1b130a; border-color: #3a2a14; }
+[data-theme='wow'] .init-row:hover,
+[data-theme='wow'] .char-item:hover,
+[data-theme='wow'] .pick:hover { border-color: #8a6a2a; }
+[data-theme='wow'] .init-row.sel { border-color: var(--blue); }
+[data-theme='wow'] .init-row.turn,
+[data-theme='wow'] .char-item.sel,
+[data-theme='wow'] .pick.sel { border-color: var(--gold); box-shadow: 0 0 10px rgba(255, 209, 0, 0.25); }
+[data-theme='wow'] .step { background: #1b130a; border-color: #4a3818; }
+[data-theme='wow'] .step.on { border-color: var(--gold); color: #fff; }
+[data-theme='wow'] .ability,
+[data-theme='wow'] .stat { background: #120c07; border-color: #5c4524; box-shadow: inset 0 0 0 1px #000; }
+[data-theme='wow'] .big { font-family: var(--display); color: #f4d27a; }
+[data-theme='wow'] .skill.on { background: #2d2110; }
+
+/* the battle map: a torch-lit table */
+[data-theme='wow'] .map-wrap { background: radial-gradient(circle at 50% 38%, var(--map-1), var(--map-2) 78%); box-shadow: inset 0 0 80px #000; }
+[data-theme='wow'] .hex { stroke: rgba(0, 0, 0, 0.7); }
+[data-theme='wow'] .hex.t-floor { fill: #3a2f20; }
+[data-theme='wow'] .hex.t-difficult { fill: #4a5224; }
+[data-theme='wow'] .hex.t-water { fill: #1d4f7a; }
+[data-theme='wow'] .hex.t-wall { fill: #0a0705; stroke: #5c4524; }
+[data-theme='wow'] .hex.reach { fill: #ffd100; fill-opacity: 0.2; stroke: #ffd100; stroke-opacity: 0.6; }
+[data-theme='wow'] .hex.hover { fill: #ffe8a8; fill-opacity: 0.1; stroke: #ffe8a8; }
+[data-theme='wow'] .token .body.pc { stroke: #ffd100; }
+[data-theme='wow'] .tok-initials { font-family: var(--display); }
+[data-theme='wow'] .ring-turn { stroke: #ffd100; }
+[data-theme='wow'] .world-viewer { background: #090603; }
+[data-theme='wow'] .pin-label { background: rgba(12, 8, 3, 0.85); border: 1px solid #6b4f24; font-family: var(--serif); }
+[data-theme='wow'] .pin.sel .pin-label { background: var(--gold); color: #1b1203; }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getRuleset, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
+import { ThemePicker } from './ThemePicker';
 
 interface RulesetInfo {
   id: string;
@@ -108,6 +109,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
       <div className="home-head">
         <h1>⬡ Hexa RPG</h1>
         <span className="grow" />
+        <ThemePicker />
         <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">👤 {auth.user.username}</span>
         <button onClick={logout}>Kilépés</button>
       </div>
