@@ -7,6 +7,7 @@ import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_RULESET, RULESETS, isMundane, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
+import { Accounts, AuthError } from './accounts';
 import { type Actor, type Room, UserError, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
@@ -29,6 +30,44 @@ watch(catalogDir, () => {
 });
 const app = express();
 app.use(express.json({ limit: '32kb' }));
+
+// ---------- accounts ----------
+
+const accounts = new Accounts(DATA_DIR);
+const bearerToken = (req: express.Request): string => (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+
+const authFail = (res: express.Response, e: unknown) => {
+  if (e instanceof AuthError) return res.status(e.status).json({ error: e.message });
+  console.error('auth error', e);
+  return res.status(500).json({ error: 'Szerverhiba.' });
+};
+
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    res.json(await accounts.register(req.body?.username, req.body?.password));
+  } catch (e) {
+    authFail(res, e);
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    res.json(await accounts.login(req.body?.username, req.body?.password, req.ip ?? ''));
+  } catch (e) {
+    authFail(res, e);
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  accounts.logout(bearerToken(req));
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  res.json(user);
+});
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
 
@@ -243,6 +282,7 @@ setInterval(() => {
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
     store.flush();
+    accounts.flush();
     process.exit(0);
   });
 
