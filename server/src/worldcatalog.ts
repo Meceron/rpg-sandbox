@@ -1,0 +1,99 @@
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { sanitizeItemDef, sanitizeMonsterDef, type Catalog, type ItemDef, type MonsterDef } from '@rpg/shared';
+import { JsonStore } from './jsonstore';
+
+interface Data {
+  items: ItemDef[]; // entries made or changed by editors (override imported ones by id)
+  monsters: MonsterDef[];
+  removed: { items: string[]; monsters: string[] }; // imported entries editors took out
+}
+
+export class CatalogError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * What world editors changed in the rules catalog: new items and monsters, edited versions of imported ones, and
+ * removed ones. It lives in DATA_DIR/world-catalog.json, next to (never inside) the imported files, so a re-import of
+ * the rulebooks does not wipe the editors' work, and "reset" brings the imported original back.
+ */
+export class WorldCatalog {
+  private store: JsonStore<Data>;
+  private rand = () => randomBytes(3).toString('hex');
+
+  constructor(dataDir: string) {
+    this.store = new JsonStore<Data>(path.join(dataDir, 'world-catalog.json'), () => ({ items: [], monsters: [], removed: { items: [], monsters: [] } }));
+    const d = this.store.data;
+    d.items ??= [];
+    d.monsters ??= [];
+    d.removed ??= { items: [], monsters: [] };
+  }
+
+  /** The imported catalog with the editors' changes laid over it. */
+  apply(base: Catalog): Catalog {
+    const d = this.store.data;
+    const overlay = <T extends { id: string }>(list: T[], own: T[], removed: string[]): T[] => {
+      const ownIds = new Set(own.map((e) => e.id));
+      const gone = new Set(removed);
+      return [...list.filter((e) => !ownIds.has(e.id) && !gone.has(e.id)), ...own];
+    };
+    return {
+      ...base,
+      items: overlay(base.items, d.items, d.removed.items),
+      monsters: overlay(base.monsters, d.monsters, d.removed.monsters),
+    };
+  }
+
+  /** Ids that editors changed or made (the UI marks them, and offers "reset" for the imported ones). */
+  editedIds(): { items: string[]; monsters: string[] } {
+    return { items: this.store.data.items.map((e) => e.id), monsters: this.store.data.monsters.map((e) => e.id) };
+  }
+
+  saveItem(input: Partial<ItemDef>, current: ItemDef | undefined): ItemDef {
+    const d = this.store.data;
+    const item = sanitizeItemDef(input, current ?? null, this.rand);
+    d.items = [...d.items.filter((e) => e.id !== item.id), item];
+    d.removed.items = d.removed.items.filter((id) => id !== item.id);
+    this.store.save();
+    return item;
+  }
+
+  saveMonster(input: Partial<MonsterDef>, current: MonsterDef | undefined): MonsterDef {
+    const d = this.store.data;
+    const monster = sanitizeMonsterDef(input, current ?? null, this.rand);
+    d.monsters = [...d.monsters.filter((e) => e.id !== monster.id), monster];
+    d.removed.monsters = d.removed.monsters.filter((id) => id !== monster.id);
+    this.store.save();
+    return monster;
+  }
+
+  /** Take an entry out: an editor-made one disappears, an imported one is hidden (reset brings it back). */
+  remove(kind: 'items' | 'monsters', id: string, importedIds: Set<string>): void {
+    const d = this.store.data;
+    const own = d[kind] as { id: string }[];
+    (d[kind] as { id: string }[]) = own.filter((e) => e.id !== id);
+    if (importedIds.has(id) && !d.removed[kind].includes(id)) d.removed[kind].push(id);
+    this.store.save();
+  }
+
+  /** Forget the editors' changes to one imported entry: the original is back. Returns whether anything was reset. */
+  reset(kind: 'items' | 'monsters', id: string): boolean {
+    const d = this.store.data;
+    const before = d[kind].length + d.removed[kind].length;
+    (d[kind] as { id: string }[]) = (d[kind] as { id: string }[]).filter((e) => e.id !== id);
+    d.removed[kind] = d.removed[kind].filter((x) => x !== id);
+    const changed = d[kind].length + d.removed[kind].length !== before;
+    if (changed) this.store.save();
+    return changed;
+  }
+
+  flush(): void {
+    this.store.flush();
+  }
+}

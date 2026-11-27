@@ -10,6 +10,7 @@ import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, AtlasStore, atlasMapView } from './atlas';
 import { Roles } from './roles';
+import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
@@ -21,7 +22,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../client/dist');
 
 const store = new Store(DATA_DIR);
-setCatalog(loadCatalog(DATA_DIR));
+// The rules catalog = what the importer wrote + what world editors changed on top of it (see worldcatalog.ts).
+const worldCatalog = new WorldCatalog(DATA_DIR);
+let importedCatalog = loadCatalog(DATA_DIR);
+const rebuildCatalog = () => setCatalog(worldCatalog.apply(importedCatalog));
+rebuildCatalog();
 
 // Reload the rules catalog when the importer writes a new file into DATA_DIR/catalog.
 const catalogDir = path.join(DATA_DIR, 'catalog');
@@ -29,7 +34,10 @@ mkdirSync(catalogDir, { recursive: true });
 let reloadTimer: NodeJS.Timeout | undefined;
 watch(catalogDir, () => {
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => setCatalog(loadCatalog(DATA_DIR)), 400);
+  reloadTimer = setTimeout(() => {
+    importedCatalog = loadCatalog(DATA_DIR);
+    rebuildCatalog();
+  }, 400);
 });
 const app = express();
 app.use(express.json({ limit: '32kb' }));
@@ -392,6 +400,68 @@ function sendAtlasImage(res: express.Response, file: string | null | undefined):
   res.sendFile(path.join(atlasDir(DATA_DIR), file));
 }
 
+// ---------- items and bestiary, edited by world editors ----------
+
+type EditableKind = 'items' | 'monsters';
+const KIND_NAME: Record<EditableKind, string> = { items: 'tárgy', monsters: 'szörny' };
+
+/** Editor call on the catalog: errors keep their status; afterwards every adventure uses the new catalog. */
+function catalogCall(res: express.Response, fn: () => unknown): void {
+  try {
+    res.json(fn());
+  } catch (e) {
+    if (e instanceof CatalogError) res.status(e.status).json({ error: e.message });
+    else {
+      console.error('catalog error', e);
+      res.status(500).json({ error: 'Szerverhiba.' });
+    }
+  }
+}
+
+for (const kind of ['items', 'monsters'] as EditableKind[]) {
+  const imported = (id: string) => importedCatalog[kind].some((e) => e.id === id);
+  const current = (id: string) => getCatalog()[kind].find((e) => e.id === id);
+
+  // everything, for every rulebook: editors work across rulesets
+  app.get(`/api/world/${kind}`, (req, res) => {
+    if (requireEditor(req, res)) res.json({ entries: getCatalog()[kind], edited: worldCatalog.editedIds()[kind] });
+  });
+
+  const save = (req: express.Request, res: express.Response, id: string | null) => {
+    if (!requireEditor(req, res)) return;
+    catalogCall(res, () => {
+      const existing = id ? current(id) : undefined;
+      if (id && !existing) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
+      const input = req.body?.entry ?? {};
+      const saved = kind === 'items' ? worldCatalog.saveItem(input, existing as never) : worldCatalog.saveMonster(input, existing as never);
+      rebuildCatalog();
+      return saved;
+    });
+  };
+  app.post(`/api/world/${kind}`, (req, res) => save(req, res, null));
+  app.put(`/api/world/${kind}/:id`, (req, res) => save(req, res, req.params.id));
+
+  app.delete(`/api/world/${kind}/:id`, (req, res) => {
+    if (!requireEditor(req, res)) return;
+    catalogCall(res, () => {
+      if (!current(req.params.id)) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
+      worldCatalog.remove(kind, req.params.id, new Set(importedCatalog[kind].map((e) => e.id)));
+      rebuildCatalog();
+      return { ok: true };
+    });
+  });
+
+  // back to the imported original (or just gone, for an entry the editors made)
+  app.post(`/api/world/${kind}/:id/reset`, (req, res) => {
+    if (!requireEditor(req, res)) return;
+    catalogCall(res, () => {
+      if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
+      rebuildCatalog();
+      return { ok: true, restored: imported(req.params.id) };
+    });
+  });
+}
+
 // Static client (production build)
 if (existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST));
@@ -503,6 +573,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     accounts.flush();
     characterBook.flush();
     atlas.flush();
+    worldCatalog.flush();
     process.exit(0);
   });
 
