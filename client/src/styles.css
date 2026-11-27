@@ -172,3 +172,12 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .sb-abilities { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 8px 0; text-align: center; }
 .sb-abilities > div { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 2px; display: flex; flex-direction: column; }
 .panel .statblock h3 { font-size: 16px; }
+
+/* Adventure + journal */
+.area { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: inherit; padding: 8px; font: inherit; resize: vertical; }
+.char-item.done { opacity: .65; }
+.equip-row .note { flex: 1; min-width: 90px; }
+.journal { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+.journal-entry { background: var(--bg2); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 6px; padding: 6px 10px; }
+.journal-entry header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.journal-entry p { margin: 4px 0 0; white-space: pre-wrap; }

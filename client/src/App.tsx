@@ -5,6 +5,7 @@ import { api, forgetSession, loadSessions, type Session } from './api';
 import { Landing } from './Landing';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { AdventureModal, JournalPanel } from './Adventure';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { useRoom } from './useRoom';
@@ -48,6 +49,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [adventureOpen, setAdventureOpen] = useState(false);
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
   const isDmSession = session.role === 'dm';
 
@@ -104,6 +106,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         <button className="primary" onClick={() => setSheetsOpen(true)}>
           📜 Karakterlap
         </button>
+        {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
         <span className="grow" />
         <span className="players">
@@ -132,10 +135,12 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
+          <JournalPanel view={view} send={send} />
           <LogPanel view={view} send={send} />
         </aside>
       </main>
 
+      {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} onClose={() => setSheetsOpen(false)} />}
       {error && <div className="toast">{error}</div>}
