@@ -1,0 +1,123 @@
+import { hexKey } from './hex';
+
+export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
+
+export const TERRAINS: Record<Terrain, { label: string; cost: number | null; color: string }> = {
+  floor: { label: 'Padló', cost: 1, color: '#2b2f3a' },
+  difficult: { label: 'Nehéz terep', cost: 2, color: '#5a4a2e' },
+  water: { label: 'Víz', cost: 2, color: '#254a6b' },
+  wall: { label: 'Fal', cost: null, color: '#0e0f14' },
+};
+
+export type TokenKind = 'pc' | 'npc';
+
+/** Server-side token (full information). */
+export interface Token {
+  id: string;
+  name: string;
+  kind: TokenKind;
+  ownerId: string | null; // playerId
+  q: number;
+  r: number;
+  color: string;
+  hp: number;
+  maxHp: number;
+  ac: number;
+  speed: number; // feet
+  initBonus: number;
+  initiative: number | null;
+  conditions: string[];
+  hidden: boolean;
+  movementUsed: number; // in movement cost units (hexes), this turn
+}
+
+/** What a client may see. NPC stats are hidden from players. */
+export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
+  hp?: number;
+  maxHp?: number;
+  ac?: number;
+  bloodied?: boolean;
+  down?: boolean;
+}
+
+export interface Combat {
+  active: boolean;
+  round: number;
+  turnTokenId: string | null;
+}
+
+export interface BattleState {
+  cols: number;
+  rows: number;
+  terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
+  tokens: Token[];
+  combat: Combat;
+}
+
+export interface BattleView extends Omit<BattleState, 'tokens'> {
+  tokens: TokenView[];
+}
+
+export interface LogEntry {
+  t: number;
+  text: string;
+  dmOnly?: boolean;
+}
+
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  online: boolean;
+}
+
+export interface RoomView {
+  code: string;
+  name: string;
+  rulesetId: string;
+  you: { role: 'dm' | 'player'; playerId: string | null; name: string };
+  players: PlayerInfo[];
+  battle: BattleView;
+  log: LogEntry[];
+}
+
+export type TokenPatch = Partial<
+  Pick<
+    Token,
+    'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'hidden'
+  >
+>;
+
+export type ClientMsg =
+  | { type: 'moveToken'; id: string; q: number; r: number }
+  | { type: 'addToken'; token: Partial<Token> & { name: string } }
+  | { type: 'updateToken'; id: string; patch: TokenPatch }
+  | { type: 'removeToken'; id: string }
+  | { type: 'paint'; cells: { q: number; r: number; terrain: Terrain }[] }
+  | { type: 'clearTerrain' }
+  | { type: 'resizeGrid'; cols: number; rows: number }
+  | { type: 'startCombat' }
+  | { type: 'nextTurn' }
+  | { type: 'endCombat' }
+  | { type: 'rollInitiative'; ids?: string[] }
+  | { type: 'roll'; expr: string };
+
+export type ServerMsg = { type: 'state'; view: RoomView } | { type: 'error'; message: string };
+
+/** Initiative order: highest first; ties broken by bonus, then name. Only tokens with an initiative value take part. */
+export function initiativeOrder<T extends { id: string; name: string; initiative: number | null; initBonus: number }>(
+  tokens: T[],
+): T[] {
+  return tokens
+    .filter((t) => t.initiative !== null)
+    .sort(
+      (a, b) =>
+        (b.initiative as number) - (a.initiative as number) ||
+        b.initBonus - a.initBonus ||
+        a.name.localeCompare(b.name) ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+export function terrainAt(terrain: Record<string, Terrain>, q: number, r: number): Terrain {
+  return terrain[hexKey(q, r)] ?? 'floor';
+}
