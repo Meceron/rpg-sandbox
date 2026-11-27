@@ -33,6 +33,8 @@ export interface Scene {
   readAloud: string; // boxed text the DM can read out / share
   hints: Hint[];
   encounters: EncounterEntry[];
+  /** Where on the battle map picture the encounter starts (fractions of its width / height); absent = near the party's side. */
+  at?: { x: number; y: number } | null;
   loot: LootItem[];
   done: boolean;
 }
@@ -110,6 +112,10 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
             awardedTo: typeof l.awardedTo === 'string' && l.awardedTo ? text(l.awardedTo, 24) : null,
           };
         }),
+      at:
+        s?.at && Number.isFinite(Number(s.at.x)) && Number.isFinite(Number(s.at.y))
+          ? { x: Math.min(1, Math.max(0, Number(s.at.x))), y: Math.min(1, Math.max(0, Number(s.at.y))) }
+          : null,
       done: !!s?.done,
     };
   });

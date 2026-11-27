@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, sanitizeCharacter, type Adventure, type Character } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, sanitizeCharacter, terrainToRows, type Adventure, type Character } from '@rpg/shared';
+import { actorFor, addMap, addPlayer, buildView, canSeeMapImage, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -503,6 +503,125 @@ test('rulebooks: a character cannot use a race from another rulebook', () => {
     const plainChar = makeCharacter('u1', { name: 'B', raceId: 'wow-orc' }, 'dnd5e');
     assert.equal(wowChar.raceId, 'wow-orc');
     assert.equal(plainChar.raceId, '', 'the race is not part of the plain 5e rulebooks');
+  } finally {
+    setCatalog(prev);
+  }
+});
+
+// ---------- battle map on a picture ----------
+
+const wallColumn = (col: number, rows: number) =>
+  Array.from({ length: rows }, (_, row) => ({ ...offsetToAxial(col, row), terrain: 'wall' as const }));
+
+test('picture battle map: only the DM sets it, it needs an image, and it fits the grid and scale', () => {
+  const { room, player, pc } = setup();
+  const map = addMap(room, 'Halottbánya', 'abc.webp');
+  const noImage = addMap(room, 'Üres', 'x.png');
+  noImage.file = null;
+  assert.throws(() => handleMessage(room, player, { type: 'setBattleBackground', mapId: map.id }), UserError);
+  assert.throws(() => handleMessage(room, dm, { type: 'setBattleBackground', mapId: noImage.id }), /kép/);
+  assert.throws(() => handleMessage(room, dm, { type: 'setBattleBackground', mapId: 'nope' }), /kép/);
+
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, cols: 50, rows: 36, feetPerHex: 10, opacity: 7 });
+  assert.deepEqual([room.battle.cols, room.battle.rows, room.battle.feetPerHex, room.battle.background], [50, 36, 10, { mapId: map.id, opacity: 1 }]);
+  assert.equal(buildView(room, dm, new Set()).battle.backgroundImage, 'abc.webp');
+  assert.equal(buildView(room, { role: 'player', playerId: pc.ownerId }, new Set()).battle.backgroundImage, 'abc.webp', 'players get the picture too');
+
+  handleMessage(room, dm, { type: 'resizeGrid', cols: 9999, rows: 1 });
+  assert.deepEqual([room.battle.cols, room.battle.rows], [90, 4], 'grid limits');
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
+  assert.equal(room.battle.background, null);
+  assert.equal(buildView(room, dm, new Set()).battle.backgroundImage, null);
+});
+
+test('picture battle map: players can open the image of the map they are playing on, even when it is not shared', () => {
+  const { room } = setup();
+  const map = addMap(room, 'Titkos', 'secret.webp');
+  assert.equal(map.shared, false);
+  assert.equal(canSeeMapImage(room, map, 'dm'), true);
+  assert.equal(canSeeMapImage(room, map, 'player'), false);
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id });
+  assert.equal(canSeeMapImage(room, map, 'player'), true);
+  const other = addMap(room, 'Másik', 'other.webp');
+  assert.equal(canSeeMapImage(room, other, 'player'), false, 'only the battle map, not the others');
+});
+
+test('terrain rows: the DM replaces the whole terrain from text, with limits', () => {
+  const { room, player } = setup();
+  const rows = Array.from({ length: 14 }, (_, i) => (i === 3 ? '#'.repeat(20) : '.'.repeat(20)));
+  assert.throws(() => handleMessage(room, player, { type: 'setTerrainRows', rows }), UserError);
+  handleMessage(room, dm, { type: 'paint', cells: [{ q: 0, r: 0, terrain: 'water' }] });
+  handleMessage(room, dm, { type: 'setTerrainRows', rows });
+  assert.deepEqual(terrainToRows(room.battle.terrain, 20, 14), rows, 'replaced, the old water is gone');
+  assert.throws(() => handleMessage(room, dm, { type: 'setTerrainRows', rows: Array(200).fill('.') }), /terep/);
+  assert.throws(() => handleMessage(room, dm, { type: 'setTerrainRows', rows: ['x'.repeat(500)] }), /terep/);
+});
+
+test('walking: players need a path of passable cells; walls block even outside combat', () => {
+  const { room, player, pc } = setup();
+  const start = axialToOffset(pc.q, pc.r);
+  handleMessage(room, dm, { type: 'paint', cells: wallColumn(start.col + 3, 14) }); // a solid wall
+  const beyond = offsetToAxial(start.col + 8, start.row);
+  assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: pc.id, q: beyond.q, r: beyond.r }), /nem vezet út/);
+  // open a doorway: now the far side is reachable through it, at any distance, outside combat
+  handleMessage(room, dm, { type: 'paint', cells: [{ ...offsetToAxial(start.col + 3, start.row), terrain: 'floor' }] });
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, q: beyond.q, r: beyond.r });
+  assert.deepEqual([pc.q, pc.r], [beyond.q, beyond.r]);
+});
+
+test('walking: in combat the budget uses the map scale (feet per hex)', () => {
+  const { room, player, pc } = setup();
+  pc.speed = 30;
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Orc', kind: 'npc', initiative: 1 } });
+  pc.initiative = 20;
+  handleMessage(room, dm, { type: 'startCombat' });
+  const start = axialToOffset(pc.q, pc.r);
+  const at = (n: number) => offsetToAxial(start.col + n, start.row);
+  // 5 ft per hex (ruleset): 6 hexes; the 7th is too far
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, q: at(6).q, r: at(6).r });
+  assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: pc.id, q: at(7).q, r: at(7).r }), /mozgás/);
+  handleMessage(room, dm, { type: 'nextTurn' });
+  handleMessage(room, dm, { type: 'nextTurn' });
+  // a 10 ft map: 3 hexes per turn
+  const map = addMap(room, 'Skálázott', 's.webp');
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, feetPerHex: 10 });
+  const from = axialToOffset(pc.q, pc.r);
+  const to = (n: number) => offsetToAxial(from.col + n, from.row);
+  assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: pc.id, q: to(4).q, r: to(4).r }), /mozgás/);
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, q: to(3).q, r: to(3).r });
+  assert.equal(pc.movementUsed, 3);
+});
+
+test('gatherParty and scene encounters appear next to a point of the picture, never in walls', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, p, player } = setup();
+    const second = makeCharacter(p.id, { name: 'Második' });
+    bring(room, player, second);
+    handleMessage(room, player, { type: 'spawnCharacter', id: second.id });
+    const target = { x: 0.8, y: 0.3 };
+    const center = fractionToCell(room.battle.cols, room.battle.rows, target.x, target.y);
+    // a wall right at the target: nobody may be put into it
+    handleMessage(room, dm, { type: 'paint', cells: [{ ...center, terrain: 'wall' }] });
+
+    assert.throws(() => handleMessage(room, player, { type: 'gatherParty', ...target }), UserError);
+    handleMessage(room, dm, { type: 'gatherParty', ...target });
+    for (const t of room.battle.tokens.filter((x) => x.kind === 'pc')) {
+      assert.ok(distance(t, center) <= 2, 'the party stands around the point');
+      assert.notDeepEqual([t.q, t.r], [center.q, center.r]);
+    }
+
+    const adv = adventure();
+    adv.scenes[0].encounters = [{ monsterId: 'goblin', count: 3, hidden: false }];
+    adv.scenes[0].at = { x: 0.2, y: 0.8 };
+    handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
+    handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
+    const spot = fractionToCell(room.battle.cols, room.battle.rows, 0.2, 0.8);
+    const gobs = room.battle.tokens.filter((t) => t.monsterId === 'goblin');
+    assert.equal(gobs.length, 3);
+    for (const g of gobs) assert.ok(distance(g, spot) <= 2, 'the encounter starts where the scene says');
+    assert.equal(new Set(gobs.map((g) => `${g.q},${g.r}`)).size, 3);
   } finally {
     setCatalog(prev);
   }

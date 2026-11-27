@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   PIN_KINDS,
+  fractionToCell,
+  neighbors,
+  parseTerrainRows,
   WORLD_LIMITS,
   emptyWorld,
   type PinKind,
@@ -234,6 +237,53 @@ function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | u
   return room.battle.tokens.find((t) => t.q === q && t.r === r && t.id !== exceptId);
 }
 
+const MAX_COLS = 90;
+const MAX_ROWS = 70;
+
+/** Feet per hex on this battle map: the map's own scale, else the ruleset's. */
+export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getRuleset(room.rulesetId).hexFeet;
+
+/** Resize the grid; terrain outside the new bounds is dropped, tokens outside are moved to a free spot. */
+function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
+  const b = room.battle;
+  b.cols = clampInt(cols, 4, MAX_COLS, b.cols);
+  b.rows = clampInt(rows, 4, MAX_ROWS, b.rows);
+  for (const k of Object.keys(b.terrain)) {
+    const [q, r] = k.split(',').map(Number);
+    if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
+  }
+  for (const t of b.tokens) {
+    if (!inBounds(b.cols, b.rows, t.q, t.r)) {
+      const spot = freeSpot(room);
+      if (spot) {
+        t.q = spot.q;
+        t.r = spot.r;
+      }
+    }
+  }
+}
+
+/** The `count` closest free, non-wall cells around (q, r) (breadth-first over the grid); `ignore` = tokens that are about to move. */
+export function nearestFree(room: Room, q: number, r: number, count: number, ignore: Set<string> = new Set()): { q: number; r: number }[] {
+  const { cols, rows, terrain } = room.battle;
+  const taken = new Set(room.battle.tokens.filter((t) => !ignore.has(t.id)).map((t) => hexKey(t.q, t.r)));
+  const seen = new Set<string>([hexKey(q, r)]);
+  const queue = [{ q, r }];
+  const out: { q: number; r: number }[] = [];
+  for (let i = 0; i < queue.length && out.length < count; i++) {
+    const h = queue[i];
+    if (terrainAt(terrain, h.q, h.r) !== 'wall' && !taken.has(hexKey(h.q, h.r))) out.push(h);
+    for (const n of neighbors(h)) {
+      const k = hexKey(n.q, n.r);
+      if (!seen.has(k) && inBounds(cols, rows, n.q, n.r)) {
+        seen.add(k);
+        queue.push(n);
+      }
+    }
+  }
+  return out;
+}
+
 function freeSpot(room: Room): { q: number; r: number } | null {
   const { cols, rows, terrain } = room.battle;
   // Search outward from the left-middle so heroes line up on one side.
@@ -278,14 +328,10 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       }
       if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
-      if (!b.combat.active) {
-        t.q = msg.q;
-        t.r = msg.r;
-        return;
-      }
-      if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
-      const hexFeet = getRuleset(room.rulesetId).hexFeet;
-      const budget = Math.floor(t.speed / hexFeet) - t.movementUsed;
+      if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+      // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
+      // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
+      const budget = b.combat.active ? Math.floor(t.speed / feetPerHex(room)) - t.movementUsed : Infinity;
       const reach = reachable({ q: t.q, r: t.r }, budget, {
         inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
         cost: (q, r) => {
@@ -297,10 +343,10 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         },
       });
       const cost = reach.get(hexKey(msg.q, msg.r));
-      if (cost === undefined) throw new UserError('Nincs elég mozgásod ehhez.');
+      if (cost === undefined) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
       t.q = msg.q;
       t.r = msg.r;
-      t.movementUsed += cost;
+      if (b.combat.active) t.movementUsed += cost;
       return;
     }
 
@@ -340,7 +386,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'paint': {
       ensureDm(actor);
-      if (!Array.isArray(msg.cells) || msg.cells.length > 2000) throw new UserError('Érvénytelen festés.');
+      if (!Array.isArray(msg.cells) || msg.cells.length > 8000) throw new UserError('Érvénytelen festés.');
       for (const c of msg.cells) {
         if (!TERRAIN_IDS.includes(c.terrain) || !inBounds(b.cols, b.rows, c.q, c.r)) continue;
         if (c.terrain === 'floor') delete b.terrain[hexKey(c.q, c.r)];
@@ -356,22 +402,43 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'resizeGrid': {
       ensureDm(actor);
-      b.cols = clampInt(msg.cols, 4, 60, b.cols);
-      b.rows = clampInt(msg.rows, 4, 40, b.rows);
-      // Drop terrain outside the new bounds; tokens outside are moved to a free spot.
-      for (const k of Object.keys(b.terrain)) {
-        const [q, r] = k.split(',').map(Number);
-        if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
+      resizeBattle(room, msg.cols, msg.rows);
+      return;
+    }
+
+    case 'setBattleBackground': {
+      ensureDm(actor);
+      if (msg.mapId === null) {
+        b.background = null;
+        return;
       }
-      for (const t of b.tokens) {
-        if (!inBounds(b.cols, b.rows, t.q, t.r)) {
-          const spot = freeSpot(room);
-          if (spot) {
-            t.q = spot.q;
-            t.r = spot.r;
-          }
-        }
-      }
+      const map = room.world.maps.find((m) => m.id === msg.mapId);
+      if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
+      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1) };
+      if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
+      if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
+      return;
+    }
+
+    case 'setTerrainRows': {
+      ensureDm(actor);
+      if (!Array.isArray(msg.rows) || msg.rows.length > MAX_ROWS || msg.rows.some((l) => typeof l !== 'string' || l.length > MAX_COLS))
+        throw new UserError('Érvénytelen terep.');
+      b.terrain = parseTerrainRows(msg.rows, b.cols, b.rows);
+      return;
+    }
+
+    case 'gatherParty': {
+      ensureDm(actor);
+      const heroes = b.tokens.filter((t) => t.kind === 'pc');
+      if (!heroes.length) throw new UserError('Nincs játékos token a pályán.');
+      const at = fractionToCell(b.cols, b.rows, clampFloat(msg.x, 0, 1, 0.5), clampFloat(msg.y, 0, 1, 0.5));
+      const spots = nearestFree(room, at.q, at.r, heroes.length, new Set(heroes.map((t) => t.id)));
+      if (spots.length < heroes.length) throw new UserError('Nincs elég szabad hely ott.');
+      heroes.forEach((t, i) => {
+        t.q = spots[i].q;
+        t.r = spots[i].r;
+      });
       return;
     }
 
@@ -548,7 +615,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!scene.encounters.length) throw new UserError('Ennek a jelenetnek nincsenek ellenfelei.');
       const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId).monsters.some((m) => m.id === e.monsterId));
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
-      for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false);
+      for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false, scene.at);
       return;
     }
 
@@ -688,11 +755,16 @@ export function setMapImage(room: Room, mapId: string, file: string): string | n
   return old;
 }
 
+/** May this role open the map's image? Players see shared maps, and the map the battle is drawn on (they play on it). */
+export function canSeeMapImage(room: Room, map: WorldMap, role: 'dm' | 'player'): boolean {
+  return role === 'dm' || map.shared || room.battle.background?.mapId === map.id;
+}
+
 /** Map image files that are referenced by the room (everything else in its upload folder is garbage). */
 export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps.map((m) => m.file).filter((f): f is string => !!f));
 
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
-function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean): void {
+function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean, at?: { x: number; y: number } | null): void {
   const b = room.battle;
   const m = catalogOf(room.rulesetId).monsters.find((x) => x.id === monsterId);
   if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
@@ -702,8 +774,11 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
   const total = existing.length + count;
   if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
   const color = TYPE_COLORS[m.type] ?? '#e0524d';
+  // With a position the group appears around that point of the picture; otherwise at the party's side of the map.
+  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y) : null;
+  const near = start ? nearestFree(room, start.q, start.r, count) : [];
   for (let i = 1; i <= count; i++) {
-    const spot = freeSpot(room);
+    const spot = start ? near[i - 1] : freeSpot(room);
     if (!spot) throw new UserError('Nincs szabad hely a pályán.');
     let hp = m.hp;
     if (rollHp && m.hpFormula) {
@@ -837,8 +912,10 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
   const dm = actor.role === 'dm';
   const tokens = room.battle.tokens.filter((t) => dm || !t.hidden).map((t) => tokenView(t, actor.role));
   const turn = room.battle.combat.turnTokenId;
+  const bgMap = room.battle.background ? room.world.maps.find((m) => m.id === room.battle.background!.mapId) : undefined;
   const battle: BattleView = {
     ...room.battle,
+    backgroundImage: bgMap?.file ?? null,
     tokens,
     combat: {
       ...room.battle.combat,

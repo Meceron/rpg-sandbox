@@ -88,14 +88,52 @@ export interface ReachOptions {
   cost: (q: number, r: number) => number | null;
 }
 
+/** Binary min-heap on a numeric key (the open set of the path search: grids can have thousands of cells). */
+class MinHeap<T> {
+  private items: { k: number; v: T }[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(k: number, v: T): void {
+    const a = this.items;
+    a.push({ k, v });
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p].k <= a[i].k) break;
+      [a[p], a[i]] = [a[i], a[p]];
+      i = p;
+    }
+  }
+  pop(): { k: number; v: T } {
+    const a = this.items;
+    const top = a[0];
+    const last = a.pop()!;
+    if (a.length) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l].k < a[m].k) m = l;
+        if (r < a.length && a[r].k < a[m].k) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
 /** Dijkstra: every hex reachable within `budget` movement cost -> minimal cost. Start hex has cost 0. */
 export function reachable(start: Hex, budget: number, opts: ReachOptions): Map<string, number> {
   const best = new Map<string, number>([[hexKey(start.q, start.r), 0]]);
-  const open: { h: Hex; c: number }[] = [{ h: start, c: 0 }];
-  while (open.length) {
-    let bi = 0;
-    for (let i = 1; i < open.length; i++) if (open[i].c < open[bi].c) bi = i;
-    const { h, c } = open.splice(bi, 1)[0];
+  const open = new MinHeap<Hex>();
+  open.push(0, start);
+  while (open.size) {
+    const { k: c, v: h } = open.pop();
     if (c > (best.get(hexKey(h.q, h.r)) ?? Infinity)) continue;
     for (const n of neighbors(h)) {
       if (!opts.inBounds(n.q, n.r)) continue;
@@ -103,12 +141,46 @@ export function reachable(start: Hex, budget: number, opts: ReachOptions): Map<s
       if (step === null) continue;
       const nc = c + step;
       if (nc > budget) continue;
-      const k = hexKey(n.q, n.r);
-      if (nc < (best.get(k) ?? Infinity)) {
-        best.set(k, nc);
-        open.push({ h: n, c: nc });
+      const key = hexKey(n.q, n.r);
+      if (nc < (best.get(key) ?? Infinity)) {
+        best.set(key, nc);
+        open.push(nc, n);
       }
     }
   }
   return best;
+}
+
+// ---------- grid <-> picture geometry (battle maps drawn over a map image) ----------
+// Unit geometry (hex corner radius = 1). The image is stretched over the bounding box of the whole grid.
+
+export interface GridBox {
+  minX: number;
+  minY: number;
+  width: number;
+  height: number;
+}
+
+export function gridBox(cols: number, rows: number): GridBox {
+  return { minX: -SQRT3 / 2, minY: -1, width: SQRT3 * (cols + 0.5), height: 1.5 * rows + 0.5 };
+}
+
+/** Where a hex centre lies on the picture, as fractions (0..1) of its width and height. */
+export function cellCenterFraction(cols: number, rows: number, q: number, r: number): { x: number; y: number } {
+  const b = gridBox(cols, rows);
+  const p = hexToPixel(q, r, 1);
+  return { x: (p.x - b.minX) / b.width, y: (p.y - b.minY) / b.height };
+}
+
+/** The hex under a point of the picture (fractions of width / height), clamped into the grid. */
+export function fractionToCell(cols: number, rows: number, fx: number, fy: number): Hex {
+  const b = gridBox(cols, rows);
+  const h = pixelToHex(b.minX + fx * b.width, b.minY + fy * b.height, 1);
+  const { col, row } = axialToOffset(h.q, h.r);
+  return offsetToAxial(Math.min(cols - 1, Math.max(0, col)), Math.min(rows - 1, Math.max(0, row)));
+}
+
+/** Number of columns that makes the grid's bounding box match a picture's aspect ratio (width / height) for a given row count. */
+export function fitCols(aspect: number, rows: number): number {
+  return Math.max(4, Math.round((aspect * (1.5 * rows + 0.5)) / SQRT3 - 0.5));
 }

@@ -9,7 +9,7 @@ import { DEFAULT_RULESET, RULESETS, getRuleset, isMundane, sanitizeCharacter, ty
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -267,7 +267,7 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
-  if (!room || !actor || !map?.file || (actor.role !== 'dm' && !map.shared)) return res.status(404).end();
+  if (!room || !actor || !map?.file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
   if (!isSafeImageName(map.file)) return res.status(404).end();
   res.setHeader('Content-Type', MIME_BY_EXT[map.file.split('.')[1]] ?? 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');

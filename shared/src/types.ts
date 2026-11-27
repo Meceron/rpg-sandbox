@@ -1,4 +1,4 @@
-import { hexKey } from './hex';
+import { hexKey, offsetToAxial } from './hex';
 import type { Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -54,6 +54,10 @@ export interface Combat {
 export interface BattleState {
   cols: number;
   rows: number;
+  /** Feet one hex stands for on THIS map; absent = the ruleset's hex size. Maps with a printed scale set it (e.g. 10). */
+  feetPerHex?: number;
+  /** A map image drawn under the grid, so the party can walk the real map. */
+  background?: { mapId: string; opacity: number } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
   combat: Combat;
@@ -61,6 +65,42 @@ export interface BattleState {
 
 export interface BattleView extends Omit<BattleState, 'tokens'> {
   tokens: TokenView[];
+  /** File name of the background image (also the cache-buster of its URL); null without a background. */
+  backgroundImage: string | null;
+}
+
+/** One character per terrain type for the compact text form of a terrain map (one string per grid row). */
+export const TERRAIN_CHARS: Record<Terrain, string> = { floor: '.', wall: '#', water: '~', difficult: ',' };
+
+/** Text rows -> terrain map. Row i, character j is grid cell (col j, row i); unknown characters and missing cells are floor. */
+export function parseTerrainRows(rows: string[], cols: number, rowCount: number): Record<string, Terrain> {
+  const byChar = Object.fromEntries(Object.entries(TERRAIN_CHARS).map(([k, v]) => [v, k as Terrain]));
+  const out: Record<string, Terrain> = {};
+  for (let row = 0; row < Math.min(rows.length, rowCount); row++) {
+    const line = rows[row];
+    for (let col = 0; col < Math.min(line.length, cols); col++) {
+      const terrain = byChar[line[col]];
+      if (terrain && terrain !== 'floor') {
+        const { q, r } = offsetToAxial(col, row);
+        out[hexKey(q, r)] = terrain;
+      }
+    }
+  }
+  return out;
+}
+
+/** Terrain map -> text rows (the inverse of parseTerrainRows). */
+export function terrainToRows(terrain: Record<string, Terrain>, cols: number, rowCount: number): string[] {
+  const rows: string[] = [];
+  for (let row = 0; row < rowCount; row++) {
+    let line = '';
+    for (let col = 0; col < cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      line += TERRAIN_CHARS[terrain[hexKey(q, r)] ?? 'floor'];
+    }
+    rows.push(line);
+  }
+  return rows;
 }
 
 export interface LogEntry {
@@ -108,6 +148,12 @@ export type ClientMsg =
   | { type: 'paint'; cells: { q: number; r: number; terrain: Terrain }[] }
   | { type: 'clearTerrain' }
   | { type: 'resizeGrid'; cols: number; rows: number }
+  /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
+  | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }
+  /** DM: replace all terrain from text rows (see TERRAIN_CHARS) - the compact form for whole-map terrain. */
+  | { type: 'setTerrainRows'; rows: string[] }
+  /** DM: move every player token next to a point of the background picture (fractions of its width / height). */
+  | { type: 'gatherParty'; x: number; y: number }
   | { type: 'startCombat' }
   | { type: 'nextTurn' }
   | { type: 'endCombat' }

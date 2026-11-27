@@ -73,3 +73,46 @@ test('initiative order', () => {
   ]);
   assert.deepEqual(order.map((t) => t.id), ['b', 'c', 'a']);
 });
+
+// ---------- grid <-> picture geometry ----------
+
+import { cellCenterFraction, fitCols, fractionToCell, gridBox, parseTerrainRows, terrainToRows, TERRAIN_CHARS } from '../src/index';
+
+test('cell centre <-> picture fraction roundtrip over the whole grid', () => {
+  const cols = 30;
+  const rows = 20;
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      const f = cellCenterFraction(cols, rows, q, r);
+      assert.ok(f.x > 0 && f.x < 1 && f.y > 0 && f.y < 1, `inside the picture: ${col},${row}`);
+      assert.deepEqual(fractionToCell(cols, rows, f.x, f.y), { q, r });
+    }
+});
+
+test('fractionToCell clamps points outside the picture into the grid', () => {
+  const c = fractionToCell(10, 8, -5, 9);
+  assert.deepEqual(axialToOffset(c.q, c.r), { col: 0, row: 7 });
+  const d = fractionToCell(10, 8, 7, -3);
+  assert.deepEqual(axialToOffset(d.q, d.r), { col: 9, row: 0 });
+});
+
+test('fitCols makes the grid box match the picture aspect ratio', () => {
+  for (const aspect of [1.56, 1.5198, 0.74, 1, 2.1]) {
+    for (const rows of [20, 45, 60]) {
+      const cols = fitCols(aspect, rows);
+      const b = gridBox(cols, rows);
+      assert.ok(Math.abs(b.width / b.height / aspect - 1) < 0.04, `aspect ${aspect} rows ${rows}: got ${b.width / b.height}`);
+    }
+  }
+});
+
+test('terrain rows: parse and print are inverse, unknown characters are floor', () => {
+  const rows = ['#...~', '.,..#', '~~~~~'];
+  const t = parseTerrainRows(rows, 5, 3);
+  assert.deepEqual(terrainToRows(t, 5, 3), rows);
+  assert.equal(Object.keys(t).length, 9); // every non-floor cell
+  const messy = parseTerrainRows(['#x?', 'toolongrow######'], 3, 2);
+  assert.deepEqual(terrainToRows(messy, 3, 2), ['#..', '...']);
+  assert.deepEqual(Object.values(TERRAIN_CHARS).sort(), ['#', ',', '.', '~']);
+});
