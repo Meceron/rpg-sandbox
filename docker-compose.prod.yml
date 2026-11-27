@@ -1,0 +1,11 @@
+# Éles / felhős futtatás: docker compose -f docker-compose.prod.yml up --build -d  ->  http://localhost:3001
+# Felhőben tedd HTTPS reverse proxy (Caddy/Traefik/Cloudflare Tunnel) mögé; a WebSocket (/ws) ugyanazon a porton megy.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports: ["3001:3001"]
+    volumes:
+      - rpg-data:/data
+volumes:
+  rpg-data:

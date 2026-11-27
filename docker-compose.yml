@@ -1,0 +1,33 @@
+# Fejlesztés: docker compose up --build   ->  http://localhost:5173
+# A forráskód be van csatolva, a szerver (tsx watch) és a Vite újratölt mentéskor.
+services:
+  server:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    command: npm run dev -w server
+    environment:
+      PORT: 3001
+      DATA_DIR: /data
+    volumes:
+      - ./shared:/app/shared
+      - ./server:/app/server
+      - ./client:/app/client
+      - node_modules:/app/node_modules
+      - rpg-data:/data
+    ports: ["3001:3001"]
+
+  client:
+    build: { context: ., dockerfile: Dockerfile.dev }
+    command: npm run dev -w client
+    environment:
+      API_TARGET: http://server:3001
+    volumes:
+      - ./shared:/app/shared
+      - ./server:/app/server
+      - ./client:/app/client
+      - node_modules:/app/node_modules
+    ports: ["5173:5173"]
+    depends_on: [server]
+
+volumes:
+  rpg-data:
+  node_modules:

@@ -1,0 +1,59 @@
+# Hexa RPG – DnD / WoW asztal
+
+Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felület a **hexa harci térkép** (DM + játékos nézet), később a világtérkép, a szabály-, kaland- és karakter-modulok.
+
+## Állapot (v0.1 – harci térkép)
+
+- Szoba létrehozás (DM) / csatlakozás kóddal vagy meghívó linkkel (játékosok)
+- Hexa pálya (állítható méret), terep festés: padló, nehéz terep (×2), víz (×2), fal (blokkol)
+- Tokenek: HP / AC / sebesség / állapotok, rejtett tokenek (a játékos nem látja), NPC statok elrejtve a játékosok elől
+- Kezdeményezés (d20 + bónusz), kör- és körsorrend kezelés
+- Mozgás: kattintás a tokenre, majd üres mezőre. A játékos csak a saját körében és a sebességén belül mozoghat, a DM bármit
+- Távolság mérés (mező / láb), elérhető mezők kiemelése
+- Kockadobás napló (`2d6+3`, előny `2d20kh1`, hátrány `2d20kl1`)
+- Valós idejű szinkron WebSocketen, szerver-oldali szabályellenőrzés, szobák mentése fájlba
+
+## Futtatás
+
+**Docker (fejlesztés, ajánlott)** – forráskód be van csatolva, mentéskor újratölt:
+
+```powershell
+docker compose up --build
+```
+
+Megnyitás: http://localhost:5173 (API: :3001). Az adatok a `rpg-data` volume-ban vannak.
+
+**Docker (éles / felhő)** – egy konténer, a szerver a buildelt klienst is kiszolgálja:
+
+```powershell
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+Felhőben tedd HTTPS reverse proxy mögé (Caddy, Traefik, Cloudflare Tunnel); a `/ws` ugyanazon a porton megy.
+
+**Docker nélkül** (Node 20+):
+
+```powershell
+npm install
+npm run dev
+```
+
+Tesztek és típusellenőrzés: `npm test`, `npm run typecheck`. Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
+
+## Felépítés
+
+```
+shared/   közös kód: hex matek, kocka, típusok, szabálymodulok (rulesets.ts)
+server/   Express + ws; rooms.ts = játéklogika és jogosultságok, store.ts = JSON mentés
+client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
+```
+
+A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a szerver ellenőriz, majd mindenkinek a saját, szűrt nézetét küldi vissza (`buildView`). Így a rejtett tokenek és NPC statok nem szivárognak ki a játékosokhoz.
+
+## Szabályforrás (5e.tools / WoW) – a következő lépések
+
+- `shared/src/rulesets.ts` a szabálymodul-interfész. Jelenleg csak az alap 5e állapotok vannak benne; a `dnd5e-wow` ugyanezeket használja.
+- A 5e.tools adatai JSON-ban vannak (fajok, osztályok, varázslatok, bestiary, itemek). Terv: **importer script**, amely a saját, letöltött 5etools JSON-jaidat alakítja a platform moduljaivá, így nem a repóba másolt szöveg a forrás. A WoW tartalom homebrew, a licencét/forrását érdemes külön ellenőrizni, mielőtt bárhol megosztod.
+- Tervezett modulok: karakter (felszerelés, szint, képességek), kaland (előtörténet, történet, hintek, ellenségek, loot), világtérkép (pinek, helyszínek), Discord integráció (pl. kezdeményezés/szoba link bot).
+- Perzisztencia: most JSON fájl; ha a modulok nőnek, SQLite/Postgres.
+- Hitelesítés: a DM a böngészőjében tárolt titkos tokennel azonosítja magát. Ha törlöd a böngészőadatokat, elveszíted a DM jogot, ezért érdemes később DM-fiók vagy visszaállító kulcs.
