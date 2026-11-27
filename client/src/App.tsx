@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Terrain } from '@rpg/shared';
-import { forgetSession, loadSessions, type Session } from './api';
+import type { MonsterDef } from '@rpg/shared';
+import { api, forgetSession, loadSessions, type Session } from './api';
 import { Landing } from './Landing';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { useRoom } from './useRoom';
 
@@ -45,6 +47,14 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
+  const isDmSession = session.role === 'dm';
+
+  // The bestiary is DM-only; load it once per session.
+  useEffect(() => {
+    if (isDmSession) api.monsters(session.code, session.token).then(setMonsters).catch(() => setMonsters([]));
+  }, [isDmSession, session.code, session.token]);
 
   // Drop selection if the token disappeared (deleted / hidden by the DM).
   useEffect(() => {
@@ -94,6 +104,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         <button className="primary" onClick={() => setSheetsOpen(true)}>
           📜 Karakterlap
         </button>
+        {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
         <span className="grow" />
         <span className="players">
           {view.players.map((p) => (
@@ -119,12 +130,13 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         />
         <aside className="sidebar">
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
-          <TokenPanel view={view} send={send} token={selected} />
+          <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
           <LogPanel view={view} send={send} />
         </aside>
       </main>
 
+      {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} onClose={() => setSheetsOpen(false)} />}
       {error && <div className="toast">{error}</div>}
     </div>

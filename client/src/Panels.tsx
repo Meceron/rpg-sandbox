@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   type ClientMsg,
+  type MonsterDef,
   type RoomView,
   type Terrain,
   type TokenView,
@@ -9,12 +10,14 @@ import {
   initiativeOrder,
 } from '@rpg/shared';
 
+import { StatBlock } from './Bestiary';
+
 type Send = (m: ClientMsg) => void;
 
 // ---------- small inputs ----------
 
 /** Number input that commits on Enter/blur (so typing "12" does not send "1" then "12"). */
-function NumInput({ value, onCommit, min, max, width = 56 }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; width?: number }) {
+export function NumInput({ value, onCommit, min, max, width = 56 }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; width?: number }) {
   const [text, setText] = useState(String(value));
   useEffect(() => {
     setText(String(value));
@@ -102,7 +105,7 @@ export function InitiativePanel({ view, send, selectedId, onSelect }: { view: Ro
 
 // ---------- Selected token ----------
 
-export function TokenPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
+export function TokenPanel({ view, send, token, monsters }: { view: RoomView; send: Send; token: TokenView | null; monsters?: MonsterDef[] | null }) {
   const ruleset = getRuleset(view.rulesetId);
   const isDm = view.you.role === 'dm';
   if (!token)
@@ -171,6 +174,13 @@ export function TokenPanel({ view, send, token }: { view: RoomView; send: Send; 
           );
         })}
       </div>
+
+      {isDm && token.monsterId && monsters && (
+        <details className="dm-edit" open>
+          <summary>Statblokk</summary>
+          {monsters.find((m) => m.id === token.monsterId) ? <StatBlock m={monsters.find((m) => m.id === token.monsterId)!} /> : <p className="muted small">A szörny nincs a katalógusban.</p>}
+        </details>
+      )}
 
       {isDm && (
         <details className="dm-edit">
