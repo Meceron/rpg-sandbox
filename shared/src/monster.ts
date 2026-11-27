@@ -1,0 +1,55 @@
+// Bestiary entries (imported from 5etools) + helpers. Display-oriented: most fields are ready-to-show text.
+import type { Ability, Trait } from './character';
+import { modifier } from './character';
+
+export interface MonsterDef {
+  id: string;
+  name: string;
+  source: string;
+  size: string; // T S M L H G
+  type: string; // beast, undead, ...
+  cr: string; // "1/4", "12"
+  crNum: number; // numeric CR for sorting/filtering
+  ac: number;
+  acNote?: string; // "natural armor", "plate armor"
+  hp: number; // average
+  hpFormula?: string; // "16d12 + 64"
+  speed: number; // walking speed in feet (movement on the battle map)
+  speedText: string; // "40 ft., swim 40 ft."
+  abilities: Record<Ability, number>;
+  initBonus: number;
+  saves: string[]; // "Con +6"
+  skills: string[]; // "Stealth +4"
+  senses: string[];
+  passive?: number;
+  languages: string[];
+  resist: string[];
+  immune: string[];
+  vulnerable: string[];
+  conditionImmune: string[];
+  traits: Trait[];
+  actions: Trait[];
+  bonus: Trait[];
+  reactions: Trait[];
+  legendary: Trait[];
+}
+
+export const SIZE_NAMES: Record<string, string> = { T: 'Apró', S: 'Kicsi', M: 'Közepes', L: 'Nagy', H: 'Hatalmas', G: 'Óriási' };
+
+export function crToNumber(cr: string | number | undefined): number {
+  if (cr === undefined || cr === null) return 0;
+  if (typeof cr === 'number') return cr;
+  if (cr.includes('/')) {
+    const [a, b] = cr.split('/').map(Number);
+    return b ? a / b : 0;
+  }
+  const n = Number(cr);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Proficiency bonus by challenge rating (used for the 2024 "initiative: proficiency" notation). */
+export function crProficiency(cr: number): number {
+  return cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9;
+}
+
+export const abilityMod = (m: MonsterDef, a: Ability): number => modifier(m.abilities[a]);

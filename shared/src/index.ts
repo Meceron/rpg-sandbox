@@ -4,3 +4,4 @@ export * from './rulesets';
 export * from './types';
 export * from './character';
 export * from './catalog';
+export * from './monster';

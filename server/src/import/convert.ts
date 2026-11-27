@@ -1,5 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import type { Ability, Catalog, ClassDef, ClassFeature, RaceDef, Trait } from '@rpg/shared';
+import { crProficiency, crToNumber, modifier } from '@rpg/shared';
+import type { Ability, Catalog, ClassDef, ClassFeature, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 
 type J = any; // raw 5etools data is loosely typed on purpose
 
@@ -18,7 +19,17 @@ const ABILITY_IDS = new Set(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 
 /** "{@variantrule Bonus Action|XPHB}" -> "Bonus Action", "{@dice 1d10}" -> "1d10" */
 export function stripTags(s: string): string {
-  let out = s;
+  // Combat shorthand first, otherwise "{@atkr m} {@hit 9}" would degrade to "m 9".
+  let out = s
+    .replace(/\{@atkr m,r\}/g, 'Közel- vagy távolsági támadás:')
+    .replace(/\{@atkr m\}/g, 'Közelharci támadás:')
+    .replace(/\{@atkr r\}/g, 'Távolsági támadás:')
+    .replace(/\{@hit (-?\d+)\}/g, (_m, n: string) => (Number(n) >= 0 ? `+${n}` : n))
+    .replace(/\{@dc (\d+)\}/g, 'DC $1')
+    .replace(/\{@actSave (\w+)\}/g, (_m, a: string) => `${a.toUpperCase()} mentő`)
+    .replace(/\{@actSaveFail\}/g, 'Sikertelen:')
+    .replace(/\{@actSaveSuccessOrFail\}/g, 'Sikeres vagy sikertelen:')
+    .replace(/\{@actSaveSuccess\}/g, 'Sikeres:');
   for (let i = 0; i < 4 && /\{@/.test(out); i++) {
     out = out.replace(/\{@h\}/g, 'Találat: ').replace(/\{@(\w+)\s*([^{}]*)\}/g, (_m, _tag: string, body: string) => body.split('|')[0]);
   }
@@ -232,10 +243,119 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
   return out;
 }
 
-export function convertCatalog(raw: { races: J; classFiles: J[] }, opts: ConvertOptions): { catalog: Catalog; report: ConvertReport } {
+// ---------- monsters ----------
+
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** Damage/condition lists contain plain strings or objects like { immune: [...], note, cond }. */
+function flattenList(list: J[] | undefined): string[] {
+  const out: string[] = [];
+  for (const e of list ?? []) {
+    if (typeof e === 'string') out.push(e);
+    else if (e && typeof e === 'object') {
+      const inner: J[] = e.immune ?? e.resist ?? e.vulnerable ?? e.conditionImmune ?? [];
+      const text = flattenList(inner).join(', ');
+      out.push([text, e.note].filter(Boolean).join(' ') || e.special || '');
+    }
+  }
+  return out.filter(Boolean).map((x) => stripTags(x));
+}
+
+function traitList(list: J[] | undefined): Trait[] {
+  return (list ?? [])
+    .filter((e) => e && typeof e === 'object')
+    .map((e) => ({ name: stripTags(e.name ?? ''), text: clip(flattenEntries(e.entries ?? e.entry)) }));
+}
+
+const spellName = (x: J): string => stripTags(typeof x === 'string' ? x : (x?.entry ?? ''));
+
+/** Spellcasting blocks: header text + at-will / per-day / per-level spell lists as plain text. */
+function spellcastingTraits(list: J[] | undefined): Trait[] {
+  return (list ?? []).map((sc) => {
+    const lines: string[] = [flattenEntries(sc.headerEntries)];
+    if (sc.will?.length) lines.push('Tetszés szerint: ' + sc.will.map(spellName).join(', '));
+    for (const [k, v] of Object.entries<J>(sc.daily ?? {}))
+      lines.push(`${k.replace('e', '')}/nap${k.endsWith('e') ? ' (egyenként)' : ''}: ${v.map(spellName).join(', ')}`);
+    for (const [lvl, v] of Object.entries<J>(sc.spells ?? {}))
+      lines.push(`${lvl}. szint${v.slots ? ` (${v.slots} hely)` : ''}: ${(v.spells ?? []).map((x: J) => stripTags(String(x))).join(', ')}`);
+    return { name: stripTags(sc.name ?? 'Varázslás'), text: clip(lines.filter(Boolean).join('\n')) };
+  });
+}
+
+const speedPart = (k: string, v: J): string => {
+  const n = typeof v === 'number' ? v : v?.number;
+  const cond = typeof v === 'object' && v?.condition ? ` ${v.condition}` : '';
+  return `${k === 'walk' ? '' : k + ' '}${n} ft.${cond}`;
+};
+
+export function convertMonsters(files: J[], opts: ConvertOptions, report: ConvertReport): MonsterDef[] {
+  const all: J[] = files.flatMap((f) => f.monster ?? []);
+  const index = new Map(all.map((m) => [keyOf(m.name, m.source), m]));
+  const wanted = new Set(opts.sources.map((x) => x.toLowerCase()));
+  const out: MonsterDef[] = [];
+  for (const raw of all.filter((m) => wanted.has(String(m.source).toLowerCase()))) {
+    const m = resolveCopy(raw, index, report);
+    const who = `${raw.name}|${raw.source}`;
+    if (!m.hp || m.str === undefined) {
+      report.warnings.push(`${who}: no stats, skipped`);
+      continue;
+    }
+    const crRaw = typeof m.cr === 'object' ? m.cr?.cr : m.cr;
+    const crNum = crToNumber(crRaw);
+    const firstAc = Array.isArray(m.ac) ? m.ac[0] : m.ac;
+    const speedObj = typeof m.speed === 'number' ? { walk: m.speed } : (m.speed ?? {});
+    const abilities = { str: m.str, dex: m.dex, con: m.con, int: m.int, wis: m.wis, cha: m.cha } as Record<Ability, number>;
+    const initiative =
+      typeof m.initiative === 'number' ? m.initiative : modifier(m.dex) + (m.initiative?.proficiency ?? 0) * crProficiency(crNum);
+    out.push({
+      id: makeId(raw.name, raw.source, opts),
+      name: raw.name,
+      source: raw.source,
+      size: (Array.isArray(m.size) ? m.size[0] : m.size) ?? 'M',
+      type: typeof m.type === 'string' ? m.type : (m.type?.type ?? 'special'),
+      cr: crRaw === undefined ? '–' : String(crRaw),
+      crNum,
+      ac: typeof firstAc === 'number' ? firstAc : (firstAc?.ac ?? 10),
+      acNote: typeof firstAc === 'object' && firstAc?.from ? stripTags(firstAc.from.join(', ')) : undefined,
+      hp: m.hp.average ?? 1,
+      hpFormula: m.hp.formula,
+      speed: typeof speedObj.walk === 'number' ? speedObj.walk : (speedObj.walk?.number ?? 0),
+      speedText: Object.entries<J>(speedObj)
+        .filter(([k]) => k !== 'canHover' && k !== 'alternate')
+        .map(([k, v]) => speedPart(k, v))
+        .join(', '),
+      abilities,
+      initBonus: initiative,
+      saves: Object.entries<J>(m.save ?? {}).map(([k, v]) => `${cap(k)} ${v}`),
+      skills: Object.entries<J>(m.skill ?? {}).map(([k, v]) => `${cap(k)} ${v}`),
+      senses: (m.senses ?? []).map((x: string) => stripTags(x)),
+      passive: m.passive,
+      languages: (m.languages ?? []).map((x: string) => stripTags(x)),
+      resist: flattenList(m.resist),
+      immune: flattenList(m.immune),
+      vulnerable: flattenList(m.vulnerable),
+      conditionImmune: flattenList(m.conditionImmune),
+      traits: [...traitList(m.trait), ...spellcastingTraits(m.spellcasting)],
+      actions: traitList(m.action),
+      bonus: traitList(m.bonus),
+      reactions: traitList(m.reaction),
+      legendary: traitList(m.legendary),
+    });
+  }
+  return out;
+}
+
+export function convertCatalog(
+  raw: { races: J; classFiles: J[]; monsterFiles?: J[] },
+  opts: ConvertOptions,
+): { catalog: Catalog; report: ConvertReport } {
   const report: ConvertReport = { warnings: [] };
   return {
-    catalog: { races: convertRaces(raw.races, opts, report), classes: convertClasses(raw.classFiles, opts, report) },
+    catalog: {
+      races: convertRaces(raw.races, opts, report),
+      classes: convertClasses(raw.classFiles, opts, report),
+      monsters: convertMonsters(raw.monsterFiles ?? [], opts, report),
+    },
     report,
   };
 }

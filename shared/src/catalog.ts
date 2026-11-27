@@ -6,6 +6,7 @@ import type { Catalog } from './character';
  * The full 5e / WoW content comes from the importer (DATA_DIR/catalog/*.json) and overrides entries by id.
  */
 export const BUILTIN_CATALOG: Catalog = {
+  monsters: [],
   races: [
     { id: 'human', name: 'Ember', source: 'builtin', speed: 30, size: 'M', abilityBonus: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }, traits: [] },
     { id: 'elf', name: 'Elf', source: 'builtin', speed: 30, size: 'M', abilityBonus: { dex: 2 }, traits: [{ name: 'Sötétlátás' }, { name: 'Tündeöröklött' }] },

@@ -38,7 +38,16 @@ const index = (await getJson('class/index.json')) as Record<string, string>;
 const classFiles = [];
 for (const file of Object.values(index)) classFiles.push(await getJson(`class/${file}`));
 
-const { catalog, report } = convertCatalog({ races, classFiles }, { sources });
+// Bestiary: the index maps a source ("WoW") to its file; only the requested sources are downloaded.
+const bestiaryIndex = (await getJson('bestiary/index.json')) as Record<string, string>;
+const monsterFiles = [];
+for (const src of sources) {
+  const file = Object.entries(bestiaryIndex).find(([k]) => k.toLowerCase() === src.toLowerCase())?.[1];
+  if (file) monsterFiles.push(await getJson(`bestiary/${file}`));
+  else console.log(`  (nincs bestiary fájl a(z) ${src} forráshoz)`);
+}
+
+const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles }, { sources });
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,
@@ -47,6 +56,7 @@ writeFileSync(
 
 console.log(`\n${catalog.races.length} faj: ${catalog.races.map((r) => r.name).join(', ')}`);
 console.log(`${catalog.classes.length} osztály: ${catalog.classes.map((c) => c.name).join(', ')}`);
+console.log(`${catalog.monsters.length} szörny`);
 if (report.warnings.length) {
   console.log(`\n${report.warnings.length} figyelmeztetés:`);
   for (const w of [...new Set(report.warnings)].slice(0, 40)) console.log('  - ' + w);
