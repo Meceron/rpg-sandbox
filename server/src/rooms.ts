@@ -1,0 +1,449 @@
+import { randomBytes } from 'node:crypto';
+import {
+  type BattleState,
+  type BattleView,
+  type ClientMsg,
+  type LogEntry,
+  type RoomView,
+  type Terrain,
+  type Token,
+  type TokenPatch,
+  type TokenView,
+  TERRAINS,
+  getRuleset,
+  hexKey,
+  inBounds,
+  initiativeOrder,
+  offsetToAxial,
+  reachable,
+  rollDice,
+  formatRoll,
+  terrainAt,
+} from '@rpg/shared';
+
+export interface Player {
+  id: string;
+  name: string;
+  token: string; // secret
+}
+
+export interface Room {
+  code: string;
+  name: string;
+  rulesetId: string;
+  dmToken: string; // secret
+  players: Record<string, Player>;
+  battle: BattleState;
+  log: LogEntry[];
+  createdAt: number;
+}
+
+export interface Actor {
+  role: 'dm' | 'player';
+  playerId: string | null;
+}
+
+/** Error whose message can safely be shown to the user. */
+export class UserError extends Error {}
+
+const PALETTE = ['#e0524d', '#e6a23c', '#d4c14a', '#5cb85c', '#3fb6b2', '#4a90e2', '#8e6bd8', '#d86bb0'];
+const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
+
+export const newId = (bytes = 6) => randomBytes(bytes).toString('hex');
+
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function newCode(): string {
+  const bytes = randomBytes(6);
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+}
+
+export function createRoom(code: string, name: string, rulesetId: string): Room {
+  return {
+    code,
+    name: name.trim().slice(0, 60) || 'Új kaland',
+    rulesetId: getRuleset(rulesetId).id,
+    dmToken: newId(16),
+    players: {},
+    battle: {
+      cols: 20,
+      rows: 14,
+      terrain: {},
+      tokens: [],
+      combat: { active: false, round: 0, turnTokenId: null },
+    },
+    log: [],
+    createdAt: Date.now(),
+  };
+}
+
+export function addLog(room: Room, text: string, dmOnly = false): void {
+  room.log.push({ t: Date.now(), text, ...(dmOnly ? { dmOnly: true } : {}) });
+  if (room.log.length > 150) room.log.splice(0, room.log.length - 150);
+}
+
+export function addPlayer(room: Room, name: string): Player {
+  const player: Player = { id: newId(4), name: name.trim().slice(0, 30) || 'Játékos', token: newId(16) };
+  room.players[player.id] = player;
+  // Every new player gets a starter PC token; the DM can edit it afterwards.
+  const used = room.battle.tokens.filter((t) => t.kind === 'pc').length;
+  const spot = freeSpot(room);
+  if (spot) {
+    room.battle.tokens.push(
+      makeToken(room, {
+        name: player.name,
+        kind: 'pc',
+        ownerId: player.id,
+        color: PALETTE[used % PALETTE.length],
+        q: spot.q,
+        r: spot.r,
+      }),
+    );
+  }
+  addLog(room, `${player.name} csatlakozott.`);
+  return player;
+}
+
+// ---------- helpers ----------
+
+const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+};
+
+const cleanStr = (v: unknown, max: number, fallback = ''): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback;
+
+const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
+
+function makeToken(room: Room, input: Partial<Token> & { name: string; q: number; r: number }): Token {
+  const maxHp = clampInt(input.maxHp ?? input.hp, 1, 9999, 10);
+  const kind = input.kind === 'pc' ? 'pc' : 'npc';
+  return {
+    id: newId(4),
+    name: cleanStr(input.name, 40, 'Névtelen'),
+    kind,
+    ownerId: kind === 'pc' && input.ownerId && room.players[input.ownerId] ? input.ownerId : null,
+    q: input.q,
+    r: input.r,
+    color: isColor(input.color) ? input.color : kind === 'pc' ? '#4a90e2' : '#e0524d',
+    hp: clampInt(input.hp, 0, 9999, maxHp),
+    maxHp,
+    ac: clampInt(input.ac, 0, 50, 10),
+    speed: clampInt(input.speed, 0, 300, 30),
+    initBonus: clampInt(input.initBonus, -10, 30, 0),
+    initiative: input.initiative == null ? null : clampInt(input.initiative, -20, 60, 0),
+    conditions: [],
+    hidden: !!input.hidden,
+    movementUsed: 0,
+  };
+}
+
+function findToken(room: Room, id: unknown): Token {
+  const t = room.battle.tokens.find((x) => x.id === id);
+  if (!t) throw new UserError('Nincs ilyen token.');
+  return t;
+}
+
+function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | undefined {
+  return room.battle.tokens.find((t) => t.q === q && t.r === r && t.id !== exceptId);
+}
+
+function freeSpot(room: Room): { q: number; r: number } | null {
+  const { cols, rows, terrain } = room.battle;
+  // Search outward from the left-middle so heroes line up on one side.
+  for (let col = 0; col < cols; col++) {
+    for (let k = 0; k < rows; k++) {
+      const row = Math.floor(rows / 2) + (k % 2 ? -Math.ceil(k / 2) : Math.ceil(k / 2));
+      if (row < 0 || row >= rows) continue;
+      const { q, r } = offsetToAxial(col, row);
+      if (terrainAt(terrain, q, r) === 'wall') continue;
+      if (tokenAt(room, q, r)) continue;
+      return { q, r };
+    }
+  }
+  return null;
+}
+
+function publicName(t: Token): string {
+  return t.hidden ? 'Valaki' : t.name;
+}
+
+function ensureDm(actor: Actor): void {
+  if (actor.role !== 'dm') throw new UserError('Ezt csak a DM teheti meg.');
+}
+
+function resetMovement(room: Room, id?: string): void {
+  for (const t of room.battle.tokens) if (!id || t.id === id) t.movementUsed = 0;
+}
+
+// ---------- message handling ----------
+
+export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
+  const b = room.battle;
+  switch (msg.type) {
+    case 'moveToken': {
+      const t = findToken(room, msg.id);
+      if (!inBounds(b.cols, b.rows, msg.q, msg.r)) throw new UserError('A pályán kívül van.');
+      if (tokenAt(room, msg.q, msg.r, t.id)) throw new UserError('Ez a mező foglalt.');
+      if (actor.role === 'dm') {
+        t.q = msg.q;
+        t.r = msg.r;
+        return;
+      }
+      if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
+      if (!b.combat.active) {
+        t.q = msg.q;
+        t.r = msg.r;
+        return;
+      }
+      if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+      const hexFeet = getRuleset(room.rulesetId).hexFeet;
+      const budget = Math.floor(t.speed / hexFeet) - t.movementUsed;
+      const reach = reachable({ q: t.q, r: t.r }, budget, {
+        inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
+        cost: (q, r) => {
+          const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
+          if (c === null) return null;
+          const occ = tokenAt(room, q, r, t.id);
+          if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
+          return c;
+        },
+      });
+      const cost = reach.get(hexKey(msg.q, msg.r));
+      if (cost === undefined) throw new UserError('Nincs elég mozgásod ehhez.');
+      t.q = msg.q;
+      t.r = msg.r;
+      t.movementUsed += cost;
+      return;
+    }
+
+    case 'addToken': {
+      ensureDm(actor);
+      const spot = freeSpot(room);
+      if (!spot) throw new UserError('Nincs szabad hely a pályán.');
+      if (b.tokens.length >= 200) throw new UserError('Túl sok token.');
+      const input = msg.token;
+      const placeOk =
+        Number.isInteger(input.q) && Number.isInteger(input.r) && inBounds(b.cols, b.rows, input.q as number, input.r as number) && !tokenAt(room, input.q as number, input.r as number);
+      b.tokens.push(
+        makeToken(room, {
+          ...input,
+          q: placeOk ? (input.q as number) : spot.q,
+          r: placeOk ? (input.r as number) : spot.r,
+        }),
+      );
+      return;
+    }
+
+    case 'updateToken': {
+      const t = findToken(room, msg.id);
+      const isOwner = actor.role === 'player' && t.ownerId === actor.playerId;
+      if (actor.role !== 'dm' && !isOwner) throw new UserError('Ezt nem módosíthatod.');
+      applyPatch(room, t, msg.patch ?? {}, actor.role === 'dm');
+      return;
+    }
+
+    case 'removeToken': {
+      ensureDm(actor);
+      const t = findToken(room, msg.id);
+      b.tokens = b.tokens.filter((x) => x.id !== t.id);
+      if (b.combat.turnTokenId === t.id) advanceTurn(room, t.id);
+      return;
+    }
+
+    case 'paint': {
+      ensureDm(actor);
+      if (!Array.isArray(msg.cells) || msg.cells.length > 2000) throw new UserError('Érvénytelen festés.');
+      for (const c of msg.cells) {
+        if (!TERRAIN_IDS.includes(c.terrain) || !inBounds(b.cols, b.rows, c.q, c.r)) continue;
+        if (c.terrain === 'floor') delete b.terrain[hexKey(c.q, c.r)];
+        else b.terrain[hexKey(c.q, c.r)] = c.terrain;
+      }
+      return;
+    }
+
+    case 'clearTerrain':
+      ensureDm(actor);
+      b.terrain = {};
+      return;
+
+    case 'resizeGrid': {
+      ensureDm(actor);
+      b.cols = clampInt(msg.cols, 4, 60, b.cols);
+      b.rows = clampInt(msg.rows, 4, 40, b.rows);
+      // Drop terrain outside the new bounds; tokens outside are moved to a free spot.
+      for (const k of Object.keys(b.terrain)) {
+        const [q, r] = k.split(',').map(Number);
+        if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
+      }
+      for (const t of b.tokens) {
+        if (!inBounds(b.cols, b.rows, t.q, t.r)) {
+          const spot = freeSpot(room);
+          if (spot) {
+            t.q = spot.q;
+            t.r = spot.r;
+          }
+        }
+      }
+      return;
+    }
+
+    case 'startCombat': {
+      ensureDm(actor);
+      const order = initiativeOrder(b.tokens);
+      if (!order.length) throw new UserError('Előbb dobj kezdeményezést legalább egy tokennek.');
+      b.combat = { active: true, round: 1, turnTokenId: order[0].id };
+      resetMovement(room);
+      addLog(room, `⚔ Harc kezdődik! 1. kör – ${publicName(order[0])} jön.`);
+      return;
+    }
+
+    case 'nextTurn': {
+      ensureDm(actor);
+      if (!b.combat.active) throw new UserError('Nincs aktív harc.');
+      advanceTurn(room, b.combat.turnTokenId);
+      return;
+    }
+
+    case 'endCombat': {
+      ensureDm(actor);
+      if (!b.combat.active) return;
+      b.combat = { active: false, round: 0, turnTokenId: null };
+      for (const t of b.tokens) t.initiative = null;
+      resetMovement(room);
+      addLog(room, '🏁 A harc véget ért.');
+      return;
+    }
+
+    case 'rollInitiative': {
+      const die = getRuleset(room.rulesetId).initiativeDie;
+      let targets: Token[];
+      if (actor.role === 'dm') {
+        targets = msg.ids?.length ? msg.ids.map((id) => findToken(room, id)) : b.tokens.filter((t) => t.initiative === null);
+      } else {
+        const own = b.tokens.filter((t) => t.ownerId === actor.playerId && (!msg.ids || msg.ids.includes(t.id)));
+        if (!own.length) throw new UserError('Nincs karaktered.');
+        targets = own;
+      }
+      for (const t of targets) {
+        const r = rollDice(`d${die}`);
+        t.initiative = r.total + t.initBonus;
+        addLog(
+          room,
+          `🎲 Kezdeményezés – ${publicName(t)}: ${t.initiative} (d${die}: ${r.total}${t.initBonus >= 0 ? '+' : ''}${t.initBonus})`,
+          t.hidden,
+        );
+      }
+      return;
+    }
+
+    case 'roll': {
+      let r;
+      try {
+        r = rollDice(String(msg.expr ?? ''));
+      } catch (e) {
+        throw new UserError((e as Error).message);
+      }
+      const who = actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos');
+      addLog(room, `🎲 ${who}: ${formatRoll(r)}`);
+      return;
+    }
+
+    default:
+      throw new UserError('Ismeretlen művelet.');
+  }
+}
+
+function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
+  const ruleset = getRuleset(room.rulesetId);
+  if (p.hp !== undefined) {
+    const before = t.hp;
+    t.hp = clampInt(p.hp, 0, 9999, t.hp);
+    if (t.hp !== before) {
+      const delta = t.hp - before;
+      addLog(room, `${delta < 0 ? '💥' : '💚'} ${publicName(t)}: ${delta > 0 ? '+' : ''}${delta} HP`, t.kind === 'npc');
+    }
+  }
+  if (p.maxHp !== undefined) {
+    t.maxHp = clampInt(p.maxHp, 1, 9999, t.maxHp);
+    if (t.hp > t.maxHp) t.hp = t.maxHp;
+  }
+  if (p.ac !== undefined) t.ac = clampInt(p.ac, 0, 50, t.ac);
+  if (p.initBonus !== undefined) t.initBonus = clampInt(p.initBonus, -10, 30, t.initBonus);
+  if (p.initiative !== undefined) t.initiative = p.initiative === null ? null : clampInt(p.initiative, -20, 60, 0);
+  if (!isDm) return; // players: only hp/maxHp/ac/initiative of their own token
+  if (p.name !== undefined) t.name = cleanStr(p.name, 40, t.name);
+  if (p.kind !== undefined) {
+    t.kind = p.kind === 'pc' ? 'pc' : 'npc';
+    if (t.kind === 'npc') t.ownerId = null;
+  }
+  if (p.ownerId !== undefined) t.ownerId = p.ownerId && room.players[p.ownerId] && t.kind === 'pc' ? p.ownerId : null;
+  if (p.color !== undefined && isColor(p.color)) t.color = p.color;
+  if (p.speed !== undefined) t.speed = clampInt(p.speed, 0, 300, t.speed);
+  if (p.hidden !== undefined) t.hidden = !!p.hidden;
+  if (Array.isArray(p.conditions)) {
+    const valid = new Set(ruleset.conditions.map((c) => c.id));
+    t.conditions = [...new Set(p.conditions.filter((c): c is string => typeof c === 'string' && valid.has(c)))];
+  }
+}
+
+function advanceTurn(room: Room, currentId: string | null): void {
+  const b = room.battle;
+  const order = initiativeOrder(b.tokens);
+  if (!order.length) {
+    b.combat = { active: false, round: 0, turnTokenId: null };
+    return;
+  }
+  const idx = currentId ? order.findIndex((t) => t.id === currentId) : -1;
+  let next = idx + 1;
+  if (idx === -1) {
+    // Current token vanished (deleted / initiative cleared): continue with the first one.
+    next = 0;
+  } else if (next >= order.length) {
+    next = 0;
+    b.combat.round += 1;
+  }
+  const t = order[next];
+  b.combat.turnTokenId = t.id;
+  resetMovement(room, t.id);
+  addLog(room, `▶ ${b.combat.round}. kör – ${publicName(t)} jön.`);
+}
+
+// ---------- per-client views ----------
+
+function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
+  const bloodied = t.hp > 0 && t.hp <= t.maxHp / 2;
+  const down = t.hp <= 0;
+  if (role === 'dm' || t.kind === 'pc') return { ...t, bloodied, down };
+  const { hp: _hp, maxHp: _maxHp, ac: _ac, ...rest } = t;
+  return { ...rest, bloodied, down };
+}
+
+export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
+  const dm = actor.role === 'dm';
+  const tokens = room.battle.tokens.filter((t) => dm || !t.hidden).map((t) => tokenView(t, actor.role));
+  const turn = room.battle.combat.turnTokenId;
+  const battle: BattleView = {
+    ...room.battle,
+    tokens,
+    combat: {
+      ...room.battle.combat,
+      turnTokenId: turn && tokens.some((t) => t.id === turn) ? turn : null,
+    },
+  };
+  return {
+    code: room.code,
+    name: room.name,
+    rulesetId: room.rulesetId,
+    you: {
+      role: actor.role,
+      playerId: actor.playerId,
+      name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
+    },
+    players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
+    battle,
+    log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
+  };
+}
