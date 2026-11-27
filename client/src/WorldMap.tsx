@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PIN_KINDS, mapImageUrl, type ClientMsg, type PinKind, type PinView, type RoomView, type WorldMapView } from '@rpg/shared';
 import type { Session } from './api';
+import { useAsBattleMap } from './BattleTools';
 
 type Send = (m: ClientMsg) => void;
 
@@ -154,6 +155,13 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                       <button className={world.focusMapId === map.id ? 'primary' : ''} onClick={() => send({ type: 'focusMap', mapId: world.focusMapId === map.id ? null : map.id })} title="Megmutatja a térképet a játékosoknak">
                         ✨ Mutasd az asztalnak
                       </button>
+                      <button
+                        title="A harci pálya alá teszi ezt a képet (rács, mezőtípusok), hogy a kalandozók a térképen járjanak"
+                        disabled={!map.image}
+                        onClick={() => map.image && void useAsBattleMap(send, session, map, 40, view.battle.feetPerHex ?? 5)}
+                      >
+                        🎮 Játék ezen a térképen
+                      </button>
                       <label className="primary-btn small-btn">
                         Kép cseréje
                         <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void doUpload(f, { mapId: map.id }); }} />
@@ -224,6 +232,11 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                         <button className={pin.revealed ? 'primary' : ''} onClick={() => patchPin({ revealed: !pin.revealed })}>
                           {pin.revealed ? '👁 Felfedve' : '🙈 Rejtett'}
                         </button>
+                        {view.battle.background?.mapId === map.id && (
+                          <button title="Az összes játékos tokent ennek a pinnek a közelébe viszi" onClick={() => send({ type: 'gatherParty', x: pin.x, y: pin.y })}>
+                            👥 Csapat ide
+                          </button>
+                        )}
                         <button className="danger" onClick={() => { send({ type: 'deletePin', mapId: map.id, pinId: pin.id }); setPinId(null); }}>
                           ✕
                         </button>

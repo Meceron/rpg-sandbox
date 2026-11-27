@@ -1,0 +1,142 @@
+import { useState } from 'react';
+import { detectTerrain, fitCols, mapImageUrl, type ClientMsg, type RoomView } from '@rpg/shared';
+import type { Session } from './api';
+import { NumInput } from './Panels';
+
+type Send = (m: ClientMsg) => void;
+
+export function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('A kép nem tölthető be.'));
+    img.src = url;
+  });
+}
+
+/**
+ * Put a map picture under the battle grid: the grid is sized to the picture's proportions (`rows` hex rows, the columns
+ * follow from the aspect ratio) and the map's printed scale (feet per hex) is set.
+ */
+export async function useAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
+  if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
+  const img = await loadImage(mapImageUrl(session.code, map.id, map.image, session.token));
+  send({ type: 'setBattleBackground', mapId: map.id, rows, cols: fitCols(img.naturalWidth / img.naturalHeight, rows), feetPerHex: feet, opacity });
+}
+
+/** Draft the terrain of the current grid from the background picture (rock -> wall, blue -> water). */
+export async function terrainFromPicture(url: string, cols: number, rows: number): Promise<string[]> {
+  const img = await loadImage(url);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0);
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return detectTerrain({ data, width, height }, cols, rows);
+}
+
+/** DM panel: choose the map picture the party plays on, its grid density and scale. */
+export function BattleBackgroundTools({ view, send, session }: { view: RoomView; send: Send; session: Session }) {
+  const maps = view.world.maps.filter((m) => m.image);
+  const bg = view.battle.background;
+  const [mapId, setMapId] = useState<string>(bg?.mapId ?? maps[0]?.id ?? '');
+  const [rows, setRows] = useState(40);
+  const [feet, setFeet] = useState(view.battle.feetPerHex ?? 5);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [detected, setDetected] = useState('');
+
+  if (!maps.length)
+    return (
+      <section className="panel">
+        <h3>Háttérkép</h3>
+        <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
+      </section>
+    );
+
+  const apply = async () => {
+    const map = maps.find((m) => m.id === mapId);
+    if (!map) return;
+    setBusy(true);
+    setError('');
+    try {
+      await useAsBattleMap(send, session, map, rows, feet, bg?.opacity ?? 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="panel bg-tools">
+      <h3>Háttérkép (harci pálya)</h3>
+      <label>
+        Térkép
+        <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
+          {maps.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="row">
+        <label className="inline">
+          Sorok <NumInput width={54} value={rows} min={8} max={70} onCommit={(n) => setRows(Math.min(70, Math.max(8, n)))} />
+        </label>
+        <label className="inline">
+          láb / mező <NumInput width={54} value={feet} min={1} max={100} onCommit={(n) => setFeet(Math.min(100, Math.max(1, n)))} />
+        </label>
+      </div>
+      <p className="muted small">Több sor = kisebb mezők, pontosabb járás. A nyomtatott léptékhez igazítsd a „láb / mező” értéket (pl. 10).</p>
+      <div className="btn-row">
+        <button className="primary" disabled={busy || !mapId} onClick={apply}>
+          🎮 Pálya erről a térképről
+        </button>
+        {bg && <button onClick={() => send({ type: 'setBattleBackground', mapId: null })}>Háttér eltávolítása</button>}
+      </div>
+      {bg && (
+        <label className="inline">
+          Kép erőssége
+          <input
+            type="range"
+            min={0.2}
+            max={1}
+            step={0.05}
+            value={bg.opacity}
+            onChange={(e) => send({ type: 'setBattleBackground', mapId: bg.mapId, opacity: Number(e.target.value) })}
+          />
+        </label>
+      )}
+      {bg && view.battle.backgroundImage && (
+        <div className="btn-row">
+          <button
+            disabled={busy}
+            title="Fal = a nyomtatott térkép pergamen-színű sziklája, víz = a kék terület. Utána az ecsettel javíthatod."
+            onClick={async () => {
+              if (!confirm('A jelenlegi terep felülíródik a kép alapján. Folytatod?')) return;
+              setBusy(true);
+              setError('');
+              try {
+                const rows = await terrainFromPicture(mapImageUrl(session.code, bg.mapId, view.battle.backgroundImage!, session.token), view.battle.cols, view.battle.rows);
+                send({ type: 'setTerrainRows', rows });
+                const all = rows.join('');
+                setDetected(`${(all.match(/#/g) ?? []).length} fal, ${(all.match(/~/g) ?? []).length} víz, ${(all.match(/\./g) ?? []).length} járható mező`);
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            🪄 Terep felismerése a képről
+          </button>
+          {detected && <span className="muted small">{detected}</span>}
+        </div>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}

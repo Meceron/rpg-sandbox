@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { Terrain } from '@rpg/shared';
-import type { ItemDef, MonsterDef } from '@rpg/shared';
+import { mapImageUrl, type ItemDef, type MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
+import { BattleBackgroundTools } from './BattleTools';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
@@ -181,11 +182,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
           paintBrush={isDm ? brush : null}
           onPaint={(cells) => send({ type: 'paint', cells })}
+          imageUrl={view.battle.background && view.battle.backgroundImage ? mapImageUrl(session.code, view.battle.background.mapId, view.battle.backgroundImage, session.token) : null}
         />
         <aside className="sidebar">
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
+          {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
           <JournalPanel view={view} send={send} />
           <LogPanel view={view} send={send} />
         </aside>

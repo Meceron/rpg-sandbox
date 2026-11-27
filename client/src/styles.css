@@ -265,3 +265,11 @@ label.skill { flex-direction: row; align-items: center; margin: 0; font-size: 14
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .topbar-right .players { flex-wrap: nowrap; }
 .theme-picker select { max-width: 150px; }
+
+/* battle map drawn on a picture: the grid becomes a light overlay, terrain tints the picture */
+svg.map.has-bg .hex.t-floor { fill: transparent; stroke: rgba(255, 255, 255, 0.16); stroke-width: 0.8; }
+svg.map.has-bg .hex.t-wall { fill: rgba(0, 0, 0, 0.42); stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.8; }
+svg.map.has-bg .hex.t-water { fill: rgba(40, 120, 220, 0.24); stroke: rgba(255, 255, 255, 0.14); stroke-width: 0.8; }
+svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(255, 255, 255, 0.14); stroke-width: 0.8; }
+.bg-tools .row { margin-bottom: 6px; }
+.bg-tools input[type=range] { width: 120px; }

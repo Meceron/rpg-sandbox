@@ -13,6 +13,7 @@ import {
   hexToPixel,
   inBounds,
   offsetToAxial,
+  gridBox,
   pixelToHex,
   reachable,
   terrainAt,
@@ -30,6 +31,8 @@ interface Props {
   onMove: (id: string, q: number, r: number) => void;
   paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
+  /** URL of the map picture the battle is drawn on (null = plain grid). */
+  imageUrl?: string | null;
 }
 
 interface Cell {
@@ -80,9 +83,11 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect, onMove, paintBrush, onPaint }: Props) {
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect, onMove, paintBrush, onPaint, imageUrl }: Props) {
   const { cols, rows, terrain, tokens, combat } = battle;
   const ruleset = getRuleset(rulesetId);
+  const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
+  const pic = gridBox(cols, rows); // the picture is stretched over the grid's bounding box
   const { cells, box } = useCells(cols, rows);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
@@ -189,7 +194,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
   const reach = useMemo(() => {
     if (!selected || !canControl(selected)) return null;
     const isTurn = combat.active && combat.turnTokenId === selected.id;
-    const budget = Math.floor(selected.speed / ruleset.hexFeet) - (combat.active ? selected.movementUsed : 0);
+    const budget = Math.floor(selected.speed / feet) - (combat.active ? selected.movementUsed : 0);
     if (combat.active && !isTurn && !isDm) return null;
     return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
       inBounds: (q, r) => inBounds(cols, rows, q, r),
@@ -212,7 +217,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${imageUrl ? 'has-bg' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -221,6 +226,18 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
         onContextMenu={(e) => e.preventDefault()}
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
+          {imageUrl && (
+            <image
+              href={imageUrl}
+              x={pic.minX * SIZE}
+              y={pic.minY * SIZE}
+              width={pic.width * SIZE}
+              height={pic.height * SIZE}
+              preserveAspectRatio="none"
+              opacity={battle.background?.opacity ?? 1}
+              pointerEvents="none"
+            />
+          )}
           <Grid cells={cells} terrain={terrain} />
 
           {paintPreview &&
@@ -255,7 +272,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
         {combat.active && <span className="chip">{combat.round}. kör</span>}
         {dist !== null && (
           <span className="chip">
-            {dist} mező · {dist * ruleset.hexFeet} láb
+            {dist} mező · {dist * feet} láb
           </span>
         )}
         <button className="chip btn-mini" onClick={() => setView({ tx: 0, ty: 0, k: 1 })} title="Nézet visszaállítása">
