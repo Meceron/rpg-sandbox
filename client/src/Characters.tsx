@@ -8,6 +8,7 @@ import {
   type Character,
   type ClientMsg,
   type EquipmentItem,
+  type ItemDef,
   type RoomView,
   deriveStats,
   emptyCharacter,
@@ -15,6 +16,7 @@ import {
   levelForXp,
 } from '@rpg/shared';
 import { api } from './api';
+import { ItemDetail, ItemPickerModal } from './Items';
 
 type Send = (m: ClientMsg) => void;
 
@@ -45,12 +47,14 @@ function Num({ value, onChange, min, max, width = 56 }: { value: number; onChang
   );
 }
 
-export function CharactersModal({ view, send, onClose }: { view: RoomView; send: Send; onClose: () => void }) {
+export function CharactersModal({ view, send, items, onClose }: { view: RoomView; send: Send; items: ItemDef[] | null; onClose: () => void }) {
   const isDm = view.you.role === 'dm';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selected, setSelected] = useState<string | null>(null); // character id, '' = new draft
   const [draft, setDraft] = useState<Character | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState<string | null>(null);
 
   useEffect(() => {
     api.catalog().then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [] }));
@@ -340,9 +344,19 @@ export function CharactersModal({ view, send, onClose }: { view: RoomView; send:
                         <input type="checkbox" checked={e.equipped} onChange={(ev) => setEquip(e.id, { equipped: ev.target.checked })} /> viselve
                       </label>
                     )}
+                    {e.itemId && items?.some((i) => i.id === e.itemId) && (
+                      <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === e.id ? null : e.id)}>
+                        ⓘ
+                      </button>
+                    )}
                     <button className="danger" onClick={() => patch({ equipment: draft.equipment.filter((x) => x.id !== e.id) })}>
                       ✕
                     </button>
+                    {detailOpen === e.id && e.itemId && items?.find((i) => i.id === e.itemId) && (
+                      <div className="equip-detail">
+                        <ItemDetail item={items.find((i) => i.id === e.itemId)!} />
+                      </div>
+                    )}
                   </div>
                 ))}
                 <button
@@ -354,6 +368,7 @@ export function CharactersModal({ view, send, onClose }: { view: RoomView; send:
                 >
                   + Tárgy
                 </button>
+                <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
               </div>
 
               <h4>Képességek, tulajdonságok</h4>
@@ -390,6 +405,18 @@ export function CharactersModal({ view, send, onClose }: { view: RoomView; send:
           )}
         </div>
       </div>
+      {pickerOpen && draft && (
+        <ItemPickerModal
+          items={items}
+          title="Tárgy a felszerelésbe"
+          onClose={() => setPickerOpen(false)}
+          onPick={(i) =>
+            patch({
+              equipment: [...draft.equipment, { id: Math.random().toString(36).slice(2, 8), name: i.name, qty: 1, kind: i.kind, equipped: false, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id }],
+            })
+          }
+        />
+      )}
     </div>
   );
 }

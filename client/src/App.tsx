@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Terrain } from '@rpg/shared';
-import type { MonsterDef } from '@rpg/shared';
+import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, forgetSession, loadSessions, type Session } from './api';
 import { Landing } from './Landing';
 import { HexMap } from './HexMap';
@@ -54,7 +54,13 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [worldOpen, setWorldOpen] = useState(false);
   const [seenFocus, setSeenFocus] = useState<string | null>(null);
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
+  const [items, setItems] = useState<ItemDef[] | null>(null);
   const isDmSession = session.role === 'dm';
+
+  // Item catalog for the pickers (the server filters it by role: players only get mundane gear).
+  useEffect(() => {
+    api.items(session.code, session.token).then(setItems).catch(() => setItems([]));
+  }, [session.code, session.token]);
 
   // The bestiary is DM-only; load it once per session.
   useEffect(() => {
@@ -156,9 +162,9 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
       </main>
 
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
-      {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} onClose={() => setAdventureOpen(false)} />}
+      {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
-      {sheetsOpen && <CharactersModal view={view} send={send} onClose={() => setSheetsOpen(false)} />}
+      {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
       {error && <div className="toast">{error}</div>}
     </div>
   );

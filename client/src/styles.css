@@ -202,3 +202,9 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .pad { padding: 20px; }
 .primary-btn { background: #7a5a1a; border: 1px solid var(--gold); border-radius: 6px; padding: 5px 10px; cursor: pointer; text-align: center; color: var(--text); margin: 0; font-size: 14px; }
 .small-btn { font-size: 13px; padding: 4px 10px; }
+
+/* Item picker */
+.modal-back.top { z-index: 30; }
+.modal.small-modal { width: min(900px, 100%); height: min(720px, 100%); }
+.info-btn { padding: 1px 8px; }
+.equip-detail { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin-bottom: 4px; }

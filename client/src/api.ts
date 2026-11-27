@@ -38,9 +38,14 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-import type { Catalog, MonsterDef } from '@rpg/shared';
+import type { Catalog, ItemDef, MonsterDef } from '@rpg/shared';
 
 export const api = {
+  items: (code: string, token: string) =>
+    fetch(`/api/rooms/${encodeURIComponent(code)}/items`, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Hiba (${r.status})`);
+      return (await r.json()) as ItemDef[];
+    }),
   monsters: (code: string, dmToken: string) =>
     fetch(`/api/rooms/${encodeURIComponent(code)}/monsters`, { headers: { Authorization: `Bearer ${dmToken}` } }).then(async (r) => {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Hiba (${r.status})`);

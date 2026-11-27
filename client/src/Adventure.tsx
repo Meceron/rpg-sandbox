@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   type Adventure,
   type ClientMsg,
+  type ItemDef,
   type LootItem,
   type MonsterDef,
   type RoomView,
@@ -9,6 +10,7 @@ import {
   emptyScene,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
+import { ItemDetail, ItemPickerModal } from './Items';
 
 type Send = (m: ClientMsg) => void;
 const rid = () => Math.random().toString(36).slice(2, 8);
@@ -66,12 +68,14 @@ export function JournalPanel({ view, send }: { view: RoomView; send: Send }) {
 
 // ---------- adventure editor (DM) ----------
 
-export function AdventureModal({ view, send, monsters, onClose }: { view: RoomView; send: Send; monsters: MonsterDef[] | null; onClose: () => void }) {
+export function AdventureModal({ view, send, monsters, items, onClose }: { view: RoomView; send: Send; monsters: MonsterDef[] | null; items: ItemDef[] | null; onClose: () => void }) {
   const server = view.adventure!;
   const [draft, setDraft] = useState<Adventure>(() => structuredClone(server));
   const [dirty, setDirty] = useState(false);
   const [sel, setSel] = useState<string>('backstory'); // 'backstory' | scene id
   const [awardTo, setAwardTo] = useState<Record<string, string>>({});
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState<string | null>(null);
 
   // Pull in server-side changes (hint revealed, loot awarded) while there are no unsaved edits.
   useEffect(() => {
@@ -167,9 +171,19 @@ export function AdventureModal({ view, send, monsters, onClose }: { view: RoomVi
             </button>
           </>
         )}
+        {l.itemId && items?.some((i) => i.id === l.itemId) && (
+          <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === l.id ? null : l.id)}>
+            ⓘ
+          </button>
+        )}
         <button className="danger" onClick={() => editScene(s.id, (x) => (x.loot = x.loot.filter((y) => y.id !== l.id)))}>
           ✕
         </button>
+        {detailOpen === l.id && l.itemId && items?.find((i) => i.id === l.itemId) && (
+          <div className="equip-detail">
+            <ItemDetail item={items.find((i) => i.id === l.itemId)!} />
+          </div>
+        )}
       </div>
     );
   };
@@ -324,12 +338,25 @@ export function AdventureModal({ view, send, monsters, onClose }: { view: RoomVi
                 <div className="equip">
                   {scene.loot.map((l) => lootRow(scene, l))}
                   <button onClick={() => editScene(scene.id, (s) => s.loot.push({ id: rid(), name: 'Új tárgy', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }))}>+ Zsákmány</button>
+                  <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
                 </div>
               </>
             )}
           </div>
         </div>
       </div>
+      {pickerOpen && scene && (
+        <ItemPickerModal
+          items={items}
+          title="Zsákmány a katalógusból"
+          onClose={() => setPickerOpen(false)}
+          onPick={(i) =>
+            editScene(scene.id, (s) =>
+              s.loot.push({ id: rid(), name: i.name, qty: 1, kind: i.kind, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id, note: i.rarity ? i.rarity : '', awardedTo: null }),
+            )
+          }
+        />
+      )}
     </div>
   );
 }
