@@ -6,3 +6,4 @@ export * from './character';
 export * from './catalog';
 export * from './monster';
 export * from './adventure';
+export * from './world';

@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import {
+  PIN_KINDS,
+  WORLD_LIMITS,
+  emptyWorld,
+  type PinKind,
+  type WorldMap,
+  type WorldMapView,
+  type WorldState,
   ADVENTURE_LIMITS,
   type Adventure,
   type JournalEntry,
@@ -46,6 +53,7 @@ export interface Room {
   characters: Record<string, Character>;
   adventure: Adventure;
   journal: JournalEntry[];
+  world: WorldState;
   battle: BattleState;
   log: LogEntry[];
   createdAt: number;
@@ -101,6 +109,7 @@ export function createRoom(code: string, name: string, rulesetId: string): Room 
     characters: {},
     adventure: emptyAdventure(),
     journal: [],
+    world: emptyWorld(),
     battle: {
       cols: 20,
       rows: 14,
@@ -396,6 +405,80 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'updateMap': {
+      ensureDm(actor);
+      const map = findMap(room, msg.id);
+      if (msg.patch?.name !== undefined) map.name = cleanStr(msg.patch.name, 60, map.name);
+      if (msg.patch?.shared !== undefined) {
+        map.shared = !!msg.patch.shared;
+        if (!map.shared && room.world.focusMapId === map.id) room.world.focusMapId = null;
+      }
+      return;
+    }
+
+    case 'deleteMap': {
+      ensureDm(actor);
+      const map = findMap(room, msg.id);
+      room.world.maps = room.world.maps.filter((m) => m.id !== map.id);
+      if (room.world.focusMapId === map.id) room.world.focusMapId = null;
+      return; // the image file is removed by the server after the message (see index.ts)
+    }
+
+    case 'addPin': {
+      ensureDm(actor);
+      const map = findMap(room, msg.mapId);
+      if (map.pins.length >= WORLD_LIMITS.pins) throw new UserError('Ezen a térképen elfogyott a pin-hely.');
+      map.pins.push({
+        id: newId(4),
+        x: clampFloat(msg.x, 0, 1, 0.5),
+        y: clampFloat(msg.y, 0, 1, 0.5),
+        kind: msg.kind && msg.kind in PIN_KINDS ? (msg.kind as PinKind) : 'place',
+        title: 'Új hely',
+        note: '',
+        publicNote: '',
+        revealed: false,
+        sceneId: null,
+      });
+      return;
+    }
+
+    case 'updatePin': {
+      ensureDm(actor);
+      const pin = findMap(room, msg.mapId).pins.find((p) => p.id === msg.pinId);
+      if (!pin) throw new UserError('Nincs ilyen pin.');
+      const p = msg.patch ?? {};
+      if (p.x !== undefined) pin.x = clampFloat(p.x, 0, 1, pin.x);
+      if (p.y !== undefined) pin.y = clampFloat(p.y, 0, 1, pin.y);
+      if (p.kind !== undefined && p.kind in PIN_KINDS) pin.kind = p.kind;
+      if (p.title !== undefined) pin.title = cleanStr(p.title, 60, pin.title);
+      if (p.note !== undefined) pin.note = typeof p.note === 'string' ? p.note.slice(0, 4000) : pin.note;
+      if (p.publicNote !== undefined) pin.publicNote = typeof p.publicNote === 'string' ? p.publicNote.slice(0, 2000) : pin.publicNote;
+      if (p.revealed !== undefined) pin.revealed = !!p.revealed;
+      if (p.sceneId !== undefined) pin.sceneId = p.sceneId && room.adventure.scenes.some((s) => s.id === p.sceneId) ? p.sceneId : null;
+      return;
+    }
+
+    case 'deletePin': {
+      ensureDm(actor);
+      const map = findMap(room, msg.mapId);
+      map.pins = map.pins.filter((p) => p.id !== msg.pinId);
+      return;
+    }
+
+    case 'focusMap': {
+      ensureDm(actor);
+      if (msg.mapId === null) {
+        room.world.focusMapId = null;
+        return;
+      }
+      const map = findMap(room, msg.mapId);
+      if (!map.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
+      map.shared = true; // showing a map to the table implies the players can open it
+      room.world.focusMapId = map.id;
+      addLog(room, `🗺 A DM megmutatta a térképet: ${map.name}`);
+      return;
+    }
+
     case 'saveAdventure': {
       ensureDm(actor);
       room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
@@ -532,6 +615,36 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
   }
 }
 
+const clampFloat = (v: unknown, min: number, max: number, fb: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
+};
+
+function findMap(room: Room, id: unknown): WorldMap {
+  const m = room.world.maps.find((x) => x.id === id);
+  if (!m) throw new UserError('Nincs ilyen térkép.');
+  return m;
+}
+
+/** Called by the upload route: a new map entry that owns an already stored image file. */
+export function addMap(room: Room, name: string, file: string): WorldMap {
+  if (room.world.maps.length >= WORLD_LIMITS.maps) throw new UserError('Legfeljebb 12 térkép lehet egy szobában.');
+  const map: WorldMap = { id: newId(4), name: cleanStr(name, 60, 'Új térkép'), file, shared: false, pins: [] };
+  room.world.maps.push(map);
+  return map;
+}
+
+/** Replace a map's image; returns the previous file so the caller can delete it. */
+export function setMapImage(room: Room, mapId: string, file: string): string | null {
+  const map = findMap(room, mapId);
+  const old = map.file;
+  map.file = file;
+  return old;
+}
+
+/** Map image files that are referenced by the room (everything else in its upload folder is garbage). */
+export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps.map((m) => m.file).filter((f): f is string => !!f));
+
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
 function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean): void {
   const b = room.battle;
@@ -653,6 +766,27 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
   return { ...rest, bloodied, down };
 }
 
+/** Players only get shared maps, and on them only revealed pins with their public text (no DM notes, no scene links). */
+function worldView(room: Room, dm: boolean) {
+  const maps: WorldMapView[] = room.world.maps
+    .filter((m) => dm || m.shared)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      shared: m.shared,
+      image: m.file,
+      pins: m.pins
+        .filter((p) => dm || p.revealed)
+        .map((p) =>
+          dm
+            ? { ...p }
+            : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote },
+        ),
+    }));
+  const focus = room.world.focusMapId;
+  return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
+}
+
 export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
   const dm = actor.role === 'dm';
   const tokens = room.battle.tokens.filter((t) => dm || !t.hidden).map((t) => tokenView(t, actor.role));
@@ -681,5 +815,6 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
     adventure: dm ? room.adventure : null,
     journal: room.journal,
+    world: worldView(room, dm),
   };
 }

@@ -1,6 +1,7 @@
 import { hexKey } from './hex';
 import type { Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
+import type { PinPatch, WorldView } from './world';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
 
@@ -88,6 +89,8 @@ export interface RoomView {
   adventure: Adventure | null;
   /** What the DM shared with the table; visible to everyone. */
   journal: JournalEntry[];
+  /** Maps: the DM sees everything, players only shared maps with revealed pins. */
+  world: WorldView;
 }
 
 export type TokenPatch = Partial<
@@ -112,6 +115,14 @@ export type ClientMsg =
   | { type: 'roll'; expr: string }
   | { type: 'saveCharacter'; character: Partial<Character> & { id?: string } }
   | { type: 'deleteCharacter'; id: string }
+  /** DM: rename / share a map (images are uploaded over HTTP). */
+  | { type: 'updateMap'; id: string; patch: { name?: string; shared?: boolean } }
+  | { type: 'deleteMap'; id: string }
+  | { type: 'addPin'; mapId: string; x: number; y: number; kind?: string }
+  | { type: 'updatePin'; mapId: string; pinId: string; patch: PinPatch }
+  | { type: 'deletePin'; mapId: string; pinId: string }
+  /** DM: show a map to the whole table (shares it and flags it for the players). */
+  | { type: 'focusMap'; mapId: string | null }
   /** DM: replace the whole adventure (the editor saves as one document). */
   | { type: 'saveAdventure'; adventure: Adventure }
   /** DM: add a journal entry for the players; hintId marks that hint as revealed. */

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeCatalogs, type Adventure } from '@rpg/shared';
-import { addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
+import { addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -295,4 +295,80 @@ test('adventure: stackable loot merges into an existing item', () => {
   handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l2', characterId: sheet.id });
   assert.equal(room.characters[sheet.id].equipment.length, 1);
   assert.equal(room.characters[sheet.id].equipment[0].qty, 5);
+});
+
+// ---------- world map ----------
+
+test('world: players never see unshared maps, unrevealed pins or DM-only pin fields', () => {
+  const { room, p, player } = setup();
+  const map = addMap(room, 'Azeroth', 'abc123.png');
+  handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.25, y: 0.75, kind: 'castle' });
+  handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.5, y: 0.5 });
+  const [open, hidden] = map.pins;
+  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: open.id, patch: { title: 'Stormwind', note: 'TITOK: a király áruló', publicNote: 'A nagy város', revealed: true } });
+  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: hidden.id, patch: { title: 'Rejtett barlang', note: 'kincs' } });
+
+  const playerView = () => buildView(room, { role: 'player', playerId: p.id }, new Set()).world;
+  assert.deepEqual(playerView().maps, [], 'unshared map is invisible');
+
+  handleMessage(room, dm, { type: 'updateMap', id: map.id, patch: { shared: true } });
+  const seen = playerView().maps[0];
+  assert.deepEqual(seen.pins.map((x) => x.title), ['Stormwind'], 'unrevealed pin is not sent');
+  assert.deepEqual(Object.keys(seen.pins[0]).sort(), ['id', 'kind', 'publicNote', 'title', 'x', 'y']);
+  const raw = JSON.stringify(playerView());
+  assert.equal(raw.includes('TITOK'), false);
+  assert.equal(raw.includes('Rejtett barlang'), false);
+
+  const dmWorld = buildView(room, dm, new Set()).world;
+  assert.equal(dmWorld.maps[0].pins.length, 2);
+  assert.equal(dmWorld.maps[0].pins[0].note, 'TITOK: a király áruló');
+
+  for (const msg of [
+    { type: 'addPin', mapId: map.id, x: 0, y: 0 },
+    { type: 'updateMap', id: map.id, patch: { shared: false } },
+    { type: 'deleteMap', id: map.id },
+    { type: 'focusMap', mapId: map.id },
+  ] as const) assert.throws(() => handleMessage(room, player, msg), UserError);
+});
+
+test('world: pin edits are validated (clamp, kind, scene link, limits)', () => {
+  const { room } = setup();
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
+  const map = addMap(room, 'Régió', 'f.png');
+  handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 5, y: -3, kind: 'bogus' });
+  const pin = map.pins[0];
+  assert.deepEqual([pin.x, pin.y, pin.kind], [1, 0, 'place']);
+  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: pin.id, patch: { x: 0.333, kind: 'dungeon', sceneId: 's1' } });
+  assert.deepEqual([pin.x, pin.kind, pin.sceneId], [0.333, 'dungeon', 's1']);
+  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: pin.id, patch: { sceneId: 'nope' } });
+  assert.equal(pin.sceneId, null, 'link to a missing scene is dropped');
+  assert.throws(() => handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: 'x', patch: {} }), /pin/);
+  for (let i = 1; i < 80; i++) handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.1, y: 0.1 });
+  assert.throws(() => handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.1, y: 0.1 }), /pin-hely/);
+  handleMessage(room, dm, { type: 'deletePin', mapId: map.id, pinId: pin.id });
+  assert.equal(map.pins.length, 79);
+});
+
+test('world: focusing shares the map, announces it, and is cleared by unshare/delete; map limit', () => {
+  const { room, p } = setup();
+  const map = addMap(room, 'Azeroth', 'a.png');
+  const noImage = addMap(room, 'Üres', 'b.png');
+  noImage.file = null;
+  assert.throws(() => handleMessage(room, dm, { type: 'focusMap', mapId: noImage.id }), /kép/);
+
+  handleMessage(room, dm, { type: 'focusMap', mapId: map.id });
+  assert.equal(map.shared, true);
+  const view = buildView(room, { role: 'player', playerId: p.id }, new Set());
+  assert.equal(view.world.focusMapId, map.id);
+  assert.ok(room.log.some((l) => l.text.includes('megmutatta') && !l.dmOnly));
+
+  handleMessage(room, dm, { type: 'updateMap', id: map.id, patch: { shared: false } });
+  assert.equal(room.world.focusMapId, null);
+  handleMessage(room, dm, { type: 'focusMap', mapId: map.id });
+  handleMessage(room, dm, { type: 'deleteMap', id: map.id });
+  assert.equal(room.world.focusMapId, null);
+  assert.ok(!room.world.maps.some((m) => m.id === map.id));
+
+  while (room.world.maps.length < 12) addMap(room, 'x', 'f.png');
+  assert.throws(() => addMap(room, 'x', 'f.png'), /12/);
 });

@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { emptyAdventure } from '@rpg/shared';
+import { emptyAdventure, emptyWorld } from '@rpg/shared';
 import type { Room } from './rooms';
 
 /**
@@ -25,6 +25,7 @@ export class Store {
           room.characters ??= {};
           room.adventure ??= emptyAdventure();
           room.journal ??= [];
+          room.world ??= emptyWorld();
           this.rooms.set(room.code, room);
         }
       } catch (e) {
