@@ -8,6 +8,7 @@ import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { BattleBackgroundTools, FogTools } from './BattleTools';
+import { PartyPanel } from './Party';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
@@ -171,7 +172,8 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         </div>
       </header>
 
-      <main className="layout">
+      <main className={`layout ${isDm ? 'has-party' : ''}`}>
+        {isDm && <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
         <HexMap
           battle={view.battle}
           rulesetId={view.rulesetId}

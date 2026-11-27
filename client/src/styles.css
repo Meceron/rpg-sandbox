@@ -280,3 +280,27 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .fog-dm .fog-hidden { fill-opacity: 0.5; }
 .fog-dm .fog-seen { fill-opacity: 0.2; }
 .fog-tools .row { margin-bottom: 6px; }
+
+/* DM: the party on the left */
+.layout.has-party { grid-template-columns: 230px 1fr 360px; }
+.partybar { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; background: var(--bg2); border-right: 1px solid var(--line); }
+.party-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.party-card { border: 1px solid transparent; border-radius: 6px; padding: 6px 8px; background: var(--bg3, rgba(255, 255, 255, 0.04)); cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.party-card:hover { border-color: var(--line); }
+.party-card.sel { border-color: var(--blue); }
+.party-card.turn { background: var(--accent-3); border-color: var(--gold); }
+.party-card.down { opacity: 0.65; }
+.party-card.off { cursor: default; opacity: 0.85; }
+.party-head { display: flex; align-items: center; gap: 6px; }
+.party-stats { display: flex; justify-content: space-between; gap: 6px; }
+.party-conds { color: var(--gold); }
+.hpbar { height: 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
+.hpbar span { display: block; height: 100%; }
+.status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #666; }
+.status-dot.on { background: #5cb85c; }
+@media (max-width: 900px) {
+  /* narrow screens: map first, then the party, then the rest of the tools */
+  .layout.has-party { grid-template-columns: 1fr; grid-template-rows: 55vh auto 1fr; }
+  .partybar { order: 2; border-right: none; border-top: 1px solid var(--line); max-height: 35vh; }
+  .layout.has-party .sidebar { order: 3; }
+}
