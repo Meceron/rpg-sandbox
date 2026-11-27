@@ -34,7 +34,15 @@ app.get('/api/rulesets', (_req, res) =>
   res.json(Object.values(RULESETS).map((r) => ({ id: r.id, name: r.name, description: r.description }))),
 );
 
-app.get('/api/catalog', (_req, res) => res.json(getCatalog()));
+// Races/classes for the character sheet; the (large) bestiary is served separately.
+app.get('/api/catalog', (_req, res) => res.json({ ...getCatalog(), monsters: [] }));
+// The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
+app.get('/api/rooms/:code/monsters', (req, res) => {
+  const room = store.get(req.params.code);
+  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  if (!room || !token || token !== room.dmToken) return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
+  res.json(getCatalog().monsters);
+});
 
 app.post('/api/rooms', (req, res) => {
   let code = newCode();

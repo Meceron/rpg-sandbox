@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPlayer, buildView, createRoom, handleMessage, UserError, type Actor } from '../src/rooms';
+import { mergeCatalogs } from '@rpg/shared';
+import { addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -149,4 +150,54 @@ test('characters: players only receive their own sheets', () => {
   assert.equal(buildView(room, dm, new Set()).characters.length, 2);
   assert.equal(buildView(room, { role: 'player', playerId: other.id }, new Set()).characters[0].name, 'Theirs');
   void p;
+});
+
+// ---------- bestiary ----------
+
+const GOBLIN = {
+  id: 'goblin', name: 'Goblin', source: 'test', size: 'S', type: 'humanoid', cr: '1/4', crNum: 0.25, ac: 15, hp: 7, hpFormula: '2d6',
+  speed: 30, speedText: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 }, initBonus: 2,
+  saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
+  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+};
+
+test('bestiary: DM spawns numbered monster tokens with stats from the entry', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, player } = setup();
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'goblin' });
+    const first = room.battle.tokens.find((t) => t.monsterId === 'goblin')!;
+    assert.equal(first.name, 'Goblin');
+    assert.deepEqual([first.hp, first.maxHp, first.ac, first.speed, first.initBonus, first.kind], [7, 7, 15, 30, 2, 'npc']);
+
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'goblin', count: 2, hidden: true });
+    const goblins = room.battle.tokens.filter((t) => t.monsterId === 'goblin');
+    assert.deepEqual(goblins.map((t) => t.name), ['Goblin 1', 'Goblin 2', 'Goblin 3']); // earlier lone token renumbered
+    assert.deepEqual(goblins.map((t) => t.hidden), [false, true, true]);
+    assert.equal(new Set(goblins.map((t) => `${t.q},${t.r}`)).size, 3, 'no stacking');
+
+    assert.throws(() => handleMessage(room, player, { type: 'spawnMonster', monsterId: 'goblin' }), UserError);
+    assert.throws(() => handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'nope' }), /bestiary/);
+  } finally {
+    setCatalog(prev);
+  }
+});
+
+test('bestiary: rolled HP stays within the formula range; players never see monsterId', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, p } = setup();
+    for (let i = 0; i < 20; i++) handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'goblin', rollHp: true });
+    for (const t of room.battle.tokens.filter((x) => x.monsterId)) {
+      assert.ok(t.maxHp >= 2 && t.maxHp <= 12 && t.hp === t.maxHp, `2d6 out of range: ${t.maxHp}`);
+    }
+    const playerView = JSON.stringify(buildView(room, { role: 'player', playerId: p.id }, new Set()));
+    assert.equal(playerView.includes('monsterId'), false);
+    assert.equal(playerView.includes('"goblin"'), false);
+    assert.ok(JSON.stringify(buildView(room, dm, new Set())).includes('"monsterId":"goblin"'));
+  } finally {
+    setCatalog(prev);
+  }
 });

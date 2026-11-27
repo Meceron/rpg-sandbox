@@ -19,6 +19,7 @@ export interface Token {
   kind: TokenKind;
   ownerId: string | null; // playerId
   characterId?: string | null; // linked character sheet (stats are synced from it)
+  monsterId?: string | null; // bestiary entry this token was spawned from (DM-only information)
   q: number;
   r: number;
   color: string;
@@ -106,6 +107,8 @@ export type ClientMsg =
   | { type: 'roll'; expr: string }
   | { type: 'saveCharacter'; character: Partial<Character> & { id?: string } }
   | { type: 'deleteCharacter'; id: string }
+  /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
+  | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
   /** Create (or re-sync) the battle token of a character. */
   | { type: 'spawnCharacter'; id: string };
 

@@ -60,6 +60,22 @@ export class UserError extends Error {}
 const PALETTE = ['#e0524d', '#e6a23c', '#d4c14a', '#5cb85c', '#3fb6b2', '#4a90e2', '#8e6bd8', '#d86bb0'];
 const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
 
+// Token color by creature type, so a mixed encounter is readable at a glance.
+const TYPE_COLORS: Record<string, string> = {
+  undead: '#7d8f5a',
+  fiend: '#c2412d',
+  dragon: '#c28a2d',
+  beast: '#8a6a3f',
+  humanoid: '#b5524a',
+  construct: '#7a8794',
+  aberration: '#8e4fb0',
+  elemental: '#3f8fc4',
+  fey: '#52b58f',
+  giant: '#a06a3a',
+  monstrosity: '#b0603a',
+  plant: '#4f9a4f',
+};
+
 export const newId = (bytes = 6) => randomBytes(bytes).toString('hex');
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -137,6 +153,7 @@ function makeToken(room: Room, input: Partial<Token> & { name: string; q: number
     kind,
     ownerId: kind === 'pc' && input.ownerId && room.players[input.ownerId] ? input.ownerId : null,
     characterId: input.characterId ?? null,
+    monsterId: input.monsterId ?? null,
     q: input.q,
     r: input.r,
     color: isColor(input.color) ? input.color : kind === 'pc' ? '#4a90e2' : '#e0524d',
@@ -364,6 +381,49 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'spawnMonster': {
+      ensureDm(actor);
+      const m = catalog.monsters.find((x) => x.id === msg.monsterId);
+      if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
+      const count = clampInt(msg.count, 1, 20, 1);
+      if (b.tokens.length + count > 200) throw new UserError('Túl sok token.');
+      const existing = b.tokens.filter((t) => t.monsterId === m.id);
+      // Name groups "Goblin 1, Goblin 2, ..."; a lone earlier token gets its number retroactively.
+      const total = existing.length + count;
+      if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
+      const color = TYPE_COLORS[m.type] ?? '#e0524d';
+      for (let i = 1; i <= count; i++) {
+        const spot = freeSpot(room);
+        if (!spot) throw new UserError('Nincs szabad hely a pályán.');
+        let hp = m.hp;
+        if (msg.rollHp && m.hpFormula) {
+          try {
+            hp = Math.max(1, rollDice(m.hpFormula).total);
+          } catch {
+            /* unparsable formula: keep the average */
+          }
+        }
+        b.tokens.push(
+          makeToken(room, {
+            name: total > 1 ? `${m.name} ${existing.length + i}` : m.name,
+            kind: 'npc',
+            monsterId: m.id,
+            hidden: !!msg.hidden,
+            color,
+            hp,
+            maxHp: hp,
+            ac: m.ac,
+            speed: m.speed,
+            initBonus: m.initBonus,
+            q: spot.q,
+            r: spot.r,
+          }),
+        );
+      }
+      addLog(room, `👹 ${count}× ${m.name} a pályán${msg.hidden ? ' (rejtve)' : ''}.`, true);
+      return;
+    }
+
     case 'saveCharacter': {
       const input = (msg.character ?? {}) as Partial<Character>;
       const existing = input.id ? room.characters[input.id] : undefined;
@@ -515,8 +575,11 @@ function advanceTurn(room: Room, currentId: string | null): void {
 function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
   const bloodied = t.hp > 0 && t.hp <= t.maxHp / 2;
   const down = t.hp <= 0;
-  if (role === 'dm' || t.kind === 'pc') return { ...t, bloodied, down };
-  const { hp: _hp, maxHp: _maxHp, ac: _ac, ...rest } = t;
+  if (role === 'dm') return { ...t, bloodied, down };
+  // Players never learn which bestiary entry hides behind a token (the DM may have renamed it).
+  const { monsterId: _monsterId, ...visible } = t;
+  if (t.kind === 'pc') return { ...visible, bloodied, down };
+  const { hp: _hp, maxHp: _maxHp, ac: _ac, ...rest } = visible;
   return { ...rest, bloodied, down };
 }
 
