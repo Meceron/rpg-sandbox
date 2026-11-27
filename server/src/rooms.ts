@@ -526,7 +526,18 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
       if (same) same.qty = Math.min(9999, same.qty + loot.qty);
       else if (c.equipment.length >= 80) throw new UserError('A karakter felszerelés-listája megtelt.');
-      else c.equipment.push({ id: newId(3), name: loot.name, qty: loot.qty, kind: loot.kind, equipped: false, ac: loot.ac, dexCap: loot.dexCap });
+      else {
+        c.equipment.push({
+          id: newId(3),
+          name: loot.name,
+          qty: loot.qty,
+          kind: loot.kind,
+          equipped: false,
+          ac: loot.ac,
+          dexCap: loot.dexCap,
+          ...(loot.itemId ? { itemId: loot.itemId } : {}),
+        });
+      }
       loot.awardedTo = c.id;
       // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
       const linked = b.tokens.find((t) => t.characterId === c.id);

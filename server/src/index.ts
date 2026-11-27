@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, RULESETS, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import { DEFAULT_RULESET, RULESETS, isMundane, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { type Actor, type Room, UserError, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
@@ -37,7 +37,7 @@ app.get('/api/rulesets', (_req, res) =>
 );
 
 // Races/classes for the character sheet; the (large) bestiary is served separately.
-app.get('/api/catalog', (_req, res) => res.json({ ...getCatalog(), monsters: [] }));
+app.get('/api/catalog', (_req, res) => res.json({ ...getCatalog(), monsters: [], items: [] }));
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
 app.get('/api/rooms/:code/monsters', (req, res) => {
   const room = store.get(req.params.code);
@@ -123,6 +123,15 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
   res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), map.file));
+});
+
+// Item catalog for the pickers. The DM gets everything; players only the mundane gear, so magic items stay a reward.
+app.get('/api/rooms/:code/items', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, tokenOf(req)) : null;
+  if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  const items = getCatalog().items;
+  res.json(actor.role === 'dm' ? items : items.filter(isMundane));
 });
 
 // Static client (production build)

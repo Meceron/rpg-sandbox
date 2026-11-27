@@ -21,6 +21,7 @@ export interface LootItem {
   kind: EquipmentKind; // item | armor | shield (armor/shield carry AC info for the character sheet)
   ac: number;
   dexCap: number | null;
+  itemId?: string; // catalog item the loot was picked from
   note: string;
   awardedTo: string | null; // characterId
 }
@@ -104,6 +105,7 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
             kind,
             ac: kind === 'item' ? 0 : num(l.ac, 0, 30, kind === 'shield' ? 2 : 11),
             dexCap: kind === 'armor' && l.dexCap !== null && l.dexCap !== undefined && l.dexCap !== '' ? num(l.dexCap, 0, 10, 2) : null,
+            ...(typeof l.itemId === 'string' && l.itemId ? { itemId: l.itemId.slice(0, 80) } : {}),
             note: text(l.note, 300),
             awardedTo: typeof l.awardedTo === 'string' && l.awardedTo ? text(l.awardedTo, 24) : null,
           };

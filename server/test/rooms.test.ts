@@ -372,3 +372,20 @@ test('world: focusing shares the map, announces it, and is cleared by unshare/de
   while (room.world.maps.length < 12) addMap(room, 'x', 'f.png');
   assert.throws(() => addMap(room, 'x', 'f.png'), /12/);
 });
+
+test('items: itemId travels from loot to the character equipment and survives sanitizing', () => {
+  const { room, player } = setup();
+  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas' } });
+  const sheet = Object.values(room.characters)[0];
+  const adv = adventure();
+  adv.scenes[0].loot = [{ id: 'l9', name: 'Hosszúkard', qty: 1, kind: 'item', ac: 0, dexCap: null, itemId: 'longsword-xphb', note: '', awardedTo: null }];
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
+  assert.equal(room.adventure.scenes[0].loot[0].itemId, 'longsword-xphb');
+  handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l9', characterId: sheet.id });
+  assert.equal(room.characters[sheet.id].equipment[0].itemId, 'longsword-xphb');
+  // a later save of the sheet keeps the link; junk itemIds are dropped
+  handleMessage(room, player, { type: 'saveCharacter', character: { ...room.characters[sheet.id], equipment: [...room.characters[sheet.id].equipment, { id: 'x', name: 'Y', qty: 1, kind: 'item', itemId: 42 }] } as never });
+  const eq = room.characters[sheet.id].equipment;
+  assert.equal(eq[0].itemId, 'longsword-xphb');
+  assert.equal(eq[1].itemId, undefined);
+});

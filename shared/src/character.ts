@@ -101,6 +101,8 @@ export interface EquipmentItem {
   ac: number;
   /** armor only: max Dex bonus applied (null = unlimited, 2 = medium, 0 = heavy) */
   dexCap: number | null;
+  /** Catalog item this entry was picked from (for the detail view); absent for hand-typed items. */
+  itemId?: string;
 }
 
 export interface Character {
@@ -267,6 +269,7 @@ export function sanitizeCharacter(
       equipped: !!e?.equipped,
       ac: kind === 'item' ? 0 : clamp(e?.ac, 0, 30, kind === 'shield' ? 2 : 11),
       dexCap: kind === 'armor' && e?.dexCap !== null && e?.dexCap !== undefined && e?.dexCap !== '' ? clamp(e.dexCap, 0, 10, 2) : null,
+      ...(typeof e?.itemId === 'string' && e.itemId ? { itemId: e.itemId.slice(0, 80) } : {}),
     };
   });
   return {
