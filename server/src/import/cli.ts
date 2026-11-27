@@ -47,7 +47,12 @@ for (const src of sources) {
   else console.log(`  (nincs bestiary fájl a(z) ${src} forráshoz)`);
 }
 
-const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles }, { sources });
+// Items: mundane gear lives in items-base.json (mostly under the 2024 PHB source), magic items in items.json.
+// --items picks the item sources independently (default: the main sources plus XPHB for the basic gear).
+const itemSources = opt('items', [...new Set([...sources, 'XPHB'])].join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+const itemFiles = { items: await getJson('items.json'), base: await getJson('items-base.json') };
+
+const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles }, { sources, itemSources });
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,
@@ -57,6 +62,7 @@ writeFileSync(
 console.log(`\n${catalog.races.length} faj: ${catalog.races.map((r) => r.name).join(', ')}`);
 console.log(`${catalog.classes.length} osztály: ${catalog.classes.map((c) => c.name).join(', ')}`);
 console.log(`${catalog.monsters.length} szörny`);
+console.log(`${catalog.items.length} tárgy (${itemSources.join(', ')})`);
 if (report.warnings.length) {
   console.log(`\n${report.warnings.length} figyelmeztetés:`);
   for (const w of [...new Set(report.warnings)].slice(0, 40)) console.log('  - ' + w);

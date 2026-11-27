@@ -34,6 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { MonsterDef } from './monster';
+import type { ItemDef } from './item';
 
 // ---------- catalog (rules data; imported or built-in) ----------
 
@@ -72,15 +73,16 @@ export interface Catalog {
   races: RaceDef[];
   classes: ClassDef[];
   monsters: MonsterDef[];
+  items: ItemDef[];
 }
 
 /** Merge catalogs; later ones override earlier ones by id. */
 export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
-  const out: Catalog = { races: [], classes: [], monsters: [] };
-  for (const key of ['races', 'classes', 'monsters'] as const) {
-    const map = new Map<string, RaceDef | ClassDef | MonsterDef>();
+  const out: Catalog = { races: [], classes: [], monsters: [], items: [] };
+  for (const key of ['races', 'classes', 'monsters', 'items'] as const) {
+    const map = new Map<string, RaceDef | ClassDef | MonsterDef | ItemDef>();
     for (const p of parts) for (const e of p[key] ?? []) map.set(e.id, e);
-    (out[key] as (RaceDef | ClassDef | MonsterDef)[]) = [...map.values()];
+    (out[key] as (RaceDef | ClassDef | MonsterDef | ItemDef)[]) = [...map.values()];
   }
   return out;
 }

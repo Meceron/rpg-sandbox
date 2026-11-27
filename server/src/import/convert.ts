@@ -1,6 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier } from '@rpg/shared';
-import type { Ability, Catalog, ClassDef, ClassFeature, MonsterDef, RaceDef, Trait } from '@rpg/shared';
+import type { Ability, Catalog, ClassDef, ClassFeature, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 
 type J = any; // raw 5etools data is loosely typed on purpose
 
@@ -345,9 +345,105 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
   return out;
 }
 
+// ---------- items ----------
+
+const PROPERTY_NAMES: Record<string, string> = {
+  F: 'Finesse', L: 'Light', H: 'Heavy', R: 'Reach', T: 'Thrown', V: 'Versatile', '2H': 'Two-Handed', A: 'Ammunition',
+  LD: 'Loading', S: 'Special', RLD: 'Reload', BF: 'Burst Fire', AF: 'Ammunition',
+};
+const DAMAGE_TYPES: Record<string, string> = {
+  A: 'acid', B: 'bludgeoning', C: 'cold', F: 'fire', O: 'force', L: 'lightning', N: 'necrotic', P: 'piercing',
+  I: 'poison', Y: 'psychic', R: 'radiant', S: 'slashing', T: 'thunder',
+};
+
+/** 5etools item type code -> our category. */
+function itemCategory(code: string, full: J): ItemCategory {
+  switch (code) {
+    case 'M': case 'R': return 'weapon';
+    case 'LA': case 'MA': case 'HA': return 'armor';
+    case 'S': return 'shield';
+    case 'A': case 'AF': return 'ammo';
+    case 'G': case 'FD': case 'EXP': case 'TG': case 'SCF': return 'gear';
+    case 'AT': case 'T': case 'GS': case 'INS': return 'tool';
+    case 'P': return 'potion';
+    case 'SC': return 'scroll';
+    case 'RG': return 'ring';
+    case 'RD': return 'rod';
+    case 'WD': return 'wand';
+    case 'ST': return 'staff';
+    case 'MNT': return 'mount';
+    case 'VEH': case 'SHP': case 'AIR': case 'SPC': case 'INS_VEH': return 'vehicle';
+    default: return full.wondrous ? 'wondrous' : 'other';
+  }
+}
+
+const signed = (v: unknown): number => {
+  const n = parseInt(String(v ?? '0').replace('+', ''), 10);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** Fields a magic variant (e.g. "+1 Plate Armor", "Ashbringer") inherits from its baseItem when it does not set them. */
+const INHERITED = ['type', 'weight', 'value', 'ac', 'strength', 'dmg1', 'dmg2', 'dmgType', 'weaponCategory', 'property', 'mastery'];
+
+export function convertItems(raw: { items: J; base: J }, sources: string[], report: ConvertReport): ItemDef[] {
+  const all: J[] = [...(raw.base?.baseitem ?? []), ...(raw.items?.item ?? [])];
+  const index = new Map(all.map((i) => [keyOf(i.name, i.source), i]));
+  const wanted = new Set(sources.map((s) => s.toLowerCase()));
+  const out: ItemDef[] = [];
+  const seen = new Set<string>();
+  for (const it of all.filter((x) => wanted.has(String(x.source).toLowerCase()))) {
+    const full = resolveCopy(it, index, report);
+    const who = `${it.name}|${it.source}`;
+    if (full.baseItem) {
+      const [bn, bs] = String(full.baseItem).split('|');
+      const base = index.get(keyOf(bn, bs || 'PHB'));
+      if (base) {
+        for (const k of INHERITED) if (full[k] === undefined && base[k] !== undefined) full[k] = base[k];
+      } else {
+        report.warnings.push(`${who}: baseItem ${full.baseItem} not found`);
+      }
+    }
+    const id = makeId(it.name, it.source, { sources });
+    if (seen.has(id)) continue; // reprints of the same name inside one source
+    seen.add(id);
+
+    const code = String(full.type ?? '').split('|')[0];
+    const category = itemCategory(code, full);
+    const kind: ItemDef['kind'] = category === 'armor' ? 'armor' : category === 'shield' ? 'shield' : 'item';
+    const bonusAc = signed(full.bonusAc);
+    const props: string[] = (full.property ?? []).map((p: string) => {
+      const c = String(p).split('|')[0];
+      const name = PROPERTY_NAMES[c] ?? c;
+      return c === 'V' && full.dmg2 ? `${name} (${full.dmg2})` : name;
+    });
+    const bonuses = [full.bonusWeapon && `${full.bonusWeapon} fegyver`, full.bonusAc && `${full.bonusAc} AC`, full.bonusSavingThrow && `${full.bonusSavingThrow} mentő`, full.bonusSpellAttack && `${full.bonusSpellAttack} varázstámadás`].filter(Boolean);
+
+    out.push({
+      id,
+      name: it.name,
+      source: it.source,
+      category,
+      kind,
+      rarity: !full.rarity || full.rarity === 'none' ? '' : String(full.rarity),
+      weight: typeof full.weight === 'number' ? full.weight : undefined,
+      valueCp: typeof full.value === 'number' ? full.value : undefined,
+      ac: kind === 'item' ? undefined : (typeof full.ac === 'number' ? full.ac : kind === 'shield' ? 2 : 10) + bonusAc,
+      dexCap: kind === 'armor' ? (code === 'LA' ? null : code === 'MA' ? 2 : 0) : null,
+      strength: full.strength ? Number(full.strength) || undefined : undefined,
+      damage: full.dmg1 ? `${full.dmg1}${full.dmgType ? ' ' + (DAMAGE_TYPES[full.dmgType] ?? full.dmgType) : ''}` : undefined,
+      properties: props,
+      mastery: (full.mastery ?? []).map((m: string) => String(m).split('|')[0]),
+      attune: full.reqAttune === undefined || full.reqAttune === false ? undefined : full.reqAttune === true ? '' : stripTags(String(full.reqAttune)),
+      bonus: bonuses.length ? bonuses.join(', ') : undefined,
+      text: clip(flattenEntries(full.entries), 2500),
+    });
+  }
+  return out;
+}
+
 export function convertCatalog(
-  raw: { races: J; classFiles: J[]; monsterFiles?: J[] },
-  opts: ConvertOptions,
+  raw: { races: J; classFiles: J[]; monsterFiles?: J[]; itemFiles?: { items: J; base: J } },
+  opts: ConvertOptions & { itemSources?: string[] },
 ): { catalog: Catalog; report: ConvertReport } {
   const report: ConvertReport = { warnings: [] };
   return {
@@ -355,6 +451,7 @@ export function convertCatalog(
       races: convertRaces(raw.races, opts, report),
       classes: convertClasses(raw.classFiles, opts, report),
       monsters: convertMonsters(raw.monsterFiles ?? [], opts, report),
+      items: raw.itemFiles ? convertItems(raw.itemFiles, opts.itemSources ?? opts.sources, report) : [],
     },
     report,
   };

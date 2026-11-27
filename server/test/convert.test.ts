@@ -145,3 +145,69 @@ test('monsters: stats, 2024 initiative, speeds, lists, source filter', () => {
   assert.equal(d.traits[0].text, 'Uses DC 13.\nTetszés szerint: light\n1/nap (egyenként): fireball\n1. szint (2 hely): shield');
   assert.ok(report.warnings.some((w) => w.includes('No Stats')));
 });
+
+// ---------- items ----------
+
+const itemRaw = {
+  base: {
+    baseitem: [
+      { name: 'Plate Armor', source: 'XPHB', type: 'HA|XPHB', weight: 65, value: 150000, ac: 18, strength: '15', armor: true },
+      { name: 'Chain Shirt', source: 'XPHB', type: 'MA|XPHB', weight: 20, value: 5000, ac: 13 },
+      { name: 'Leather Armor', source: 'XPHB', type: 'LA|XPHB', weight: 10, value: 1000, ac: 11 },
+      { name: 'Shield', source: 'XPHB', type: 'S|XPHB', weight: 6, value: 1000, ac: 2 },
+      { name: 'Longsword', source: 'XPHB', type: 'M|XPHB', weight: 3, value: 1500, weaponCategory: 'martial', property: ['V|XPHB'], dmg1: '1d8', dmg2: '1d10', dmgType: 'S', mastery: ['Sap|XPHB'] },
+      { name: 'Rope', source: 'XPHB', type: 'G|XPHB', weight: 5, value: 100 },
+      { name: 'Torch', source: 'XPHB', type: 'G|XPHB', value: 1 },
+    ],
+  },
+  items: {
+    item: [
+      { name: 'Plate Armor +1', source: 'WoW', baseItem: 'plate armor|xphb', rarity: 'rare', bonusAc: '+1', entries: ['Aura {@dc 15}.'] },
+      { name: 'Ashbringer', source: 'WoW', baseItem: 'longsword|xphb', type: 'M|XPHB', rarity: 'artifact', reqAttune: 'by a Paladin', bonusWeapon: '+3', dmg1: '2d6', entries: ['Holy {@damage 1d10} fire.'] },
+      { name: 'Ashbringer (True State)', source: 'WoW', _copy: { name: 'Ashbringer', source: 'WoW', _mod: { entries: { mode: 'appendArr', items: ['True state.'] } } } },
+      { name: 'Ring of Warmth', source: 'WoW', type: 'RG|XDMG', rarity: 'uncommon', reqAttune: true, entries: ['Warm.'] },
+      { name: 'Strange Idol', source: 'WoW', wondrous: true, rarity: 'rare', entries: ['Hum.'] },
+      { name: 'Ghost Gear', source: 'WoW', baseItem: 'missing thing|xphb', type: 'G|XPHB' },
+      { name: 'Excluded', source: 'MM', type: 'G', rarity: 'none' },
+    ],
+  },
+};
+
+test('items: base inheritance, armor/shield kinds, dex caps, magic bonuses, attunement', () => {
+  const { catalog, report } = convertCatalog({ races: { race: [] }, classFiles: [], itemFiles: itemRaw }, { sources: ['WoW'], itemSources: ['WoW', 'XPHB'] });
+  const byName = (n: string) => catalog.items.find((i) => i.name === n)!;
+  assert.ok(!catalog.items.some((i) => i.name === 'Excluded'), 'other sources are not exported');
+
+  const plate = byName('Plate Armor +1');
+  assert.deepEqual([plate.category, plate.kind, plate.ac, plate.dexCap, plate.strength, plate.rarity, plate.weight, plate.valueCp], ['armor', 'armor', 19, 0, 15, 'rare', 65, 150000]);
+  assert.equal(plate.text, 'Aura DC 15.');
+  assert.equal(plate.bonus, '+1 AC');
+  assert.equal(byName('Chain Shirt').dexCap, 2);
+  assert.equal(byName('Leather Armor').dexCap, null);
+  const shield = byName('Shield');
+  assert.deepEqual([shield.category, shield.kind, shield.ac], ['shield', 'shield', 2]);
+
+  const sword = byName('Longsword');
+  assert.equal(sword.damage, '1d8 slashing');
+  assert.deepEqual(sword.properties, ['Versatile (1d10)']);
+  assert.deepEqual(sword.mastery, ['Sap']);
+  assert.equal(sword.rarity, '');
+
+  const ash = byName('Ashbringer');
+  assert.equal(ash.damage, '2d6 slashing'); // own dmg1 wins, damage type inherited
+  assert.equal(ash.attune, 'by a Paladin');
+  assert.equal(ash.bonus, '+3 fegyver');
+  assert.equal(byName('Ashbringer (True State)').text, 'Holy 1d10 fire.\nTrue state.');
+  assert.equal(byName('Ring of Warmth').attune, '');
+  assert.equal(byName('Ring of Warmth').category, 'ring');
+  assert.equal(byName('Strange Idol').category, 'wondrous');
+  assert.equal(byName('Rope').category, 'gear');
+  assert.equal(byName('Torch').valueCp, 1);
+  assert.ok(report.warnings.some((w) => w.includes('missing thing')));
+});
+
+test('items: ids use plain names for the first source and a suffix for the others', () => {
+  const { catalog } = convertCatalog({ races: { race: [] }, classFiles: [], itemFiles: itemRaw }, { sources: ['WoW'], itemSources: ['WoW', 'XPHB'] });
+  assert.ok(catalog.items.some((i) => i.id === 'ashbringer'));
+  assert.ok(catalog.items.some((i) => i.id === 'shield-xphb'));
+});

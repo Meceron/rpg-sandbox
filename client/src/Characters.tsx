@@ -53,7 +53,7 @@ export function CharactersModal({ view, send, onClose }: { view: RoomView; send:
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    api.catalog().then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [] }));
+    api.catalog().then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [] }));
   }, []);
 
   // Open the first sheet by default.
