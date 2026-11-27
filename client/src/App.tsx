@@ -120,9 +120,6 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           ⬡
         </button>
         <strong className="ellipsis">{view.name}</strong>
-        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
-          👤 {username}
-        </span>
         <span className="chip role">{isDm ? 'DM' : 'Játékos'}</span>
         <span className="chip code" title="Szoba kód">
           {view.code}
@@ -162,6 +159,9 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           ))}
         </span>
         {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
+        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
+          👤 {username}
+        </span>
         <button onClick={onLogout} title={`Kilépés (${username})`}>
           Kilépés
         </button>
