@@ -4,7 +4,9 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 
 ## Állapot (v0.2 – harci térkép, karakter, bestiary, kaland, világtérkép)
 
-- Szoba létrehozás (DM) / csatlakozás kóddal vagy meghívó linkkel (játékosok)
+- **Fiókok:** regisztráció és belépés felhasználónévvel + jelszóval (scrypt, 30 napos munkamenet). Aki létrehoz egy kalandot, az annak a DM-je; a játékosok **véletlen meghívó kulccsal** (a kaland kódja vagy a meghívó link) csatlakoznak. Egy fiók egyszerre lehet DM a saját kalandjaiban és játékos másokéban
+- **Karaktereim:** a karakter a fiókhoz tartozik, **élő és közös** – amit az egyik kalandban szerez (szint, tárgy), azt a többiben is megkapja; a kalandba a játékos „behozza” (legfeljebb 3-at), és csak azonos szabálykönyvű kalandba vihető. A **karakterkészítő varázsló** végigvezet a szabálykönyv adatain: faj → osztály → képességek (standard tömb, pontvásárlás vagy dobás) → képzettségek → felszerelés → összegzés
+- **Szabálykönyvek** (`shared/src/rulesets.ts`): minden szabályrendszer megmondja, mely könyvek tartalma tartozik hozzá; a faj-, osztály-, szörny- és tárgylista ehhez igazodik (a szerveren érvényesítve)
 - Hexa pálya (állítható méret), terep festés: padló, nehéz terep (×2), víz (×2), fal (blokkol)
 - Tokenek: HP / AC / sebesség / állapotok, rejtett tokenek (a játékos nem látja), NPC statok elrejtve a játékosok elől
 - Kezdeményezés (d20 + bónusz), kör- és körsorrend kezelés
@@ -61,6 +63,7 @@ A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a sz
 
 - `shared/src/rulesets.ts` a szabálymodul-interfész. Jelenleg csak az alap 5e állapotok vannak benne; a `dnd5e-wow` ugyanezeket használja.
 - A 5e.tools adatai JSON-ban vannak (fajok, osztályok, varázslatok, bestiary, itemek). Terv: **importer script**, amely a saját, letöltött 5etools JSON-jaidat alakítja a platform moduljaivá, így nem a repóba másolt szöveg a forrás. A WoW tartalom homebrew, a licencét/forrását érdemes külön ellenőrizni, mielőtt bárhol megosztod.
-- Elkészült modulok: harci térkép, karakter, bestiary, kaland, világtérkép. Még hátra van: több szabályrendszer (Shadowrun…), alosztályok és varázslatok az importerben, Discord integráció (pl. kezdeményezés/szoba link bot), tárgy-katalógus (items), fogadó/DM fiók.
+- Elkészült modulok: fiókok, harci térkép, karakter (varázslóval), bestiary, kaland, világtérkép, tárgy-katalógus. Még hátra van: több szabályrendszer (Shadowrun…), alosztályok és varázslatok az importerben, az alap D&D 5e (XPHB) faj/osztály importja (`--source WoW,XPHB`), Discord integráció (pl. kezdeményezés/kulcs link bot).
 - Perzisztencia: most JSON fájl; ha a modulok nőnek, SQLite/Postgres.
-- Hitelesítés: a DM a böngészőjében tárolt titkos tokennel azonosítja magát. Ha törlöd a böngészőadatokat, elveszíted a DM jogot, ezért érdemes később DM-fiók vagy visszaállító kulcs.
+- Hitelesítés: a szerepkör a fiókból jön (tulajdonos = DM, tag = játékos), a böngészőben csak a munkamenet-token van; a szerver csak a hash-ét tárolja. E-mail nincs, ezért **elfelejtett jelszót az üzemeltető állít vissza** (új jelszó hash-t kell a `DATA_DIR/accounts.json`-ba írni, vagy új fiókot csinálni).
+- A fiókok és karakterek a `DATA_DIR/accounts.json` és `characters.json` fájlokban vannak (Dockerben a `rpg-data` volume), ezeket érdemes menteni. A régi (fiók előtti) szobákat a főoldal „Régi szobáid átvétele” része viszi át a fiókba, amíg a böngészőben megvan a régi DM kulcs.

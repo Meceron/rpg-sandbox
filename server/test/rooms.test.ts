@@ -5,15 +5,21 @@ import { actorFor, addMap, addPlayer, buildView, catalogOf, createRoom, getCatal
 
 const dm: Actor = { role: 'dm', playerId: null };
 
+let userSeq = 0;
+/** Join an account user (every test user gets a fresh id, like a real account). */
+const join = (room: Room, name: string) => addPlayer(room, name, `u-${name.toLowerCase()}-${++userSeq}`);
+
 function setup() {
-  const room = createRoom('TEST01', 'Teszt', 'dnd5e-wow');
-  const p = addPlayer(room, 'Arthas');
+  const room = createRoom('TEST01', 'Teszt', 'dnd5e-wow', 'u-dm');
+  const p = join(room, 'Arthas');
   const player: Actor = { role: 'player', playerId: p.id };
+  // a hero token owned by the player (in the app it comes from a brought character; here the DM puts it down)
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Arthas', kind: 'pc', ownerId: p.id } });
   const pc = room.battle.tokens[0];
   return { room, p, player, pc };
 }
 
-test('player joining creates an owned PC token', () => {
+test('a token can belong to a player of the adventure', () => {
   const { room, p, pc } = setup();
   assert.equal(room.battle.tokens.length, 1);
   assert.equal(pc.ownerId, p.id);
@@ -113,7 +119,7 @@ const bring = (room: Room, who: Actor, c: Character) => handleMessage(room, who,
 
 test('characters: attach/detach rules (owner only, same rulebook, limit)', () => {
   const { room, p, player } = setup();
-  const other = addPlayer(room, 'Thrall');
+  const other = join(room, 'Thrall');
   const otherActor: Actor = { role: 'player', playerId: other.id };
   const mine = makeCharacter(p.id, { name: 'Arthas' });
 
@@ -136,7 +142,7 @@ test('characters: attach/detach rules (owner only, same rulebook, limit)', () =>
 
 test('characters: spawn adopts the starter token and syncs stats', () => {
   const { room, p, player, pc } = setup();
-  const other = addPlayer(room, 'Thrall');
+  const other = join(room, 'Thrall');
   const otherActor: Actor = { role: 'player', playerId: other.id };
   const sheet = makeCharacter(p.id, { name: 'Arthas', raceId: 'human', classId: 'fighter', level: 1, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 } });
 
@@ -186,7 +192,7 @@ test('characters: the DM can edit brought characters but only they are in the ro
 
 test('characters: players only receive their own brought sheets, the DM all of them', () => {
   const { room, p, player } = setup();
-  const other = addPlayer(room, 'Thrall');
+  const other = join(room, 'Thrall');
   const otherActor: Actor = { role: 'player', playerId: other.id };
   bring(room, player, makeCharacter(p.id, { name: 'Mine' }));
   makeCharacter(p.id, { name: 'Not brought' });
@@ -454,36 +460,23 @@ test('items: itemId travels from loot to the character equipment and survives sa
 
 // ---------- accounts: ownership and membership ----------
 
-test('actorFor: owner is the DM, members are players, strangers get nothing', () => {
+test('actorFor: owner is the DM, members are players, strangers and anonymous callers get nothing', () => {
   const room = createRoom('OWN123', 'Saját', 'dnd5e-wow', 'user-owner');
-  addPlayer(room, 'Jaina', { userId: 'user-jaina' });
-  assert.deepEqual(actorFor(room, 'whatever', 'user-owner'), { role: 'dm', playerId: null });
-  assert.deepEqual(actorFor(room, 'whatever', 'user-jaina'), { role: 'player', playerId: 'user-jaina' });
-  assert.equal(actorFor(room, 'whatever', 'user-stranger'), null);
-  assert.equal(actorFor(room, '', null), null);
-  // the legacy secret tokens do not work for a room that has an owner account... unless presented without an account
-  assert.deepEqual(actorFor(room, room.dmToken, null), { role: 'dm', playerId: null });
+  addPlayer(room, 'Jaina', 'user-jaina');
+  assert.deepEqual(actorFor(room, 'user-owner'), { role: 'dm', playerId: null });
+  assert.deepEqual(actorFor(room, 'user-jaina'), { role: 'player', playerId: 'user-jaina' });
+  assert.equal(actorFor(room, 'user-stranger'), null);
+  assert.equal(actorFor(room, null), null);
 });
 
-test('account players keep their user id, have no token and get no starter token; joining twice is idempotent', () => {
+test('players keep their user id and joining twice is idempotent; new rooms have no secret DM key', () => {
   const room = createRoom('OWN124', 'Saját', 'dnd5e-wow', 'user-owner');
-  const p = addPlayer(room, 'Jaina', { userId: 'user-jaina' });
+  const p = addPlayer(room, 'Jaina', 'user-jaina');
   assert.equal(p.id, 'user-jaina');
-  assert.equal(p.token, '');
-  assert.equal(room.battle.tokens.length, 0);
-  assert.equal(addPlayer(room, 'Other name', { userId: 'user-jaina' }), p);
+  assert.equal(room.battle.tokens.length, 0, 'no starter token: the player brings a character');
+  assert.equal(addPlayer(room, 'Other name', 'user-jaina'), p);
   assert.equal(Object.keys(room.players).length, 1);
-  // an empty token must never authenticate as an account player
-  assert.equal(actorFor(room, '', null), null);
-});
-
-test('legacy anonymous players still work: secret token + starter token', () => {
-  const room = createRoom('OLD123', 'Régi', 'dnd5e-wow');
-  assert.equal(room.ownerUserId, null);
-  const p = addPlayer(room, 'Vendég');
-  assert.ok(p.token.length > 10);
-  assert.equal(room.battle.tokens.length, 1);
-  assert.deepEqual(actorFor(room, p.token, null), { role: 'player', playerId: p.id });
+  assert.equal(room.dmToken, undefined, 'ownership is the account, not a secret in the browser');
 });
 
 // ---------- rulebooks ----------

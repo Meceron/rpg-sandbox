@@ -71,7 +71,7 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 // One place decides who a caller is in a room: an account (owner = DM, member = player) or a legacy room token.
-const actorOf = (room: Room, token: string): Actor | null => actorFor(room, token, accounts.authenticate(token)?.id ?? null);
+const actorOf = (room: Room, token: string): Actor | null => actorFor(room, accounts.authenticate(token)?.id ?? null);
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
 
@@ -93,13 +93,14 @@ app.get('/api/rooms/:code/monsters', (req, res) => {
 });
 
 app.post('/api/rooms', (req, res) => {
-  // A logged-in user owns (DMs) the adventure; the legacy anonymous flow still works until the client stops using it.
-  const user = accounts.authenticate(bearerToken(req));
+  // Adventures belong to an account: the creator is the DM.
+  const user = requireUser(req, res);
+  if (!user) return;
   let code = newCode();
   while (store.get(code)) code = newCode();
-  const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET), user?.id ?? null);
+  const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET), user.id);
   store.put(room);
-  res.json(user ? { code: room.code } : { code: room.code, dmToken: room.dmToken });
+  res.json({ code: room.code });
 });
 
 // ---------- account characters ----------
@@ -190,7 +191,7 @@ app.post('/api/rooms/:code/claim', (req, res) => {
   if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
   if (room.ownerUserId) return res.status(409).json({ error: 'Ennek a kalandnak már van gazdája.' });
-  if (!req.body?.dmToken || req.body.dmToken !== room.dmToken) return res.status(403).json({ error: 'Hibás DM kulcs.' });
+  if (!room.dmToken || !req.body?.dmToken || req.body.dmToken !== room.dmToken) return res.status(403).json({ error: 'Hibás DM kulcs.' });
   room.ownerUserId = user.id;
   store.touch(room);
   res.json({ ok: true });
@@ -210,28 +211,18 @@ app.get('/api/rooms/:code', (req, res) => {
 app.post('/api/rooms/:code/join', (req, res) => {
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
-  // Account flow: the invite key admits the logged-in user as a player (the owner is the DM and needs no joining).
-  const user = accounts.authenticate(bearerToken(req));
-  if (user) {
-    if (room.ownerUserId === user.id) return res.json({ role: 'dm' });
-    if (!room.players[user.id] && Object.keys(room.players).length >= 12) return res.status(400).json({ error: 'A kaland megtelt.' });
-    const fresh = !room.players[user.id];
-    addPlayer(room, user.username, { userId: user.id });
-    if (fresh) {
-      store.touch(room);
-      broadcast(room);
-    }
-    return res.json({ role: 'player', playerId: user.id });
+  // The invite key admits the logged-in user as a player (the owner is the DM and needs no joining).
+  const user = requireUser(req, res);
+  if (!user) return;
+  if (room.ownerUserId === user.id) return res.json({ role: 'dm' });
+  if (!room.players[user.id] && Object.keys(room.players).length >= 12) return res.status(400).json({ error: 'A kaland megtelt.' });
+  const fresh = !room.players[user.id];
+  addPlayer(room, user.username, user.id);
+  if (fresh) {
+    store.touch(room);
+    broadcast(room);
   }
-  const existing = Object.values(room.players).find((p) => p.token && p.token === req.body?.playerToken);
-  if (existing) return res.json({ playerId: existing.id, playerToken: existing.token });
-  const name = String(req.body?.name ?? '').trim();
-  if (!name) return res.status(400).json({ error: 'Adj meg egy nevet.' });
-  if (Object.keys(room.players).length >= 12) return res.status(400).json({ error: 'A szoba megtelt.' });
-  const player = addPlayer(room, name);
-  store.touch(room);
-  broadcast(room);
-  res.json({ playerId: player.id, playerToken: player.token });
+  res.json({ role: 'player', playerId: user.id });
 });
 
 // ---------- world map images ----------

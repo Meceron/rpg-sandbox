@@ -44,7 +44,6 @@ import { type CharacterBook, MemoryBook } from './characters';
 export interface Player {
   id: string; // for account users this is the user id
   name: string;
-  token: string; // secret; empty for account users (they authenticate with their session)
   userId?: string;
 }
 
@@ -52,7 +51,7 @@ export interface Room {
   code: string;
   name: string;
   rulesetId: string;
-  dmToken: string; // secret; legacy access for rooms created before accounts existed
+  dmToken?: string; // only rooms made before accounts have one: it proves ownership when a legacy DM claims the room
   ownerUserId?: string | null; // the account that runs (DMs) this adventure
   players: Record<string, Player>;
   /** playerId -> ids of the account characters that player brought into this adventure. */
@@ -148,7 +147,6 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
     ownerUserId,
     name: name.trim().slice(0, 60) || 'Új kaland',
     rulesetId: getRuleset(rulesetId).id,
-    dmToken: newId(16),
     players: {},
     attached: {},
     adventure: emptyAdventure(),
@@ -171,52 +169,21 @@ export function addLog(room: Room, text: string, dmOnly = false): void {
   if (room.log.length > 150) room.log.splice(0, room.log.length - 150);
 }
 
-/**
- * Add a player. Account users (opts.userId) keep their user id as player id, have no room token and join without a
- * starter token (they bring a character sheet). Anonymous legacy players get a secret token and a starter PC token.
- */
-export function addPlayer(room: Room, name: string, opts: { userId?: string } = {}): Player {
-  if (opts.userId) {
-    const existing = room.players[opts.userId];
-    if (existing) return existing;
-    const player: Player = { id: opts.userId, userId: opts.userId, name: name.trim().slice(0, 30) || 'Játékos', token: '' };
-    room.players[player.id] = player;
-    addLog(room, `${player.name} csatlakozott.`);
-    return player;
-  }
-  const player: Player = { id: newId(4), name: name.trim().slice(0, 30) || 'Játékos', token: newId(16) };
+/** Add an account user as a player of this adventure (idempotent). The player id is the user id. */
+export function addPlayer(room: Room, name: string, userId: string): Player {
+  const existing = room.players[userId];
+  if (existing) return existing;
+  const player: Player = { id: userId, userId, name: name.trim().slice(0, 30) || 'Játékos' };
   room.players[player.id] = player;
-  // Every new anonymous player gets a starter PC token; the DM can edit it afterwards.
-  const used = room.battle.tokens.filter((t) => t.kind === 'pc').length;
-  const spot = freeSpot(room);
-  if (spot) {
-    room.battle.tokens.push(
-      makeToken(room, {
-        name: player.name,
-        kind: 'pc',
-        ownerId: player.id,
-        color: PALETTE[used % PALETTE.length],
-        q: spot.q,
-        r: spot.r,
-      }),
-    );
-  }
   addLog(room, `${player.name} csatlakozott.`);
   return player;
 }
 
-/**
- * Who is this caller in this room? Account users are the DM when they own the room, a player when they joined it.
- * Legacy rooms (created before accounts) still accept their secret DM / player tokens.
- */
-export function actorFor(room: Room, token: string, userId: string | null): Actor | null {
-  if (userId) {
-    if (room.ownerUserId === userId) return { role: 'dm', playerId: null };
-    return room.players[userId] ? { role: 'player', playerId: userId } : null;
-  }
-  if (token && token === room.dmToken) return { role: 'dm', playerId: null };
-  const p = token ? Object.values(room.players).find((x) => x.token && x.token === token) : undefined;
-  return p ? { role: 'player', playerId: p.id } : null;
+/** Who is this account in this room? The owner is the DM, a member is a player, anybody else gets nothing. */
+export function actorFor(room: Room, userId: string | null): Actor | null {
+  if (!userId) return null;
+  if (room.ownerUserId === userId) return { role: 'dm', playerId: null };
+  return room.players[userId] ? { role: 'player', playerId: userId } : null;
 }
 
 // ---------- helpers ----------
