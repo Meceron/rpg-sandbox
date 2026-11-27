@@ -60,6 +60,16 @@ client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 
 A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a szerver ellenőriz, majd mindenkinek a saját, szűrt nézetét küldi vissza (`buildView`). Így a rejtett tokenek és NPC statok nem szivárognak ki a játékosokhoz.
 
+## Demó adatok (csak fejlesztéshez)
+
+Egy kész kampány kipróbáláshoz: 5 fiók (DM + 4 játékos), 6 karakter (mágus, paladin, sámán, pap, zsivány, harcos – WoW fajokkal és osztályokkal), és egy 7 jelenetes kaland (**„A Defias Testvériség árnyékában”**: fogadó, murloc-tó, bánya, gépműhely, kalózhajó, VanCleef, epilógus) történettel, felolvasandó szöveggel, nyomokkal, a bestiaryból vett ellenfelekkel és katalógus-tárgyakból álló zsákmánnyal. Mellé 3 generált térkép pinekkel (Keleti Királyságok, Elwynn-erdő, a bánya), egy festett harci térkép és útinapló.
+
+```powershell
+docker compose exec server npm run seed:demo -w server
+```
+
+A szkript a futó szerver ugyanazon API-ján át dolgozik (mint egy valódi DM és játékosok), újrafuttatva nem duplikál; a `-- --update` a kaland-modul szövegeit írja újra. A fiókok közös jelszava a `DEMO_PASSWORD` környezeti változó (alapból `Demo-jelszo-2026`, a README-ben és a kódban nyilvános), ezért **éles szerveren ne futtasd**. Fiókok: `Tirion_DM` (a kaland DM-je), `Jaina_P`, `Thrall_P`, `Selene_P`, `Valeera_P` (játékosok).
+
 ## Szabályforrás (5e.tools / WoW) – a következő lépések
 
 - `shared/src/rulesets.ts` a szabálymodul-interfész. Jelenleg csak az alap 5e állapotok vannak benne; a `dnd5e-wow` ugyanezeket használja.

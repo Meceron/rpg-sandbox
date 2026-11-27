@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "import:5etools": "tsx src/import/cli.ts"
+    "import:5etools": "tsx src/import/cli.ts",
+    "seed:demo": "tsx src/seed/demo.ts"
   },
   "dependencies": {
     "@rpg/shared": "*",

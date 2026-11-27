@@ -14,7 +14,8 @@
     "start": "npm run start -w server",
     "test": "tsx --test shared/test/hex.test.ts shared/test/character.test.ts shared/test/adventure.test.ts server/test/rooms.test.ts server/test/convert.test.ts server/test/images.test.ts server/test/accounts.test.ts",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit",
-    "import:5etools": "npm run import:5etools -w server --"
+    "import:5etools": "npm run import:5etools -w server --",
+    "seed:demo": "npm run seed:demo -w server"
   },
   "devDependencies": {
     "concurrently": "^9.0.0",
