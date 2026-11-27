@@ -61,12 +61,36 @@ export interface BattleState {
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
   combat: Combat;
+  /** Fog of war: players only see what their tokens can see now (and remember what they saw). */
+  fog?: FogState;
 }
 
-export interface BattleView extends Omit<BattleState, 'tokens'> {
+/** Server-side fog of war: sight range and the cells the party has already discovered. */
+export interface FogState {
+  /** Absent = on whenever the battle map has a picture (see fogEnabled). */
+  enabled?: boolean;
+  /** How far the heroes see, in feet (walls block the view). */
+  visionFt: number;
+  /** Discovered cells: rows of '1' (seen) and '0', like the terrain rows. */
+  explored: string[];
+}
+
+/** What a client gets of the fog: per cell '2' in sight now, '1' seen before, '0' never seen. */
+export interface FogView {
+  enabled: boolean;
+  visionFt: number;
+  rows: string[];
+}
+
+/** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
+export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
+
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog'> {
   tokens: TokenView[];
   /** File name of the background image (also the cache-buster of its URL); null without a background. */
   backgroundImage: string | null;
+  /** Null when the fog is off. The DM sees every cell anyway; the rows tell what the players see. */
+  fog: FogView | null;
 }
 
 /** One character per terrain type for the compact text form of a terrain map (one string per grid row). */
@@ -154,6 +178,8 @@ export type ClientMsg =
   | { type: 'setTerrainRows'; rows: string[] }
   /** DM: move every player token next to a point of the background picture (fractions of its width / height). */
   | { type: 'gatherParty'; x: number; y: number }
+  /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
+  | { type: 'setFog'; enabled?: boolean; visionFt?: number; reveal?: 'all' | 'none' }
   | { type: 'startCombat' }
   | { type: 'nextTurn' }
   | { type: 'endCombat' }

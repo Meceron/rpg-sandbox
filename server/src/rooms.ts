@@ -36,7 +36,13 @@ import {
   inBounds,
   initiativeOrder,
   offsetToAxial,
-  reachable,
+  FOG_LIMITS,
+  cellsToRows,
+  findPath,
+  fogEnabled,
+  fogRows,
+  rowsToCells,
+  visibleFrom,
   rollDice,
   formatRoll,
   terrainAt,
@@ -246,8 +252,10 @@ export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getR
 /** Resize the grid; terrain outside the new bounds is dropped, tokens outside are moved to a free spot. */
 function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
   const b = room.battle;
+  const was = `${b.cols}x${b.rows}`;
   b.cols = clampInt(cols, 4, MAX_COLS, b.cols);
   b.rows = clampInt(rows, 4, MAX_ROWS, b.rows);
+  if (b.fog && was !== `${b.cols}x${b.rows}`) b.fog.explored = []; // the discovered cells belonged to the old grid
   for (const k of Object.keys(b.terrain)) {
     const [q, r] = k.split(',').map(Number);
     if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
@@ -300,6 +308,45 @@ function freeSpot(room: Room): { q: number; r: number } | null {
   return null;
 }
 
+// ---------- fog of war ----------
+
+/** Cells the heroes (player tokens) stand on. */
+const heroCells = (room: Room): { q: number; r: number }[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r }));
+
+/** Everything the heroes at `origins` can see right now (walls included as the edge of the view). */
+function sightFrom(room: Room, origins: { q: number; r: number }[]): Set<string> {
+  const b = room.battle;
+  const radius = Math.min(40, Math.max(1, Math.floor((b.fog?.visionFt ?? FOG_LIMITS.defaultFt) / feetPerHex(room))));
+  const opts = {
+    inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
+    opaque: (q: number, r: number) => terrainAt(b.terrain, q, r) === 'wall',
+  };
+  const seen = new Set<string>();
+  for (const o of origins) for (const k of visibleFrom(o, radius, opts)) seen.add(k);
+  return seen;
+}
+
+/** Walls are never "seen": the unreachable rock stays dark, only the open cells of a view are discovered. */
+function openCells(room: Room, cells: Set<string>): Set<string> {
+  const out = new Set<string>();
+  for (const k of cells) {
+    const [q, r] = k.split(',').map(Number);
+    if (terrainAt(room.battle.terrain, q, r) !== 'wall') out.add(k);
+  }
+  return out;
+}
+
+/** Remember what the heroes at `origins` see (no-op when the fog is off). */
+function discover(room: Room, origins: { q: number; r: number }[]): void {
+  const b = room.battle;
+  if (!fogEnabled(b) || !origins.length) return;
+  const explored = rowsToCells(b.fog?.explored, b.cols, b.rows);
+  const before = explored.size;
+  for (const k of openCells(room, sightFrom(room, origins))) explored.add(k);
+  if (explored.size === before && b.fog) return;
+  b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: cellsToRows(explored, b.cols, b.rows) };
+}
+
 function publicName(t: Token): string {
   return t.hidden ? 'Valaki' : t.name;
 }
@@ -315,6 +362,11 @@ function resetMovement(room: Room, id?: string): void {
 // ---------- message handling ----------
 
 export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
+  applyMessage(room, actor, msg);
+  discover(room, heroCells(room)); // whatever changed (a step, a spawn, new terrain), the heroes now see something new
+}
+
+function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
   const b = room.battle;
   switch (msg.type) {
     case 'moveToken': {
@@ -332,7 +384,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
       const budget = b.combat.active ? Math.floor(t.speed / feetPerHex(room)) - t.movementUsed : Infinity;
-      const reach = reachable({ q: t.q, r: t.r }, budget, {
+      const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, {
         inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
         cost: (q, r) => {
           const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
@@ -342,11 +394,11 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
           return c;
         },
       });
-      const cost = reach.get(hexKey(msg.q, msg.r));
-      if (cost === undefined) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
+      if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
+      discover(room, walk.path); // walking reveals what is seen all along the way, not only at the end
       t.q = msg.q;
       t.r = msg.r;
-      if (b.combat.active) t.movementUsed += cost;
+      if (b.combat.active) t.movementUsed += walk.cost;
       return;
     }
 
@@ -425,6 +477,24 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!Array.isArray(msg.rows) || msg.rows.length > MAX_ROWS || msg.rows.some((l) => typeof l !== 'string' || l.length > MAX_COLS))
         throw new UserError('Érvénytelen terep.');
       b.terrain = parseTerrainRows(msg.rows, b.cols, b.rows);
+      return;
+    }
+
+    case 'setFog': {
+      ensureDm(actor);
+      const f = (b.fog ??= { visionFt: FOG_LIMITS.defaultFt, explored: [] });
+      if (msg.enabled !== undefined) f.enabled = !!msg.enabled;
+      if (msg.visionFt !== undefined) f.visionFt = clampInt(msg.visionFt, FOG_LIMITS.minFt, FOG_LIMITS.maxFt, f.visionFt);
+      if (msg.reveal === 'none') f.explored = [];
+      if (msg.reveal === 'all') {
+        const all = new Set<string>();
+        for (let row = 0; row < b.rows; row++)
+          for (let col = 0; col < b.cols; col++) {
+            const { q, r } = offsetToAxial(col, row);
+            if (terrainAt(b.terrain, q, r) !== 'wall') all.add(hexKey(q, r));
+          }
+        f.explored = cellsToRows(all, b.cols, b.rows);
+      }
       return;
     }
 
@@ -910,11 +980,34 @@ function worldView(room: Room, dm: boolean) {
 
 export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
   const dm = actor.role === 'dm';
-  const tokens = room.battle.tokens.filter((t) => dm || !t.hidden).map((t) => tokenView(t, actor.role));
-  const turn = room.battle.combat.turnTokenId;
-  const bgMap = room.battle.background ? room.world.maps.find((m) => m.id === room.battle.background!.mapId) : undefined;
+  const b = room.battle;
+  // Fog of war: the heroes' own tokens are always shown; enemies only while in sight; unexplored terrain is not sent at all.
+  const foggy = fogEnabled(b);
+  const visible = foggy ? openCells(room, sightFrom(room, heroCells(room))) : new Set<string>();
+  const explored = foggy ? rowsToCells(b.fog?.explored, b.cols, b.rows) : new Set<string>();
+  for (const k of visible) explored.add(k);
+  const hideFromPlayers = !dm && foggy;
+  const tokens = b.tokens
+    .filter((t) => dm || !t.hidden)
+    .filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)))
+    .map((t) => tokenView(t, actor.role));
+  let terrain = b.terrain;
+  if (hideFromPlayers) {
+    // known cells and the rock right next to them (the walls that bound what the heroes have seen)
+    terrain = {};
+    for (const [k, v] of Object.entries(b.terrain)) {
+      const [q, r] = k.split(',').map(Number);
+      if (explored.has(k) || neighbors({ q, r }).some((n) => explored.has(hexKey(n.q, n.r)))) terrain[k] = v;
+    }
+  }
+  const turn = b.combat.turnTokenId;
+  const bgMap = b.background ? room.world.maps.find((m) => m.id === b.background!.mapId) : undefined;
   const battle: BattleView = {
-    ...room.battle,
+    ...b,
+    terrain,
+    fog: foggy
+      ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible) }
+      : null,
     backgroundImage: bgMap?.file ?? null,
     tokens,
     combat: {

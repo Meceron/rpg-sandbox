@@ -2,6 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   axialToOffset,
+  cellsToRows,
+  findPath,
+  fogRows,
+  hexLine,
+  rowsToCells,
+  visibleFrom,
   distance,
   hexKey,
   hexToPixel,
@@ -161,4 +167,50 @@ test('detectTerrain: parchment is wall, stone is floor, blue is water, tiny isla
 test('detectTerrain: options change what counts as rock', () => {
   const strict = detectTerrain(fakeDungeon(), 34, 22, { rockSaturation: 0.95 }); // nothing is that saturated
   assert.ok(!strict.join('').includes('#'), 'no rock at all');
+});
+
+// ---------- line of sight and paths ----------
+
+test('hexLine: both ends included, one hex per step', () => {
+  const a = { q: 0, r: 0 };
+  const b = { q: 5, r: -2 };
+  const line = hexLine(a, b);
+  assert.equal(line.length, distance(a, b) + 1);
+  assert.deepEqual([line[0], line[line.length - 1]], [a, b]);
+  for (let i = 1; i < line.length; i++) assert.equal(distance(line[i - 1], line[i]), 1);
+  assert.deepEqual(hexLine(a, a), [a]);
+});
+
+test('visibleFrom: an open field is a full disc; a wall hides what is behind it, not itself', () => {
+  const open = { inBounds: () => true, opaque: () => false };
+  const disc = visibleFrom({ q: 0, r: 0 }, 3, open);
+  assert.equal(disc.size, 37, 'radius 3 = 1 + 6 + 12 + 18 hexes');
+  const walled = visibleFrom({ q: 0, r: 0 }, 3, { inBounds: () => true, opaque: (q, r) => q === 1 && r === 0 });
+  assert.ok(walled.has('1,0'), 'the wall is seen');
+  assert.ok(!walled.has('2,0') && !walled.has('3,0'), 'the cells behind it are not');
+  assert.ok(walled.has('0,1') && walled.has('-1,0'), 'other directions are open');
+  assert.ok(!visibleFrom({ q: 0, r: 0 }, 3, { inBounds: (q) => q <= 1, opaque: () => false }).has('2,0'), 'nothing outside the grid');
+});
+
+test('findPath: the cheapest walk around obstacles, with its cost', () => {
+  const opts = { inBounds: (q: number, r: number) => q >= -5 && q <= 5 && r >= -5 && r <= 5, cost: (q: number, r: number) => (q === 1 && r === 0 ? null : 1) };
+  const found = findPath({ q: 0, r: 0 }, { q: 2, r: 0 }, Infinity, opts)!;
+  assert.equal(found.cost, 3, 'one step more than the straight line, around the blocked hex');
+  assert.equal(found.path.length, 3);
+  assert.deepEqual(found.path[found.path.length - 1], { q: 2, r: 0 });
+  assert.ok(found.path.every((h) => !(h.q === 1 && h.r === 0)));
+  assert.equal(findPath({ q: 0, r: 0 }, { q: 4, r: 0 }, 2, opts), null, 'beyond the budget');
+  assert.deepEqual(findPath({ q: 0, r: 0 }, { q: 0, r: 0 }, 5, opts), { cost: 0, path: [] });
+});
+
+test('fog rows: cells <-> rows round trip, and the three fog states', () => {
+  const cells = new Set(['0,0', '1,0', '0,1']);
+  const rows = cellsToRows(cells, 4, 3);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rowsToCells(rows, 4, 3), cells);
+  assert.deepEqual(rowsToCells(['11'], 4, 3), new Set(['0,0', '1,0']), 'short or missing rows are fine');
+  const fog = fogRows(4, 3, cells, new Set(['0,0']));
+  assert.equal(fog[0][0], '2');
+  assert.equal(fog[0][1], '1');
+  assert.equal(fog[2][3], '0');
 });

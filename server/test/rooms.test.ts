@@ -626,3 +626,96 @@ test('gatherParty and scene encounters appear next to a point of the picture, ne
     setCatalog(prev);
   }
 });
+
+// ---------- fog of war ----------
+
+/** A room whose battle map has a picture (so the fog is on by default) and a short sight range: 4 hexes at 5 ft per hex. */
+function fogSetup() {
+  const s = setup();
+  const map = addMap(s.room, 'Ködös', 'fog.webp');
+  handleMessage(s.room, dm, { type: 'setFog', visionFt: 20 }); // before the picture: a longer range would have discovered more
+  handleMessage(s.room, dm, { type: 'setBattleBackground', mapId: map.id });
+  const start = axialToOffset(s.pc.q, s.pc.r);
+  /** The cell n columns to the right of the hero's start. */
+  const at = (n: number) => offsetToAxial(start.col + n, start.row);
+  const playerView = () => buildView(s.room, s.player, new Set());
+  /** Fog state of a cell as the player sees it: '2' in sight, '1' seen before, '0' never seen. */
+  const fogChar = (c: { q: number; r: number }) => {
+    const o = axialToOffset(c.q, c.r);
+    return playerView().battle.fog!.rows[o.row][o.col];
+  };
+  return { ...s, map, at, playerView, fogChar };
+}
+
+test('fog: on by default for a battle map with a picture, off for a plain grid; the DM can switch it', () => {
+  const plain = setup();
+  assert.equal(buildView(plain.room, plain.player, new Set()).battle.fog, null, 'no picture = no fog');
+  const { room, player, playerView } = fogSetup();
+  assert.equal(playerView().battle.fog?.enabled, true);
+  assert.throws(() => handleMessage(room, player, { type: 'setFog', enabled: false }), UserError);
+  handleMessage(room, dm, { type: 'setFog', enabled: false });
+  assert.equal(playerView().battle.fog, null);
+  handleMessage(room, dm, { type: 'setFog', enabled: true });
+  assert.equal(playerView().battle.fog?.enabled, true);
+  handleMessage(room, dm, { type: 'setFog', visionFt: 99999 });
+  assert.equal(room.battle.fog!.visionFt, 300, 'the sight range is limited');
+});
+
+test('fog: players see only what is in sight; enemies outside it are not even sent', () => {
+  const { room, at, playerView, fogChar } = fogSetup();
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Near', kind: 'npc', ...at(3) } });
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Far', kind: 'npc', ...at(8) } });
+  const names = playerView().battle.tokens.map((t) => t.name);
+  assert.ok(names.includes('Arthas') && names.includes('Near'));
+  assert.ok(!names.includes('Far'), 'the far enemy is hidden');
+  assert.equal(fogChar(at(2)), '2', 'in sight now');
+  assert.equal(fogChar(at(8)), '0', 'never seen');
+  assert.ok(buildView(room, dm, new Set()).battle.tokens.some((t) => t.name === 'Far'), 'the DM sees everything');
+});
+
+test('fog: a wall blocks the view, and walls themselves are never revealed', () => {
+  const { room, at, playerView, fogChar } = fogSetup();
+  handleMessage(room, dm, { type: 'paint', cells: wallColumn(axialToOffset(at(2).q, at(2).r).col, 14) });
+  handleMessage(room, dm, { type: 'setFog', reveal: 'none' }); // forget what was seen before the wall existed
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Behind', kind: 'npc', ...at(3) } });
+  assert.ok(!playerView().battle.tokens.some((t) => t.name === 'Behind'), 'the enemy behind the wall is not seen');
+  assert.equal(fogChar(at(3)), '0');
+  assert.equal(fogChar(at(2)), '0', 'the wall itself stays dark');
+  assert.equal(fogChar(at(1)), '2');
+  assert.ok(Object.keys(playerView().battle.terrain).length > 0, 'the walls next to what was seen are known to the client');
+});
+
+test('fog: discovered cells are remembered, but enemies are only shown while in sight', () => {
+  const { room, at, playerView, fogChar } = fogSetup();
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Gob', kind: 'npc', ...at(3) } });
+  assert.ok(playerView().battle.tokens.some((t) => t.name === 'Gob'));
+  const pc = room.battle.tokens[0];
+  handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(1, 0) }); // far away from where the goblin stands
+  assert.equal(fogChar(at(2)), '1', 'seen before, not in sight now');
+  assert.ok(!playerView().battle.tokens.some((t) => t.name === 'Gob'), 'the goblin is not shown from far away');
+});
+
+test('fog: walking reveals everything seen along the way', () => {
+  const { room, player, pc, at, fogChar } = fogSetup();
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, ...at(12) });
+  assert.equal(fogChar(at(6)), '1', 'a cell the hero passed is discovered, though the walk ended 6 hexes away from it');
+  assert.equal(fogChar(at(12)), '2');
+  assert.equal(fogChar(at(18)), '0', 'beyond the end of the walk nothing is known');
+});
+
+test('fog: undiscovered terrain is not sent; reveal all / forget all; a resized grid forgets', () => {
+  const { room, at, playerView } = fogSetup();
+  const farWall = at(15);
+  const key = `${farWall.q},${farWall.r}`;
+  handleMessage(room, dm, { type: 'paint', cells: [{ ...farWall, terrain: 'wall' }] });
+  assert.equal(playerView().battle.terrain[key], undefined, 'an unexplored wall is not leaked');
+  assert.equal(buildView(room, dm, new Set()).battle.terrain[key], 'wall');
+  const count = (rows: string[], ch: string) => rows.join('').split(ch).length - 1;
+  handleMessage(room, dm, { type: 'setFog', reveal: 'all' });
+  assert.equal(count(playerView().battle.fog!.rows, '0'), 1, 'everything but the one wall is discovered');
+  handleMessage(room, dm, { type: 'setFog', reveal: 'none' });
+  assert.equal(count(playerView().battle.fog!.rows, '1'), 0, 'forgotten (what is in sight stays in sight)');
+  handleMessage(room, dm, { type: 'setFog', reveal: 'all' });
+  handleMessage(room, dm, { type: 'resizeGrid', cols: 24, rows: 16 });
+  assert.equal(count(playerView().battle.fog!.rows, '1'), 0, 'a new grid starts unexplored');
+});

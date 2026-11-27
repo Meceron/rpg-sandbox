@@ -127,14 +127,18 @@ class MinHeap<T> {
   }
 }
 
-/** Dijkstra: every hex reachable within `budget` movement cost -> minimal cost. Start hex has cost 0. */
-export function reachable(start: Hex, budget: number, opts: ReachOptions): Map<string, number> {
+/** Dijkstra from `start`: minimal cost per hex (within `budget`) and the hex each one was reached from. */
+function search(start: Hex, budget: number, opts: ReachOptions, goal?: Hex): { best: Map<string, number>; from: Map<string, Hex> } {
   const best = new Map<string, number>([[hexKey(start.q, start.r), 0]]);
+  const from = new Map<string, Hex>();
+  const goalKey = goal ? hexKey(goal.q, goal.r) : null;
   const open = new MinHeap<Hex>();
   open.push(0, start);
   while (open.size) {
     const { k: c, v: h } = open.pop();
-    if (c > (best.get(hexKey(h.q, h.r)) ?? Infinity)) continue;
+    const hk = hexKey(h.q, h.r);
+    if (c > (best.get(hk) ?? Infinity)) continue;
+    if (hk === goalKey) break; // the goal's cost is final once it is popped
     for (const n of neighbors(h)) {
       if (!opts.inBounds(n.q, n.r)) continue;
       const step = opts.cost(n.q, n.r);
@@ -144,11 +148,31 @@ export function reachable(start: Hex, budget: number, opts: ReachOptions): Map<s
       const key = hexKey(n.q, n.r);
       if (nc < (best.get(key) ?? Infinity)) {
         best.set(key, nc);
+        from.set(key, h);
         open.push(nc, n);
       }
     }
   }
-  return best;
+  return { best, from };
+}
+
+/** Dijkstra: every hex reachable within `budget` movement cost -> minimal cost. Start hex has cost 0. */
+export function reachable(start: Hex, budget: number, opts: ReachOptions): Map<string, number> {
+  return search(start, budget, opts).best;
+}
+
+/** The cheapest walk from `start` to `goal` within `budget`: its cost and the hexes along it (start excluded, goal included); null if there is none. */
+export function findPath(start: Hex, goal: Hex, budget: number, opts: ReachOptions): { cost: number; path: Hex[] } | null {
+  const { best, from } = search(start, budget, opts, goal);
+  const goalKey = hexKey(goal.q, goal.r);
+  const cost = best.get(goalKey);
+  if (cost === undefined) return null;
+  const path: Hex[] = [];
+  for (let h = goal; hexKey(h.q, h.r) !== hexKey(start.q, start.r); ) {
+    path.unshift(h);
+    h = from.get(hexKey(h.q, h.r))!;
+  }
+  return { cost, path };
 }
 
 // ---------- grid <-> picture geometry (battle maps drawn over a map image) ----------

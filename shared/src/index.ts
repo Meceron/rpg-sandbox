@@ -9,3 +9,4 @@ export * from './adventure';
 export * from './world';
 export * from './item';
 export * from './terrainDetect';
+export * from './vision';
