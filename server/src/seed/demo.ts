@@ -9,8 +9,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
 import { inBounds, offsetToAxial, type ItemDef, type MonsterDef } from '@rpg/shared';
-import { ADVENTURE_NAME, BACKSTORY, DEMO_USERS, HANDOUT, LEVEL, MAPS, PARTY, SCENES, XP, type CharacterSpec } from './content';
+import { ADVENTURE_NAME, BACKSTORY, DEADMINES_ENTRANCE, DEMO_USERS, HANDOUT, LEVEL, MAPS, PARTY, SCENES, XP, type CharacterSpec } from './content';
 import { deadminesMap, elwynnMap, kingdomsMap } from './maps';
+import { DEADMINES_GRID, DEADMINES_TERRAIN } from './deadmines-terrain';
 import { WOW_MAPS, cachedMapPath } from '../import/maps';
 
 const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -229,6 +230,7 @@ async function main() {
       story: s.story,
       readAloud: s.readAloud,
       done: false,
+      at: s.at ?? null,
       hints: s.hints.map((text, i) => ({ id: `${s.id}-h${i + 1}`, text, revealed: false })),
       encounters: s.encounters.flatMap((e) => {
         const m = monsterIndex.get(e.monster.toLowerCase());
@@ -308,7 +310,17 @@ async function main() {
     }
   }
 
-  if (!Object.keys(dm.view.battle.terrain).length) {
+  // The battle map: the real Deadmines picture with its walkable layout (when the official image was imported),
+  // otherwise a painted cave arena. The party starts at the mine entrance.
+  const deadmines = dm.view.world.maps.find((m: any) => m.name === 'A Halottbánya – játékos térkép');
+  if (deadmines) {
+    if (UPDATE || dm.view.battle.background?.mapId !== deadmines.id) {
+      await dm.send({ type: 'setBattleBackground', mapId: deadmines.id, cols: DEADMINES_GRID.cols, rows: DEADMINES_GRID.rows, feetPerHex: DEADMINES_GRID.feetPerHex, opacity: 1 });
+      await dm.send({ type: 'setTerrainRows', rows: DEADMINES_TERRAIN });
+      await dm.send({ type: 'gatherParty', ...DEADMINES_ENTRANCE });
+      log(`  harci térkép: a Halottbánya hivatalos térképe, ${DEADMINES_GRID.cols}x${DEADMINES_GRID.rows} hex, ${DEADMINES_GRID.feetPerHex} láb / mező, a csapat a bejáratnál`);
+    }
+  } else if (!Object.keys(dm.view.battle.terrain).length) {
     await dm.send({ type: 'paint', cells: arenaCells() });
     log('  harci térkép: barlang-aréna (falak, oszlopok, víz, törmelék)');
   }

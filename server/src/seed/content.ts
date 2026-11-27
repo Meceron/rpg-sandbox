@@ -27,6 +27,8 @@ export interface SceneSpec {
   readAloud: string;
   hints: string[];
   encounters: { monster: string; count: number; hidden?: boolean }[];
+  /** Where on the battle map picture (Deadmines) the encounter starts: fractions of its width / height. */
+  at?: { x: number; y: number };
   /** [item name candidates, qty, note] – the first candidate found in the catalog is used, otherwise a custom item. */
   loot: { names: string[]; qty?: number; note?: string }[];
 }
@@ -82,6 +84,7 @@ export const SCENES: SceneSpec[] = [
       { monster: 'Foreman Rhahk\'Zor', count: 1 },
       { monster: 'Fel Imp', count: 1 },
     ],
+    at: { x: 0.2, y: 0.6 }, // the mast room
     loot: [{ names: ['Torch'], qty: 5, note: 'a művezető kamrájából' }],
   },
   {
@@ -96,6 +99,7 @@ export const SCENES: SceneSpec[] = [
       'A gép leállítható a hátoldalán lévő karral (Ügyesség-próba, DC 15).',
     ],
     encounters: [{ monster: 'Sneed\'s Shredder', count: 1 }],
+    at: { x: 0.324, y: 0.826 }, // the goblin foundry
     loot: [
       { names: ['Thieves\' Tools', 'Thieves Tools'], qty: 1, note: 'Sneed szerszámkészlete' },
       { names: ['Studded Leather Armor', 'Leather Armor'], qty: 1, note: 'egy Defias-őr páncélja' },
@@ -117,6 +121,7 @@ export const SCENES: SceneSpec[] = [
       { monster: 'Captain Greenskin', count: 1 },
       { monster: 'Murloc Forager', count: 2 },
     ],
+    at: { x: 0.78, y: 0.55 }, // the Juggernaut
     loot: [
       { names: ['Shield'], qty: 1, note: 'a kapitány pajzsa' },
       { names: ['Potion of Rejuvenation'], qty: 2, note: 'a hajó raktárából' },
@@ -137,6 +142,7 @@ export const SCENES: SceneSpec[] = [
       { monster: 'Edwin VanCleef', count: 1 },
       { monster: 'Voidwalker', count: 1 },
     ],
+    at: { x: 0.775, y: 0.41 }, // VanCleef's cabin
     loot: [
       { names: ['Defias Leather'], qty: 1, note: 'VanCleef saját páncélja' },
       { names: ['Shadowfang'], qty: 1, note: 'a kabin ládájából' },
@@ -268,6 +274,9 @@ export interface CharacterSpec {
   equipment: { names: string[]; qty?: number; equipped?: boolean }[];
   notes: string;
 }
+
+/** Where the party enters the Deadmines (the mine tunnels, top left of the picture). */
+export const DEADMINES_ENTRANCE = { x: 0.12, y: 0.17 };
 
 export const LEVEL = 4;
 export const XP = 2700;

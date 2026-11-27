@@ -71,6 +71,10 @@ docker compose exec server npm run seed:demo -w server
 
 A `import:maps` a WoW könyv 4 térképét (Azeroth és Halottbánya, DM és játékos változat, ~1,7 MB) tölti le a nyilvános 5etools képtükörből a `DATA_DIR/import-cache/img` mappába. **Ezek Blizzard/Wizards művei, csak a saját gépeden maradnak** (a Git nem követi őket, a tárba nem kerülnek); a demó nélkülük generált térképekkel indul. Már létező demó kalandnál: `seed:demo -- --update`.
 
+### Játék a térkép képén
+
+A harci pálya alá bármelyik világtérkép képe betehető (**🎮 Játék ezen a térképen** a térkép eszköztárán, vagy a harci oldal „Háttér” panelje): a rács a képre kerül, a mezőtípusok (padló, fal, víz, nehéz terep) áttetszően látszanak. A DM a **🪄 Terep felismerése a képről** gombbal a pergamen = fal, kék = víz alapján kap egy első vázlatot, amit kézzel javíthat; a **láb / mező** a kép léptéke (a Halottbányán 10 láb). A játékos tokenje csak járható úton mozoghat (falba nem léphet, harcban a sebessége szab határt), a térkép pinjén a **👥 Csapat ide** a csapatot odaviszi, a jelenet kezdőpontja (`at`) pedig oda rakja az ellenfeleket. A demó kalandban a Halottbánya hivatalos térképe már így van bekötve (kész, tesztelt terep: `server/src/seed/deadmines-terrain.ts`; maga a kép továbbra sem része a repónak).
+
 A szkript a futó szerver ugyanazon API-ján át dolgozik (mint egy valódi DM és játékosok), újrafuttatva nem duplikál; a `-- --update` a kaland-modul szövegeit írja újra. A fiókok közös jelszava a `DEMO_PASSWORD` környezeti változó (alapból `Demo-jelszo-2026`, a README-ben és a kódban nyilvános), ezért **éles szerveren ne futtasd**. Fiókok: `Tirion_DM` (a kaland DM-je), `Jaina_P`, `Thrall_P`, `Selene_P`, `Valeera_P` (játékosok).
 
 ## Szabályforrás (5e.tools / WoW) – a következő lépések
