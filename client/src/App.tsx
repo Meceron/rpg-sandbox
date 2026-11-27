@@ -4,6 +4,7 @@ import { forgetSession, loadSessions, type Session } from './api';
 import { Landing } from './Landing';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { CharactersModal } from './Characters';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -43,6 +44,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sheetsOpen, setSheetsOpen] = useState(false);
 
   // Drop selection if the token disappeared (deleted / hidden by the DM).
   useEffect(() => {
@@ -89,6 +91,9 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         >
           {copied ? '✔ Másolva' : '🔗 Meghívó link'}
         </button>
+        <button className="primary" onClick={() => setSheetsOpen(true)}>
+          📜 Karakterlap
+        </button>
         <span className="grow" />
         <span className="players">
           {view.players.map((p) => (
@@ -120,6 +125,7 @@ function RoomScreen({ session, onLeave }: { session: Session; onLeave: () => voi
         </aside>
       </main>
 
+      {sheetsOpen && <CharactersModal view={view} send={send} onClose={() => setSheetsOpen(false)} />}
       {error && <div className="toast">{error}</div>}
     </div>
   );

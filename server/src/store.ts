@@ -19,7 +19,10 @@ export class Store {
       if (!f.endsWith('.json')) continue;
       try {
         const room = JSON.parse(readFileSync(path.join(this.dir, f), 'utf8')) as Room;
-        if (room?.code) this.rooms.set(room.code, room);
+        if (room?.code) {
+          room.characters ??= {}; // rooms saved before the character module existed
+          this.rooms.set(room.code, room);
+        }
       } catch (e) {
         console.warn(`Could not load ${f}:`, (e as Error).message);
       }

@@ -38,7 +38,10 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+import type { Catalog } from '@rpg/shared';
+
 export const api = {
+  catalog: () => call<Catalog>('/api/catalog'),
   rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets'),
   createRoom: (name: string, rulesetId: string) =>
     call<{ code: string; dmToken: string }>('/api/rooms', { name, rulesetId }),

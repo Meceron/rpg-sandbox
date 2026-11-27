@@ -11,6 +11,8 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 - Mozgás: kattintás a tokenre, majd üres mezőre. A játékos csak a saját körében és a sebességén belül mozoghat, a DM bármit
 - Távolság mérés (mező / láb), elérhető mezők kiemelése
 - Kockadobás napló (`2d6+3`, előny `2d20kh1`, hátrány `2d20kl1`)
+- **Karakterlap** (📜 gomb a fejlécben): faj, osztály, szint/XP, képességek (standard tömb gomb), mentők, 18 képzettség (jártasság + szakértelem), felszerelés (páncél/pajzs számolja az AC-t), HP/AC/sebesség/kezdeményezés automatikusan számolva, osztály- és fajtulajdonságok szint szerint. A „Token a pályára” gomb létrehozza vagy frissíti a harci tokent a lap értékeiből (az aktuális HP megmarad). A játékos csak a saját lapjait látja, a DM mindet
+- Szabályadat-katalógus: beépített mini katalógus + `DATA_DIR/catalog/*.json` (az importer ide ír), id szerint felülírják egymást
 - Valós idejű szinkron WebSocketen, szerver-oldali szabályellenőrzés, szobák mentése fájlba
 
 ## Futtatás

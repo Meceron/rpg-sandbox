@@ -1,0 +1,284 @@
+// Character model + derived stats (5e rules). Pure functions, shared by server (validation/token sync) and client (live sheet).
+
+export const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+export type Ability = (typeof ABILITIES)[number];
+
+export const ABILITY_NAMES: Record<Ability, string> = {
+  str: 'Erő',
+  dex: 'Ügyesség',
+  con: 'Állóképesség',
+  int: 'Intelligencia',
+  wis: 'Bölcsesség',
+  cha: 'Karizma',
+};
+
+export const SKILLS: { id: string; name: string; ability: Ability }[] = [
+  { id: 'acrobatics', name: 'Akrobatika', ability: 'dex' },
+  { id: 'animal-handling', name: 'Állatkezelés', ability: 'wis' },
+  { id: 'arcana', name: 'Arkánum', ability: 'int' },
+  { id: 'athletics', name: 'Atlétika', ability: 'str' },
+  { id: 'deception', name: 'Megtévesztés', ability: 'cha' },
+  { id: 'history', name: 'Történelem', ability: 'int' },
+  { id: 'insight', name: 'Belátás', ability: 'wis' },
+  { id: 'intimidation', name: 'Megfélemlítés', ability: 'cha' },
+  { id: 'investigation', name: 'Nyomozás', ability: 'int' },
+  { id: 'medicine', name: 'Gyógyítás', ability: 'wis' },
+  { id: 'nature', name: 'Természet', ability: 'int' },
+  { id: 'perception', name: 'Érzékelés', ability: 'wis' },
+  { id: 'performance', name: 'Előadás', ability: 'cha' },
+  { id: 'persuasion', name: 'Meggyőzés', ability: 'cha' },
+  { id: 'religion', name: 'Vallás', ability: 'int' },
+  { id: 'sleight-of-hand', name: 'Zsebmetszés', ability: 'dex' },
+  { id: 'stealth', name: 'Settenkedés', ability: 'dex' },
+  { id: 'survival', name: 'Túlélés', ability: 'wis' },
+];
+
+// ---------- catalog (rules data; imported or built-in) ----------
+
+export interface Trait {
+  name: string;
+  text?: string;
+}
+
+export interface RaceDef {
+  id: string;
+  name: string;
+  source: string;
+  speed: number;
+  size?: string;
+  abilityBonus: Partial<Record<Ability, number>>;
+  traits: Trait[];
+}
+
+export interface ClassFeature extends Trait {
+  level: number;
+}
+
+export interface ClassDef {
+  id: string;
+  name: string;
+  source: string;
+  hitDie: number;
+  saves: Ability[];
+  skillCount: number;
+  skillOptions: string[]; // skill ids; empty = any
+  spellcasting?: Ability;
+  features: ClassFeature[];
+}
+
+export interface Catalog {
+  races: RaceDef[];
+  classes: ClassDef[];
+}
+
+/** Merge catalogs; later ones override earlier ones by id. */
+export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
+  const out: Catalog = { races: [], classes: [] };
+  for (const key of ['races', 'classes'] as const) {
+    const map = new Map<string, RaceDef | ClassDef>();
+    for (const p of parts) for (const e of p[key] ?? []) map.set(e.id, e);
+    (out[key] as (RaceDef | ClassDef)[]) = [...map.values()];
+  }
+  return out;
+}
+
+// ---------- character ----------
+
+export type EquipmentKind = 'item' | 'armor' | 'shield';
+
+export interface EquipmentItem {
+  id: string;
+  name: string;
+  qty: number;
+  kind: EquipmentKind;
+  equipped: boolean;
+  /** armor: base AC (e.g. 14); shield: AC bonus (e.g. 2) */
+  ac: number;
+  /** armor only: max Dex bonus applied (null = unlimited, 2 = medium, 0 = heavy) */
+  dexCap: number | null;
+}
+
+export interface Character {
+  id: string;
+  ownerId: string | null; // playerId
+  name: string;
+  raceId: string;
+  classId: string;
+  level: number;
+  xp: number;
+  abilities: Record<Ability, number>; // base scores (before racial bonus)
+  skillProf: string[];
+  expertise: string[];
+  hpBonus: number; // flat bonus to max HP (e.g. Tough feat, rolled differences)
+  acBonus: number;
+  speedBonus: number;
+  equipment: EquipmentItem[];
+  notes: string;
+}
+
+export const XP_THRESHOLDS = [
+  0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
+  265000, 305000, 355000,
+];
+
+export const levelForXp = (xp: number): number => {
+  let lvl = 1;
+  for (let i = 0; i < XP_THRESHOLDS.length; i++) if (xp >= XP_THRESHOLDS[i]) lvl = i + 1;
+  return lvl;
+};
+
+export const modifier = (score: number): number => Math.floor((score - 10) / 2);
+export const proficiencyBonus = (level: number): number => 2 + Math.floor((Math.max(1, level) - 1) / 4);
+export const fmtMod = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
+
+export function emptyCharacter(id: string, ownerId: string | null): Character {
+  return {
+    id,
+    ownerId,
+    name: 'Új karakter',
+    raceId: '',
+    classId: '',
+    level: 1,
+    xp: 0,
+    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    skillProf: [],
+    expertise: [],
+    hpBonus: 0,
+    acBonus: 0,
+    speedBonus: 0,
+    equipment: [],
+    notes: '',
+  };
+}
+
+export interface Derived {
+  race?: RaceDef;
+  cls?: ClassDef;
+  scores: Record<Ability, number>; // final (base + racial)
+  mods: Record<Ability, number>;
+  proficiency: number;
+  saves: Record<Ability, { prof: boolean; total: number }>;
+  skills: { id: string; name: string; ability: Ability; prof: boolean; expert: boolean; total: number }[];
+  passivePerception: number;
+  maxHp: number;
+  ac: number;
+  speed: number;
+  initiative: number;
+  spellSaveDc?: number;
+  spellAttack?: number;
+  features: { source: string; name: string; text?: string; level?: number }[];
+}
+
+export function deriveStats(c: Character, catalog: Catalog): Derived {
+  const race = catalog.races.find((r) => r.id === c.raceId);
+  const cls = catalog.classes.find((k) => k.id === c.classId);
+  const level = Math.min(20, Math.max(1, c.level));
+  const scores = {} as Record<Ability, number>;
+  const mods = {} as Record<Ability, number>;
+  for (const a of ABILITIES) {
+    scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0);
+    mods[a] = modifier(scores[a]);
+  }
+  const prof = proficiencyBonus(level);
+
+  const saves = {} as Derived['saves'];
+  for (const a of ABILITIES) {
+    const p = !!cls?.saves.includes(a);
+    saves[a] = { prof: p, total: mods[a] + (p ? prof : 0) };
+  }
+
+  const skills = SKILLS.map((s) => {
+    const p = c.skillProf.includes(s.id);
+    const e = p && c.expertise.includes(s.id);
+    return { ...s, prof: p, expert: e, total: mods[s.ability] + (e ? prof * 2 : p ? prof : 0) };
+  });
+
+  const hitDie = cls?.hitDie ?? 8;
+  const perLevel = Math.floor(hitDie / 2) + 1 + mods.con;
+  const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + c.hpBonus);
+
+  // AC: best equipped armor (or 10 + Dex), + equipped shields, + manual bonus.
+  const armor = c.equipment.filter((e) => e.kind === 'armor' && e.equipped).sort((a, b) => b.ac - a.ac)[0];
+  const dexPart = armor ? (armor.dexCap === null ? mods.dex : Math.min(mods.dex, armor.dexCap)) : mods.dex;
+  const base = armor ? armor.ac : 10;
+  const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + e.ac, 0);
+  const ac = base + dexPart + shield + c.acBonus;
+
+  const spellMod = cls?.spellcasting ? mods[cls.spellcasting] : undefined;
+
+  const features: Derived['features'] = [];
+  for (const t of race?.traits ?? []) features.push({ source: race!.name, name: t.name, text: t.text });
+  for (const f of (cls?.features ?? []).filter((f) => f.level <= level).sort((a, b) => a.level - b.level))
+    features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
+
+  return {
+    race,
+    cls,
+    scores,
+    mods,
+    proficiency: prof,
+    saves,
+    skills,
+    passivePerception: 10 + (skills.find((s) => s.id === 'perception')?.total ?? 0),
+    maxHp,
+    ac,
+    speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus),
+    initiative: mods.dex,
+    spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
+    spellAttack: spellMod === undefined ? undefined : prof + spellMod,
+    features,
+  };
+}
+
+// ---------- validation (used by the server on every save) ----------
+
+const clamp = (v: unknown, min: number, max: number, fb: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fb;
+};
+const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string' ? v.trim().slice(0, max) : fb);
+
+export function sanitizeCharacter(
+  input: unknown,
+  catalog: Catalog,
+  base: { id: string; ownerId: string | null },
+  makeId: () => string,
+): Character {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
+  const skillIds = new Set(SKILLS.map((s) => s.id));
+  const skillProf = [...new Set((Array.isArray(i.skillProf) ? i.skillProf : []).filter((s: unknown) => typeof s === 'string' && skillIds.has(s)))] as string[];
+  const expertise = ((Array.isArray(i.expertise) ? i.expertise : []) as unknown[]).filter(
+    (s): s is string => typeof s === 'string' && skillProf.includes(s),
+  );
+  const abilities = {} as Record<Ability, number>;
+  for (const a of ABILITIES) abilities[a] = clamp(i.abilities?.[a], 1, 30, 10);
+  const equipment = (Array.isArray(i.equipment) ? i.equipment : []).slice(0, 80).map((e: any): EquipmentItem => {
+    const kind: EquipmentKind = e?.kind === 'armor' || e?.kind === 'shield' ? e.kind : 'item';
+    return {
+      id: str(e?.id, 24) || makeId(),
+      name: str(e?.name, 60, 'Tárgy'),
+      qty: clamp(e?.qty, 0, 9999, 1),
+      kind,
+      equipped: !!e?.equipped,
+      ac: kind === 'item' ? 0 : clamp(e?.ac, 0, 30, kind === 'shield' ? 2 : 11),
+      dexCap: kind === 'armor' && e?.dexCap !== null && e?.dexCap !== undefined && e?.dexCap !== '' ? clamp(e.dexCap, 0, 10, 2) : null,
+    };
+  });
+  return {
+    id: base.id,
+    ownerId: base.ownerId,
+    name: str(i.name, 40, 'Névtelen'),
+    raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
+    classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
+    level: clamp(i.level, 1, 20, 1),
+    xp: clamp(i.xp, 0, 10_000_000, 0),
+    abilities,
+    skillProf,
+    expertise,
+    hpBonus: clamp(i.hpBonus, -999, 999, 0),
+    acBonus: clamp(i.acBonus, -10, 20, 0),
+    speedBonus: clamp(i.speedBonus, -30, 120, 0),
+    equipment,
+    notes: str(i.notes, 4000),
+  };
+}

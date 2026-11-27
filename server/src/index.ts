@@ -6,7 +6,8 @@ import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_RULESET, RULESETS, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
-import { type Actor, type Room, UserError, addPlayer, buildView, createRoom, handleMessage, newCode } from './rooms';
+import { type Actor, type Room, UserError, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog } from './rooms';
+import { loadCatalog } from './catalog';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -14,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../client/dist');
 
 const store = new Store(DATA_DIR);
+setCatalog(loadCatalog(DATA_DIR));
 
 const app = express();
 app.use(express.json({ limit: '32kb' }));
@@ -23,6 +25,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }
 app.get('/api/rulesets', (_req, res) =>
   res.json(Object.values(RULESETS).map((r) => ({ id: r.id, name: r.name, description: r.description }))),
 );
+
+app.get('/api/catalog', (_req, res) => res.json(getCatalog()));
 
 app.post('/api/rooms', (req, res) => {
   let code = newCode();

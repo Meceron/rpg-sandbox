@@ -1,4 +1,5 @@
 import { hexKey } from './hex';
+import type { Character } from './character';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
 
@@ -17,6 +18,7 @@ export interface Token {
   name: string;
   kind: TokenKind;
   ownerId: string | null; // playerId
+  characterId?: string | null; // linked character sheet (stats are synced from it)
   q: number;
   r: number;
   color: string;
@@ -78,6 +80,8 @@ export interface RoomView {
   players: PlayerInfo[];
   battle: BattleView;
   log: LogEntry[];
+  /** DM: all characters; player: only their own. */
+  characters: Character[];
 }
 
 export type TokenPatch = Partial<
@@ -99,7 +103,11 @@ export type ClientMsg =
   | { type: 'nextTurn' }
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }
-  | { type: 'roll'; expr: string };
+  | { type: 'roll'; expr: string }
+  | { type: 'saveCharacter'; character: Partial<Character> & { id?: string } }
+  | { type: 'deleteCharacter'; id: string }
+  /** Create (or re-sync) the battle token of a character. */
+  | { type: 'spawnCharacter'; id: string };
 
 export type ServerMsg = { type: 'state'; view: RoomView } | { type: 'error'; message: string };
 

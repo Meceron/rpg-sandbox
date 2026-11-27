@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import {
+  BUILTIN_CATALOG,
+  type Catalog,
+  type Character,
+  deriveStats,
+  sanitizeCharacter,
   type BattleState,
   type BattleView,
   type ClientMsg,
@@ -33,10 +38,16 @@ export interface Room {
   rulesetId: string;
   dmToken: string; // secret
   players: Record<string, Player>;
+  characters: Record<string, Character>;
   battle: BattleState;
   log: LogEntry[];
   createdAt: number;
 }
+
+// Rules catalog (races, classes, ...). Replaced at startup with builtin + imported data.
+let catalog: Catalog = BUILTIN_CATALOG;
+export const setCatalog = (c: Catalog) => (catalog = c);
+export const getCatalog = () => catalog;
 
 export interface Actor {
   role: 'dm' | 'player';
@@ -64,6 +75,7 @@ export function createRoom(code: string, name: string, rulesetId: string): Room 
     rulesetId: getRuleset(rulesetId).id,
     dmToken: newId(16),
     players: {},
+    characters: {},
     battle: {
       cols: 20,
       rows: 14,
@@ -124,6 +136,7 @@ function makeToken(room: Room, input: Partial<Token> & { name: string; q: number
     name: cleanStr(input.name, 40, 'Névtelen'),
     kind,
     ownerId: kind === 'pc' && input.ownerId && room.players[input.ownerId] ? input.ownerId : null,
+    characterId: input.characterId ?? null,
     q: input.q,
     r: input.r,
     color: isColor(input.color) ? input.color : kind === 'pc' ? '#4a90e2' : '#e0524d',
@@ -351,9 +364,95 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'saveCharacter': {
+      const input = (msg.character ?? {}) as Partial<Character>;
+      const existing = input.id ? room.characters[input.id] : undefined;
+      if (existing && actor.role !== 'dm' && existing.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (!existing) {
+        if (Object.keys(room.characters).length >= 80) throw new UserError('Túl sok karakter a szobában.');
+        if (actor.role === 'player' && Object.values(room.characters).filter((c) => c.ownerId === actor.playerId).length >= 10)
+          throw new UserError('Legfeljebb 10 karaktered lehet.');
+      }
+      // Players can never change ownership; the DM can hand a sheet to any player (or nobody).
+      const ownerId =
+        actor.role === 'player'
+          ? actor.playerId
+          : input.ownerId === undefined && existing
+            ? existing.ownerId
+            : input.ownerId && room.players[input.ownerId]
+              ? input.ownerId
+              : null;
+      const saved = sanitizeCharacter(input, catalog, { id: existing?.id ?? newId(4), ownerId }, () => newId(3));
+      room.characters[saved.id] = saved;
+      const linked = b.tokens.find((t) => t.characterId === saved.id);
+      if (linked) {
+        syncTokenFromCharacter(linked, saved);
+        linked.ownerId = saved.ownerId;
+      }
+      return;
+    }
+
+    case 'deleteCharacter': {
+      const c = room.characters[msg.id];
+      if (!c) throw new UserError('Nincs ilyen karakter.');
+      if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      delete room.characters[c.id];
+      for (const t of b.tokens) if (t.characterId === c.id) t.characterId = null; // the token stays on the map
+      return;
+    }
+
+    case 'spawnCharacter': {
+      const c = room.characters[msg.id];
+      if (!c) throw new UserError('Nincs ilyen karakter.');
+      if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      let token = b.tokens.find((t) => t.characterId === c.id);
+      // The starter token created when a player joins is adopted instead of creating a duplicate.
+      token ??= c.ownerId
+        ? b.tokens.find((t) => t.kind === 'pc' && t.ownerId === c.ownerId && !t.characterId)
+        : undefined;
+      if (token) {
+        token.characterId = c.id;
+        syncTokenFromCharacter(token, c);
+        addLog(room, `📜 ${c.name} tokenje frissítve a karakterlapból.`);
+        return;
+      }
+      const spot = freeSpot(room);
+      if (!spot) throw new UserError('Nincs szabad hely a pályán.');
+      const d = deriveStats(c, catalog);
+      b.tokens.push(
+        makeToken(room, {
+          name: c.name,
+          kind: 'pc',
+          ownerId: c.ownerId,
+          characterId: c.id,
+          q: spot.q,
+          r: spot.r,
+          hp: d.maxHp,
+          maxHp: d.maxHp,
+          ac: d.ac,
+          speed: d.speed,
+          initBonus: d.initiative,
+          color: PALETTE[b.tokens.filter((t) => t.kind === 'pc').length % PALETTE.length],
+        }),
+      );
+      addLog(room, `📜 ${c.name} a pályán.`);
+      return;
+    }
+
     default:
       throw new UserError('Ismeretlen művelet.');
   }
+}
+
+/** Copy the combat-relevant derived stats of a sheet onto its token (current HP is kept, only clamped). */
+function syncTokenFromCharacter(t: Token, c: Character): void {
+  const d = deriveStats(c, catalog);
+  t.name = c.name;
+  t.maxHp = d.maxHp;
+  t.hp = Math.min(t.hp, d.maxHp);
+  t.ac = d.ac;
+  t.speed = d.speed;
+  t.initBonus = d.initiative;
 }
 
 function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
@@ -445,5 +544,6 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
+    characters: Object.values(room.characters ?? {}).filter((c) => dm || c.ownerId === actor.playerId),
   };
 }

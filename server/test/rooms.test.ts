@@ -100,3 +100,53 @@ test('DM-only actions are rejected for players', () => {
   for (const msg of [{ type: 'startCombat' }, { type: 'clearTerrain' }, { type: 'resizeGrid', cols: 10, rows: 10 }] as const)
     assert.throws(() => handleMessage(room, player, msg), UserError);
 });
+
+test('characters: player saves own sheet, spawn adopts the starter token and syncs stats', () => {
+  const { room, p, player, pc } = setup();
+  const other = addPlayer(room, 'Thrall');
+  const otherActor: Actor = { role: 'player', playerId: other.id };
+
+  handleMessage(room, player, {
+    type: 'saveCharacter',
+    character: { name: 'Arthas', raceId: 'human', classId: 'fighter', level: 1, ownerId: other.id, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 } },
+  });
+  const [sheet] = Object.values(room.characters);
+  assert.equal(sheet.ownerId, p.id, 'a player cannot assign the sheet to somebody else');
+
+  assert.throws(() => handleMessage(room, otherActor, { type: 'saveCharacter', character: { id: sheet.id, name: 'Stolen' } }), UserError);
+  assert.throws(() => handleMessage(room, otherActor, { type: 'spawnCharacter', id: sheet.id }), UserError);
+
+  const tokensBefore = room.battle.tokens.length;
+  handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+  assert.equal(room.battle.tokens.length, tokensBefore, 'starter token adopted, not duplicated');
+  assert.equal(pc.characterId, sheet.id);
+  assert.equal(pc.maxHp, 10 + 2); // d10 + con mod (14 + 1 human = 15 -> +2)
+});
+
+test('characters: edits sync to the linked token, current HP is kept; delete unlinks', () => {
+  const { room, player, pc } = setup();
+  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Jaina', classId: 'wizard', raceId: 'elf', level: 1, abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 } } });
+  const sheet = Object.values(room.characters)[0];
+  handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+  const maxAtL1 = pc.maxHp;
+  pc.hp = 2;
+  handleMessage(room, player, { type: 'saveCharacter', character: { ...sheet, level: 5 } });
+  assert.ok(pc.maxHp > maxAtL1);
+  assert.equal(pc.hp, 2);
+  assert.equal(pc.name, 'Jaina');
+  handleMessage(room, dm, { type: 'deleteCharacter', id: sheet.id });
+  assert.equal(room.characters[sheet.id], undefined);
+  assert.equal(pc.characterId, null);
+  assert.ok(room.battle.tokens.includes(pc), 'the token stays on the map');
+});
+
+test('characters: players only receive their own sheets', () => {
+  const { room, p, player } = setup();
+  const other = addPlayer(room, 'Thrall');
+  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Mine' } });
+  handleMessage(room, dm, { type: 'saveCharacter', character: { name: 'Theirs', ownerId: other.id } });
+  assert.deepEqual(buildView(room, player, new Set()).characters.map((c) => c.name), ['Mine']);
+  assert.equal(buildView(room, dm, new Set()).characters.length, 2);
+  assert.equal(buildView(room, { role: 'player', playerId: other.id }, new Set()).characters[0].name, 'Theirs');
+  void p;
+});
