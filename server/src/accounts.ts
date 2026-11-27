@@ -26,6 +26,8 @@ export interface User {
 export interface PublicUser {
   id: string;
   username: string;
+  /** Account roles (see roles.ts), e.g. 'worldEditor'. */
+  roles: string[];
 }
 
 interface Session {
@@ -44,7 +46,6 @@ const MAX_FAILS = 8;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-const publicUser = (u: User): PublicUser => ({ id: u.id, username: u.username });
 
 async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -66,6 +67,8 @@ export class Accounts {
   private byId = new Map<string, User>();
   private fails = new Map<string, number[]>(); // "ip|name" -> failure timestamps
   private dummyHash: Promise<string>;
+  /** Where roles come from (set by the server; accounts alone know none). */
+  rolesOf: (username: string) => string[] = () => [];
 
   constructor(
     dataDir: string,
@@ -79,13 +82,17 @@ export class Accounts {
     this.dummyHash = hashPassword('dummy-password-for-timing');
   }
 
+  private pub(u: User): PublicUser {
+    return { id: u.id, username: u.username, roles: this.rolesOf(u.username) };
+  }
+
   userCount(): number {
     return this.byId.size;
   }
 
   getUser(id: string): PublicUser | null {
     const u = this.byId.get(id);
-    return u ? publicUser(u) : null;
+    return u ? this.pub(u) : null;
   }
 
   async register(username: string, password: string): Promise<{ user: PublicUser; token: string }> {
@@ -108,7 +115,7 @@ export class Accounts {
     this.byId.set(user.id, user);
     this.byName.set(lower, user.id);
     const token = this.newSession(user.id);
-    return { user: publicUser(user), token };
+    return { user: this.pub(user), token };
   }
 
   async login(username: string, password: string, ip = ''): Promise<{ user: PublicUser; token: string }> {
@@ -123,7 +130,7 @@ export class Accounts {
       throw new AuthError('Hibás felhasználónév vagy jelszó.', 401);
     }
     this.fails.delete(key);
-    return { user: publicUser(user), token: this.newSession(user.id) };
+    return { user: this.pub(user), token: this.newSession(user.id) };
   }
 
   authenticate(token: string): PublicUser | null {

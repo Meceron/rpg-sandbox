@@ -1,0 +1,89 @@
+// The atlas: the shared, global world (Azeroth -> Kalimdor -> the Barrens -> the Deadmines), kept by world editors.
+// A map is either a FREE map (a big picture the party travels on: no hex grid, no fog of war) or a BATTLE map
+// (a dungeon / encounter area played on a hex grid with terrain and fog of war).
+import type { PinKind } from './world';
+
+export type AtlasKind = 'free' | 'battle';
+
+export const ATLAS_KINDS: Record<AtlasKind, { label: string; hint: string }> = {
+  free: { label: 'Szabad térkép', hint: 'Nagy kép, amin a csapat szabadon kalandozik (nincs hexa, nincs köd).' },
+  battle: { label: 'Harci térkép', hint: 'Dungeon / helyszín hexa rácson, terepmezőkkel és köddel.' },
+};
+
+export interface AtlasPin {
+  id: string;
+  x: number; // 0..1 of the image width
+  y: number; // 0..1 of the image height
+  kind: PinKind;
+  title: string;
+  note: string; // shown to everybody who sees the map
+  /** The map this pin leads to (a region, a town, a dungeon). */
+  linkMapId: string | null;
+}
+
+/** How a battle map is played: grid, scale, the walkable layout and where the party enters. */
+export interface AtlasBattle {
+  cols: number;
+  rows: number;
+  feetPerHex: number;
+  /** Terrain rows (see TERRAIN_CHARS): '.' floor, '#' wall, '~' water, ',' difficult. */
+  terrain: string[];
+  /** Where the party arrives: fractions of the picture's width / height. */
+  entrance: { x: number; y: number };
+}
+
+export interface AtlasMap {
+  id: string;
+  name: string;
+  /** The map this one is part of (Kalimdor is in Azeroth); null = a top level map. */
+  parentId: string | null;
+  kind: AtlasKind;
+  description: string;
+  file: string | null; // stored image file name (server side)
+  pins: AtlasPin[];
+  /** Only for battle maps. */
+  battle: AtlasBattle | null;
+}
+
+export interface Atlas {
+  maps: AtlasMap[];
+}
+
+export const emptyAtlas = (): Atlas => ({ maps: [] });
+
+export const ATLAS_LIMITS = { maps: 300, pins: 100, name: 60, text: 2000, terrainCols: 90, terrainRows: 70 } as const;
+
+/** What a client receives: like AtlasMap, but with the image's file name instead of the server-side file. */
+export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
+  image: string | null;
+}
+
+export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & { battle?: Partial<AtlasBattle> | null };
+export type AtlasPinPatch = Partial<Pick<AtlasPin, 'x' | 'y' | 'kind' | 'title' | 'note' | 'linkMapId'>>;
+
+export const DEFAULT_BATTLE: AtlasBattle = { cols: 40, rows: 30, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } };
+
+export const atlasChildren = (atlas: { maps: { id: string; parentId: string | null }[] }, id: string | null) =>
+  atlas.maps.filter((m) => m.parentId === id);
+
+/** The chain of maps from the top level one down to `id` (inclusive); empty for an unknown id. */
+export function atlasPath<T extends { id: string; parentId: string | null }>(atlas: { maps: T[] }, id: string | null): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  for (let cur = atlas.maps.find((m) => m.id === id); cur && !seen.has(cur.id); cur = atlas.maps.find((m) => m.id === cur!.parentId)) {
+    seen.add(cur.id);
+    out.unshift(cur);
+  }
+  return out;
+}
+
+/** Would making `parentId` the parent of `id` create a loop (or make a map its own ancestor)? */
+export const atlasWouldLoop = (atlas: { maps: { id: string; parentId: string | null }[] }, id: string, parentId: string | null): boolean =>
+  parentId !== null && atlasPath(atlas, parentId).some((m) => m.id === id);
+
+/** Every map below `id` (children, grandchildren, ...). */
+export function atlasDescendants(atlas: { maps: { id: string; parentId: string | null }[] }, id: string): string[] {
+  const out: string[] = [];
+  for (const c of atlasChildren(atlas, id)) out.push(c.id, ...atlasDescendants(atlas, c.id));
+  return out;
+}

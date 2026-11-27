@@ -8,7 +8,7 @@ export interface Session {
 
 export interface AuthState {
   token: string;
-  user: { id: string; username: string };
+  user: { id: string; username: string; roles?: string[] };
 }
 
 const AUTH_KEY = 'rpg:auth';
