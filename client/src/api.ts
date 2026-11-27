@@ -1,4 +1,4 @@
-import type { Catalog, Character, ItemDef, MonsterDef } from '@rpg/shared';
+import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, MonsterDef } from '@rpg/shared';
 
 /** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
@@ -111,4 +111,28 @@ export const api = {
   // per adventure (role-filtered by the server)
   items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
   monsters: (code: string) => call<MonsterDef[]>(`/api/rooms/${enc(code)}/monsters`),
+
+  // world editors: the global atlas and the shared items / bestiary
+  atlas: () => call<{ maps: AtlasMapView[] }>('/api/atlas'),
+  createAtlasMap: (body: { name: string; parentId: string | null; kind: 'free' | 'battle' }) => call<AtlasMapView>('/api/atlas/maps', { body }),
+  updateAtlasMap: (id: string, patch: AtlasMapPatch) => call<AtlasMapView>(`/api/atlas/maps/${enc(id)}`, { method: 'PUT', body: patch }),
+  deleteAtlasMap: (id: string) => call<{ ok: true }>(`/api/atlas/maps/${enc(id)}`, { method: 'DELETE' }),
+  addAtlasPin: (mapId: string, body: { x: number; y: number; kind?: string }) => call<AtlasPin>(`/api/atlas/maps/${enc(mapId)}/pins`, { body }),
+  updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) => call<AtlasPin>(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`, { method: 'PUT', body: patch }),
+  deleteAtlasPin: (mapId: string, pinId: string) => call<{ ok: true }>(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`, { method: 'DELETE' }),
+  uploadAtlasImage: async (mapId: string, file: File): Promise<{ file: string }> => {
+    const res = await fetch(`/api/atlas/maps/${enc(mapId)}/image`, { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as { file: string };
+  },
+  worldEntries: <T>(kind: 'items' | 'monsters') => call<{ entries: T[]; edited: string[] }>(`/api/world/${kind}`),
+  saveWorldEntry: <T>(kind: 'items' | 'monsters', entry: Partial<T>, id?: string) =>
+    call<T>(id ? `/api/world/${kind}/${enc(id)}` : `/api/world/${kind}`, { method: id ? 'PUT' : 'POST', body: { entry } }),
+  deleteWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
+  resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
+
+/** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the token is in the query). */
+export const atlasEditorImageUrl = (mapId: string, image: string): string =>
+  `/api/atlas/maps/${enc(mapId)}/image?v=${enc(image)}&t=${enc(getAuth()?.token ?? '')}`;

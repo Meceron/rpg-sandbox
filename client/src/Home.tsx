@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getRuleset, type Character } from '@rpg/shared';
-import { api, clearAuth, forgetLegacy, legacyDmRooms, Unauthorized, type AuthState, type RoomSummary } from './api';
+import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
+import { WorldEditorModal } from './WorldEditor';
 
 interface RulesetInfo {
   id: string;
@@ -17,6 +18,8 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const [rulesets, setRulesets] = useState<RulesetInfo[]>([]);
   const [error, setError] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [roles, setRoles] = useState<string[]>(auth.user.roles ?? []);
 
   // new adventure form
   const [advName, setAdvName] = useState('');
@@ -41,6 +44,17 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     api.myRooms().then(setRooms).catch(handle);
     api.myCharacters().then(setCharacters).catch(handle);
   }, [handle]);
+
+  // roles can be granted after the login: ask the server who we are now
+  useEffect(() => {
+    api
+      .me()
+      .then((u) => {
+        setRoles(u.roles ?? []);
+        setAuth({ token: auth.token, user: u });
+      })
+      .catch(() => undefined);
+  }, [auth.token]);
 
   useEffect(() => {
     refresh();
@@ -109,6 +123,11 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
       <div className="home-head">
         <h1>⬡ Hexa RPG</h1>
         <span className="grow" />
+        {roles.includes('worldEditor') && (
+          <button className="primary" onClick={() => setEditorOpen(true)} title="Globális térképek, tárgyak és bestiary szerkesztése">
+            🌍 Világszerkesztő
+          </button>
+        )}
         <ThemePicker />
         <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">👤 {auth.user.username}</span>
         <button onClick={logout}>Kilépés</button>
@@ -232,6 +251,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
         </section>
       )}
 
+      {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
       {libraryOpen && (
         <CharacterLibraryModal
           characters={characters ?? []}

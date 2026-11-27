@@ -304,3 +304,19 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
   .partybar { order: 2; border-right: none; border-top: 1px solid var(--line); max-height: 35vh; }
   .layout.has-party .sidebar { order: 3; }
 }
+
+/* world editor */
+.modal.world-editor { width: min(1280px, 100%); }
+.world-editor .modal-body { grid-template-columns: 280px 1fr; }
+.side-list { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--line); }
+.editor-pane { overflow-y: auto; padding: 12px; }
+.map-editor { display: flex; flex-direction: column; gap: 10px; }
+.pin-canvas { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--line); line-height: 0; user-select: none; touch-action: none; }
+.pin-canvas img { max-width: 100%; max-height: 62vh; display: block; }
+.pin-canvas.adding { cursor: crosshair; }
+.atlas-pin { position: absolute; transform: translate(-50%, -100%); font-size: 22px; line-height: 1; cursor: grab; filter: drop-shadow(0 1px 2px #000); }
+.atlas-pin.sel { outline: 2px solid var(--gold); border-radius: 50%; }
+.atlas-pin.linked::after { content: '↗'; font-size: 12px; position: absolute; right: -8px; top: -4px; color: var(--gold); }
+.pin-form { margin-top: 8px; }
+.grid-editor { height: 520px; display: flex; }
+.grid-editor .map-wrap { flex: 1; min-width: 0; }
