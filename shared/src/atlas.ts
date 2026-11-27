@@ -87,3 +87,49 @@ export function atlasDescendants(atlas: { maps: { id: string; parentId: string |
   for (const c of atlasChildren(atlas, id)) out.push(c.id, ...atlasDescendants(atlas, c.id));
   return out;
 }
+
+// ---------- the atlas inside an adventure ----------
+// An adventure has a LOCATION in the atlas: where the party is. A free map is shown big on the main screen (the party
+// marker moves on it); a battle map is played on the hex grid. The DM moves the party ("travel"); players only see
+// the map the party is on and the maps it has been to.
+
+/** Where the party is and where its marker stands on each free map (server-side state of an adventure). */
+export interface RoomAtlas {
+  locationId: string | null;
+  visited: string[];
+  marks: Record<string, { x: number; y: number }>;
+}
+
+export const emptyRoomAtlas = (): RoomAtlas => ({ locationId: null, visited: [], marks: {} });
+
+export interface AtlasPinView {
+  id: string;
+  x: number;
+  y: number;
+  kind: PinKind;
+  title: string;
+  note: string;
+  /** DM only: the map the pin leads to (a click travels there). */
+  linkMapId?: string | null;
+}
+
+export interface AtlasMapBrief {
+  id: string;
+  name: string;
+  parentId: string | null;
+  kind: AtlasKind;
+}
+
+export interface AtlasRoomView {
+  locationId: string | null;
+  /** The map the party is on (null = no location chosen yet: the hex battle map is shown as before). */
+  location: (Omit<AtlasMapView, 'pins' | 'battle'> & { pins: AtlasPinView[] }) | null;
+  /** The chain of maps down to the location (Azeroth > Kalimdor > the Barrens). */
+  path: AtlasMapBrief[];
+  marks: Record<string, { x: number; y: number }>;
+  /** DM: every map (to travel anywhere); players: the maps the party has been to. */
+  maps: AtlasMapBrief[];
+}
+
+export const atlasImageUrl = (code: string, mapId: string, image: string, token: string): string =>
+  `/api/rooms/${encodeURIComponent(code)}/atlas/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&t=${encodeURIComponent(token)}`;

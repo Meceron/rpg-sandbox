@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, sanitizeCharacter, terrainToRows, type Adventure, type Character } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, canSeeMapImage, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, sanitizeCharacter, terrainToRows, type Adventure, type AtlasMap, type Character } from '@rpg/shared';
+import { actorFor, addMap, addPlayer, buildView, canSeeAtlasImage, canSeeMapImage, setAtlas, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -718,4 +718,118 @@ test('fog: undiscovered terrain is not sent; reveal all / forget all; a resized 
   handleMessage(room, dm, { type: 'setFog', reveal: 'all' });
   handleMessage(room, dm, { type: 'resizeGrid', cols: 24, rows: 16 });
   assert.equal(count(playerView().battle.fog!.rows, '1'), 0, 'a new grid starts unexplored');
+});
+
+// ---------- the atlas inside an adventure ----------
+
+function fakeAtlas(): AtlasMap[] {
+  const rows = (n: number) => Array.from({ length: n }, (_, r) => (r === 0 || r === n - 1 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#'));
+  return [
+    { id: 'az', name: 'Azeroth', parentId: null, kind: 'free', description: '', file: 'az.png', battle: null, pins: [{ id: 'p1', x: 0.5, y: 0.5, kind: 'dungeon', title: 'Halottbánya', note: 'Egy bánya.', linkMapId: 'dm' }] },
+    { id: 'ka', name: 'Kalimdor', parentId: 'az', kind: 'free', description: '', file: 'ka.png', battle: null, pins: [] },
+    { id: 'dm', name: 'Halottbánya', parentId: 'ka', kind: 'battle', description: '', file: 'dm.png', pins: [], battle: { cols: 30, rows: 20, feetPerHex: 10, terrain: rows(20), entrance: { x: 0.2, y: 0.5 } } },
+    { id: 'wc', name: 'Üvöltő barlang', parentId: 'ka', kind: 'battle', description: '', file: 'wc.png', pins: [], battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: rows(20), entrance: { x: 0.8, y: 0.5 } } },
+    { id: 'nofile', name: 'Képtelen', parentId: 'ka', kind: 'battle', description: '', file: null, pins: [], battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } } },
+  ];
+}
+
+function atlasSetup() {
+  const s = setup();
+  setAtlas(fakeAtlas);
+  const playerView = () => buildView(s.room, s.player, new Set());
+  const dmView = () => buildView(s.room, dm, new Set());
+  return { ...s, playerView, dmView };
+}
+
+test('atlas travel: only the DM travels; the way there becomes known; players only see visited maps', () => {
+  const { room, player, playerView, dmView } = atlasSetup();
+  assert.equal(playerView().atlas.location, null, 'no location yet');
+  assert.throws(() => handleMessage(room, player, { type: 'travel', mapId: 'ka' }), UserError);
+  assert.throws(() => handleMessage(room, dm, { type: 'travel', mapId: 'nope' }), /Nincs ilyen térkép/);
+  handleMessage(room, dm, { type: 'travel', mapId: 'ka' });
+  const pv = playerView().atlas;
+  assert.equal(pv.location?.name, 'Kalimdor');
+  assert.deepEqual(pv.path.map((m) => m.id), ['az', 'ka']);
+  assert.deepEqual(pv.maps.map((m) => m.id).sort(), ['az', 'ka'], 'the maps on the way are known, others are not');
+  assert.equal(dmView().atlas.maps.length, 5, 'the DM sees the whole atlas');
+  assert.ok(room.log.some((l) => l.text.includes('Kalimdor')), 'arrival is announced');
+  handleMessage(room, dm, { type: 'travel', mapId: null });
+  assert.equal(playerView().atlas.location, null);
+});
+
+test('atlas: pin links are for the DM only', () => {
+  const { room, playerView, dmView } = atlasSetup();
+  handleMessage(room, dm, { type: 'travel', mapId: 'az' });
+  assert.equal(dmView().atlas.location!.pins[0].linkMapId, 'dm');
+  const pin = playerView().atlas.location!.pins[0];
+  assert.equal(pin.title, 'Halottbánya');
+  assert.equal('linkMapId' in pin, false, 'players do not learn where a pin leads');
+});
+
+test('atlas travel: a battle map becomes the hex battle with its own grid, terrain, scale and fog', () => {
+  const { room, player, pc, playerView, dmView } = atlasSetup();
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Régi ork', kind: 'npc' } });
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
+  const b = room.battle;
+  assert.deepEqual([b.cols, b.rows, b.feetPerHex, b.background], [30, 20, 10, { mapId: 'dm', opacity: 1, atlas: true }]);
+  assert.equal(b.terrain[Object.keys(b.terrain)[0]], 'wall', 'the terrain of the map is loaded');
+  assert.ok(!b.tokens.some((t) => t.name === 'Régi ork'), 'enemies of the old place stay behind');
+  const entrance = fractionToCell(30, 20, 0.2, 0.5);
+  assert.ok(distance(entrance, pc) <= 2, 'the party arrives at the entrance');
+  assert.equal(dmView().battle.backgroundImage, 'dm.png');
+  assert.equal(playerView().battle.backgroundImage, 'dm.png');
+  assert.equal(playerView().battle.fog?.enabled, true, 'fog of war is on in a dungeon');
+  // the battle can be played right away
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, q: pc.q + 1, r: pc.r });
+});
+
+test('atlas travel: coming back to the same dungeon resumes it; "fresh" starts it over', () => {
+  const { room, pc, playerView } = atlasSetup();
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Goblin', kind: 'npc', ...offsetToAxial(10, 10) } });
+  handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(15, 10) });
+  const explored = room.battle.fog!.explored.join('').split('1').length - 1;
+  assert.ok(explored > 10, 'the party explored something');
+  handleMessage(room, dm, { type: 'travel', mapId: 'ka' }); // out to the surface and back
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
+  assert.ok(room.battle.tokens.some((t) => t.name === 'Goblin'), 'the enemies are still there');
+  assert.equal(room.battle.fog!.explored.join('').split('1').length - 1 >= explored, true, 'what was discovered is kept');
+  assert.deepEqual([pc.q, pc.r], [offsetToAxial(15, 10).q, offsetToAxial(15, 10).r], 'and so is the position');
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm', fresh: true });
+  assert.ok(!room.battle.tokens.some((t) => t.name === 'Goblin'));
+  assert.ok(room.battle.fog!.explored.join('').split('1').length - 1 < explored, 'discovery starts over');
+  // another dungeon: its own scale
+  handleMessage(room, dm, { type: 'travel', mapId: 'wc' });
+  assert.equal(room.battle.feetPerHex, 5);
+  assert.equal(playerView().atlas.location?.name, 'Üvöltő barlang');
+});
+
+test('atlas travel: a battle map needs a picture and a grid', () => {
+  const { room } = atlasSetup();
+  assert.throws(() => handleMessage(room, dm, { type: 'travel', mapId: 'nofile' }), /kép/);
+});
+
+test('atlas images: players only open maps the party is on or has been to', () => {
+  const { room } = atlasSetup();
+  assert.equal(canSeeAtlasImage(room, 'dm', 'dm'), true);
+  assert.equal(canSeeAtlasImage(room, 'dm', 'player'), false, 'a dungeon the party has not entered is a secret');
+  assert.equal(canSeeAtlasImage(room, 'nope', 'dm'), false);
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
+  assert.equal(canSeeAtlasImage(room, 'dm', 'player'), true);
+  assert.equal(canSeeAtlasImage(room, 'ka', 'player'), true, 'the way there was visited');
+  assert.equal(canSeeAtlasImage(room, 'wc', 'player'), false, 'a neighbouring dungeon is still hidden');
+});
+
+test('party marker: any member moves it on a free map they know, nowhere else', () => {
+  const { room, player, dmView } = atlasSetup();
+  handleMessage(room, dm, { type: 'travel', mapId: 'ka' });
+  handleMessage(room, player, { type: 'moveMarker', mapId: 'ka', x: 0.3, y: 0.7 });
+  assert.deepEqual(dmView().atlas.marks.ka, { x: 0.3, y: 0.7 });
+  handleMessage(room, player, { type: 'moveMarker', mapId: 'az', x: 9, y: -1 });
+  assert.deepEqual(dmView().atlas.marks.az, { x: 1, y: 0 }, 'clamped');
+  assert.throws(() => handleMessage(room, player, { type: 'moveMarker', mapId: 'dm', x: 0.5, y: 0.5 }), UserError, 'no marker on a battle map');
+  assert.throws(() => handleMessage(room, player, { type: 'moveMarker', mapId: 'nope', x: 0.5, y: 0.5 }), UserError);
+  setAtlas(() => [...fakeAtlas(), { id: 'far', name: 'Messze', parentId: null, kind: 'free', description: '', file: 'f.png', pins: [], battle: null }]);
+  assert.throws(() => handleMessage(room, player, { type: 'moveMarker', mapId: 'far', x: 0.5, y: 0.5 }), UserError, 'not a place the party knows');
+  handleMessage(room, dm, { type: 'moveMarker', mapId: 'far', x: 0.5, y: 0.5 });
 });

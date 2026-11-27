@@ -12,7 +12,7 @@ import { AtlasError, AtlasStore, atlasMapView } from './atlas';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -287,6 +287,14 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), map.file));
 });
 
+// An atlas map's picture inside an adventure: the DM sees any, players only where the party is or has been.
+app.get('/api/rooms/:code/atlas/:mapId/image', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, tokenOf(req)) : null;
+  if (!room || !actor || !canSeeAtlasImage(room, req.params.mapId, actor.role)) return res.status(404).end();
+  sendAtlasImage(res, atlasImageFile(req.params.mapId));
+});
+
 // Item catalog for the pickers. The DM gets everything; players only the mundane gear, so magic items stay a reward.
 app.get('/api/rooms/:code/items', (req, res) => {
   const room = store.get(req.params.code);
@@ -306,6 +314,7 @@ app.get('/api/items', (req, res) => {
 // ---------- the atlas (global world, edited by world editors) ----------
 
 const atlas = new AtlasStore(DATA_DIR);
+setAtlas(() => atlas.maps);
 
 /** The logged-in world editor, or a 401/403 answer. The token may also come as ?t= (images). */
 function requireEditor(req: express.Request, res: express.Response) {

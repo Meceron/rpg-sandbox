@@ -2,6 +2,7 @@ import { hexKey, offsetToAxial } from './hex';
 import type { Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
+import type { AtlasRoomView } from './atlas';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
 
@@ -57,7 +58,7 @@ export interface BattleState {
   /** Feet one hex stands for on THIS map; absent = the ruleset's hex size. Maps with a printed scale set it (e.g. 10). */
   feetPerHex?: number;
   /** A map image drawn under the grid, so the party can walk the real map. */
-  background?: { mapId: string; opacity: number } | null;
+  background?: { mapId: string; opacity: number; /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
   combat: Combat;
@@ -155,6 +156,8 @@ export interface RoomView {
   journal: JournalEntry[];
   /** Maps: the DM sees everything, players only shared maps with revealed pins. */
   world: WorldView;
+  /** The global atlas as this adventure sees it: where the party is, and the maps it may look at. */
+  atlas: AtlasRoomView;
 }
 
 export type TokenPatch = Partial<
@@ -178,6 +181,10 @@ export type ClientMsg =
   | { type: 'setTerrainRows'; rows: string[] }
   /** DM: move every player token next to a point of the background picture (fractions of its width / height). */
   | { type: 'gatherParty'; x: number; y: number }
+  /** DM: move the party to an atlas map (null = no location). A battle map is set up as the hex battle (fresh = from scratch). */
+  | { type: 'travel'; mapId: string | null; fresh?: boolean }
+  /** Move the party marker on the free map the party is on (everybody at the table may). */
+  | { type: 'moveMarker'; mapId: string; x: number; y: number }
   /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
   | { type: 'setFog'; enabled?: boolean; visionFt?: number; reveal?: 'all' | 'none' }
   | { type: 'startCombat' }

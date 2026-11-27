@@ -37,6 +37,12 @@ import {
   initiativeOrder,
   offsetToAxial,
   FOG_LIMITS,
+  atlasPath,
+  emptyRoomAtlas,
+  type AtlasMap,
+  type AtlasMapBrief,
+  type AtlasRoomView,
+  type RoomAtlas,
   cellsToRows,
   findPath,
   fogEnabled,
@@ -68,10 +74,17 @@ export interface Room {
   adventure: Adventure;
   journal: JournalEntry[];
   world: WorldState;
+  /** Where the party is in the global atlas, and where its marker stands on the free maps. */
+  atlas: RoomAtlas;
   battle: BattleState;
   log: LogEntry[];
   createdAt: number;
 }
+
+// The global atlas (swapped for the file-backed one at startup): adventures read the live maps through it.
+let atlasMaps: () => AtlasMap[] = () => [];
+export const setAtlas = (f: () => AtlasMap[]) => (atlasMaps = f);
+const atlasMapById = (id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps().find((m) => m.id === id) : undefined);
 
 // Rules catalog (races, classes, ...). Replaced at startup with builtin + imported data.
 let catalog: Catalog = BUILTIN_CATALOG;
@@ -161,6 +174,7 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
     adventure: emptyAdventure(),
     journal: [],
     world: emptyWorld(),
+    atlas: emptyRoomAtlas(),
     battle: {
       cols: 20,
       rows: 14,
@@ -306,6 +320,60 @@ function freeSpot(room: Room): { q: number; r: number } | null {
     }
   }
   return null;
+}
+
+// ---------- the atlas: travelling ----------
+
+/** Put every hero next to a point of the battle picture (fractions of its width / height). */
+function gatherHeroes(room: Room, fx: number, fy: number): void {
+  const b = room.battle;
+  const heroes = b.tokens.filter((t) => t.kind === 'pc');
+  if (!heroes.length) return;
+  const at = fractionToCell(b.cols, b.rows, fx, fy);
+  const spots = nearestFree(room, at.q, at.r, heroes.length, new Set(heroes.map((t) => t.id)));
+  if (spots.length < heroes.length) throw new UserError('Nincs elég szabad hely ott.');
+  heroes.forEach((t, i) => {
+    t.q = spots[i].q;
+    t.r = spots[i].r;
+  });
+}
+
+/** The party moves to an atlas map. A battle map becomes the hex battle (resumed if the party was already there). */
+function travel(room: Room, mapId: string | null, fresh: boolean): void {
+  const here = room.atlas;
+  if (mapId === null) {
+    here.locationId = null;
+    return;
+  }
+  const map = atlasMapById(mapId);
+  if (!map) throw new UserError('Nincs ilyen térkép.');
+  if (map.kind === 'battle' && !map.battle) throw new UserError('Ennek a harci térképnek nincs rácsa beállítva.');
+  if (map.kind === 'battle' && !map.file) throw new UserError('Ehhez a harci térképhez még nincs kép feltöltve.');
+  here.locationId = map.id;
+  // the way there is known too (Azeroth > Kalimdor > the Barrens)
+  for (const p of atlasPath({ maps: atlasMaps() }, map.id)) if (!here.visited.includes(p.id)) here.visited.push(p.id);
+  if (map.kind === 'free') {
+    addLog(room, `🧭 A csapat ide érkezett: ${map.name}.`);
+    return;
+  }
+  const b = room.battle;
+  const cfg = map.battle!;
+  const resume = !fresh && !!b.background?.atlas && b.background.mapId === map.id;
+  if (!resume) {
+    // a new place: its own grid, scale and terrain; the fog starts over, the enemies of the old place stay behind
+    b.cols = cfg.cols;
+    b.rows = cfg.rows;
+    b.feetPerHex = cfg.feetPerHex;
+    b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
+    b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
+    b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
+    b.tokens = b.tokens.filter((t) => t.kind === 'pc');
+    b.combat = { active: false, round: 0, turnTokenId: null };
+    for (const t of b.tokens) t.initiative = null;
+    resetMovement(room);
+    gatherHeroes(room, cfg.entrance.x, cfg.entrance.y);
+  }
+  addLog(room, `🧭 A csapat ide érkezett: ${map.name}${resume ? ' (folytatják)' : ''}.`);
 }
 
 // ---------- fog of war ----------
@@ -500,15 +568,23 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'gatherParty': {
       ensureDm(actor);
-      const heroes = b.tokens.filter((t) => t.kind === 'pc');
-      if (!heroes.length) throw new UserError('Nincs játékos token a pályán.');
-      const at = fractionToCell(b.cols, b.rows, clampFloat(msg.x, 0, 1, 0.5), clampFloat(msg.y, 0, 1, 0.5));
-      const spots = nearestFree(room, at.q, at.r, heroes.length, new Set(heroes.map((t) => t.id)));
-      if (spots.length < heroes.length) throw new UserError('Nincs elég szabad hely ott.');
-      heroes.forEach((t, i) => {
-        t.q = spots[i].q;
-        t.r = spots[i].r;
-      });
+      if (!b.tokens.some((t) => t.kind === 'pc')) throw new UserError('Nincs játékos token a pályán.');
+      gatherHeroes(room, clampFloat(msg.x, 0, 1, 0.5), clampFloat(msg.y, 0, 1, 0.5));
+      return;
+    }
+
+    case 'travel': {
+      ensureDm(actor);
+      travel(room, msg.mapId, !!msg.fresh);
+      return;
+    }
+
+    case 'moveMarker': {
+      const map = atlasMapById(msg.mapId);
+      const here = room.atlas;
+      if (!map || map.kind !== 'free' || (actor.role !== 'dm' && !here.visited.includes(map.id) && here.locationId !== map.id))
+        throw new UserError('Ezen a térképen nem mozgathatod a jelölőt.');
+      here.marks[map.id] = { x: clampFloat(msg.x, 0, 1, 0.5), y: clampFloat(msg.y, 0, 1, 0.5) };
       return;
     }
 
@@ -827,8 +903,17 @@ export function setMapImage(room: Room, mapId: string, file: string): string | n
 
 /** May this role open the map's image? Players see shared maps, and the map the battle is drawn on (they play on it). */
 export function canSeeMapImage(room: Room, map: WorldMap, role: 'dm' | 'player'): boolean {
-  return role === 'dm' || map.shared || room.battle.background?.mapId === map.id;
+  return role === 'dm' || map.shared || (!room.battle.background?.atlas && room.battle.background?.mapId === map.id);
 }
+
+/** May this role open the image of an atlas map in this adventure? The DM any, players only where the party is or has been. */
+export function canSeeAtlasImage(room: Room, mapId: string, role: 'dm' | 'player'): boolean {
+  if (!atlasMapById(mapId)) return false;
+  const onBattleMap = !!room.battle.background?.atlas && room.battle.background.mapId === mapId;
+  return role === 'dm' || room.atlas.locationId === mapId || room.atlas.visited.includes(mapId) || onBattleMap;
+}
+
+export const atlasImageFile = (mapId: string): string | null => atlasMapById(mapId)?.file ?? null;
 
 /** Map image files that are referenced by the room (everything else in its upload folder is garbage). */
 export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps.map((m) => m.file).filter((f): f is string => !!f));
@@ -978,6 +1063,32 @@ function worldView(room: Room, dm: boolean) {
   return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
 }
 
+const brief = (m: AtlasMap): AtlasMapBrief => ({ id: m.id, name: m.name, parentId: m.parentId, kind: m.kind });
+
+/** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
+function atlasView(room: Room, dm: boolean): AtlasRoomView {
+  const all = atlasMaps();
+  const loc = atlasMapById(room.atlas.locationId);
+  const known = (m: AtlasMap) => dm || room.atlas.visited.includes(m.id) || m.id === loc?.id;
+  return {
+    locationId: loc?.id ?? null,
+    location: loc
+      ? {
+          id: loc.id,
+          name: loc.name,
+          parentId: loc.parentId,
+          kind: loc.kind,
+          description: loc.description,
+          image: loc.file,
+          pins: loc.pins.map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(dm ? { linkMapId: p.linkMapId } : {}) })),
+        }
+      : null,
+    path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
+    marks: room.atlas.marks,
+    maps: all.filter(known).map(brief),
+  };
+}
+
 export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
   const dm = actor.role === 'dm';
   const b = room.battle;
@@ -1001,14 +1112,14 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     }
   }
   const turn = b.combat.turnTokenId;
-  const bgMap = b.background ? room.world.maps.find((m) => m.id === b.background!.mapId) : undefined;
+  const bgFile = !b.background ? null : b.background.atlas ? atlasImageFile(b.background.mapId) : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...b,
     terrain,
     fog: foggy
       ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible) }
       : null,
-    backgroundImage: bgMap?.file ?? null,
+    backgroundImage: bgFile,
     tokens,
     combat: {
       ...room.battle.combat,
@@ -1034,5 +1145,6 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     adventure: dm ? room.adventure : null,
     journal: room.journal,
     world: worldView(room, dm),
+    atlas: atlasView(room, dm),
   };
 }
