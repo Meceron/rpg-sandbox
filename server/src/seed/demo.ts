@@ -13,11 +13,14 @@ import { ADVENTURE_NAME, BACKSTORY, DEADMINES_ENTRANCE, DEMO_USERS, HANDOUT, LEV
 import { deadminesMap, elwynnMap, kingdomsMap } from './maps';
 import { DEADMINES_GRID, DEADMINES_TERRAIN } from './deadmines-terrain';
 import { WOW_MAPS, cachedMapPath } from '../import/maps';
+import { setRole } from '../roles';
+import { seedAtlas } from './atlas';
 
 const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-jelszo-2026';
 const RULESET = 'dnd5e-wow';
 const UPDATE = process.argv.includes('--update');
+const EDITOR = 'Atlasz_Szerkeszto';
 const DATA_DIR = process.env.DATA_DIR ?? '/data';
 const enc = encodeURIComponent;
 
@@ -168,6 +171,17 @@ async function main() {
     log(`  fiók kész: ${u.name}`);
   }
   const dmToken = tokens.Tirion_DM;
+
+  // the world editor and the shared atlas (global maps: Azeroth > Kalimdor > ... > the Deadmines)
+  const editorToken = await ensureUser(EDITOR);
+  try {
+    setRole(DATA_DIR, EDITOR, 'worldEditor', true);
+    log(`  világszerkesztő: ${EDITOR}`);
+  } catch (e) {
+    log(`  a szerkesztő jogot add meg kézzel: npm run roles -w server -- grant ${EDITOR} (${(e as Error).message})`);
+  }
+  await new Promise((r) => setTimeout(r, 1200)); // the server looks at roles.json once a second
+  const atlasIds = await seedAtlas({ base: BASE, token: editorToken, dataDir: DATA_DIR, update: UPDATE, log });
 
   // the adventure
   const mine = await must<any[]>('kalandok', http('/api/me/rooms', dmToken));
@@ -325,6 +339,12 @@ async function main() {
     log('  harci térkép: barlang-aréna (falak, oszlopok, víz, törmelék)');
   }
 
+  // the party starts in the atlas, on the Elwynn Forest map (the DM travels on from there through the pins)
+  if (atlasIds.elwynn && !dm.view.atlas.locationId) {
+    await dm.send({ type: 'travel', mapId: atlasIds.elwynn });
+    log('  a csapat az Elwynn-erdő atlasz-térképén áll (innen vezethet az út Westfallba és a Halottbányába)');
+  }
+
   if (!dm.view.journal.length) {
     await dm.send({ type: 'shareJournal', title: 'Az Elwynn-erdő története', text: BACKSTORY });
     await dm.send({ type: 'shareJournal', title: HANDOUT.title, text: HANDOUT.text });
@@ -352,6 +372,7 @@ async function main() {
   log(`Kaland: "${ADVENTURE_NAME}"  meghívó kulcs: ${code}  (link: ${BASE.replace(':3001', ':5173')}/#${code})`);
   log(`Közös demó jelszó: ${PASSWORD}`);
   for (const u of DEMO_USERS) log(`  ${u.name.padEnd(10)} ${u.note}`);
+  log(`  ${EDITOR.padEnd(10)} világszerkesztő (globális térképek, tárgyak, bestiary)`);
   if (warnings.length) {
     log('\nFigyelmeztetések:');
     for (const w of warnings) log('  - ' + w);

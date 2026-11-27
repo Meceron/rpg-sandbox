@@ -60,9 +60,25 @@ client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 
 A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a szerver ellenőriz, majd mindenkinek a saját, szűrt nézetét küldi vissza (`buildView`). Így a rejtett tokenek és NPC statok nem szivárognak ki a játékosokhoz.
 
-## Demó adatok (csak fejlesztéshez)
+## Világszerkesztő és az atlasz (globális világ)
 
-Egy kész kampány kipróbáláshoz: 5 fiók (DM + 4 játékos), 6 karakter (mágus, paladin, sámán, pap, zsivány, harcos – WoW fajokkal és osztályokkal), és egy 7 jelenetes kaland (**„A Defias Testvériség árnyékában”**: fogadó, murloc-tó, bánya, gépműhely, kalózhajó, VanCleef, epilógus) történettel, felolvasandó szöveggel, nyomokkal, a bestiaryból vett ellenfelekkel és katalógus-tárgyakból álló zsákmánnyal. Mellé 5 térkép pinekkel (Azeroth világtérkép és a Halottbánya a **hivatalos WoW könyv térképeivel**, mindkettő DM és játékos változatban; az Elwynn-erdő generált), egy festett harci térkép és útinapló.
+A kalandoktól független, közös világ: **térképek fában** (Azeroth → Kalimdor / Keleti Királyságok → régiók → dungeonok), valamint a **tárgyak és a bestiary** közös szerkesztése. Ezt a **világszerkesztő** szerepű fiók kezeli (a főoldalon a **🌍 Világszerkesztő** gomb); a kalandok élőben használják, tehát a szerkesztő változtatása azonnal megjelenik mindenhol.
+
+```powershell
+docker compose exec server npm run roles -w server -- grant <felhasználónév> worldEditor    # szerep kiadása
+docker compose exec server npm run roles -w server -- revoke <felhasználónév> worldEditor   # visszavonása
+```
+
+A szerepek a `DATA_DIR/roles.json` fájlban vannak (újraindítás nélkül érvényesülnek); a szerepet így az adhatja ki, aki a szerver adatmappájához fér.
+
+- **Szabad térkép**: nagy kép, amin a csapat szabadon kalandozik, hexa és köd nélkül. A pinek más térképre vezethetnek; a csapatjelölő (🧭) húzható. Az utazást a DM végzi egy pinre kattintva (▶ Odamegyünk), a fenti útvonalra kattintva vagy a legördülő listából.
+- **Harci térkép** (dungeon): hexa rács, terepmezők (a szerkesztőben festhető vagy a képről felismertethető), belépési pont és köd. Utazáskor a kaland harci pályája ezzel áll be (rács, láb / mező, terep, a csapat a bejáratnál, friss köd); ugyanoda visszatérve a harc **folytatódik** (felfedezett rész, ellenségek), az **↺ Elölről** gomb újrakezdi.
+- A játékos csak azt a térképet (és képet) kapja, ahol a csapat jár vagy járt; a pinek célját csak a DM látja, a nem bejárt dungeonok képe nem érhető el.
+- **Tárgyak és bestiary**: új bejegyzés, az importáltak szerkesztése, törlés, és az **Eredeti visszaállítása**. A módosítások az importált katalógus fölé kerülnek (`DATA_DIR/world-catalog.json`), így az újraimportálás nem írja felül őket.
+
+
+
+Egy kész kampány kipróbáláshoz: 6 fiók (DM, 4 játékos és az **Atlasz_Szerkeszto** világszerkesztő, aki az atlaszt is létrehozza: Azeroth → Kalimdor, Keleti Királyságok → Barrens, Durotar, Elwynn, Westfall → Halottbánya; a régiókhoz egyelőre generált helyőrző kép tartozik), 6 karakter (mágus, paladin, sámán, pap, zsivány, harcos – WoW fajokkal és osztályokkal), és egy 7 jelenetes kaland (**„A Defias Testvériség árnyékában”**: fogadó, murloc-tó, bánya, gépműhely, kalózhajó, VanCleef, epilógus) történettel, felolvasandó szöveggel, nyomokkal, a bestiaryból vett ellenfelekkel és katalógus-tárgyakból álló zsákmánnyal. Mellé 5 térkép pinekkel (Azeroth világtérkép és a Halottbánya a **hivatalos WoW könyv térképeivel**, mindkettő DM és játékos változatban; az Elwynn-erdő generált), egy festett harci térkép és útinapló.
 
 ```powershell
 docker compose exec server npm run import:maps -w server   # a hivatalos WoW térképek letöltése (egyszer)
