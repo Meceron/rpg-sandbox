@@ -38,6 +38,8 @@ import {
   terrainAt,
 } from '@rpg/shared';
 
+import { type CharacterBook, MemoryBook } from './characters';
+
 export interface Player {
   id: string; // for account users this is the user id
   name: string;
@@ -52,7 +54,8 @@ export interface Room {
   dmToken: string; // secret; legacy access for rooms created before accounts existed
   ownerUserId?: string | null; // the account that runs (DMs) this adventure
   players: Record<string, Player>;
-  characters: Record<string, Character>;
+  /** playerId -> ids of the account characters that player brought into this adventure. */
+  attached: Record<string, string[]>;
   adventure: Adventure;
   journal: JournalEntry[];
   world: WorldState;
@@ -65,6 +68,41 @@ export interface Room {
 let catalog: Catalog = BUILTIN_CATALOG;
 export const setCatalog = (c: Catalog) => (catalog = c);
 export const getCatalog = () => catalog;
+
+// The account-level character library (swapped for the file-backed one at startup).
+let book: CharacterBook = new MemoryBook();
+export const setCharacterBook = (b: CharacterBook) => (book = b);
+export const getCharacterBook = () => book;
+
+/** Ids of every character that is part of this adventure. */
+export const attachedIds = (room: Room): Set<string> => new Set(Object.values(room.attached).flat());
+
+/** Re-derive the combat stats of a character's tokens in this room (after the sheet changed anywhere). */
+export function refreshCharacterTokens(room: Room, c: Character): void {
+  for (const t of room.battle.tokens) {
+    if (t.characterId !== c.id) continue;
+    syncTokenFromCharacter(t, c);
+    t.ownerId = c.ownerId;
+  }
+}
+
+/** Take a character out of an adventure (it leaves the map too). Returns whether it was part of it. */
+export function removeCharacterFromRoom(room: Room, characterId: string): boolean {
+  let was = false;
+  for (const [pid, list] of Object.entries(room.attached)) {
+    if (list.includes(characterId)) {
+      room.attached[pid] = list.filter((x) => x !== characterId);
+      was = true;
+    }
+  }
+  const gone = room.battle.tokens.filter((t) => t.characterId === characterId);
+  if (gone.length) {
+    const turn = room.battle.combat.turnTokenId;
+    room.battle.tokens = room.battle.tokens.filter((t) => t.characterId !== characterId);
+    if (turn && gone.some((t) => t.id === turn)) advanceTurn(room, turn);
+  }
+  return was;
+}
 
 export interface Actor {
   role: 'dm' | 'player';
@@ -109,7 +147,7 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
     rulesetId: getRuleset(rulesetId).id,
     dmToken: newId(16),
     players: {},
-    characters: {},
+    attached: {},
     adventure: emptyAdventure(),
     journal: [],
     world: emptyWorld(),
@@ -550,8 +588,8 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const loot = scene?.loot.find((l) => l.id === msg.lootId);
       if (!scene || !loot) throw new UserError('Nincs ilyen zsákmány.');
       if (loot.awardedTo) throw new UserError('Ezt a zsákmányt már odaadtad.');
-      const c = room.characters[msg.characterId];
-      if (!c) throw new UserError('Nincs ilyen karakter.');
+      const c = book.get(msg.characterId);
+      if (!c || !attachedIds(room).has(c.id)) throw new UserError('Nincs ilyen karakter a kalandban.');
       const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
       if (same) same.qty = Math.min(9999, same.qty + loot.qty);
       else if (c.equipment.length >= 80) throw new UserError('A karakter felszerelés-listája megtelt.');
@@ -568,53 +606,51 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         });
       }
       loot.awardedTo = c.id;
+      book.put(c); // the character is shared across adventures: the new item is there everywhere
       // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
-      const linked = b.tokens.find((t) => t.characterId === c.id);
-      if (linked) syncTokenFromCharacter(linked, c);
+      refreshCharacterTokens(room, c);
       addLog(room, `💰 ${c.name} megkapta: ${loot.qty > 1 ? `${loot.qty}× ` : ''}${loot.name}`);
       return;
     }
 
-    case 'saveCharacter': {
-      const input = (msg.character ?? {}) as Partial<Character>;
-      const existing = input.id ? room.characters[input.id] : undefined;
-      if (existing && actor.role !== 'dm' && existing.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-      if (!existing) {
-        if (Object.keys(room.characters).length >= 80) throw new UserError('Túl sok karakter a szobában.');
-        if (actor.role === 'player' && Object.values(room.characters).filter((c) => c.ownerId === actor.playerId).length >= 10)
-          throw new UserError('Legfeljebb 10 karaktered lehet.');
-      }
-      // Players can never change ownership; the DM can hand a sheet to any player (or nobody).
-      const ownerId =
-        actor.role === 'player'
-          ? actor.playerId
-          : input.ownerId === undefined && existing
-            ? existing.ownerId
-            : input.ownerId && room.players[input.ownerId]
-              ? input.ownerId
-              : null;
-      const saved = sanitizeCharacter(input, catalog, { id: existing?.id ?? newId(4), ownerId }, () => newId(3));
-      room.characters[saved.id] = saved;
-      const linked = b.tokens.find((t) => t.characterId === saved.id);
-      if (linked) {
-        syncTokenFromCharacter(linked, saved);
-        linked.ownerId = saved.ownerId;
-      }
+    case 'attachCharacter': {
+      if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
+      const c = book.get(String(msg.characterId));
+      if (!c || c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (c.rulesetId !== room.rulesetId)
+        throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
+      const list = (room.attached[actor.playerId] ??= []);
+      if (list.includes(c.id)) return;
+      if (list.length >= 3) throw new UserError('Egy kalandba legfeljebb 3 karaktert hozhatsz.');
+      list.push(c.id);
+      addLog(room, `📜 ${c.name} csatlakozott a kalandhoz.`);
       return;
     }
 
-    case 'deleteCharacter': {
-      const c = room.characters[msg.id];
-      if (!c) throw new UserError('Nincs ilyen karakter.');
+    case 'detachCharacter': {
+      const owner = Object.entries(room.attached).find(([, ids]) => ids.includes(msg.characterId))?.[0];
+      if (!owner) throw new UserError('Ez a karakter nincs a kalandban.');
+      if (actor.role !== 'dm' && actor.playerId !== owner) throw new UserError('Ez nem a te karaktered.');
+      removeCharacterFromRoom(room, msg.characterId);
+      return;
+    }
+
+    case 'saveCharacter': {
+      const input = (msg.character ?? {}) as Partial<Character> & { id: string };
+      const c = book.get(String(input.id));
+      if (!c) throw new UserError('Új karaktert a fiókodban (Karaktereim) hozhatsz létre.');
+      if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-      delete room.characters[c.id];
-      for (const t of b.tokens) if (t.characterId === c.id) t.characterId = null; // the token stays on the map
+      // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
+      const saved = sanitizeCharacter(input, catalog, { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId }, () => newId(3));
+      book.put(saved);
+      refreshCharacterTokens(room, saved);
       return;
     }
 
     case 'spawnCharacter': {
-      const c = room.characters[msg.id];
-      if (!c) throw new UserError('Nincs ilyen karakter.');
+      const c = book.get(String(msg.id));
+      if (!c || !attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       let token = b.tokens.find((t) => t.characterId === c.id);
       // The starter token created when a player joins is adopted instead of creating a duplicate.
@@ -851,7 +887,9 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
-    characters: Object.values(room.characters ?? {}).filter((c) => dm || c.ownerId === actor.playerId),
+    characters: (dm ? [...attachedIds(room)] : (room.attached[actor.playerId ?? ''] ?? []))
+      .map((id) => book.get(id))
+      .filter((c): c is Character => !!c),
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
     adventure: dm ? room.adventure : null,
     journal: room.journal,

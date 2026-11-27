@@ -60,7 +60,7 @@ test('sanitizeCharacter clamps and drops junk', () => {
   const c = sanitizeCharacter(
     { name: '  ' + 'x'.repeat(100), raceId: 'nope', classId: 'rogue', level: 99, abilities: { str: 500, dex: 'abc' }, skillProf: ['stealth', 'bogus'], expertise: ['stealth', 'arcana'], equipment: [{ name: 'Rapír', kind: 'weapon', qty: -5 }] },
     BUILTIN_CATALOG,
-    { id: 'id1', ownerId: 'p1' },
+    { id: 'id1', ownerId: 'p1', rulesetId: 'dnd5e-wow' },
     () => 'gen' + n++,
   );
   assert.equal(c.name.length, 40);

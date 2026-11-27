@@ -107,7 +107,8 @@ export interface EquipmentItem {
 
 export interface Character {
   id: string;
-  ownerId: string | null; // playerId
+  ownerId: string | null; // the account (user id) the character belongs to
+  rulesetId: string; // the rulebook it was made for; it can only join adventures of the same rulebook
   name: string;
   raceId: string;
   classId: string;
@@ -138,10 +139,11 @@ export const modifier = (score: number): number => Math.floor((score - 10) / 2);
 export const proficiencyBonus = (level: number): number => 2 + Math.floor((Math.max(1, level) - 1) / 4);
 export const fmtMod = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
-export function emptyCharacter(id: string, ownerId: string | null): Character {
+export function emptyCharacter(id: string, ownerId: string | null, rulesetId = 'dnd5e-wow'): Character {
   return {
     id,
     ownerId,
+    rulesetId,
     name: 'Új karakter',
     raceId: '',
     classId: '',
@@ -248,7 +250,7 @@ const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string'
 export function sanitizeCharacter(
   input: unknown,
   catalog: Catalog,
-  base: { id: string; ownerId: string | null },
+  base: { id: string; ownerId: string | null; rulesetId: string },
   makeId: () => string,
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -275,6 +277,7 @@ export function sanitizeCharacter(
   return {
     id: base.id,
     ownerId: base.ownerId,
+    rulesetId: base.rulesetId,
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',

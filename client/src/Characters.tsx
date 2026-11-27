@@ -98,10 +98,9 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
 
   const save = () => {
-    if (!draft) return;
-    send({ type: 'saveCharacter', character: draft.id ? draft : { ...draft, id: undefined } });
+    if (!draft?.id) return; // new characters are created in the account (Karaktereim), not inside an adventure
+    send({ type: 'saveCharacter', character: { ...draft, id: draft.id } });
     setDirty(false);
-    if (!draft.id) setSelected(null); // the new sheet shows up in the list, the effect above opens it
   };
 
   const spawn = () => {
@@ -130,9 +129,6 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
         </div>
         <div className="modal-body">
           <nav className="char-list">
-            <button className="primary" onClick={newDraft}>
-              + Új karakter
-            </button>
             {view.characters.map((c) => {
               const race = catalog?.races.find((r) => r.id === c.raceId)?.name;
               const cls = catalog?.classes.find((k) => k.id === c.classId)?.name;
@@ -396,8 +392,8 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
                   <button onClick={spawn}>{tokenOf(draft.id) ? '🎯 Token frissítése' : '🎯 Token a pályára'}</button>
                 )}
                 {draft.id && (
-                  <button className="danger" onClick={() => confirm(`Törlöd: ${draft.name}?`) && (send({ type: 'deleteCharacter', id: draft.id }), setSelected(null), setDraft(null))}>
-                    Törlés
+                  <button className="danger" onClick={() => confirm(`Leveszed a pályáról és kiveszed a kalandból: ${draft.name}? (a karakter megmarad a fiókodban)`) && (send({ type: 'detachCharacter', characterId: draft.id }), setSelected(null), setDraft(null))}>
+                    Kivétel a kalandból
                   </button>
                 )}
               </div>

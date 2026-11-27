@@ -83,7 +83,7 @@ export interface RoomView {
   players: PlayerInfo[];
   battle: BattleView;
   log: LogEntry[];
-  /** DM: all characters; player: only their own. */
+  /** The characters brought into this adventure. DM: all of them; player: only their own. */
   characters: Character[];
   /** DM only (null for players). */
   adventure: Adventure | null;
@@ -113,8 +113,11 @@ export type ClientMsg =
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }
   | { type: 'roll'; expr: string }
-  | { type: 'saveCharacter'; character: Partial<Character> & { id?: string } }
-  | { type: 'deleteCharacter'; id: string }
+  /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */
+  | { type: 'saveCharacter'; character: Partial<Character> & { id: string } }
+  /** Bring one of the player's account characters into this adventure / take it out again (DM may remove any). */
+  | { type: 'attachCharacter'; characterId: string }
+  | { type: 'detachCharacter'; characterId: string }
   /** DM: rename / share a map (images are uploaded over HTTP). */
   | { type: 'updateMap'; id: string; patch: { name?: string; shared?: boolean } }
   | { type: 'deleteMap'; id: string }

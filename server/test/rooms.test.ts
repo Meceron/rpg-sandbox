@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, type Adventure } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor } from '../src/rooms';
+import { mergeCatalogs, sanitizeCharacter, type Adventure, type Character } from '@rpg/shared';
+import { actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -102,18 +102,46 @@ test('DM-only actions are rejected for players', () => {
     assert.throws(() => handleMessage(room, player, msg), UserError);
 });
 
-test('characters: player saves own sheet, spawn adopts the starter token and syncs stats', () => {
+// Characters live in the account (the character book); an adventure only brings them along.
+let charSeq = 0;
+function makeCharacter(ownerId: string, partial: object = {}, rulesetId = 'dnd5e-wow'): Character {
+  const c = sanitizeCharacter(partial, getCatalog(), { id: `c${++charSeq}`, ownerId, rulesetId }, () => `e${++charSeq}`);
+  getCharacterBook().put(c);
+  return c;
+}
+const bring = (room: Room, who: Actor, c: Character) => handleMessage(room, who, { type: 'attachCharacter', characterId: c.id });
+
+test('characters: attach/detach rules (owner only, same rulebook, limit)', () => {
+  const { room, p, player } = setup();
+  const other = addPlayer(room, 'Thrall');
+  const otherActor: Actor = { role: 'player', playerId: other.id };
+  const mine = makeCharacter(p.id, { name: 'Arthas' });
+
+  assert.throws(() => bring(room, otherActor, mine), /nem a te/); // somebody else's character
+  assert.throws(() => bring(room, dm, mine), UserError); // the DM does not bring characters
+  assert.throws(() => bring(room, player, makeCharacter(p.id, { name: 'Shadowrunner' }, 'shadowrun')), /szabálykönyv/);
+  bring(room, player, mine);
+  bring(room, player, mine); // idempotent
+  assert.deepEqual(room.attached[p.id], [mine.id]);
+
+  bring(room, player, makeCharacter(p.id, { name: 'B' }));
+  bring(room, player, makeCharacter(p.id, { name: 'C' }));
+  assert.throws(() => bring(room, player, makeCharacter(p.id, { name: 'D' })), /3 karaktert/);
+
+  assert.throws(() => handleMessage(room, otherActor, { type: 'detachCharacter', characterId: mine.id }), UserError);
+  handleMessage(room, player, { type: 'detachCharacter', characterId: mine.id });
+  assert.ok(!room.attached[p.id].includes(mine.id));
+  assert.throws(() => handleMessage(room, player, { type: 'detachCharacter', characterId: mine.id }), /nincs a kalandban/);
+});
+
+test('characters: spawn adopts the starter token and syncs stats', () => {
   const { room, p, player, pc } = setup();
   const other = addPlayer(room, 'Thrall');
   const otherActor: Actor = { role: 'player', playerId: other.id };
+  const sheet = makeCharacter(p.id, { name: 'Arthas', raceId: 'human', classId: 'fighter', level: 1, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 } });
 
-  handleMessage(room, player, {
-    type: 'saveCharacter',
-    character: { name: 'Arthas', raceId: 'human', classId: 'fighter', level: 1, ownerId: other.id, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 } },
-  });
-  const [sheet] = Object.values(room.characters);
-  assert.equal(sheet.ownerId, p.id, 'a player cannot assign the sheet to somebody else');
-
+  assert.throws(() => handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id }), /nincs a kalandban/); // not brought yet
+  bring(room, player, sheet);
   assert.throws(() => handleMessage(room, otherActor, { type: 'saveCharacter', character: { id: sheet.id, name: 'Stolen' } }), UserError);
   assert.throws(() => handleMessage(room, otherActor, { type: 'spawnCharacter', id: sheet.id }), UserError);
 
@@ -124,32 +152,63 @@ test('characters: player saves own sheet, spawn adopts the starter token and syn
   assert.equal(pc.maxHp, 10 + 2); // d10 + con mod (14 + 1 human = 15 -> +2)
 });
 
-test('characters: edits sync to the linked token, current HP is kept; delete unlinks', () => {
-  const { room, player, pc } = setup();
-  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Jaina', classId: 'wizard', raceId: 'elf', level: 1, abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 } } });
-  const sheet = Object.values(room.characters)[0];
+test('characters: edits sync to the token and are shared with the account; detach removes the token', () => {
+  const { room, p, player, pc } = setup();
+  const sheet = makeCharacter(p.id, { name: 'Jaina', classId: 'wizard', raceId: 'elf', level: 1, abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 } });
+  bring(room, player, sheet);
   handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
   const maxAtL1 = pc.maxHp;
   pc.hp = 2;
-  handleMessage(room, player, { type: 'saveCharacter', character: { ...sheet, level: 5 } });
+  handleMessage(room, player, { type: 'saveCharacter', character: { ...sheet, level: 5, ownerId: 'hacker', rulesetId: 'other' } });
   assert.ok(pc.maxHp > maxAtL1);
-  assert.equal(pc.hp, 2);
+  assert.equal(pc.hp, 2, 'current HP is kept');
   assert.equal(pc.name, 'Jaina');
-  handleMessage(room, dm, { type: 'deleteCharacter', id: sheet.id });
-  assert.equal(room.characters[sheet.id], undefined);
-  assert.equal(pc.characterId, null);
-  assert.ok(room.battle.tokens.includes(pc), 'the token stays on the map');
+  const stored = getCharacterBook().get(sheet.id)!;
+  assert.equal(stored.level, 5, 'the change is in the account library');
+  assert.deepEqual([stored.ownerId, stored.rulesetId], [p.id, 'dnd5e-wow'], 'ownership and rulebook cannot be changed from a room');
+
+  handleMessage(room, dm, { type: 'detachCharacter', characterId: sheet.id }); // the DM may remove any character
+  assert.ok(!room.battle.tokens.includes(pc), 'the token leaves the map');
+  assert.ok(getCharacterBook().get(sheet.id), 'the character itself stays in the account');
 });
 
-test('characters: players only receive their own sheets', () => {
+test('characters: the DM can edit brought characters but only they are in the room', () => {
+  const { room, p, player } = setup();
+  const sheet = makeCharacter(p.id, { name: 'Arthas' });
+  const stranger = makeCharacter(p.id, { name: 'Elsewhere' });
+  assert.throws(() => handleMessage(room, dm, { type: 'saveCharacter', character: { id: sheet.id, name: 'Edited' } }), /nincs a kalandban/);
+  bring(room, player, sheet);
+  handleMessage(room, dm, { type: 'saveCharacter', character: { id: sheet.id, name: 'Edited by DM' } });
+  assert.equal(getCharacterBook().get(sheet.id)!.name, 'Edited by DM');
+  assert.throws(() => handleMessage(room, dm, { type: 'saveCharacter', character: { id: stranger.id, name: 'x' } }), /nincs a kalandban/);
+  assert.throws(() => handleMessage(room, player, { type: 'saveCharacter', character: { id: 'nonexistent', name: 'x' } }), /fiókodban/);
+});
+
+test('characters: players only receive their own brought sheets, the DM all of them', () => {
   const { room, p, player } = setup();
   const other = addPlayer(room, 'Thrall');
-  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Mine' } });
-  handleMessage(room, dm, { type: 'saveCharacter', character: { name: 'Theirs', ownerId: other.id } });
+  const otherActor: Actor = { role: 'player', playerId: other.id };
+  bring(room, player, makeCharacter(p.id, { name: 'Mine' }));
+  makeCharacter(p.id, { name: 'Not brought' });
+  bring(room, otherActor, makeCharacter(other.id, { name: 'Theirs' }));
   assert.deepEqual(buildView(room, player, new Set()).characters.map((c) => c.name), ['Mine']);
-  assert.equal(buildView(room, dm, new Set()).characters.length, 2);
-  assert.equal(buildView(room, { role: 'player', playerId: other.id }, new Set()).characters[0].name, 'Theirs');
-  void p;
+  assert.deepEqual(buildView(room, dm, new Set()).characters.map((c) => c.name).sort(), ['Mine', 'Theirs']);
+  assert.equal(buildView(room, otherActor, new Set()).characters[0].name, 'Theirs');
+});
+
+test('characters: removing a character from an adventure while it holds the turn passes the turn on', () => {
+  const { room, p, player } = setup();
+  const hero = makeCharacter(p.id, { name: 'Hero' });
+  bring(room, player, hero);
+  handleMessage(room, player, { type: 'spawnCharacter', id: hero.id });
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Orc', kind: 'npc', hp: 5 } });
+  const [heroToken, orc] = [room.battle.tokens.find((t) => t.characterId === hero.id)!, room.battle.tokens.find((t) => t.name === 'Orc')!];
+  heroToken.initiative = 20;
+  orc.initiative = 5;
+  handleMessage(room, dm, { type: 'startCombat' });
+  assert.equal(room.battle.combat.turnTokenId, heroToken.id);
+  handleMessage(room, player, { type: 'detachCharacter', characterId: hero.id });
+  assert.equal(room.battle.combat.turnTokenId, orc.id);
 });
 
 // ---------- bestiary ----------
@@ -269,16 +328,18 @@ test('adventure: scene encounter spawns all its monsters', () => {
 });
 
 test('adventure: awarding loot adds it to the character sheet once', () => {
-  const { room, player } = setup();
-  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas', raceId: 'human', classId: 'fighter' } });
-  const sheet = Object.values(room.characters)[0];
+  const { room, p, player } = setup();
+  const sheet = makeCharacter(p.id, { name: 'Arthas', raceId: 'human', classId: 'fighter' });
+  const outsider = makeCharacter(p.id, { name: 'Not in this adventure' });
+  bring(room, player, sheet);
   handleMessage(room, dm, { type: 'saveAdventure', adventure: adventure() as never });
 
   assert.throws(() => handleMessage(room, player, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id }), UserError);
   assert.throws(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: 'nobody' }), /karakter/);
+  assert.throws(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: outsider.id }), /karakter/);
   handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id });
 
-  const item = room.characters[sheet.id].equipment[0];
+  const item = getCharacterBook().get(sheet.id)!.equipment[0];
   assert.deepEqual([item.name, item.kind, item.ac, item.dexCap, item.equipped], ['Láncing', 'armor', 16, 2, false]);
   assert.equal(room.adventure.scenes[0].loot[0].awardedTo, sheet.id);
   assert.throws(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: sheet.id }), /már odaadtad/);
@@ -286,15 +347,15 @@ test('adventure: awarding loot adds it to the character sheet once', () => {
 });
 
 test('adventure: stackable loot merges into an existing item', () => {
-  const { room, player } = setup();
-  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas', equipment: [{ id: 'e1', name: 'Fáklya', qty: 2, kind: 'item' }] } as never });
-  const sheet = Object.values(room.characters)[0];
+  const { room, p, player } = setup();
+  const sheet = makeCharacter(p.id, { name: 'Arthas', equipment: [{ id: 'e1', name: 'Fáklya', qty: 2, kind: 'item' }] });
+  bring(room, player, sheet);
   const adv = adventure();
   adv.scenes[0].loot = [{ id: 'l2', name: 'Fáklya', qty: 3, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }];
   handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
   handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l2', characterId: sheet.id });
-  assert.equal(room.characters[sheet.id].equipment.length, 1);
-  assert.equal(room.characters[sheet.id].equipment[0].qty, 5);
+  assert.equal(getCharacterBook().get(sheet.id)!.equipment.length, 1);
+  assert.equal(getCharacterBook().get(sheet.id)!.equipment[0].qty, 5);
 });
 
 // ---------- world map ----------
@@ -374,18 +435,19 @@ test('world: focusing shares the map, announces it, and is cleared by unshare/de
 });
 
 test('items: itemId travels from loot to the character equipment and survives sanitizing', () => {
-  const { room, player } = setup();
-  handleMessage(room, player, { type: 'saveCharacter', character: { name: 'Arthas' } });
-  const sheet = Object.values(room.characters)[0];
+  const { room, p, player } = setup();
+  const sheet = makeCharacter(p.id, { name: 'Arthas' });
+  bring(room, player, sheet);
   const adv = adventure();
   adv.scenes[0].loot = [{ id: 'l9', name: 'Hosszúkard', qty: 1, kind: 'item', ac: 0, dexCap: null, itemId: 'longsword-xphb', note: '', awardedTo: null }];
   handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
   assert.equal(room.adventure.scenes[0].loot[0].itemId, 'longsword-xphb');
   handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l9', characterId: sheet.id });
-  assert.equal(room.characters[sheet.id].equipment[0].itemId, 'longsword-xphb');
+  const stored = () => getCharacterBook().get(sheet.id)!;
+  assert.equal(stored().equipment[0].itemId, 'longsword-xphb');
   // a later save of the sheet keeps the link; junk itemIds are dropped
-  handleMessage(room, player, { type: 'saveCharacter', character: { ...room.characters[sheet.id], equipment: [...room.characters[sheet.id].equipment, { id: 'x', name: 'Y', qty: 1, kind: 'item', itemId: 42 }] } as never });
-  const eq = room.characters[sheet.id].equipment;
+  handleMessage(room, player, { type: 'saveCharacter', character: { ...stored(), equipment: [...stored().equipment, { id: 'x', name: 'Y', qty: 1, kind: 'item', itemId: 42 }] } as never });
+  const eq = stored().equipment;
   assert.equal(eq[0].itemId, 'longsword-xphb');
   assert.equal(eq[1].itemId, undefined);
 });

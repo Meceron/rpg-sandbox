@@ -22,7 +22,7 @@ export class Store {
         const room = JSON.parse(readFileSync(path.join(this.dir, f), 'utf8')) as Room;
         if (room?.code) {
           // rooms saved before these modules existed
-          room.characters ??= {};
+          room.attached ??= {}; // account characters replaced the per-room character list
           room.adventure ??= emptyAdventure();
           room.journal ??= [];
           room.world ??= emptyWorld();

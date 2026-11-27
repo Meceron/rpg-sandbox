@@ -5,10 +5,11 @@ import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, RULESETS, isMundane, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import { DEFAULT_RULESET, RULESETS, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { FileBook } from './characters';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, attachedIds, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -95,6 +96,70 @@ app.post('/api/rooms', (req, res) => {
   const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET), user?.id ?? null);
   store.put(room);
   res.json(user ? { code: room.code } : { code: room.code, dmToken: room.dmToken });
+});
+
+// ---------- account characters ----------
+
+const characterBook = new FileBook(DATA_DIR);
+setCharacterBook(characterBook);
+
+const requireUser = (req: express.Request, res: express.Response) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  return user;
+};
+
+/** A character changed (sheet edit, loot): refresh its tokens in every adventure it is part of and tell the tables. */
+function propagateCharacter(characterId: string, exceptRoom?: Room): void {
+  const c = characterBook.get(characterId);
+  if (!c) return;
+  for (const r of store.all()) {
+    if (r === exceptRoom || !attachedIds(r).has(characterId)) continue;
+    refreshCharacterTokens(r, c);
+    store.touch(r);
+    broadcast(r);
+  }
+}
+
+app.get('/api/characters', (req, res) => {
+  const user = requireUser(req, res);
+  if (user) res.json(characterBook.byOwner(user.id));
+});
+
+app.post('/api/characters', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  if (characterBook.byOwner(user.id).length >= 30) return res.status(400).json({ error: 'Legfeljebb 30 karaktered lehet.' });
+  const rulesetId = RULESETS[String(req.body?.rulesetId)] ? String(req.body.rulesetId) : DEFAULT_RULESET;
+  const c = sanitizeCharacter(req.body?.character ?? {}, getCatalog(), { id: newId(4), ownerId: user.id, rulesetId }, () => newId(3));
+  characterBook.put(c);
+  res.json(c);
+});
+
+app.put('/api/characters/:id', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const existing = characterBook.get(req.params.id);
+  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+  const saved = sanitizeCharacter(req.body?.character ?? {}, getCatalog(), { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId }, () => newId(3));
+  characterBook.put(saved);
+  propagateCharacter(saved.id);
+  res.json(saved);
+});
+
+app.delete('/api/characters/:id', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const existing = characterBook.get(req.params.id);
+  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+  characterBook.remove(existing.id);
+  for (const r of store.all()) {
+    if (removeCharacterFromRoom(r, existing.id)) {
+      store.touch(r);
+      broadcast(r);
+    }
+  }
+  res.json({ ok: true });
 });
 
 // Adventures of the logged-in user: the ones they run and the ones they joined.
@@ -295,6 +360,9 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
     try {
       handleMessage(room, actor, msg);
       if (msg.type === 'deleteMap') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
+      // characters are shared between adventures: keep the other tables in sync
+      if (msg.type === 'saveCharacter') propagateCharacter(msg.character.id, room);
+      if (msg.type === 'awardLoot') propagateCharacter(msg.characterId, room);
       store.touch(room);
       broadcast(room);
     } catch (e) {
@@ -330,6 +398,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
     store.flush();
     accounts.flush();
+    characterBook.flush();
     process.exit(0);
   });
 
