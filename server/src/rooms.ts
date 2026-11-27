@@ -13,6 +13,7 @@ import {
   emptyAdventure,
   sanitizeAdventure,
   BUILTIN_CATALOG,
+  catalogFor,
   type Catalog,
   type Character,
   deriveStats,
@@ -68,6 +69,8 @@ export interface Room {
 let catalog: Catalog = BUILTIN_CATALOG;
 export const setCatalog = (c: Catalog) => (catalog = c);
 export const getCatalog = () => catalog;
+/** The catalog as a ruleset sees it (only its rulebooks). */
+export const catalogOf = (rulesetId: string): Catalog => catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources);
 
 // The account-level character library (swapped for the file-backed one at startup).
 let book: CharacterBook = new MemoryBook();
@@ -576,7 +579,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
       if (!scene) throw new UserError('Nincs ilyen jelenet.');
       if (!scene.encounters.length) throw new UserError('Ennek a jelenetnek nincsenek ellenfelei.');
-      const missing = scene.encounters.filter((e) => !catalog.monsters.some((m) => m.id === e.monsterId));
+      const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId).monsters.some((m) => m.id === e.monsterId));
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
       for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false);
       return;
@@ -642,7 +645,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const saved = sanitizeCharacter(input, catalog, { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId }, () => newId(3));
+      const saved = sanitizeCharacter(input, catalogOf(c.rulesetId), { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId }, () => newId(3));
       book.put(saved);
       refreshCharacterTokens(room, saved);
       return;
@@ -665,7 +668,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       }
       const spot = freeSpot(room);
       if (!spot) throw new UserError('Nincs szabad hely a pályán.');
-      const d = deriveStats(c, catalog);
+      const d = deriveStats(c, catalogOf(c.rulesetId));
       b.tokens.push(
         makeToken(room, {
           name: c.name,
@@ -724,7 +727,7 @@ export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
 function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean): void {
   const b = room.battle;
-  const m = catalog.monsters.find((x) => x.id === monsterId);
+  const m = catalogOf(room.rulesetId).monsters.find((x) => x.id === monsterId);
   if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
   if (b.tokens.length + count > 200) throw new UserError('Túl sok token.');
   const existing = b.tokens.filter((t) => t.monsterId === m.id);
@@ -765,7 +768,7 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
 
 /** Copy the combat-relevant derived stats of a sheet onto its token (current HP is kept, only clamped). */
 function syncTokenFromCharacter(t: Token, c: Character): void {
-  const d = deriveStats(c, catalog);
+  const d = deriveStats(c, catalogOf(c.rulesetId));
   t.name = c.name;
   t.maxHp = d.maxHp;
   t.hp = Math.min(t.hp, d.maxHp);

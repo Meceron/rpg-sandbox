@@ -76,6 +76,14 @@ export interface Catalog {
   items: ItemDef[];
 }
 
+/** The part of a catalog that belongs to a ruleset's rulebooks ("builtin" fallback entries are always allowed). */
+export function catalogFor(c: Catalog, sources: string[], itemSources: string[] = sources): Catalog {
+  const allow = (list: string[]) => new Set([...list.map((s) => s.toLowerCase()), 'builtin']);
+  const keep = <T extends { source: string }>(list: T[], ok: Set<string>): T[] => list.filter((e) => ok.has(e.source.toLowerCase()));
+  const main = allow(sources);
+  return { races: keep(c.races, main), classes: keep(c.classes, main), monsters: keep(c.monsters, main), items: keep(c.items, allow(itemSources)) };
+}
+
 /** Merge catalogs; later ones override earlier ones by id. */
 export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
   const out: Catalog = { races: [], classes: [], monsters: [], items: [] };

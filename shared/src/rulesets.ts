@@ -14,6 +14,10 @@ export interface Ruleset {
   hexFeet: number; // how many feet one hex is
   initiativeDie: number;
   conditions: ConditionDef[];
+  /** Rulebooks whose races, classes and monsters are offered (everything outside them is not). */
+  sources: string[];
+  /** Rulebooks whose items are offered; defaults to `sources`. The WoW book builds on the 2024 PHB's basic gear. */
+  itemSources?: string[];
 }
 
 const DND5E_CONDITIONS: ConditionDef[] = [
@@ -43,6 +47,8 @@ export const RULESETS: Record<string, Ruleset> = {
     hexFeet: 5,
     initiativeDie: 20,
     conditions: DND5E_CONDITIONS,
+    sources: ['WoW'],
+    itemSources: ['WoW', 'XPHB'],
   },
   dnd5e: {
     id: 'dnd5e',
@@ -51,6 +57,7 @@ export const RULESETS: Record<string, Ruleset> = {
     hexFeet: 5,
     initiativeDie: 20,
     conditions: DND5E_CONDITIONS,
+    sources: ['XPHB', 'PHB'],
   },
 };
 

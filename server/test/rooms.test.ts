@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeCatalogs, sanitizeCharacter, type Adventure, type Character } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { actorFor, addMap, addPlayer, buildView, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -105,7 +105,7 @@ test('DM-only actions are rejected for players', () => {
 // Characters live in the account (the character book); an adventure only brings them along.
 let charSeq = 0;
 function makeCharacter(ownerId: string, partial: object = {}, rulesetId = 'dnd5e-wow'): Character {
-  const c = sanitizeCharacter(partial, getCatalog(), { id: `c${++charSeq}`, ownerId, rulesetId }, () => `e${++charSeq}`);
+  const c = sanitizeCharacter(partial, catalogOf(rulesetId), { id: `c${++charSeq}`, ownerId, rulesetId }, () => `e${++charSeq}`);
   getCharacterBook().put(c);
   return c;
 }
@@ -214,7 +214,7 @@ test('characters: removing a character from an adventure while it holds the turn
 // ---------- bestiary ----------
 
 const GOBLIN = {
-  id: 'goblin', name: 'Goblin', source: 'test', size: 'S', type: 'humanoid', cr: '1/4', crNum: 0.25, ac: 15, hp: 7, hpFormula: '2d6',
+  id: 'goblin', name: 'Goblin', source: 'WoW', size: 'S', type: 'humanoid', cr: '1/4', crNum: 0.25, ac: 15, hp: 7, hpFormula: '2d6',
   speed: 30, speedText: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 }, initBonus: 2,
   saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
   traits: [], actions: [], bonus: [], reactions: [], legendary: [],
@@ -484,4 +484,33 @@ test('legacy anonymous players still work: secret token + starter token', () => 
   assert.ok(p.token.length > 10);
   assert.equal(room.battle.tokens.length, 1);
   assert.deepEqual(actorFor(room, p.token, null), { role: 'player', playerId: p.id });
+});
+
+// ---------- rulebooks ----------
+
+test('rulebooks: a room only offers the monsters of its own ruleset', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN, { ...GOBLIN, id: 'mm-orc', name: 'MM Orc', source: 'MM' }] }));
+  try {
+    const wow = setup().room; // dnd5e-wow: WoW + XPHB
+    handleMessage(wow, dm, { type: 'spawnMonster', monsterId: 'goblin' });
+    assert.throws(() => handleMessage(wow, dm, { type: 'spawnMonster', monsterId: 'mm-orc' }), /bestiary/);
+    const base = createRoom('BASE01', 'Alap', 'dnd5e', 'owner');
+    assert.throws(() => handleMessage(base, dm, { type: 'spawnMonster', monsterId: 'goblin' }), /bestiary/); // WoW monster in a plain 5e adventure
+  } finally {
+    setCatalog(prev);
+  }
+});
+
+test('rulebooks: a character cannot use a race from another rulebook', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { races: [{ id: 'wow-orc', name: 'Orc', source: 'WoW', speed: 30, abilityBonus: {}, traits: [] }] }));
+  try {
+    const wowChar = makeCharacter('u1', { name: 'A', raceId: 'wow-orc' }, 'dnd5e-wow');
+    const plainChar = makeCharacter('u1', { name: 'B', raceId: 'wow-orc' }, 'dnd5e');
+    assert.equal(wowChar.raceId, 'wow-orc');
+    assert.equal(plainChar.raceId, '', 'the race is not part of the plain 5e rulebooks');
+  } finally {
+    setCatalog(prev);
+  }
 });

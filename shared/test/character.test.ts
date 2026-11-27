@@ -81,3 +81,22 @@ test('mergeCatalogs overrides by id', () => {
   assert.equal(m.races.length, BUILTIN_CATALOG.races.length);
   assert.equal(m.races.find((r) => r.id === 'elf')!.speed, 35);
 });
+
+test('catalogFor keeps only the rulebooks of a ruleset (builtin fallback always stays)', async () => {
+  const { catalogFor, RULESETS } = await import('../src/index');
+  const mk = (id: string, source: string) => ({ id, name: id, source });
+  const cat = {
+    races: [mk('r-wow', 'WoW'), mk('r-xphb', 'XPHB'), mk('r-phb', 'PHB'), mk('r-other', 'Other'), mk('r-b', 'builtin')],
+    classes: [mk('c-wow', 'wow')],
+    monsters: [mk('m-wow', 'WoW'), mk('m-mm', 'MM')],
+    items: [mk('i-xphb', 'XPHB')],
+  } as never;
+  const wow = catalogFor(cat, RULESETS['dnd5e-wow'].sources, RULESETS['dnd5e-wow'].itemSources);
+  assert.deepEqual(wow.races.map((r) => r.id), ['r-wow', 'r-b'], 'XPHB races are not part of the WoW book');
+  assert.deepEqual(wow.items.map((r) => r.id), ['i-xphb'], 'but its basic gear is');
+  assert.deepEqual(wow.classes.map((r) => r.id), ['c-wow'], 'source match is case-insensitive');
+  assert.deepEqual(wow.monsters.map((r) => r.id), ['m-wow']);
+  const base = catalogFor(cat, RULESETS.dnd5e.sources);
+  assert.deepEqual(base.races.map((r) => r.id), ['r-xphb', 'r-phb', 'r-b']);
+  assert.deepEqual(base.classes, []);
+});

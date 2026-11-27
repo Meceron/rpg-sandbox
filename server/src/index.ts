@@ -5,11 +5,11 @@ import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, RULESETS, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import { DEFAULT_RULESET, RULESETS, getRuleset, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, attachedIds, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -80,12 +80,16 @@ app.get('/api/rulesets', (_req, res) =>
 );
 
 // Races/classes for the character sheet; the (large) bestiary is served separately.
-app.get('/api/catalog', (_req, res) => res.json({ ...getCatalog(), monsters: [], items: [] }));
+// ?ruleset= limits it to that rulebook's races and classes (default: the default ruleset).
+app.get('/api/catalog', (req, res) => {
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  res.json({ ...catalogOf(ruleset.id), monsters: [], items: [] });
+});
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
 app.get('/api/rooms/:code/monsters', (req, res) => {
   const room = store.get(req.params.code);
   if (!room || actorOf(room, bearerToken(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
-  res.json(getCatalog().monsters);
+  res.json(catalogOf(room.rulesetId).monsters);
 });
 
 app.post('/api/rooms', (req, res) => {
@@ -131,7 +135,7 @@ app.post('/api/characters', (req, res) => {
   if (!user) return;
   if (characterBook.byOwner(user.id).length >= 30) return res.status(400).json({ error: 'Legfeljebb 30 karaktered lehet.' });
   const rulesetId = RULESETS[String(req.body?.rulesetId)] ? String(req.body.rulesetId) : DEFAULT_RULESET;
-  const c = sanitizeCharacter(req.body?.character ?? {}, getCatalog(), { id: newId(4), ownerId: user.id, rulesetId }, () => newId(3));
+  const c = sanitizeCharacter(req.body?.character ?? {}, catalogOf(rulesetId), { id: newId(4), ownerId: user.id, rulesetId }, () => newId(3));
   characterBook.put(c);
   res.json(c);
 });
@@ -141,7 +145,7 @@ app.put('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const saved = sanitizeCharacter(req.body?.character ?? {}, getCatalog(), { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId }, () => newId(3));
+  const saved = sanitizeCharacter(req.body?.character ?? {}, catalogOf(existing.rulesetId), { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId }, () => newId(3));
   characterBook.put(saved);
   propagateCharacter(saved.id);
   res.json(saved);
@@ -285,7 +289,7 @@ app.get('/api/rooms/:code/items', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  const items = getCatalog().items;
+  const items = catalogOf(room.rulesetId).items;
   res.json(actor.role === 'dm' ? items : items.filter(isMundane));
 });
 
