@@ -95,7 +95,9 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
   const canControl = (t: TokenView) => isDm || (t.kind === 'pc' && t.ownerId === playerId);
 
   // Server confirmed the painting -> drop the local preview.
-  useEffect(() => setPending(new Map()), [terrain]);
+  useEffect(() => {
+    setPending(new Map());
+  }, [terrain]);
 
   // Wheel zoom (needs a non-passive listener to prevent page scroll).
   useEffect(() => {

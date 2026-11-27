@@ -8,6 +8,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Docker Desktop on Windows does not forward file-change events through bind mounts -> poll instead.
+    watch: { usePolling: process.env.CHOKIDAR_USEPOLLING === 'true', interval: 300 },
     proxy: {
       '/api': { target, changeOrigin: true },
       '/ws': { target, ws: true, changeOrigin: true },

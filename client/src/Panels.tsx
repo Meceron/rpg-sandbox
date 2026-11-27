@@ -16,7 +16,9 @@ type Send = (m: ClientMsg) => void;
 /** Number input that commits on Enter/blur (so typing "12" does not send "1" then "12"). */
 function NumInput({ value, onCommit, min, max, width = 56 }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; width?: number }) {
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  useEffect(() => {
+    setText(String(value));
+  }, [value]);
   const commit = () => {
     const n = Number(text);
     if (text.trim() !== '' && Number.isFinite(n) && n !== value) onCommit(Math.round(n));
@@ -337,7 +339,9 @@ const QUICK = [
 export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
   const [expr, setExpr] = useState('');
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [view.log.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [view.log.length]);
   const roll = (e: string) => e.trim() && send({ type: 'roll', expr: e });
   return (
     <section className="panel log-panel">
