@@ -320,3 +320,8 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .pin-form { margin-top: 8px; }
 .grid-editor { height: 520px; display: flex; }
 .grid-editor .map-wrap { flex: 1; min-width: 0; }
+.trait-editor { display: flex; flex-direction: column; gap: 6px; }
+.trait-row { padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.trait-row textarea { width: 100%; }
+.editor-pane .row { flex-wrap: wrap; }
+.editor-pane label { min-width: 0; }

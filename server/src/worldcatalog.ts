@@ -38,10 +38,12 @@ export class WorldCatalog {
   /** The imported catalog with the editors' changes laid over it. */
   apply(base: Catalog): Catalog {
     const d = this.store.data;
+    // an edited imported entry keeps its place in the list; new ones come after the imported ones
     const overlay = <T extends { id: string }>(list: T[], own: T[], removed: string[]): T[] => {
-      const ownIds = new Set(own.map((e) => e.id));
+      const byId = new Map(own.map((e) => [e.id, e]));
       const gone = new Set(removed);
-      return [...list.filter((e) => !ownIds.has(e.id) && !gone.has(e.id)), ...own];
+      const known = new Set(list.map((e) => e.id));
+      return [...list.filter((e) => !gone.has(e.id)).map((e) => byId.get(e.id) ?? e), ...own.filter((e) => !known.has(e.id))];
     };
     return {
       ...base,
