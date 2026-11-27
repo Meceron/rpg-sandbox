@@ -47,7 +47,8 @@ export const RULESETS: Record<string, Ruleset> = {
     hexFeet: 5,
     initiativeDie: 20,
     conditions: DND5E_CONDITIONS,
-    sources: ['WoW'],
+    // WoW: the 5etools homebrew book; WC5E: the Warcraft 5E supplement's bestiary (npm run import:wc5e)
+    sources: ['WoW', 'WC5E'],
     itemSources: ['WoW', 'XPHB'],
   },
   dnd5e: {
