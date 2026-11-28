@@ -35,6 +35,8 @@ export interface Scene {
   encounters: EncounterEntry[];
   /** Where on the battle map picture the encounter starts (fractions of its width / height); absent = near the party's side. */
   at?: { x: number; y: number } | null;
+  /** The global (atlas) map this scene is played on: a live link, the party travels there from the editor. */
+  atlasMapId?: string | null;
   loot: LootItem[];
   done: boolean;
 }
@@ -116,6 +118,7 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
         s?.at && Number.isFinite(Number(s.at.x)) && Number.isFinite(Number(s.at.y))
           ? { x: Math.min(1, Math.max(0, Number(s.at.x))), y: Math.min(1, Math.max(0, Number(s.at.y))) }
           : null,
+      ...(typeof s?.atlasMapId === 'string' && /^[\w-]{1,40}$/.test(s.atlasMapId) ? { atlasMapId: s.atlasMapId } : {}),
       done: !!s?.done,
     };
   });

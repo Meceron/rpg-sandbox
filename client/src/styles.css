@@ -221,6 +221,13 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 /* Item picker */
 .modal-back.top { z-index: 30; }
 .modal.small-modal { width: min(900px, 100%); height: min(720px, 100%); }
+.atlas-import .modal-body { grid-template-columns: 1fr; }
+.atlas-import .char-editor { display: flex; flex-direction: column; gap: 8px; }
+.import-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; }
+.import-row { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--text); }
+.import-row:hover { background: var(--accent-2); }
+.import-row.taken { opacity: .5; cursor: default; }
+.import-row input[type=checkbox] { width: auto; flex: none; margin: 0; }
 .info-btn { padding: 1px 8px; }
 .equip-detail { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin-bottom: 4px; }
 

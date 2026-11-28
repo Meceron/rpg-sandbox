@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ADVENTURE_LIMITS,
   type Adventure,
+  type AtlasMapBrief,
   type ClientMsg,
   type ItemDef,
   type LootItem,
@@ -14,6 +16,86 @@ import { ItemDetail, ItemPickerModal } from './Items';
 
 type Send = (m: ClientMsg) => void;
 const rid = () => Math.random().toString(36).slice(2, 8);
+
+/** The global maps in tree order (Azeroth, then its continents, their zones, ...) with their depth. */
+function atlasTree(maps: AtlasMapBrief[]): { map: AtlasMapBrief; depth: number }[] {
+  const ids = new Set(maps.map((m) => m.id));
+  const kids = new Map<string | null, AtlasMapBrief[]>();
+  for (const m of maps) {
+    const p = m.parentId && ids.has(m.parentId) ? m.parentId : null; // a parent the list does not hold: a root
+    kids.set(p, [...(kids.get(p) ?? []), m]);
+  }
+  const out: { map: AtlasMapBrief; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const m of (kids.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name))) {
+      out.push({ map: m, depth });
+      walk(m.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+const kindIcon = (k: AtlasMapBrief['kind']) => (k === 'battle' ? '⚔' : '🗺');
+
+/** Pick global maps and turn each into a scene of the adventure (a live link, the map stays in the atlas). */
+function AtlasImportModal({ maps, taken, onImport, onClose }: { maps: AtlasMapBrief[]; taken: Set<string>; onImport: (picked: AtlasMapBrief[]) => void; onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const tree = useMemo(() => atlasTree(maps), [maps]);
+  const q = query.trim().toLowerCase();
+  const rows = q ? tree.filter((t) => t.map.name.toLowerCase().includes(q)) : tree;
+  const toggle = (id: string) =>
+    setPicked((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  return (
+    <div className="modal-back top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal small-modal atlas-import">
+        <div className="modal-head">
+          <h2>🌍 Jelenetek a globális térképekből</h2>
+          <button onClick={onClose}>✕ Bezár</button>
+        </div>
+        <div className="modal-body">
+          <div className="char-editor">
+            <p className="muted small">
+              Minden kijelölt térképből egy jelenet lesz, a térképhez kötve. A térkép az atlaszban marad (élő hivatkozás): a szerkesztő későbbi módosításai a kalandban is látszanak. A jeleneten belül az „Odautazás” gombbal viheted oda a csapatot.
+            </p>
+            <input placeholder="Keresés…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+            {!maps.length && <p className="muted small">Az atlasz még üres.</p>}
+            <div className="import-list">
+              {rows.map(({ map, depth }) => (
+                <label key={map.id} className={`import-row ${taken.has(map.id) ? 'taken' : ''}`} style={{ marginLeft: q ? 0 : depth * 18 }}>
+                  <input type="checkbox" disabled={taken.has(map.id)} checked={picked.has(map.id)} onChange={() => toggle(map.id)} />
+                  <span className="grow">
+                    {kindIcon(map.kind)} {map.name}
+                    {taken.has(map.id) && <span className="muted small"> · már van jelenete</span>}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="btn-row">
+              <button
+                className="primary"
+                disabled={!picked.size}
+                onClick={() => {
+                  onImport(maps.filter((m) => picked.has(m.id)));
+                  onClose();
+                }}
+              >
+                Importálás{picked.size ? ` (${picked.size} jelenet)` : ''}
+              </button>
+              <button disabled={!picked.size} onClick={() => setPicked(new Set())}>
+                Kijelölés törlése
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ---------- journal (everybody) ----------
 
@@ -76,6 +158,9 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
   const [awardTo, setAwardTo] = useState<Record<string, string>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const atlasMaps = view.atlas.maps; // the DM sees every global map
+  const atlasTreeList = useMemo(() => atlasTree(atlasMaps), [atlasMaps]);
 
   // Pull in server-side changes (hint revealed, loot awarded) while there are no unsaved edits.
   useEffect(() => {
@@ -107,6 +192,15 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
     const id = rid();
     edit((a) => a.scenes.push(emptyScene(id)));
     setSel(id);
+  };
+  const importScenes = (picked: AtlasMapBrief[]) => {
+    const room = ADVENTURE_LIMITS.scenes - draft.scenes.length; // the rest would be cut off on saving
+    if (picked.length > room && !confirm(`Egy kalandban legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet: csak az első ${Math.max(0, room)} kerül be. Folytatod?`)) return;
+    picked = picked.slice(0, Math.max(0, room));
+    if (!picked.length) return;
+    const made = picked.map((m) => ({ ...emptyScene(rid()), title: m.name, atlasMapId: m.id }));
+    edit((a) => a.scenes.push(...made));
+    setSel(made[0].id);
   };
   const moveScene = (id: string, dir: -1 | 1) =>
     edit((a) => {
@@ -214,12 +308,16 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                 </b>
                 <span className="muted small">
                   {s.done ? '✔ kész · ' : ''}
+                  {s.atlasMapId ? `${kindIcon(atlasMaps.find((m) => m.id === s.atlasMapId)?.kind ?? 'free')} ` : ''}
                   {s.hints.length} nyom · {s.encounters.length} ellenfél · {s.loot.length} loot
                 </span>
               </button>
             ))}
             <button className="primary" onClick={addScene}>
               + Új jelenet
+            </button>
+            <button title="Jelenetek a globális térképekből" onClick={() => setImportOpen(true)}>
+              🌍 Import az atlaszból
             </button>
           </nav>
 
@@ -268,6 +366,35 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                     </button>
                   </span>
                 </div>
+
+                <h4>Helyszín (globális térkép)</h4>
+                {(() => {
+                  const linked = scene.atlasMapId ? atlasMaps.find((m) => m.id === scene.atlasMapId) : null;
+                  const here = !!linked && view.atlas.locationId === linked.id;
+                  return (
+                    <div className="btn-row">
+                      <select value={scene.atlasMapId ?? ''} onChange={(e) => editScene(scene.id, (s) => (s.atlasMapId = e.target.value || null))}>
+                        <option value="">— nincs térkép —</option>
+                        {scene.atlasMapId && !linked && <option value={scene.atlasMapId}>(hiányzik) {scene.atlasMapId}</option>}
+                        {atlasTreeList.map(({ map, depth }) => (
+                          <option key={map.id} value={map.id}>
+                            {'  '.repeat(depth)}
+                            {kindIcon(map.kind)} {map.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="primary"
+                        disabled={dirty || !linked || here}
+                        title={needSave ?? (here ? 'A csapat már itt van' : linked?.kind === 'battle' ? 'A csapat a harci térképre megy (a rács, a terep és a köd betöltődik)' : 'A csapat a térképre megy')}
+                        onClick={() => linked && send({ type: 'travel', mapId: linked.id })}
+                      >
+                        {here ? '📍 A csapat itt van' : '🧭 Odautazás'}
+                      </button>
+                      {linked?.kind === 'battle' && <span className="muted small">Az „Ellenfelek a pályára” is ide viszi a csapatot, ha még nincsenek itt.</span>}
+                    </div>
+                  );
+                })()}
 
                 <h4>Történet (DM jegyzet)</h4>
                 <textarea className="area" rows={6} value={scene.story} onChange={(e) => editScene(scene.id, (s) => (s.story = e.target.value))} placeholder="Mi történik, mit tehetnek a játékosok, hogyan reagál a világ…" />
@@ -345,6 +472,14 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
           </div>
         </div>
       </div>
+      {importOpen && (
+        <AtlasImportModal
+          maps={atlasMaps}
+          taken={new Set(draft.scenes.map((s) => s.atlasMapId).filter((x): x is string => !!x))}
+          onImport={importScenes}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
       {pickerOpen && scene && (
         <ItemPickerModal
           items={items}

@@ -734,6 +734,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     case 'saveAdventure': {
       ensureDm(actor);
       room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
+      // a link to a global map that no longer exists is dropped
+      for (const s of room.adventure.scenes) if (s.atlasMapId && !atlasMapById(s.atlasMapId)) delete s.atlasMapId;
       return;
     }
 
@@ -763,6 +765,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!scene.encounters.length) throw new UserError('Ennek a jelenetnek nincsenek ellenfelei.');
       const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId).monsters.some((m) => m.id === e.monsterId));
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
+      // a scene with its own battle map: the party is taken there first (nothing happens if they already stand on it)
+      const sceneMap = scene.atlasMapId ? atlasMapById(scene.atlasMapId) : null;
+      if (sceneMap?.kind === 'battle' && !(b.background?.atlas && b.background.mapId === sceneMap.id)) travel(room, sceneMap.id, false);
       for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false, scene.at);
       return;
     }

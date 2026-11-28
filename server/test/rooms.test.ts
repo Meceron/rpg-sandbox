@@ -806,6 +806,33 @@ test('atlas travel: coming back to the same dungeon resumes it; "fresh" starts i
   assert.equal(playerView().atlas.location?.name, 'Üvöltő barlang');
 });
 
+test('adventure: a scene linked to a global map keeps the link (unknown maps are dropped) and its encounter takes the party there', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, pc } = atlasSetup();
+    const adv = adventure();
+    adv.scenes[0].atlasMapId = 'dm';
+    (adv.scenes as any[]).push({ ...adv.scenes[0], id: 's2', atlasMapId: 'torolt' });
+    handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
+    assert.equal(room.adventure.scenes[0].atlasMapId, 'dm', 'the link is saved');
+    assert.equal(room.adventure.scenes[1].atlasMapId, undefined, 'a map that is not in the atlas is dropped');
+
+    assert.equal(room.battle.background?.atlas, undefined, 'the party is not in the dungeon yet');
+    handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
+    assert.deepEqual([room.battle.background?.mapId, room.atlas.locationId], ['dm', 'dm'], 'the encounter took the party to the scene\'s map first');
+    assert.equal(room.battle.cols, 30);
+    assert.equal(room.battle.tokens.filter((t) => t.monsterId === 'goblin').length, 2, 'and the enemies stayed (they were spawned after the trip)');
+    assert.ok(distance(fractionToCell(30, 20, 0.2, 0.5), pc) <= 2);
+
+    // already there: nothing is reset, the enemies of the second call just join
+    handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
+    assert.equal(room.battle.tokens.filter((t) => t.monsterId === 'goblin').length, 4);
+  } finally {
+    setCatalog(prev);
+  }
+});
+
 test('atlas travel: a battle map needs a picture and a grid', () => {
   const { room } = atlasSetup();
   assert.throws(() => handleMessage(room, dm, { type: 'travel', mapId: 'nofile' }), /kép/);
