@@ -40,6 +40,12 @@
   --tex-board: url('/theme-assets/warcraft/head-board.jpg');
   --tex-menu: url('/theme-assets/warcraft/manu-main-bg.jpg');
   --tex-bg: url('/theme-assets/warcraft/wow-leg-druidgrove2.webp');
+  --tex-horde: url('/theme-assets/warcraft/forever-horde.jpg');
+  /* how soft the landscape is: a slight blur, a little less colour, and a dark veil over it */
+  --bg-blur: 3px;
+  --bg-sat: 0.85;
+  --bg-veil-top: 0.3;
+  --bg-veil-bottom: 0.55;
   --tint: rgba(231, 157, 96, 0.035);
   --tint-line: rgba(231, 157, 96, 0.125);
   --outline: -1px 0 0 #000, 0 1px 0 #000, 1px 0 0 #000, 0 -1px 0 #000;
@@ -78,7 +84,8 @@
   width: var(--bgw);
   height: calc(var(--bgw) * 0.49219);
   transform: translateX(-50%);
-  background: linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.55)), var(--tex-bg) center / 100% 100% no-repeat;
+  background: linear-gradient(rgba(0, 0, 0, var(--bg-veil-top)), rgba(0, 0, 0, var(--bg-veil-bottom))), var(--tex-bg) center / 100% 100% no-repeat;
+  filter: blur(var(--bg-blur)) saturate(var(--bg-sat));
 }
 [data-theme='warcraft'] body::after {
   /* a little bigger than the black part: 2% more on both sides and 6.7% more on top, all feathered */
@@ -88,12 +95,28 @@
   height: calc(var(--bgw) * 0.49219 * 0.75);
   /* the sample: the meadow at the right of the picture (x 75-95%, y 25-100%), stretched over the patch */
   background: linear-gradient(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)), var(--tex-bg) 93.75% 100% / 500% 133.3% no-repeat;
-  filter: blur(7px) brightness(1.5) saturate(1.1);
+  filter: blur(calc(var(--bg-blur) + 5px)) brightness(1.5) saturate(var(--bg-sat));
   -webkit-mask-image: linear-gradient(to right, transparent, #000 3.8%, #000 96.2%, transparent), linear-gradient(to bottom, transparent, #000 8.9%);
   -webkit-mask-composite: source-in;
   mask-image: linear-gradient(to right, transparent, #000 3.8%, #000 96.2%, transparent), linear-gradient(to bottom, transparent, #000 8.9%);
   mask-composite: intersect;
 }
+
+/*
+ * The Forever Horde key art (Alex Horley, 1920 x 1080) as the landscape instead, when the file is in theme-assets (theme.ts sets
+ * data-bg="horde" once it has loaded). It has no hole, so it is simply covered over the page: the same softening applies.
+ */
+[data-theme='warcraft'][data-bg='horde'] body::before {
+  left: -24px;
+  top: -24px;
+  right: -24px;
+  bottom: -24px;
+  width: auto;
+  height: auto;
+  transform: none;
+  background: linear-gradient(rgba(0, 0, 0, var(--bg-veil-top)), rgba(0, 0, 0, var(--bg-veil-bottom))), var(--tex-horde) center / cover no-repeat;
+}
+[data-theme='warcraft'][data-bg='horde'] body::after { display: none; }
 
 [data-theme='warcraft'] ::selection { background: #6b5a1a; color: #fff6c8; }
 [data-theme='warcraft'] a { color: var(--gold); }

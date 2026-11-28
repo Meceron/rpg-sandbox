@@ -4,6 +4,9 @@
 // The pictures are NOT part of the repository (client/public/theme-assets is git-ignored): the wooden panel textures and the
 // header bands come from the demo of the "Warcraft WordPress Theme" (demo.warcraftwordpress.com), the background is a World of
 // Warcraft landscape (Blizzard artwork) shipped with that theme. They are meant for private use on this machine only.
+// Optional, by hand: the Forever Horde key art (Alex Horley, 1920 x 1080, Blizzard) as a different landscape. The wiki blocks
+// automated downloads, so save it yourself from https://warcraft.wiki.gg/wiki/File:Forever_Horde_key_art.jpg as
+// client/public/theme-assets/warcraft/forever-horde.jpg: the theme uses it automatically when it is there.
 // Without them the theme still works: it falls back to plain colours and gradients.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

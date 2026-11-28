@@ -19,9 +19,23 @@ export function getTheme(): ThemeId {
   }
 }
 
+/** The optional Forever Horde picture of the Warcraft theme (local only, see scripts/fetch-theme-assets.mjs): used when it loads. */
+const HORDE_BACKGROUND = '/theme-assets/warcraft/forever-horde.jpg';
+
+function probeBackground(): void {
+  delete document.documentElement.dataset.bg;
+  const img = new Image();
+  img.onload = () => {
+    if (document.documentElement.dataset.theme === 'warcraft') document.documentElement.dataset.bg = 'horde';
+  };
+  img.src = HORDE_BACKGROUND; // a missing file is no image (a 404 or the app's own page): nothing happens, the grove stays
+}
+
 /** Switch the look: the theme is a data attribute on <html>, remembered in the browser. */
 export function applyTheme(id: ThemeId): void {
   document.documentElement.dataset.theme = id;
+  if (id === 'warcraft') probeBackground();
+  else delete document.documentElement.dataset.bg;
   try {
     localStorage.setItem(KEY, id);
   } catch {
