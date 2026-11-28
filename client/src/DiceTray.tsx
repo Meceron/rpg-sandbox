@@ -4,6 +4,9 @@ import { DICE_ROLL_LIMITS, PHYSICAL_SIDES, summarizeDiceRoll, type ClientMsg, ty
 type Send = (m: ClientMsg) => void;
 type Group = { sides: number; values: number[] };
 
+/** The felt table (px, rim included). */
+const TABLE_SIZE = { width: 520, height: 300 } as const;
+
 /** What a throw is usually for: a quick pick for the "purpose" field (anything can be typed). */
 const PURPOSES = ['Támadás', 'Sebzés', 'Mentődobás', 'Képességpróba', 'Észlelés', 'Lopakodás', 'Meggyőzés', 'Atlétika', 'Kezdeményezés', 'Gyógyítás'];
 
@@ -20,7 +23,7 @@ let boxPromise: Promise<DiceBoxLike> | null = null;
 function getBox(): Promise<DiceBoxLike> {
   boxPromise ??= (async () => {
     const [{ default: DiceBox }] = await Promise.all([import('@3d-dice/dice-box'), import('@3d-dice/dice-box/dist/style.css')]);
-    const box = new DiceBox({ container: '#dice-stage', assetPath: '/assets/dice-box/', theme: 'default', themeColor: '#c9a227', scale: 5, offscreen: true, enableShadows: true }) as DiceBoxLike;
+    const box = new DiceBox({ container: '#dice-stage', assetPath: '/assets/dice-box/', theme: 'default', themeColor: '#a8261c', scale: 6, offscreen: true, enableShadows: true }) as DiceBoxLike;
     await box.init();
     return box;
   })().catch((e) => {
@@ -32,16 +35,22 @@ function getBox(): Promise<DiceBoxLike> {
 
 const sidesOf = (v: unknown): number => Number(String(v).replace(/^d/i, ''));
 
-/** The dice-box result groups -> what each die showed, per kind of die. */
+/**
+ * The dice-box result -> what each die showed, per kind of die. Several dice of one kind come as a group (with a `rolls` list),
+ * a single die comes as the die itself ({ sides, value }).
+ */
 function groupsFrom(results: unknown): Group[] {
   const out = new Map<number, number[]>();
-  for (const g of Array.isArray(results) ? results : []) {
-    const sides = sidesOf((g as { sides?: unknown }).sides);
-    for (const r of (g as { rolls?: { value?: unknown; sides?: unknown }[] }).rolls ?? []) {
-      let v = Number(r.value);
-      if (sides === 100 && v === 0) v = 100; // the tens die shows 00
-      out.set(sides, [...(out.get(sides) ?? []), v]);
-    }
+  const add = (sides: number, value: unknown) => {
+    let v = Number(value);
+    if (sides === 100 && v === 0) v = 100; // the tens die shows 00
+    out.set(sides, [...(out.get(sides) ?? []), v]);
+  };
+  type Die = { sides?: unknown; value?: unknown; rolls?: Die[] };
+  for (const g of (Array.isArray(results) ? results : []) as Die[]) {
+    const sides = sidesOf(g.sides);
+    if (Array.isArray(g.rolls)) for (const r of g.rolls) add(r.sides !== undefined ? sidesOf(r.sides) : sides, r.value);
+    else add(sides, g.value);
   }
   return [...out].map(([sides, values]) => ({ sides, values }));
 }
@@ -65,8 +74,28 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
   const [rolling, setRolling] = useState(false);
   const [note, setNote] = useState('');
   const [bubble, setBubble] = useState<{ title: string; text: string } | null>(null);
+  const [table, setTable] = useState<{ open: boolean; left: number; top: number; width: number; height: number }>({ open: false, left: 0, top: 0, ...TABLE_SIZE });
   const clearTimer = useRef<number>();
   const bubbleTimer = useRef<number>();
+  const closeTimer = useRef<number>();
+
+  /** The felt table opens over the middle of the map (the centre column of the room). */
+  const openTable = () => {
+    const r = document.querySelector('.center-col')?.getBoundingClientRect();
+    // a fixed size: the physics walls are measured once, when the engine starts
+    const { width, height } = TABLE_SIZE;
+    const left = Math.max(8, (r ? r.left + r.width / 2 : window.innerWidth / 2) - width / 2);
+    const top = Math.max(60, (r ? r.top + r.height * 0.5 : window.innerHeight / 2) - height / 2);
+    setTable({ open: true, left, top, width, height });
+  };
+  const closeTable = () => {
+    window.clearTimeout(clearTimer.current);
+    window.clearTimeout(bubbleTimer.current);
+    window.clearTimeout(closeTimer.current);
+    setBubble(null);
+    setTable((t) => ({ ...t, open: false }));
+    void getBox().then((b) => b.clear()).catch(() => {});
+  };
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const setCount = (sides: number, delta: number) =>
@@ -82,13 +111,16 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
     setNote('');
     window.clearTimeout(clearTimer.current);
     window.clearTimeout(bubbleTimer.current);
+    window.clearTimeout(closeTimer.current);
     setBubble(null);
+    openTable();
     let groups: Group[];
     try {
       const box = await getBox();
       box.clear();
-      groups = groupsFrom(await box.roll(spec.map((s) => ({ qty: s.qty, sides: s.sides }))));
-      if (!groups.length) throw new Error('empty');
+      const results = await box.roll(spec.map((s) => ({ qty: s.qty, sides: s.sides })));
+      groups = groupsFrom(results);
+      if (!groups.length) throw new Error('no dice in the result: ' + JSON.stringify(results).slice(0, 200));
     } catch (e) {
       console.warn('3D dice unavailable, using a plain random throw:', e);
       setNote('A 3D kocka nem indult el, sima dobás.');
@@ -99,7 +131,7 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
       send({ type: 'diceRoll', purpose: purpose.trim(), dice: groups, mod, ...(keep ? { keep } : {}), ...(secret ? { secret: true } : {}) });
       setBubble({ title: `${purpose.trim() || 'Dobás'}${secret ? ' (titkos)' : ''}`, text: s.text });
       bubbleTimer.current = window.setTimeout(() => setBubble(null), 7000);
-      clearTimer.current = window.setTimeout(() => void getBox().then((b) => b.clear()).catch(() => {}), 8000);
+      closeTimer.current = window.setTimeout(closeTable, 9000); // the table folds away by itself
     } catch (e) {
       setNote((e as Error).message);
     } finally {
@@ -114,19 +146,26 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
     () => () => {
       window.clearTimeout(clearTimer.current);
       window.clearTimeout(bubbleTimer.current);
+      window.clearTimeout(closeTimer.current);
     },
     [],
   );
 
   return (
     <>
-      <div id="dice-stage" className="dice-stage" aria-hidden />
-      {bubble && (
-        <div className="dice-bubble">
-          <b>{bubble.title}</b>
-          <span>{bubble.text}</span>
-        </div>
-      )}
+      {/* the felt table over the map: the dice fall inside it (the canvas is its floor) */}
+      <div className={`dice-table ${table.open ? 'open' : ''}`} style={{ left: table.left, top: table.top, width: table.width, height: table.height }}>
+        <div id="dice-stage" className="dice-stage" aria-hidden />
+        <button className="dice-table-close" onClick={closeTable} title="Asztal bezárása">
+          ✕
+        </button>
+        {bubble && (
+          <div className="dice-bubble">
+            <b>{bubble.title}</b>
+            <span>{bubble.text}</span>
+          </div>
+        )}
+      </div>
       <div className="dice-dock">
         {open && (
           <div className="dice-panel panel">
