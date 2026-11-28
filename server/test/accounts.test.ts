@@ -31,6 +31,28 @@ test('register + login + authenticate + logout', async () => {
   }
 });
 
+test('password change: needs the old password, ends the other sessions, keeps the asking one', async () => {
+  const dir = tmp();
+  try {
+    const acc = new Accounts(dir);
+    const { user, token } = await acc.register('Sylvanas', 'bansheequeen1');
+    const other = await acc.login('sylvanas', 'bansheequeen1');
+    await assert.rejects(acc.changePassword(user.id, 'wrong-password', 'User1234', token), (e: AuthError) => e.status === 401);
+    await assert.rejects(acc.changePassword(user.id, 'bansheequeen1', 'short', token), AuthError, 'the new password is checked too');
+    assert.equal(acc.authenticate(other.token)?.id, user.id, 'a failed change changes nothing');
+
+    await acc.changePassword(user.id, 'bansheequeen1', 'User1234', token);
+    assert.equal(acc.authenticate(token)?.id, user.id, 'the session that changed it stays signed in');
+    assert.equal(acc.authenticate(other.token), null, 'other sessions are signed out');
+    await assert.rejects(acc.login('sylvanas', 'bansheequeen1'), (e: AuthError) => e.status === 401);
+    assert.equal((await acc.login('sylvanas', 'User1234')).user.id, user.id);
+    await assert.rejects(acc.changePassword('nope', 'a', 'User12345'), AuthError);
+    acc.flush();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('registration validation and duplicate names', async () => {
   const dir = tmp();
   try {

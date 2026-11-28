@@ -133,6 +133,21 @@ export class Accounts {
     return { user: this.pub(user), token: this.newSession(user.id) };
   }
 
+  /**
+   * Change a password: the old one must match. Every other session of the account ends (a stolen session does not survive
+   * the change); the session that asked stays signed in.
+   */
+  async changePassword(userId: string, oldPassword: string, newPassword: string, keepToken = ''): Promise<void> {
+    const user = this.byId.get(userId);
+    if (!user || !(await verifyPassword(typeof oldPassword === 'string' ? oldPassword : '', user.passwordHash))) throw new AuthError('A régi jelszó hibás.', 401);
+    if (typeof newPassword !== 'string' || newPassword.length < 8) throw new AuthError('A jelszó legalább 8 karakter legyen.');
+    if (newPassword.length > 128) throw new AuthError('A jelszó legfeljebb 128 karakter lehet.');
+    user.passwordHash = await hashPassword(newPassword);
+    const keep = keepToken ? sha256(keepToken) : '';
+    for (const [h, s] of Object.entries(this.store.data.sessions)) if (s.userId === userId && h !== keep) delete this.store.data.sessions[h];
+    this.store.save();
+  }
+
   authenticate(token: string): PublicUser | null {
     if (!token) return null;
     const hash = sha256(token);

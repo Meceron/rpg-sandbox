@@ -4,7 +4,7 @@
 //   BASE=http://localhost:5173 npm run seed:demo -w server        (from the host, through the dev proxy)
 //   ... -- --update   rewrites the adventure module (scenes, hints, loot) and the maps from content.ts; everything else is kept
 // Maps: the official WoW book maps are used when `npm run import:maps -w server` has downloaded them, otherwise generated stand-ins.
-// The demo accounts share ONE well-known password (DEMO_PASSWORD, default below): use this on a local/dev server only.
+// The demo accounts share ONE well-known password (DEMO_PASSWORD, default User1234): use this on a local/dev server only.
 // Running it again is safe: existing accounts, characters and the adventure are reused and not duplicated.
 import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
@@ -17,7 +17,9 @@ import { setRole } from '../roles';
 import { seedAtlas } from './atlas';
 
 const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
-const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-jelszo-2026';
+const PASSWORD = process.env.DEMO_PASSWORD ?? 'User1234';
+/** Earlier demo passwords: an account that still has one gets the current password (through the password change API). */
+const LEGACY_PASSWORDS = ['Demo-jelszo-2026'];
 const RULESET = 'dnd5e-wow';
 const UPDATE = process.argv.includes('--update');
 const EDITOR = 'Atlasz_Szerkeszto';
@@ -92,6 +94,13 @@ async function ensureUser(name: string): Promise<string> {
   const login = await http('/api/auth/login', null, { username: name, password: PASSWORD });
   if (login.status === 200) return login.data.token;
   if (login.status === 401) {
+    for (const old of LEGACY_PASSWORDS) {
+      const was = await http('/api/auth/login', null, { username: name, password: old });
+      if (was.status !== 200) continue;
+      await must(`${name}: jelszó átállítása`, http('/api/auth/password', was.data.token, { oldPassword: old, newPassword: PASSWORD }));
+      console.log(`  ${name}: a jelszó átállítva a mostani demó jelszóra`);
+      return was.data.token; // this session stays valid through the change
+    }
     const reg = await http('/api/auth/register', null, { username: name, password: PASSWORD });
     if (reg.status === 200) return reg.data.token;
     throw new Error(`${name}: a felhasználó létezik, de a jelszó nem egyezik a DEMO_PASSWORD-del (${reg.data.error ?? reg.status})`);

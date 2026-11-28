@@ -76,6 +76,18 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/auth/password', async (req, res) => {
+  try {
+    const token = bearerToken(req);
+    const user = accounts.authenticate(token);
+    if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+    await accounts.changePassword(user.id, req.body?.oldPassword, req.body?.newPassword, token);
+    res.json({ ok: true });
+  } catch (e) {
+    authFail(res, e);
+  }
+});
+
 app.get('/api/auth/me', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
   if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
