@@ -10,6 +10,7 @@ import {
   emptyAtlas,
   type Atlas,
   type AtlasBattle,
+  type AtlasCrop,
   type AtlasMap,
   type AtlasMapPatch,
   type AtlasMapView,
@@ -59,6 +60,17 @@ function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: At
     terrain: normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows),
     entrance: { x: clampNum(input?.entrance?.x, 0, 1, base.entrance.x), y: clampNum(input?.entrance?.y, 0, 1, base.entrance.y) },
   };
+}
+
+/** A crop that stays inside the picture and is not absurdly small; anything unusable means "no crop". */
+export function sanitizeCrop(input: unknown): AtlasCrop | null {
+  if (!input || typeof input !== 'object') return null;
+  const c = input as Partial<AtlasCrop>;
+  const w = clampNum(c.w, 0.05, 1, 1);
+  const h = clampNum(c.h, 0.05, 1, 1);
+  const x = clampNum(c.x, 0, 1 - w, 0);
+  const y = clampNum(c.y, 0, 1 - h, 0);
+  return w >= 0.999 && h >= 0.999 ? null : { x, y, w, h };
 }
 
 export const atlasMapView = (m: AtlasMap): AtlasMapView => {
@@ -131,6 +143,7 @@ export class AtlasStore {
       m.kind = patch.kind;
       if (m.kind === 'battle' && !m.battle) m.battle = sanitizeBattle(null, DEFAULT_BATTLE); // the terrain of a map switched back to free is kept
     }
+    if (patch.crop !== undefined) m.crop = sanitizeCrop(patch.crop);
     if (patch.battle !== undefined && m.kind === 'battle') m.battle = sanitizeBattle(patch.battle, m.battle ?? DEFAULT_BATTLE);
     this.store.save();
     return m;

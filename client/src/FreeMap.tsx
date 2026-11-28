@@ -67,24 +67,41 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
   const isDm = view.you.role === 'dm';
   const loc = view.atlas.location!;
   const [pinId, setPinId] = useState<string | null>(null);
+  const [ratio, setRatio] = useState(1.5); // natural width / height of the picture (needed to size a cropped view)
   const box = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const mark = view.atlas.marks[loc.id];
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const shown = drag ?? mark ?? null;
   const pin = loc.pins.find((p) => p.id === pinId) ?? null;
+  const crop = loc.crop ?? null;
+  const c = crop ?? { x: 0, y: 0, w: 1, h: 1 };
 
+  /** Picture coordinates -> position inside the (cropped) view, in percent; null when outside the shown part. */
+  const local = (p: { x: number; y: number }) => {
+    const left = ((p.x - c.x) / c.w) * 100;
+    const top = ((p.y - c.y) / c.h) * 100;
+    return left < -1 || left > 101 || top < -1 || top > 101 ? null : { left: `${left}%`, top: `${top}%` };
+  };
+  /** A pointer event -> picture coordinates. */
   const fraction = (e: React.PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const fy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    return { x: c.x + fx * c.w, y: c.y + fy * c.h };
   };
+
+  const markerPos = local(shown ?? { x: 0.5, y: 0.5 }) ?? { left: '50%', top: '50%' };
+  const aspect = (ratio * c.w) / c.h;
+  const imgUrl = loc.image ? atlasImageUrl(session.code, loc.id, loc.image, session.token) : null;
 
   return (
     <div className="free-map">
       <div className="free-scroll">
         <div
           ref={box}
-          className="free-canvas"
+          className={`free-canvas ${crop ? 'cropped' : ''}`}
+          style={crop ? { aspectRatio: String(aspect), width: `min(100%, calc((100vh - 170px) * ${aspect}))` } : undefined}
           onPointerMove={(e) => dragging.current && setDrag(fraction(e))}
           onPointerUp={(e) => {
             if (!dragging.current) return;
@@ -97,35 +114,50 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
             if (e.target === e.currentTarget.querySelector('img')) setPinId(null);
           }}
         >
-          {loc.image ? <img src={atlasImageUrl(session.code, loc.id, loc.image, session.token)} alt={loc.name} draggable={false} /> : <div className="free-empty muted">Ehhez a térképhez nincs kép.</div>}
+          {imgUrl ? (
+            <img
+              src={imgUrl}
+              alt={loc.name}
+              draggable={false}
+              onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+              style={crop ? { position: 'absolute', maxWidth: 'none', maxHeight: 'none', width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` } : undefined}
+            />
+          ) : (
+            <div className="free-empty muted">Ehhez a térképhez nincs kép.</div>
+          )}
           {/* the marker lies under the pins, so a pin can always be clicked */}
           <span
             className="party-marker"
-            style={{ left: `${(shown?.x ?? 0.5) * 100}%`, top: `${(shown?.y ?? 0.5) * 100}%`, opacity: shown ? 1 : 0.45 }}
+            style={{ ...markerPos, opacity: shown ? 1 : 0.45 }}
             title="A csapat – húzd a helyére"
             onPointerDown={(e) => {
               e.stopPropagation();
               (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
               dragging.current = true;
-              setDrag(shown ?? { x: 0.5, y: 0.5 });
+              setDrag(shown ?? { x: c.x + c.w / 2, y: c.y + c.h / 2 });
             }}
           >
             🧭
           </span>
-          {loc.pins.map((p) => (
-            <span
-              key={p.id}
-              className={`atlas-pin ${p.id === pinId ? 'sel' : ''} ${p.linkMapId ? 'linked' : ''}`}
-              style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
-              title={p.title}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                setPinId(p.id === pinId ? null : p.id);
-              }}
-            >
-              {PIN_KINDS[p.kind].icon}
-            </span>
-          ))}
+          {loc.pins.map((p) => {
+            const at = local(p);
+            if (!at) return null;
+            return (
+              <span
+                key={p.id}
+                className={`atlas-pin ${p.id === pinId ? 'sel' : ''} ${p.linkMapId ? 'linked' : ''}`}
+                style={at}
+                title={p.title}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setPinId(p.id === pinId ? null : p.id);
+                }}
+              >
+                {PIN_KINDS[p.kind].icon}
+                {crop && <span className="pin-label">{p.title}</span>}
+              </span>
+            );
+          })}
         </div>
       </div>
       {pin && (

@@ -32,6 +32,14 @@ export interface AtlasBattle {
   entrance: { x: number; y: number };
 }
 
+/** A zoomed part of a map's picture (fractions of its width / height): the map shows only this region. Pins stay in picture coordinates. */
+export interface AtlasCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface AtlasMap {
   id: string;
   name: string;
@@ -41,6 +49,8 @@ export interface AtlasMap {
   description: string;
   file: string | null; // stored image file name (server side)
   pins: AtlasPin[];
+  /** Free maps only: show just this part of the picture (e.g. Kalimdor out of the world map). */
+  crop?: AtlasCrop | null;
   /** Only for battle maps. */
   battle: AtlasBattle | null;
 }
@@ -58,7 +68,7 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
   image: string | null;
 }
 
-export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & { battle?: Partial<AtlasBattle> | null };
+export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & { battle?: Partial<AtlasBattle> | null; crop?: AtlasCrop | null };
 export type AtlasPinPatch = Partial<Pick<AtlasPin, 'x' | 'y' | 'kind' | 'title' | 'note' | 'linkMapId'>>;
 
 export const DEFAULT_BATTLE: AtlasBattle = { cols: 40, rows: 30, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } };
@@ -123,7 +133,7 @@ export interface AtlasMapBrief {
 export interface AtlasRoomView {
   locationId: string | null;
   /** The map the party is on (null = no location chosen yet: the hex battle map is shown as before). */
-  location: (Omit<AtlasMapView, 'pins' | 'battle'> & { pins: AtlasPinView[] }) | null;
+  location: (Omit<AtlasMapView, 'pins' | 'battle'> & { pins: AtlasPinView[] }) | null; // includes the crop
   /** The chain of maps down to the location (Azeroth > Kalimdor > the Barrens). */
   path: AtlasMapBrief[];
   marks: Record<string, { x: number; y: number }>;

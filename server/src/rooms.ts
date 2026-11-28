@@ -1080,6 +1080,7 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
           kind: loc.kind,
           description: loc.description,
           image: loc.file,
+          crop: loc.crop ?? null,
           pins: loc.pins.map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(dm ? { linkMapId: p.linkMapId } : {}) })),
         }
       : null,

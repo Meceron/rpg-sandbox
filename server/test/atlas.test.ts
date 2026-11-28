@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ATLAS_LIMITS, atlasNameFromFile } from '@rpg/shared';
-import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows } from '../src/atlas';
+import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows, sanitizeCrop } from '../src/atlas';
 
 function withStore(fn: (a: AtlasStore, dir: string) => void) {
   const dir = mkdtempSync(path.join(tmpdir(), 'rpg-atlas-'));
@@ -111,4 +111,20 @@ test('atlas: map names from image file names', () => {
   assert.equal(atlasNameFromFile('/tmp/Durotar.final.jpg'), 'Durotar final');
   assert.equal(atlasNameFromFile('___.png'), 'Új térkép');
   assert.equal(atlasNameFromFile('x'.repeat(200) + '.png').length, ATLAS_LIMITS.name);
+});
+
+test('atlas: a crop stays inside the picture; nothing usable means no crop', () => {
+  assert.deepEqual(sanitizeCrop({ x: 0.1, y: 0.2, w: 0.4, h: 0.5 }), { x: 0.1, y: 0.2, w: 0.4, h: 0.5 });
+  assert.deepEqual(sanitizeCrop({ x: 0.9, y: 0.9, w: 0.4, h: 0.4 }), { x: 0.6, y: 0.6, w: 0.4, h: 0.4 }, 'pushed back inside');
+  assert.deepEqual(sanitizeCrop({ x: 0, y: 0, w: 0.001, h: 5 }), { x: 0, y: 0, w: 0.05, h: 1 }, 'not absurdly small');
+  assert.equal(sanitizeCrop({ x: 0, y: 0, w: 1, h: 1 }), null, 'the whole picture is no crop');
+  assert.equal(sanitizeCrop(null), null);
+  assert.equal(sanitizeCrop('x'), null);
+  withStore((a) => {
+    const m = a.create({ name: 'Kalimdor' });
+    a.update(m.id, { crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.7 } });
+    assert.deepEqual(atlasMapView(a.get(m.id)!).crop, { x: 0.1, y: 0.1, w: 0.4, h: 0.7 });
+    a.update(m.id, { crop: null });
+    assert.equal(a.get(m.id)!.crop, null);
+  });
 });

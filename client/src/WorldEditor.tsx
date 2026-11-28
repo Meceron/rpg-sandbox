@@ -291,6 +291,25 @@ function MapEditor({
         Leírás (a DM-nek)
         <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} onBlur={() => description !== map.description && patch({ description })} />
       </label>
+      {map.kind === 'free' && map.image && (
+        <div className="row crop-row">
+          <b className="small">Kinagyított rész (%):</b>
+          {(['x', 'y', 'w', 'h'] as const).map((k) => (
+            <label key={k} className="inline">
+              {{ x: 'balról', y: 'felülről', w: 'szélesség', h: 'magasság' }[k]}
+              <NumInput
+                width={56}
+                value={Math.round((map.crop?.[k] ?? (k === 'w' || k === 'h' ? 1 : 0)) * 100)}
+                min={0}
+                max={100}
+                onCommit={(n) => patch({ crop: { x: 0, y: 0, w: 1, h: 1, ...map.crop, [k]: n / 100 } })}
+              />
+            </label>
+          ))}
+          {map.crop && <button onClick={() => patch({ crop: null })}>Teljes kép</button>}
+          <span className="muted small">A térkép csak ezt a részt mutatja (pl. a világtérképből egy kontinenst); a pinek a teljes kép koordinátáiban maradnak.</span>
+        </div>
+      )}
       <div className="btn-row">
         <label className="primary-btn small-btn">
           {map.image ? 'Kép cseréje' : 'Kép feltöltése'}
@@ -369,6 +388,7 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
         }}
       >
         <img src={atlasEditorImageUrl(map.id, map.image!)} alt={map.name} draggable={false} />
+        {map.crop && <span className="crop-frame" style={{ left: `${map.crop.x * 100}%`, top: `${map.crop.y * 100}%`, width: `${map.crop.w * 100}%`, height: `${map.crop.h * 100}%` }} />}
         {pins.map((p) => (
           <span
             key={p.id}
