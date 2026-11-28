@@ -46,18 +46,55 @@
   scrollbar-color: #6b6445 #0b0906;
 }
 
+[data-theme='warcraft'] { --bgw: max(100vw, calc(100vh * 2.0317)); }
+
 /* the page: black, with the green of a druid grove glowing at both sides */
 [data-theme='warcraft'] body {
   font-family: var(--sans);
   font-size: 15px;
   background:
-    linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.6)),
-    var(--tex-bg) center top / cover no-repeat fixed,
     radial-gradient(ellipse 38% 70% at 0% 55%, rgba(38, 104, 32, 0.55), rgba(38, 104, 32, 0) 100%),
     radial-gradient(ellipse 38% 70% at 100% 55%, rgba(38, 104, 32, 0.5), rgba(38, 104, 32, 0) 100%),
     radial-gradient(ellipse 60% 30% at 50% 0%, rgba(96, 74, 30, 0.35), rgba(96, 74, 30, 0) 100%),
     linear-gradient(#030503, #000) fixed;
 }
+/*
+ * The landscape. Its picture has a black rectangle baked in (the middle of the lower part, where the demo site's content sits),
+ * which looked like a hole behind the panels. So the picture is laid out by hand, in the picture's own proportions (1920 x 945;
+ * the black part spans x 25.6-74.4%, y 31.7-100%): ::before is the picture itself (cover-sized, centred, fixed), ::after paints
+ * over the black rectangle with the meadow from the right side of the same picture, stretched, blurred, brightened and feathered
+ * at its edges. Without the picture both layers are just a dark veil.
+ */
+[data-theme='warcraft'] body::before,
+[data-theme='warcraft'] body::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+}
+[data-theme='warcraft'] body::before {
+  left: 50%;
+  top: 0;
+  width: var(--bgw);
+  height: calc(var(--bgw) * 0.49219);
+  transform: translateX(-50%);
+  background: linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.55)), var(--tex-bg) center / 100% 100% no-repeat;
+}
+[data-theme='warcraft'] body::after {
+  /* a little bigger than the black part: 2% more on both sides and 6.7% more on top, all feathered */
+  left: calc(50% - var(--bgw) * 0.264);
+  width: calc(var(--bgw) * 0.528);
+  top: calc(var(--bgw) * 0.49219 * 0.25);
+  height: calc(var(--bgw) * 0.49219 * 0.75);
+  /* the sample: the meadow at the right of the picture (x 75-95%, y 25-100%), stretched over the patch */
+  background: linear-gradient(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)), var(--tex-bg) 93.75% 100% / 500% 133.3% no-repeat;
+  filter: blur(7px) brightness(1.5) saturate(1.1);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 3.8%, #000 96.2%, transparent), linear-gradient(to bottom, transparent, #000 8.9%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 3.8%, #000 96.2%, transparent), linear-gradient(to bottom, transparent, #000 8.9%);
+  mask-composite: intersect;
+}
+
 [data-theme='warcraft'] ::selection { background: #6b5a1a; color: #fff6c8; }
 [data-theme='warcraft'] a { color: var(--gold); }
 
