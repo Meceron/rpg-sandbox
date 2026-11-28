@@ -4,3 +4,6 @@ data
 .env
 *.log
 .claude/settings.local.json
+
+# local-only theme pictures (see scripts/fetch-theme-assets.mjs): not part of the repository
+client/public/theme-assets/

@@ -15,7 +15,8 @@
     "test": "tsx --test shared/test/hex.test.ts shared/test/character.test.ts shared/test/adventure.test.ts server/test/rooms.test.ts server/test/convert.test.ts server/test/images.test.ts server/test/accounts.test.ts server/test/seed.test.ts server/test/roles.test.ts server/test/atlas.test.ts server/test/worldcatalog.test.ts server/test/wc5e.test.ts server/test/zones.test.ts server/test/dungeons.test.ts",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit",
     "import:5etools": "npm run import:5etools -w server --",
-    "seed:demo": "npm run seed:demo -w server"
+    "seed:demo": "npm run seed:demo -w server",
+    "theme:assets": "node scripts/fetch-theme-assets.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.0.0",
