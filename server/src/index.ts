@@ -40,7 +40,7 @@ watch(catalogDir, () => {
   }, 400);
 });
 const app = express();
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '96kb' })); // a 150 x 150 terrain is ~23 KB of text rows
 
 // ---------- accounts ----------
 

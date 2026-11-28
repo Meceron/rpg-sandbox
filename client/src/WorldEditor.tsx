@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATLAS_KINDS,
+  GRID_LIMITS,
   PIN_KINDS,
   TERRAINS,
   atlasDescendants,
@@ -468,7 +469,6 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
   const url = atlasEditorImageUrl(map.id, map.image!);
   const save = (b: Partial<AtlasBattle>) => run(async () => onChanged(await api.updateAtlasMap(map.id, { battle: b })));
 
-  const terrain = useMemo(() => parseTerrainRows(battle.terrain, battle.cols, battle.rows), [battle.terrain, battle.cols, battle.rows]);
   const entranceCell = useMemo(() => fractionToCell(battle.cols, battle.rows, battle.entrance.x, battle.entrance.y), [battle.cols, battle.rows, battle.entrance.x, battle.entrance.y]);
 
   const marker: TokenView = {
@@ -476,7 +476,7 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
     speed: 0, initBonus: 0, initiative: null, conditions: [], hidden: false, movementUsed: 0,
   };
   const view: BattleView = {
-    cols: battle.cols, rows: battle.rows, feetPerHex: battle.feetPerHex, terrain, tokens: [marker],
+    cols: battle.cols, rows: battle.rows, feetPerHex: battle.feetPerHex, terrainRows: battle.terrain, tokens: [marker],
     combat: { active: false, round: 0, turnTokenId: null }, background: { mapId: map.id, opacity: 1 }, backgroundImage: map.image, fog: null,
   };
 
@@ -485,10 +485,10 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
       <h3>Harci rács</h3>
       <div className="row">
         <label className="inline">
-          Sorok <NumInput width={56} value={battle.rows} min={4} max={70} onCommit={(n) => save({ rows: n })} />
+          Sorok <NumInput width={56} value={battle.rows} min={4} max={GRID_LIMITS.maxRows} onCommit={(n) => save({ rows: n })} />
         </label>
         <label className="inline">
-          Oszlopok <NumInput width={56} value={battle.cols} min={4} max={90} onCommit={(n) => save({ cols: n })} />
+          Oszlopok <NumInput width={56} value={battle.cols} min={4} max={GRID_LIMITS.maxCols} onCommit={(n) => save({ cols: n })} />
         </label>
         <label className="inline">
           láb / mező <NumInput width={56} value={battle.feetPerHex} min={1} max={100} onCommit={(n) => save({ feetPerHex: n })} />
@@ -502,7 +502,7 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
               // the layout is resampled to the new grid, so the walls stay where they are on the picture
               const terrain = resampleTerrainRows(battle.terrain, battle.cols, battle.rows, g.cols, g.rows);
               onChanged(await api.updateAtlasMap(map.id, { battle: { cols: g.cols, rows: g.rows, terrain } }));
-              setNote(g.rows !== battle.rows ? `A kép olyan széles, hogy ${battle.rows} sorhoz több mint 90 oszlop kellene: a rács ${g.cols} × ${g.rows} lett.` : `A rács a kép arányához igazítva: ${g.cols} × ${g.rows}.`);
+              setNote(g.rows !== battle.rows ? `A kép olyan széles, hogy ${battle.rows} sorhoz több mint ${GRID_LIMITS.maxCols} oszlop kellene: a rács ${g.cols} × ${g.rows} lett.` : `A rács a kép arányához igazítva: ${g.cols} × ${g.rows}.`);
             })
           }
         >
@@ -549,7 +549,7 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
           }}
           paintBrush={brush}
           onPaint={(cells) => {
-            const next = { ...terrain };
+            const next = parseTerrainRows(battle.terrain, battle.cols, battle.rows);
             for (const c of cells) {
               const k = `${c.q},${c.r}`;
               if (c.terrain === 'floor') delete next[k];

@@ -205,7 +205,8 @@ export function fractionToCell(cols: number, rows: number, fx: number, fy: numbe
 }
 
 /** The biggest grid a battle map may have (the server clamps to it). */
-export const GRID_LIMITS = { minCols: 4, minRows: 4, maxCols: 90, maxRows: 70 } as const;
+// 150 x 150 = 22 500 cells: the grid is drawn as a few big paths and sent as compact text rows (see BattleView.terrainRows).
+export const GRID_LIMITS = { minCols: 4, minRows: 4, maxCols: 150, maxRows: 150 } as const;
 
 /**
  * The grid (columns and rows) that fits a picture's aspect ratio, as close to `rows` rows as the limits allow: when the

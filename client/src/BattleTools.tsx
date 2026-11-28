@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { GRID_LIMITS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
@@ -92,7 +92,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
       </label>
       <div className="row">
         <label className="inline">
-          Sorok <NumInput width={54} value={rows} min={8} max={70} onCommit={(n) => setRows(Math.min(70, Math.max(8, n)))} />
+          Sorok <NumInput width={54} value={rows} min={8} max={GRID_LIMITS.maxRows} onCommit={(n) => setRows(Math.min(GRID_LIMITS.maxRows, Math.max(8, n)))} />
         </label>
         <label className="inline">
           láb / mező <NumInput width={54} value={feet} min={1} max={100} onCommit={(n) => setFeet(Math.min(100, Math.max(1, n)))} />

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, sanitizeCharacter, terrainToRows, type Adventure, type AtlasMap, type Character } from '@rpg/shared';
+import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, parseTerrainRows, sanitizeCharacter, terrainToRows, type Adventure, type AtlasMap, type Character } from '@rpg/shared';
 import { actorFor, addMap, addPlayer, buildView, canSeeAtlasImage, canSeeMapImage, setAtlas, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -528,7 +528,7 @@ test('picture battle map: only the DM sets it, it needs an image, and it fits th
   assert.equal(buildView(room, { role: 'player', playerId: pc.ownerId }, new Set()).battle.backgroundImage, 'abc.webp', 'players get the picture too');
 
   handleMessage(room, dm, { type: 'resizeGrid', cols: 9999, rows: 1 });
-  assert.deepEqual([room.battle.cols, room.battle.rows], [90, 4], 'grid limits');
+  assert.deepEqual([room.battle.cols, room.battle.rows], [150, 4], 'grid limits');
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
   assert.equal(room.battle.background, null);
   assert.equal(buildView(room, dm, new Set()).battle.backgroundImage, null);
@@ -642,7 +642,7 @@ function fogSetup() {
   /** Fog state of a cell as the player sees it: '2' in sight, '1' seen before, '0' never seen. */
   const fogChar = (c: { q: number; r: number }) => {
     const o = axialToOffset(c.q, c.r);
-    return playerView().battle.fog!.rows[o.row][o.col];
+    return playerView().battle.fog!.rows[o.row][o.col] ?? '0'; // trailing '0's are not sent
   };
   return { ...s, map, at, playerView, fogChar };
 }
@@ -682,7 +682,7 @@ test('fog: a wall blocks the view, and walls themselves are never revealed', () 
   assert.equal(fogChar(at(3)), '0');
   assert.equal(fogChar(at(2)), '0', 'the wall itself stays dark');
   assert.equal(fogChar(at(1)), '2');
-  assert.ok(Object.keys(playerView().battle.terrain).length > 0, 'the walls next to what was seen are known to the client');
+  assert.ok(playerView().battle.terrainRows.join('').includes('#'), 'the walls next to what was seen are known to the client');
 });
 
 test('fog: discovered cells are remembered, but enemies are only shown while in sight', () => {
@@ -708,9 +708,10 @@ test('fog: undiscovered terrain is not sent; reveal all / forget all; a resized 
   const farWall = at(15);
   const key = `${farWall.q},${farWall.r}`;
   handleMessage(room, dm, { type: 'paint', cells: [{ ...farWall, terrain: 'wall' }] });
-  assert.equal(playerView().battle.terrain[key], undefined, 'an unexplored wall is not leaked');
-  assert.equal(buildView(room, dm, new Set()).battle.terrain[key], 'wall');
-  const count = (rows: string[], ch: string) => rows.join('').split(ch).length - 1;
+  const wallIn = (v: { battle: { terrainRows: string[]; cols: number; rows: number } }) => parseTerrainRows(v.battle.terrainRows, v.battle.cols, v.battle.rows)[key];
+  assert.equal(wallIn(playerView()), undefined, 'an unexplored wall is not leaked');
+  assert.equal(wallIn(buildView(room, dm, new Set())), 'wall');
+  const count = (rows: string[], ch: string) => (ch === '0' ? 20 * 14 - rows.join('').length + rows.join('').split('0').length - 1 : rows.join('').split(ch).length - 1);
   handleMessage(room, dm, { type: 'setFog', reveal: 'all' });
   assert.equal(count(playerView().battle.fog!.rows, '0'), 1, 'everything but the one wall is discovered');
   handleMessage(room, dm, { type: 'setFog', reveal: 'none' });
@@ -773,6 +774,7 @@ test('atlas travel: a battle map becomes the hex battle with its own grid, terra
   const b = room.battle;
   assert.deepEqual([b.cols, b.rows, b.feetPerHex, b.background], [30, 20, 10, { mapId: 'dm', opacity: 1, atlas: true }]);
   assert.equal(b.terrain[Object.keys(b.terrain)[0]], 'wall', 'the terrain of the map is loaded');
+  assert.equal(dmView().battle.terrainRows.length, 20, 'and goes out as rows');
   assert.ok(!b.tokens.some((t) => t.name === 'Régi ork'), 'enemies of the old place stay behind');
   const entrance = fractionToCell(30, 20, 0.2, 0.5);
   assert.ok(distance(entrance, pc) <= 2, 'the party arrives at the entrance');
@@ -832,4 +834,21 @@ test('party marker: any member moves it on a free map they know, nowhere else', 
   setAtlas(() => [...fakeAtlas(), { id: 'far', name: 'Messze', parentId: null, kind: 'free', description: '', file: 'f.png', pins: [], battle: null }]);
   assert.throws(() => handleMessage(room, player, { type: 'moveMarker', mapId: 'far', x: 0.5, y: 0.5 }), UserError, 'not a place the party knows');
   handleMessage(room, dm, { type: 'moveMarker', mapId: 'far', x: 0.5, y: 0.5 });
+});
+
+test('a 150 x 150 battle map: the limit holds, the terrain goes out as compact rows', () => {
+  const { room } = setup();
+  handleMessage(room, dm, { type: 'resizeGrid', cols: 150, rows: 150 });
+  assert.deepEqual([room.battle.cols, room.battle.rows], [150, 150]);
+  handleMessage(room, dm, { type: 'resizeGrid', cols: 151, rows: 999 });
+  assert.deepEqual([room.battle.cols, room.battle.rows], [150, 150], 'one more is too many');
+  const rows = Array.from({ length: 150 }, (_, r) => (r % 2 ? '#'.repeat(150) : '.'.repeat(150)));
+  handleMessage(room, dm, { type: 'setTerrainRows', rows });
+  const view = buildView(room, dm, new Set());
+  assert.equal(view.battle.terrainRows.length, 150);
+  assert.equal(view.battle.terrainRows[0], '', 'an all-floor row is empty on the wire');
+  assert.equal(view.battle.terrainRows[1], '#'.repeat(150));
+  assert.deepEqual(parseTerrainRows(view.battle.terrainRows, 150, 150), parseTerrainRows(rows, 150, 150), 'and reads back the same');
+  assert.ok(JSON.stringify(view).length < 40_000, `the whole state of a half-wall 150 x 150 map is small (${JSON.stringify(view).length} bytes)`);
+  assert.ok(!('terrain' in view.battle), 'the per-cell object is not sent');
 });

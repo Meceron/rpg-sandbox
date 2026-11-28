@@ -76,7 +76,7 @@ export interface FogState {
   explored: string[];
 }
 
-/** What a client gets of the fog: per cell '2' in sight now, '1' seen before, '0' never seen. */
+/** What a client gets of the fog: per cell '2' in sight now, '1' seen before, '0' never seen (trailing '0's are left out: a missing cell was never seen). */
 export interface FogView {
   enabled: boolean;
   visionFt: number;
@@ -86,7 +86,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain'> {
+  /** The terrain as text rows (see TERRAIN_CHARS): 22 KB for a 150 x 150 grid instead of a 170 KB object. Parse with parseTerrainRows. */
+  terrainRows: string[];
   tokens: TokenView[];
   /** File name of the background image (also the cache-buster of its URL); null without a background. */
   backgroundImage: string | null;

@@ -14,6 +14,7 @@ import {
   inBounds,
   offsetToAxial,
   gridBox,
+  parseTerrainRows,
   pixelToHex,
   reachable,
   terrainAt,
@@ -42,7 +43,13 @@ interface Cell {
   x: number;
   y: number;
   points: string;
+  /** The hex as a path piece, for drawing a whole terrain type (or fog) as ONE element instead of thousands. */
+  seg: string;
+  /** Slightly oversized, so no hairline of the picture shows between two covered cells. */
+  fseg: string;
 }
+
+const pathOf = (points: string) => `M${points.split(' ').join('L')}Z`;
 
 function useCells(cols: number, rows: number) {
   return useMemo(() => {
@@ -55,7 +62,8 @@ function useCells(cols: number, rows: number) {
       for (let col = 0; col < cols; col++) {
         const { q, r } = offsetToAxial(col, row);
         const { x, y } = hexToPixel(q, r, SIZE);
-        cells.push({ q, r, key: hexKey(q, r), x, y, points: hexCorners(x, y, SIZE - 1) });
+        const points = hexCorners(x, y, SIZE - 1);
+        cells.push({ q, r, key: hexKey(q, r), x, y, points, seg: pathOf(points), fseg: pathOf(hexCorners(x, y, SIZE + 0.7)) });
         minX = Math.min(minX, x - (SQRT3 * SIZE) / 2);
         maxX = Math.max(maxX, x + (SQRT3 * SIZE) / 2);
         minY = Math.min(minY, y - SIZE);
@@ -66,12 +74,13 @@ function useCells(cols: number, rows: number) {
   }, [cols, rows]);
 }
 
+/** The terrain: one path per terrain type (a 150 x 150 grid is 4 elements, not 22 500). Clicks are resolved from the pointer position. */
 const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Record<string, Terrain> }) {
+  const parts: Record<Terrain, string[]> = { floor: [], difficult: [], water: [], wall: [] };
+  for (const c of cells) parts[terrain[c.key] ?? 'floor'].push(c.seg);
   return (
-    <g>
-      {cells.map((c) => (
-        <polygon key={c.key} points={c.points} fill={TERRAINS[terrain[c.key] ?? 'floor'].color} className={`hex t-${terrain[c.key] ?? 'floor'}`} />
-      ))}
+    <g pointerEvents="none">
+      {(Object.keys(parts) as Terrain[]).map((t) => (parts[t].length ? <path key={t} d={parts[t].join('')} fill={TERRAINS[t].color} className={`hex t-${t}`} /> : null))}
     </g>
   );
 });
@@ -84,7 +93,11 @@ function hoverPoints(h: Hex): string {
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
 export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect, onMove, paintBrush, onPaint, imageUrl }: Props) {
-  const { cols, rows, terrain, tokens, combat } = battle;
+  const { cols, rows, tokens, combat } = battle;
+  // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
+  const terrainKey = battle.terrainRows.join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const terrain = useMemo(() => parseTerrainRows(battle.terrainRows, cols, rows), [terrainKey, cols, rows]);
   const ruleset = getRuleset(rulesetId);
   const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
   const pic = gridBox(cols, rows); // the picture is stretched over the grid's bounding box
@@ -209,6 +222,8 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
   }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, combat, terrain, tokens, cols, rows]);
 
   // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (cells are row by row).
+  // keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does
+  const fogKey = battle.fog ? battle.fog.rows.join('\n') : '';
   const fog = useMemo(() => {
     const rowsText = battle.fog?.rows;
     if (!rowsText) return null;
@@ -217,11 +232,11 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
     cells.forEach((c, i) => {
       const state = rowsText[Math.floor(i / cols)]?.[i % cols] ?? '0';
       if (state === '2') return;
-      // slightly oversized so no hairline of the picture shows between two covered cells
-      (state === '1' ? remembered : hidden).push(`M${hexCorners(c.x, c.y, SIZE + 0.7).split(' ').join('L')}Z`);
+      (state === '1' ? remembered : hidden).push(c.fseg);
     });
     return { hidden: hidden.join(''), remembered: remembered.join('') };
-  }, [battle.fog, cells, cols]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fogKey, cells, cols]);
 
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
   const paintPreview = paintBrush !== null ? pending : null;

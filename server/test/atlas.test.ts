@@ -128,3 +128,14 @@ test('atlas: a crop stays inside the picture; nothing usable means no crop', () 
     assert.equal(a.get(m.id)!.crop, null);
   });
 });
+
+test('atlas: a dungeon may be 150 x 150 (and not more)', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Nagy', kind: 'battle' });
+    a.update(m.id, { battle: { cols: 150, rows: 150, terrain: Array(150).fill('#'.repeat(150)) } });
+    const b = a.get(m.id)!.battle!;
+    assert.deepEqual([b.cols, b.rows, b.terrain.length, b.terrain[149].length], [150, 150, 150, 150]);
+    a.update(m.id, { battle: { cols: 500, rows: 500 } });
+    assert.deepEqual([a.get(m.id)!.battle!.cols, a.get(m.id)!.battle!.rows], [150, 150]);
+  });
+});

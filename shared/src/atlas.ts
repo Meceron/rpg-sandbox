@@ -1,6 +1,7 @@
 // The atlas: the shared, global world (Azeroth -> Kalimdor -> the Barrens -> the Deadmines), kept by world editors.
 // A map is either a FREE map (a big picture the party travels on: no hex grid, no fog of war) or a BATTLE map
 // (a dungeon / encounter area played on a hex grid with terrain and fog of war).
+import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
 
 export type AtlasKind = 'free' | 'battle';
@@ -61,7 +62,7 @@ export interface Atlas {
 
 export const emptyAtlas = (): Atlas => ({ maps: [] });
 
-export const ATLAS_LIMITS = { maps: 300, pins: 100, name: 60, text: 2000, terrainCols: 90, terrainRows: 70 } as const;
+export const ATLAS_LIMITS = { maps: 300, pins: 100, name: 60, text: 2000, terrainCols: GRID_LIMITS.maxCols, terrainRows: GRID_LIMITS.maxRows } as const;
 
 /** What a client receives: like AtlasMap, but with the image's file name instead of the server-side file. */
 export interface AtlasMapView extends Omit<AtlasMap, 'file'> {

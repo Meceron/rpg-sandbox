@@ -221,8 +221,8 @@ test('fog rows: cells <-> rows round trip, and the three fog states', () => {
 test('fitGrid: the rows shrink when the picture is too wide for the column limit', () => {
   const normal = fitGrid(1.5, 40);
   assert.deepEqual(normal, { cols: fitCols(1.5, 40), rows: 40 }, 'a normal picture keeps the rows');
-  const wide = fitGrid(1.563, 70); // 70 rows would need 95 columns
-  assert.ok(wide.cols <= GRID_LIMITS.maxCols && wide.rows < 70, `${wide.cols} x ${wide.rows}`);
+  const wide = fitGrid(1.563, 120); // 120 rows would need 162 columns
+  assert.ok(wide.cols <= GRID_LIMITS.maxCols && wide.rows < 120, `${wide.cols} x ${wide.rows}`);
   assert.ok(Math.abs(wide.cols - fitCols(1.563, wide.rows)) === 0, 'and the grid still matches the picture');
   const extreme = fitGrid(20, 40);
   assert.ok(extreme.cols <= GRID_LIMITS.maxCols && extreme.rows >= GRID_LIMITS.minRows);

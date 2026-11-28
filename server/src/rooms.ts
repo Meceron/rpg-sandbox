@@ -37,6 +37,8 @@ import {
   initiativeOrder,
   offsetToAxial,
   FOG_LIMITS,
+  GRID_LIMITS,
+  terrainToRows,
   atlasPath,
   emptyRoomAtlas,
   type AtlasMap,
@@ -257,8 +259,8 @@ function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | u
   return room.battle.tokens.find((t) => t.q === q && t.r === r && t.id !== exceptId);
 }
 
-const MAX_COLS = 90;
-const MAX_ROWS = 70;
+const MAX_COLS = GRID_LIMITS.maxCols;
+const MAX_ROWS = GRID_LIMITS.maxRows;
 
 /** Feet per hex on this battle map: the map's own scale, else the ruleset's. */
 export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getRuleset(room.rulesetId).hexFeet;
@@ -1103,22 +1105,24 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     .filter((t) => dm || !t.hidden)
     .filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)))
     .map((t) => tokenView(t, actor.role));
-  let terrain = b.terrain;
+  let known = b.terrain;
   if (hideFromPlayers) {
     // known cells and the rock right next to them (the walls that bound what the heroes have seen)
-    terrain = {};
+    known = {};
     for (const [k, v] of Object.entries(b.terrain)) {
       const [q, r] = k.split(',').map(Number);
-      if (explored.has(k) || neighbors({ q, r }).some((n) => explored.has(hexKey(n.q, n.r)))) terrain[k] = v;
+      if (explored.has(k) || neighbors({ q, r }).some((n) => explored.has(hexKey(n.q, n.r)))) known[k] = v;
     }
   }
+  const { terrain: _full, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
   const turn = b.combat.turnTokenId;
   const bgFile = !b.background ? null : b.background.atlas ? atlasImageFile(b.background.mapId) : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
-    ...b,
-    terrain,
+    ...battleRest,
+    // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
+    terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
     fog: foggy
-      ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible) }
+      ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')) } // a missing cell = never seen
       : null,
     backgroundImage: bgFile,
     tokens,

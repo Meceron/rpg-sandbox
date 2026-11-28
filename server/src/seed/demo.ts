@@ -344,7 +344,7 @@ async function main() {
       await dm.send({ type: 'gatherParty', ...DEADMINES_ENTRANCE });
       log(`  harci térkép: a Halottbánya hivatalos térképe, ${DEADMINES_GRID.cols}x${DEADMINES_GRID.rows} hex, ${DEADMINES_GRID.feetPerHex} láb / mező, a csapat a bejáratnál`);
     }
-  } else if (!Object.keys(dm.view.battle.terrain).length) {
+  } else if (!dm.view.battle.terrainRows.some((l: string) => /[^.]/.test(l))) {
     await dm.send({ type: 'paint', cells: arenaCells() });
     log('  harci térkép: barlang-aréna (falak, oszlopok, víz, törmelék)');
   }
