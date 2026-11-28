@@ -1,0 +1,137 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  attackModifiers,
+  characterAttacks,
+  checkAttackDice,
+  combineMode,
+  deriveStats,
+  describeDamage,
+  describeToHit,
+  emptyCharacter,
+  monsterAttacks,
+  parseDamageExpr,
+  parseMonsterAttack,
+  resolveAttack,
+  BUILTIN_CATALOG,
+  type ItemDef,
+} from '../src/index';
+
+const act = (name: string, text: string) => ({ name, text });
+
+test('parseDamageExpr: dice, a modifier, a flat amount', () => {
+  assert.deepEqual(parseDamageExpr('1d8 + 3', 'slashing'), { dice: '1d8', flat: 3, type: 'slashing' });
+  assert.deepEqual(parseDamageExpr('2d6-1'), { dice: '2d6', flat: -1, type: '' });
+  assert.deepEqual(parseDamageExpr('4d8'), { dice: '4d8', flat: 0, type: '' });
+  assert.deepEqual(parseDamageExpr('5'), { dice: '', flat: 5, type: '' });
+  for (const bad of ['', 'd', '-3', '1d1000', '0d6', '99d6', 'abc', '1d8+']) assert.equal(parseDamageExpr(bad), null, bad);
+});
+
+test('parseMonsterAttack: real statblock actions (melee, ranged, both, extra damage, flat damage)', () => {
+  const melee = parseMonsterAttack(act('Greataxe', 'Melee Weapon Attack: +10 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 6) slashing damage plus 5 (1d8) cold damage.'))!;
+  assert.deepEqual([melee.bonus, melee.reach, melee.range, melee.source], [10, 5, null, 'monster']);
+  assert.deepEqual(melee.damage, [{ dice: '2d6', flat: 6, type: 'slashing' }, { dice: '1d8', flat: 0, type: 'cold' }]);
+
+  const ranged = parseMonsterAttack(act('Boulder', 'Ranged Weapon Attack: +6 to hit, range 60/180 ft., one target. Hit: 25 (5d8 + 3) bludgeoning damage.'))!;
+  assert.deepEqual([ranged.reach, ranged.range, ranged.damage[0]], [null, [60, 180], { dice: '5d8', flat: 3, type: 'bludgeoning' }]);
+
+  const both = parseMonsterAttack(act('Spear', 'Melee or Ranged Weapon Attack: +4 to hit, reach 10 ft. or range 20/60 ft., one creature. Hit: 5 (1d6 + 2) piercing damage, or 6 (1d8 + 2) piercing damage if used with two hands to make a melee attack.'))!;
+  assert.deepEqual([both.reach, both.range], [10, [20, 60]]);
+  assert.equal(both.damage.length, 1, 'the "or ... if used with two hands" variant is not added on top');
+
+  const flat = parseMonsterAttack(act('Bite', 'Melee Weapon Attack: +0 to hit, reach 5 ft., one target. Hit: 1 piercing damage.'))!;
+  assert.deepEqual(flat.damage, [{ dice: '', flat: 1, type: 'piercing' }]);
+
+  const minus = parseMonsterAttack(act('Peck', 'Melee Weapon Attack: +1 to hit, reach 5 ft., one target. Hit: 1 (1d4 - 1) bludgeoning damage.'))!;
+  assert.deepEqual([minus.bonus, minus.damage[0]], [1, { dice: '1d4', flat: -1, type: 'bludgeoning' }]);
+
+  assert.equal(parseMonsterAttack(act('Multiattack', 'The dragon makes three attacks.')), null);
+  assert.equal(parseMonsterAttack(act('Breath', 'The dragon exhales fire. Each creature must make a DC 15 Dexterity saving throw.')), null);
+  assert.equal(monsterAttacks([act('Multiattack', 'two attacks'), act('Bite', 'Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage.')]).map((a) => a.id).join(), 'm1', 'the id is the action index');
+});
+
+test('characterAttacks: weapons from the equipment, finesse uses the better of Str / Dex, bows use Dex, fists always work', () => {
+  const sword: ItemDef = { id: 'sword', name: 'Longsword', source: 'x', category: 'weapon', kind: 'item', rarity: '', dexCap: null, damage: '1d8 slashing', properties: ['Versatile (1d10)'], mastery: [], text: '' };
+  const rapier: ItemDef = { ...sword, id: 'rapier', name: 'Rapier', damage: '1d8 piercing', properties: ['Finesse'] };
+  const bow: ItemDef = { ...sword, id: 'bow', name: 'Longbow', damage: '1d8 piercing', properties: ['Ammunition', 'Heavy', 'Two-Handed'] };
+  const dagger: ItemDef = { ...sword, id: 'dagger', name: 'Dagger', damage: '1d4 piercing', properties: ['Finesse', 'Light', 'Thrown'] };
+  const magic: ItemDef = { ...sword, id: 'magic', name: 'Flame Tongue', bonus: '+1 attack/damage' };
+  const c = { ...emptyCharacter('c1', 'u1', 'dnd5e'), level: 1, abilities: { str: 16, dex: 14, con: 10, int: 10, wis: 10, cha: 10 } };
+  const eq = (item: ItemDef) => ({ id: item.id, name: item.name, qty: 1, kind: 'item' as const, equipped: false, ac: 0, dexCap: null, itemId: item.id });
+  c.equipment = [eq(sword), eq(rapier), eq(bow), eq(dagger), eq(magic), { id: 'x', name: 'Rope', qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null }];
+  const d = deriveStats(c, BUILTIN_CATALOG);
+  const by = Object.fromEntries(characterAttacks(c, d, [sword, rapier, bow, dagger, magic]).map((a) => [a.name, a]));
+  const prof = d.proficiency;
+  assert.deepEqual([by.Longsword.bonus, by.Longsword.damage[0].flat, by.Longsword.reach], [3 + prof, 3, 5], 'Str 16 -> +3');
+  assert.equal(by.Rapier.bonus, 3 + prof, 'finesse: Str 3 beats Dex 2');
+  assert.deepEqual([by.Longbow.bonus, by.Longbow.reach, by.Longbow.range], [2 + prof, null, [150, 600]], 'Dex 14 -> +2, a longbow shoots 150/600');
+  assert.ok(by['Dagger'].reach === 5 && by['Dagger (hajítva)'].range?.join() === '20,60', 'a dagger can be thrown, too');
+  assert.deepEqual([by['Flame Tongue'].bonus, by['Flame Tongue'].damage[0].flat], [3 + prof + 1, 4], '+1 weapon');
+  assert.equal(by['Rope'], undefined, 'items without damage are not attacks');
+  assert.deepEqual(by['Ütés (fegyvertelen)'].damage[0], { dice: '', flat: 4, type: 'bludgeoning' }, 'a fist: 1 + Str');
+});
+
+test('attackModifiers: conditions give advantage / disadvantage, and cancel each other', () => {
+  assert.deepEqual(attackModifiers([], [], 5, true), { adv: [], dis: [], autoCrit: false });
+  assert.deepEqual(attackModifiers(['poisoned'], [], 5, true).dis, ['poisoned']);
+  assert.deepEqual(attackModifiers(['invisible'], [], 5, true).adv, ['invisible']);
+  assert.deepEqual(attackModifiers([], ['stunned'], 5, true).adv, ['stunned']);
+  assert.deepEqual(attackModifiers([], ['prone'], 5, true).adv, ['prone'], 'a prone target is easy to hit up close');
+  assert.deepEqual(attackModifiers([], ['prone'], 30, false).dis, ['prone'], 'and hard to hit from afar');
+  assert.equal(attackModifiers([], ['paralyzed'], 5, true).autoCrit, true, 'a hit on a paralyzed target within 5 ft is a crit');
+  assert.equal(attackModifiers([], ['paralyzed'], 30, false).autoCrit, false, 'not from a distance');
+  assert.equal(attackModifiers([], ['stunned'], 5, true).autoCrit, false);
+  assert.equal(combineMode(attackModifiers([], ['stunned'], 5, true)), 'adv');
+  assert.equal(combineMode(attackModifiers(['poisoned'], ['stunned'], 5, true)), 'normal', 'they cancel');
+  assert.equal(combineMode(attackModifiers([], [], 5, true), 'dis'), 'dis', 'a manual choice counts');
+  assert.equal(combineMode(attackModifiers([], ['stunned'], 5, true), 'dis'), 'normal');
+});
+
+test('resolveAttack: hit and miss against AC, natural 20 and 1, advantage, damage dice, a critical hit rolls the dice again', () => {
+  const sword = [{ dice: '1d8', flat: 3, type: 'slashing' }];
+  const base = { bonus: 5, ac: 15, mode: 'normal' as const, damage: sword };
+  let r = resolveAttack({ ...base, d20: [10], dmg: [[4]] });
+  assert.deepEqual([r.toHit, r.hit, r.crit, r.total], [15, true, false, 7], '10 + 5 = 15 meets AC 15; 4 + 3 = 7');
+  r = resolveAttack({ ...base, d20: [9], dmg: [[4]] });
+  assert.deepEqual([r.hit, r.total, r.damage.length], [false, 0, 0], '14 < 15: a miss, no damage');
+  r = resolveAttack({ ...base, ac: 30, d20: [20], dmg: [[4]], rng: () => 0.5 });
+  assert.deepEqual([r.hit, r.crit], [true, true], 'a natural 20 hits whatever the AC is');
+  assert.deepEqual([r.damage[0].values, r.damage[0].extra, r.total], [[4], [5], 4 + 5 + 3], 'the crit rolls the dice once more (rng 0.5 -> 5 on a d8)');
+  r = resolveAttack({ ...base, bonus: 30, d20: [1], dmg: [[4]] });
+  assert.deepEqual([r.hit, r.fumble], [false, true], 'a natural 1 always misses');
+  r = resolveAttack({ ...base, mode: 'adv', d20: [3, 17], dmg: [[4]] });
+  assert.deepEqual([r.kept, r.toHit, r.hit], [17, 22, true], 'advantage keeps the higher');
+  r = resolveAttack({ ...base, mode: 'dis', d20: [3, 17], dmg: [[4]] });
+  assert.deepEqual([r.kept, r.hit], [3, false], 'disadvantage keeps the lower');
+  r = resolveAttack({ ...base, d20: [12], dmg: [[4]], autoCrit: true, rng: () => 0 });
+  assert.equal(r.crit, true, 'a paralyzed target: any hit is a crit');
+  // two damage parts (a flaming sword), a flat part, and a negative total never heals
+  r = resolveAttack({ ...base, d20: [15], damage: [{ dice: '1d8', flat: 0, type: 'slashing' }, { dice: '1d6', flat: 0, type: 'fire' }, { dice: '', flat: 2, type: '' }], dmg: [[5], [2], []] });
+  assert.equal(r.total, 9);
+  r = resolveAttack({ ...base, d20: [15], damage: [{ dice: '1d4', flat: -5, type: '' }], dmg: [[1]] });
+  assert.equal(r.total, 0);
+  // rolled with the rng when no dice are given
+  r = resolveAttack({ ...base, d20: undefined, mode: 'adv', rng: () => 0.99 });
+  assert.deepEqual([r.d20, r.kept, r.crit], [[20, 20], 20, true]);
+  assert.match(describeToHit(resolveAttack({ ...base, mode: 'adv', d20: [3, 17] })), /2d20 \[3, 17\] → 17 \+5 = 22/);
+  assert.match(describeDamage(resolveAttack({ ...base, d20: [12], dmg: [[4]] })), /^7 sebzés: 1d8 \[4\] \+3 slashing$/);
+  assert.match(describeDamage(resolveAttack({ ...base, d20: [20], dmg: [[4]], rng: () => 0.5 })), /kritikus/);
+});
+
+test('checkAttackDice: the dice a roller reports must fit the attack', () => {
+  const damage = [{ dice: '2d6', flat: 1, type: '' }, { dice: '', flat: 2, type: '' }];
+  assert.deepEqual(checkAttackDice({ mode: 'normal', damage, d20: [12], dmg: [[3, 4], []] }), { d20: [12], dmg: [[3, 4], []] });
+  assert.deepEqual(checkAttackDice({ mode: 'adv', damage, d20: [1, 20] }), { d20: [1, 20] });
+  assert.deepEqual(checkAttackDice({ mode: 'normal', damage }), {}, 'no dice: the server rolls');
+  for (const bad of [
+    { mode: 'normal' as const, damage, d20: [12, 13] },
+    { mode: 'adv' as const, damage, d20: [12] },
+    { mode: 'normal' as const, damage, d20: [21] },
+    { mode: 'normal' as const, damage, d20: [0] },
+    { mode: 'normal' as const, damage, dmg: [[3], []] },
+    { mode: 'normal' as const, damage, dmg: [[3, 7], []] },
+    { mode: 'normal' as const, damage, dmg: [[3, 4], [1]] },
+    { mode: 'normal' as const, damage, dmg: [[3, 4]] },
+  ])
+    assert.throws(() => checkAttackDice(bad), /Érvénytelen/, JSON.stringify(bad));
+});

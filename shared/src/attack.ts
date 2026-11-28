@@ -1,0 +1,282 @@
+// Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
+// attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
+// server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
+import type { Ability, Character, Derived, Trait } from './character';
+import type { ItemDef } from './item';
+
+export interface DamagePart {
+  /** "2d6", or "" for a flat amount. */
+  dice: string;
+  /** Added once (the modifier), may be negative. */
+  flat: number;
+  /** slashing, fire, ... */
+  type: string;
+}
+
+export interface AttackOption {
+  id: string;
+  name: string;
+  /** Added to the d20. */
+  bonus: number;
+  damage: DamagePart[];
+  /** Melee reach in feet (null = no melee use). */
+  reach: number | null;
+  /** Ranged: normal and long range in feet (null = no ranged use). */
+  range: [number, number] | null;
+  source: 'monster' | 'weapon' | 'unarmed' | 'custom';
+}
+
+export const ATTACK_LIMITS = { name: 60, bonus: 30, parts: 4, dice: 30 } as const;
+
+const DICE = /^(\d+)d(\d+)$/i;
+
+/** "2d6" -> { count: 2, sides: 6 }; anything else (or too big) -> null. */
+export function parseDice(dice: string): { count: number; sides: number } | null {
+  const m = DICE.exec(dice.trim());
+  if (!m) return null;
+  const count = Number(m[1]);
+  const sides = Number(m[2]);
+  return count >= 1 && count <= ATTACK_LIMITS.dice && sides >= 2 && sides <= 100 ? { count, sides } : null;
+}
+
+/** "1d8 + 3", "2d6-1", "4d8", "5" -> one damage part; null when it is not a damage expression. */
+export function parseDamageExpr(expr: string, type = ''): DamagePart | null {
+  const bare = /^\s*(\d+)\s*$/.exec(expr); // a flat amount
+  if (bare) return { dice: '', flat: Number(bare[1]), type: type.trim().slice(0, 20) };
+  const m = /^\s*(?:(\d+d\d+))?\s*(?:([+-])\s*(\d+))?\s*$/i.exec(expr);
+  if (!m || (!m[1] && !m[3])) return null;
+  if (m[1] && !parseDice(m[1])) return null;
+  const flat = m[3] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0;
+  if (!m[1] && m[2] === '-') return null; // a plain "-3" is no damage
+  return { dice: m[1]?.toLowerCase() ?? '', flat, type: type.trim().slice(0, 20) };
+}
+
+// ---------- bestiary actions ----------
+
+/** The damage that follows "Hit:" in a statblock action: "5 (1d6 + 2) piercing damage plus 3 (1d6) fire damage". */
+function hitDamage(text: string): DamagePart[] {
+  const hit = /Hit:\s*/i.exec(text);
+  if (!hit) return [];
+  let rest = text.slice(hit.index + hit[0].length);
+  const parts: DamagePart[] = [];
+  // "12 (2d6 + 5) slashing damage" or a flat "1 piercing damage"
+  const one = /^(\d+)\s*(?:\(([^)]*)\)\s*)?([a-z]+)(?:\s+or\s+[a-z]+)?\s+damage/i;
+  for (;;) {
+    const m = one.exec(rest);
+    if (!m) break;
+    const expr = m[2] ?? m[1];
+    const part = parseDamageExpr(expr.replace(/\s+/g, ' '), m[3]);
+    if (part) parts.push(part);
+    rest = rest.slice(m[0].length);
+    const more = /^\s*(?:,\s*)?(?:plus|and)\s+/i.exec(rest); // only "plus ..." continues: "..., or 6 (1d8 + 2)" is the same attack used otherwise
+    if (!more) break;
+    rest = rest.slice(more[0].length);
+  }
+  return parts.slice(0, ATTACK_LIMITS.parts);
+}
+
+/** A statblock action ("Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: ...") as an attack; null for everything else. */
+export function parseMonsterAttack(action: Trait, index = 0): AttackOption | null {
+  const text = action.text ?? '';
+  const head = /(Melee|Ranged)(?:\s+or\s+(Melee|Ranged))?\s+(?:Weapon|Spell)\s+Attack:\s*([+-]\d+)\s+to hit/i.exec(text);
+  if (!head) return null;
+  const damage = hitDamage(text);
+  if (!damage.length) return null;
+  const reach = /reach\s+(\d+)\s*ft/i.exec(text);
+  const range = /range\s+(\d+)(?:\s*\/\s*(\d+))?\s*ft/i.exec(text);
+  const kinds = [head[1], head[2]].filter(Boolean).map((k) => k.toLowerCase());
+  const melee = kinds.includes('melee') || !!reach;
+  const ranged = kinds.includes('ranged') || !!range;
+  return {
+    id: `m${index}`,
+    name: action.name.slice(0, ATTACK_LIMITS.name),
+    bonus: Number(head[3]),
+    damage,
+    reach: melee ? (reach ? Number(reach[1]) : 5) : null,
+    range: ranged ? (range ? [Number(range[1]), Number(range[2] ?? range[1])] : [30, 30]) : null,
+    source: 'monster',
+  };
+}
+
+export const monsterAttacks = (actions: Trait[]): AttackOption[] =>
+  actions.flatMap((a, i) => {
+    const o = parseMonsterAttack(a, i);
+    return o ? [o] : [];
+  });
+
+// ---------- weapons of a character sheet ----------
+
+const modOf = (d: Derived, a: Ability): number => d.mods[a];
+
+/** Everything a character can hit with: the weapons in the equipment (catalog items with a damage die) and a bare fist. */
+export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): AttackOption[] {
+  const out: AttackOption[] = [];
+  const str = modOf(d, 'str');
+  const dex = modOf(d, 'dex');
+  const seen = new Set<string>();
+  for (const e of c.equipment) {
+    const item = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+    const m = item?.damage ? /^(\d+d\d+)\s*(\w+)?/i.exec(item.damage) : null;
+    if (!item || !m || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const props = item.properties.filter((p): p is string => typeof p === 'string').map((p) => p.toLowerCase());
+    const has = (p: string) => props.some((x) => x.startsWith(p));
+    const ammo = has('ammunition');
+    const thrown = has('thrown');
+    const finesse = has('finesse');
+    const magic = /([+-]\d+)/.exec(item.bonus ?? '');
+    const plus = magic ? Number(magic[1]) : 0;
+    const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => ({
+      id: `w${out.length}`,
+      name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
+      bonus: mod + d.proficiency + plus,
+      damage: [{ dice: m[1].toLowerCase(), flat: mod + plus, type: (m[2] ?? '').toLowerCase() }],
+      reach,
+      range,
+      source: 'weapon',
+    });
+    if (ammo) out.push(make('', dex, null, /longbow/i.test(item.name) ? [150, 600] : /crossbow/i.test(item.name) && /heavy|light/i.test(item.name) ? [100, 400] : [80, 320]));
+    else {
+      out.push(make('', finesse ? Math.max(str, dex) : str, has('reach') ? 10 : 5, null));
+      if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
+    }
+  }
+  out.push({ id: 'unarmed', name: 'Ütés (fegyvertelen)', bonus: str + d.proficiency, damage: [{ dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }], reach: 5, range: null, source: 'unarmed' });
+  return out;
+}
+
+// ---------- advantage and disadvantage from conditions ----------
+
+export interface AttackModifiers {
+  /** Condition ids that give advantage / disadvantage (shown to the table as the reason). */
+  adv: string[];
+  dis: string[];
+  /** A hit counts as a critical hit (a paralyzed or unconscious target within 5 ft). */
+  autoCrit: boolean;
+}
+
+/** The 5e rules for who has advantage or disadvantage, from the two creatures' conditions. `ft` = distance between them. */
+export function attackModifiers(attacker: string[], target: string[], ft: number, melee: boolean): AttackModifiers {
+  const adv: string[] = [];
+  const dis: string[] = [];
+  for (const c of attacker) {
+    if (['blinded', 'frightened', 'poisoned', 'prone', 'restrained'].includes(c)) dis.push(c);
+    if (c === 'invisible') adv.push(c);
+  }
+  for (const c of target) {
+    if (['blinded', 'paralyzed', 'restrained', 'stunned', 'unconscious', 'petrified'].includes(c)) adv.push(c);
+    if (c === 'invisible') dis.push(c);
+    if (c === 'prone') (melee && ft <= 5 ? adv : dis).push(c);
+  }
+  return { adv, dis, autoCrit: melee && ft <= 5 && target.some((c) => c === 'paralyzed' || c === 'unconscious') };
+}
+
+export type RollMode = 'normal' | 'adv' | 'dis';
+
+/** Advantage and disadvantage cancel out; `manual` is what the roller picked on top of the conditions. */
+export function combineMode(m: AttackModifiers, manual: RollMode = 'normal'): RollMode {
+  const adv = m.adv.length > 0 || manual === 'adv';
+  const dis = m.dis.length > 0 || manual === 'dis';
+  return adv && !dis ? 'adv' : dis && !adv ? 'dis' : 'normal';
+}
+
+// ---------- one attack ----------
+
+export interface DamageRoll {
+  part: DamagePart;
+  /** The dice of the part (what the 3D dice or the server rolled). */
+  values: number[];
+  /** Extra dice of a critical hit. */
+  extra: number[];
+  total: number;
+}
+
+export interface AttackResult {
+  mode: RollMode;
+  d20: number[];
+  kept: number;
+  bonus: number;
+  toHit: number;
+  ac: number;
+  crit: boolean;
+  fumble: boolean;
+  hit: boolean;
+  damage: DamageRoll[];
+  total: number;
+}
+
+export interface AttackInput {
+  bonus: number;
+  ac: number;
+  mode: RollMode;
+  damage: DamagePart[];
+  /** The d20s (one, or two with advantage / disadvantage); missing = rolled with `rng`. */
+  d20?: number[];
+  /** The damage dice per part (as many values as the part has dice); missing parts are rolled with `rng`. */
+  dmg?: number[][];
+  autoCrit?: boolean;
+  rng?: () => number;
+}
+
+const die = (sides: number, rng: () => number): number => 1 + Math.floor(rng() * sides);
+
+/** Check what the roller's dice reported against what this attack needs; Error with a message for the user when it is wrong. */
+export function checkAttackDice(input: { mode: RollMode; damage: DamagePart[]; d20?: unknown; dmg?: unknown }): { d20?: number[]; dmg?: number[][] } {
+  const out: { d20?: number[]; dmg?: number[][] } = {};
+  if (input.d20 !== undefined) {
+    const want = input.mode === 'normal' ? 1 : 2;
+    const v = Array.isArray(input.d20) ? input.d20.map(Number) : [];
+    if (v.length !== want || v.some((x) => !Number.isInteger(x) || x < 1 || x > 20)) throw new Error('Érvénytelen d20 érték');
+    out.d20 = v;
+  }
+  if (input.dmg !== undefined) {
+    if (!Array.isArray(input.dmg) || input.dmg.length !== input.damage.length) throw new Error('Érvénytelen sebzés-kockák');
+    out.dmg = input.damage.map((p, i) => {
+      const spec = p.dice ? parseDice(p.dice) : null;
+      const given = (input.dmg as unknown[])[i];
+      const v = Array.isArray(given) ? given.map(Number) : [];
+      if (v.length !== (spec?.count ?? 0) || v.some((x) => !Number.isInteger(x) || x < 1 || x > (spec?.sides ?? 0))) throw new Error('Érvénytelen sebzés-kockák');
+      return v;
+    });
+  }
+  return out;
+}
+
+export function resolveAttack(input: AttackInput): AttackResult {
+  const rng = input.rng ?? Math.random;
+  const d20 = input.d20 ?? Array.from({ length: input.mode === 'normal' ? 1 : 2 }, () => die(20, rng));
+  const kept = input.mode === 'adv' ? Math.max(...d20) : input.mode === 'dis' ? Math.min(...d20) : d20[0];
+  const toHit = kept + input.bonus;
+  const fumble = kept === 1;
+  const hit = kept === 20 || (!fumble && toHit >= input.ac);
+  const crit = hit && (kept === 20 || !!input.autoCrit);
+  const damage: DamageRoll[] = [];
+  if (hit) {
+    input.damage.forEach((part, i) => {
+      const spec = part.dice ? parseDice(part.dice) : null;
+      const values = input.dmg?.[i] ?? (spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : []);
+      const extra = crit && spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : []; // a critical hit rolls the dice again
+      const total = values.reduce((a, b) => a + b, 0) + extra.reduce((a, b) => a + b, 0) + part.flat;
+      damage.push({ part, values, extra, total: Math.max(0, total) });
+    });
+  }
+  return { mode: input.mode, d20, kept, bonus: input.bonus, toHit, ac: input.ac, crit, fumble, hit, damage, total: damage.reduce((s, d) => s + d.total, 0) };
+}
+
+const sign = (n: number) => (n < 0 ? `-${-n}` : `+${n}`);
+
+/** "d20 [14] +5 = 19" / "2d20 [3, 17] → 17 +5 = 22" */
+export function describeToHit(r: AttackResult): string {
+  const dice = r.d20.length > 1 ? `2d20 [${r.d20.join(', ')}] → ${r.kept}` : `d20 [${r.kept}]`;
+  return `${dice} ${sign(r.bonus)} = ${r.toHit}`;
+}
+
+/** "8 (d8 [5] +3 slashing)" / "23 (crit: 2d8 [3, 6 + 4, 5] +3)" */
+export function describeDamage(r: AttackResult): string {
+  if (!r.damage.length) return '';
+  const parts = r.damage.map((d) => {
+    const dice = d.part.dice ? `${d.part.dice} [${d.values.join(', ')}${d.extra.length ? ` + ${d.extra.join(', ')}` : ''}]` : '';
+    return `${dice}${d.part.flat ? ` ${sign(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim();
+  });
+  return `${r.total}${r.crit ? ' (kritikus!)' : ''} sebzés: ${parts.join(' + ')}`;
+}

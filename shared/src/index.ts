@@ -8,6 +8,7 @@ export * from './monster';
 export * from './adventure';
 export * from './world';
 export * from './item';
+export * from './attack';
 export * from './terrainDetect';
 export * from './vision';
 export * from './atlas';
