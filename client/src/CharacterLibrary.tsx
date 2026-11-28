@@ -133,6 +133,7 @@ export function CharacterLibraryModal({
                     setDraft((d) => (d ? { ...d, ...p } : d));
                     setDirty(true);
                   }}
+                  onPortrait={(f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
                 />
                 <div className="btn-row sticky">
                   <button className="primary" disabled={!dirty || busy} onClick={save}>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getRuleset, initiativeOrder, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
+import { Avatar } from './Portrait';
 
 type Send = (m: ClientMsg) => void;
 
@@ -37,7 +38,7 @@ export function PartyPanel({ view, send, selectedId, onSelect }: { view: RoomVie
             return (
               <li key={t.id} className={`party-card ${selectedId === t.id ? 'sel' : ''} ${turn ? 'turn' : ''} ${t.down ? 'down' : ''}`} onClick={() => onSelect(t.id === selectedId ? null : t.id)}>
                 <div className="party-head">
-                  <span className="dot" style={{ background: t.color }} />
+                  {t.portrait ? <Avatar file={t.portrait} name={t.name} size={28} /> : <span className="dot" style={{ background: t.color }} />}
                   <b className="grow ellipsis">{t.name}</b>
                   {turn && <span className="chip small">köre</span>}
                   {initIdx >= 0 && !turn && <span className="muted small">#{initIdx + 1}</span>}

@@ -74,6 +74,7 @@ import {
   parseDice,
   resolveAttack,
   type AttackOption,
+  type PartyMember,
   type RollMode,
   DICE_ROLL_LIMITS,
   type DiceRollEntry,
@@ -263,6 +264,7 @@ function makeToken(room: Room, input: Partial<Token> & { name: string; q: number
     kind,
     ownerId: kind === 'pc' && input.ownerId && room.players[input.ownerId] ? input.ownerId : null,
     characterId: input.characterId ?? null,
+    ...(typeof input.portrait === 'string' && /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/.test(input.portrait) ? { portrait: input.portrait } : {}), // only a stored picture's name
     monsterId: input.monsterId ?? null,
     q: input.q,
     r: input.r,
@@ -923,7 +925,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const saved = sanitizeCharacter(input, catalogOf(c.rulesetId), { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId }, () => newId(3));
+      const saved = sanitizeCharacter(input, catalogOf(c.rulesetId), { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId, portrait: c.portrait }, () => newId(3));
       book.put(saved);
       refreshCharacterTokens(room, saved);
       return;
@@ -953,6 +955,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
           kind: 'pc',
           ownerId: c.ownerId,
           characterId: c.id,
+          ...(c.portrait ? { portrait: c.portrait } : {}),
           q: spot.q,
           r: spot.r,
           hp: d.maxHp,
@@ -1074,6 +1077,8 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
 function syncTokenFromCharacter(t: Token, c: Character): void {
   const d = deriveStats(c, catalogOf(c.rulesetId));
   t.name = c.name;
+  if (c.portrait) t.portrait = c.portrait;
+  else delete t.portrait;
   t.maxHp = d.maxHp;
   t.hp = Math.min(t.hp, d.maxHp);
   t.ac = d.ac;
@@ -1488,6 +1493,30 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
   };
 }
 
+/** The public cards of the party: every hero brought into the adventure, with their picture. */
+function partyOf(room: Room): PartyMember[] {
+  const cat = catalogOf(room.rulesetId);
+  const out: PartyMember[] = [];
+  for (const [playerId, ids] of Object.entries(room.attached)) {
+    for (const id of ids) {
+      const c = book.get(id);
+      if (!c) continue;
+      const token = room.battle.tokens.find((t) => t.characterId === c.id);
+      out.push({
+        characterId: c.id,
+        playerName: room.players[playerId]?.name ?? '',
+        name: c.name,
+        ...(c.portrait ? { portrait: c.portrait } : {}),
+        race: cat.races.find((r) => r.id === c.raceId)?.name ?? '',
+        className: cat.classes.find((k) => k.id === c.classId)?.name ?? '',
+        level: c.level,
+        ...(token ? { tokenId: token.id } : {}),
+      });
+    }
+  }
+  return out;
+}
+
 export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
   const dm = actor.role === 'dm';
   const b = room.battle;
@@ -1540,6 +1569,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
     rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),
+    party: partyOf(room),
     characters: (dm ? [...attachedIds(room)] : (room.attached[actor.playerId ?? ''] ?? []))
       .map((id) => book.get(id))
       .filter((c): c is Character => !!c),

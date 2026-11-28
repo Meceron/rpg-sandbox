@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { PortraitEditor } from './Portrait';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -42,7 +43,7 @@ export function Num({ value, onChange, min, max, width = 56 }: { value: number; 
 }
 
 /** The editable character sheet (shared by the account's character library and the in-adventure sheet). */
-export function CharacterSheet({ draft, catalog, items, onChange }: { draft: Character; catalog: Catalog; items: ItemDef[] | null; onChange: (p: Partial<Character>) => void }) {
+export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: { draft: Character; catalog: Catalog; items: ItemDef[] | null; onChange: (p: Partial<Character>) => void; onPortrait?: (file: string | null) => void }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
   const d = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
@@ -59,6 +60,7 @@ export function CharacterSheet({ draft, catalog, items, onChange }: { draft: Cha
 
   return (
     <>
+      {onPortrait && <PortraitEditor character={draft} onPortrait={onPortrait} />}
       <div className="grid-head">
         <label>
           Név

@@ -191,6 +191,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             playerId={view.you.playerId}
             selectedId={selectedId}
             targetId={targetId}
+            authToken={session.token}
             onSelect={(id) => {
               if (picking && id) {
                 setTargetId(id);

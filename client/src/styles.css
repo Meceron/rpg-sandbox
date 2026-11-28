@@ -420,3 +420,20 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .death-marks .mark { margin-right: 4px; opacity: .55; }
 .death-marks .mark.win { color: #5cb85c; opacity: 1; }
 .death-marks .mark.fail { opacity: 1; }
+
+/* portraits: the avatar, the editor on the sheet, the party cards, the token's face and name */
+.avatar { border-radius: 50%; object-fit: cover; vertical-align: middle; border: 1px solid var(--line); background: var(--bg3); flex: none; }
+.avatar-empty { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--muted); }
+.portrait-editor { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.portrait-pick { width: 96px; height: 96px; padding: 0; border-radius: 50%; overflow: hidden; flex: none; }
+.portrait-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.portrait-empty { font-size: 34px; opacity: .7; }
+.portrait-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.party-cards { display: flex; flex-direction: column; gap: 6px; }
+.party-mini { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; }
+.party-mini-text { display: flex; flex-direction: column; min-width: 0; }
+.face-ring { stroke: #000a; stroke-width: 2; }
+.face-ring.pc { stroke: #fffc; stroke-width: 2.5; }
+.token.down .face, .token.dead .face { filter: grayscale(1); }
+.tok-name { fill: #fff; font-size: 9px; font-weight: 700; paint-order: stroke; stroke: #000d; stroke-width: 2.6px; stroke-linejoin: round; }
+.portrait-editor .portrait-pick { border-radius: 50% !important; }

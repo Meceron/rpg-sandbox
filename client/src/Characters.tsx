@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Catalog, Character, ClientMsg, ItemDef, RoomView } from '@rpg/shared';
 import { api } from './api';
 import { CharacterSheet } from './CharacterSheet';
+import { Avatar, PartyCards } from './Portrait';
 
 type Send = (m: ClientMsg) => void;
 
@@ -82,7 +83,9 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
               const cls = catalog?.classes.find((k) => k.id === c.classId)?.name;
               return (
                 <button key={c.id} className={`char-item ${selected === c.id ? 'sel' : ''}`} onClick={() => pick(c.id)}>
-                  <b>{c.name}</b>
+                  <b>
+                    <Avatar file={c.portrait} name={c.name} size={22} /> {c.name}
+                  </b>
                   <span className="muted small">
                     {[race, cls].filter(Boolean).join(' ') || 'nincs faj/osztály'} · {c.level}. szint
                     {tokenOf(c.id) ? ' · 🎯' : ''}
@@ -92,6 +95,13 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
               );
             })}
             {!view.characters.length && <p className="muted small">{isDm ? 'A játékosok még nem hoztak karaktert.' : 'Még nem hoztál karaktert a kalandba.'}</p>}
+
+            {view.party.some((m) => !view.characters.some((c) => c.id === m.characterId)) && (
+              <>
+                <h4>A csapat többi tagja</h4>
+                <PartyCards party={view.party} exceptId={null} onPick={() => {}} />
+              </>
+            )}
 
             {!isDm && (
               <>
@@ -126,6 +136,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
                     setDraft((d) => (d ? { ...d, ...p } : d));
                     setDirty(true);
                   }}
+                  onPortrait={isDm ? undefined : (f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
                 />
                 <div className="btn-row sticky">
                   <button className="primary" disabled={!dirty} onClick={save}>

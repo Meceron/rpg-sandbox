@@ -22,6 +22,8 @@ export interface Token {
   kind: TokenKind;
   ownerId: string | null; // playerId
   characterId?: string | null; // linked character sheet (stats are synced from it)
+  /** The character's picture (a stored file name): the token's face. */
+  portrait?: string;
   monsterId?: string | null; // bestiary entry this token was spawned from (DM-only information)
   q: number;
   r: number;
@@ -179,6 +181,19 @@ export interface DiceRollEntry {
   secret: boolean;
 }
 
+/** What every adventurer may see of another: the public card of a hero in the party. */
+export interface PartyMember {
+  characterId: string;
+  /** The player's name. */
+  playerName: string;
+  name: string;
+  portrait?: string;
+  race: string;
+  className: string;
+  level: number;
+  tokenId?: string;
+}
+
 export interface RoomView {
   code: string;
   name: string;
@@ -189,6 +204,8 @@ export interface RoomView {
   log: LogEntry[];
   /** The latest throws of the 3D dice (the DM sees all, players the public ones and their own secret ones). */
   rolls: DiceRollEntry[];
+  /** The heroes of the party (everybody sees these cards: picture, name, race, class, level). */
+  party: PartyMember[];
   /** The characters brought into this adventure. DM: all of them; player: only their own. */
   characters: Character[];
   /** DM only (null for players). */

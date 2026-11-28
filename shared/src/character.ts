@@ -130,7 +130,12 @@ export interface Character {
   speedBonus: number;
   equipment: EquipmentItem[];
   notes: string;
+  /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
+  portrait?: string;
 }
+
+/** Where a portrait is served (the token goes in the query: <img> cannot send headers). */
+export const portraitUrl = (file: string, token: string): string => `/api/portraits/${encodeURIComponent(file)}?t=${encodeURIComponent(token)}`;
 
 export const XP_THRESHOLDS = [
   0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
@@ -258,7 +263,7 @@ const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string'
 export function sanitizeCharacter(
   input: unknown,
   catalog: Catalog,
-  base: { id: string; ownerId: string | null; rulesetId: string },
+  base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string },
   makeId: () => string,
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -299,6 +304,8 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
+    // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
+    ...(base.portrait ? { portrait: base.portrait } : {}),
   };
 }
 

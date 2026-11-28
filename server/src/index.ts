@@ -1,7 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -14,7 +14,7 @@ import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -183,10 +183,55 @@ app.put('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const saved = sanitizeCharacter(req.body?.character ?? {}, catalogOf(existing.rulesetId), { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId }, () => newId(3));
+  const saved = sanitizeCharacter(req.body?.character ?? {}, catalogOf(existing.rulesetId), { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId, portrait: existing.portrait }, () => newId(3));
   characterBook.put(saved);
   propagateCharacter(saved.id);
   res.json(saved);
+});
+
+// The character's picture: the owner uploads (the browser sends a small square image), it becomes the token's face everywhere.
+const MAX_PORTRAIT_BYTES = 1024 * 1024;
+
+app.post('/api/characters/:id/portrait', express.raw({ type: () => true, limit: MAX_PORTRAIT_BYTES }), (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const existing = characterBook.get(req.params.id);
+  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
+  const img = detectImage(body);
+  if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+  writeFileSync(path.join(portraitsDir(DATA_DIR), file), body);
+  const old = existing.portrait;
+  characterBook.put({ ...existing, portrait: file });
+  if (old && isSafeImageName(old)) rmSync(path.join(portraitsDir(DATA_DIR), old), { force: true });
+  propagateCharacter(existing.id);
+  res.json({ portrait: file });
+});
+
+app.delete('/api/characters/:id/portrait', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const existing = characterBook.get(req.params.id);
+  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+  if (existing.portrait && isSafeImageName(existing.portrait)) rmSync(path.join(portraitsDir(DATA_DIR), existing.portrait), { force: true });
+  const { portrait: _gone, ...rest } = existing;
+  characterBook.put(rest);
+  propagateCharacter(existing.id);
+  res.json({ ok: true });
+});
+
+// Pictures are for logged-in users (the file names are random; the token may come as ?t= because <img> cannot send headers).
+app.get('/api/portraits/:file', (req, res) => {
+  if (!accounts.authenticate(tokenOf(req))) return res.status(401).end();
+  if (!isSafeImageName(req.params.file)) return res.status(404).end();
+  const full = path.join(portraitsDir(DATA_DIR), req.params.file);
+  if (!existsSync(full)) return res.status(404).end();
+  res.setHeader('Content-Type', MIME_BY_EXT[req.params.file.split('.')[1]] ?? 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes with every new picture
+  res.sendFile(full);
 });
 
 app.delete('/api/characters/:id', (req, res) => {
@@ -195,6 +240,7 @@ app.delete('/api/characters/:id', (req, res) => {
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
   characterBook.remove(existing.id);
+  if (existing.portrait && isSafeImageName(existing.portrait)) rmSync(path.join(portraitsDir(DATA_DIR), existing.portrait), { force: true });
   for (const r of store.all()) {
     if (removeCharacterFromRoom(r, existing.id)) {
       store.touch(r);
