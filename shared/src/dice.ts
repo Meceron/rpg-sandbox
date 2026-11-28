@@ -60,3 +60,56 @@ export function formatRoll(r: RollResult): string {
     .join(' ');
   return `${r.expr} → ${r.total}  (${detail})`;
 }
+
+// ---------- physical dice: the table's 3D dice report what they landed on ----------
+
+/** The dice that can be thrown as 3D dice (d100 is the tens die: 10..100). */
+export const PHYSICAL_SIDES = [4, 6, 8, 10, 12, 20, 100] as const;
+
+export interface DiceGroup {
+  sides: number;
+  /** What each die of the group showed. */
+  values: number[];
+}
+
+export const DICE_ROLL_LIMITS = { groups: 8, dice: 30, purpose: 60, mod: 99 } as const;
+
+export interface DiceRollSummary {
+  total: number;
+  /** "d20 [17, 4] ↑17 +5 -> 22"-like description of the throw (without the purpose). */
+  text: string;
+}
+
+/**
+ * Check a throw reported by the roller's dice and add it up. `keep` ('kh' / 'kl') keeps the highest / lowest die of the
+ * FIRST group only (advantage / disadvantage on a pair of d20). Throws an Error with a message for the user when it is not a real throw.
+ */
+export function summarizeDiceRoll(dice: unknown, mod: unknown, keep?: unknown): DiceRollSummary {
+  if (!Array.isArray(dice) || !dice.length || dice.length > DICE_ROLL_LIMITS.groups) throw new Error('Érvénytelen dobás');
+  let count = 0;
+  const groups: DiceGroup[] = dice.map((g: any) => {
+    const sides = Number(g?.sides);
+    if (!(PHYSICAL_SIDES as readonly number[]).includes(sides)) throw new Error('Ilyen kockával nem lehet dobni');
+    const values = Array.isArray(g?.values) ? g.values.map(Number) : [];
+    if (!values.length) throw new Error('Üres dobás');
+    count += values.length;
+    if (count > DICE_ROLL_LIMITS.dice) throw new Error('Túl sok kocka');
+    for (const v of values) if (!Number.isInteger(v) || v < 1 || v > sides) throw new Error('Érvénytelen kockaérték');
+    return { sides, values };
+  });
+  const m = Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_ROLL_LIMITS.mod, Math.round(Number(mod) || 0)));
+  const mode = keep === 'kh' || keep === 'kl' ? keep : undefined;
+  let total = m;
+  const parts: string[] = [];
+  groups.forEach((g, i) => {
+    let kept = g.values;
+    if (mode && i === 0 && g.values.length > 1) {
+      const sorted = [...g.values].sort((a, b) => a - b);
+      kept = mode === 'kh' ? [sorted[sorted.length - 1]] : [sorted[0]];
+    }
+    total += kept.reduce((a, b) => a + b, 0);
+    parts.push(`${g.values.length > 1 ? g.values.length : ''}d${g.sides} [${g.values.join(', ')}]${kept !== g.values ? ` → ${kept[0]}` : ''}`);
+  });
+  const text = `${parts.join(' + ')}${m ? ` ${m > 0 ? '+' : '-'}${Math.abs(m)}` : ''} → ${total}`;
+  return { total, text };
+}

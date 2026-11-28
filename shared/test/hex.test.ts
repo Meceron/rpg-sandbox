@@ -241,3 +241,18 @@ test('resampleTerrainRows: a layout keeps its place when the grid changes size',
   assert.deepEqual(smaller, rows, 'and back again');
   assert.deepEqual(resampleTerrainRows([], 0, 0, 3, 2), ['...', '...'], 'no terrain = floor');
 });
+
+import { summarizeDiceRoll } from '../src/index';
+
+test('summarizeDiceRoll: adds the 3D dice up, advantage keeps the highest, bad throws are refused', () => {
+  assert.equal(summarizeDiceRoll([{ sides: 20, values: [17] }], 5).total, 22);
+  assert.equal(summarizeDiceRoll([{ sides: 20, values: [17] }], 5).text, 'd20 [17] +5 → 22');
+  assert.equal(summarizeDiceRoll([{ sides: 6, values: [3, 4] }, { sides: 8, values: [8] }], -2).total, 13);
+  assert.equal(summarizeDiceRoll([{ sides: 20, values: [4, 17] }], 0, 'kh').total, 17, 'advantage');
+  assert.equal(summarizeDiceRoll([{ sides: 20, values: [4, 17] }], 0, 'kl').total, 4, 'disadvantage');
+  assert.match(summarizeDiceRoll([{ sides: 20, values: [4, 17] }], 0, 'kh').text, /2d20 \[4, 17\] → 17/);
+  assert.equal(summarizeDiceRoll([{ sides: 20, values: [10] }], 1000).total, 109, 'the modifier is capped at 99');
+  for (const bad of [[], [{ sides: 7, values: [3] }], [{ sides: 6, values: [7] }], [{ sides: 6, values: [0] }], [{ sides: 6, values: [1.5] }], [{ sides: 6, values: [] }], [{ sides: 6, values: Array(31).fill(1) }], 'x', null]) {
+    assert.throws(() => summarizeDiceRoll(bad, 0), /Érvénytelen|Ilyen|Üres|Túl/, JSON.stringify(bad).slice(0, 30));
+  }
+});

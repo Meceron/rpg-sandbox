@@ -54,6 +54,9 @@ import {
   rowsToCells,
   visibleFrom,
   rollDice,
+  summarizeDiceRoll,
+  DICE_ROLL_LIMITS,
+  type DiceRollEntry,
   formatRoll,
   terrainAt,
 } from '@rpg/shared';
@@ -82,6 +85,9 @@ export interface Room {
   atlas: RoomAtlas;
   battle: BattleState;
   log: LogEntry[];
+  /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
+  rolls: DiceRollEntry[];
+  rollSeq: number;
   createdAt: number;
 }
 
@@ -187,6 +193,8 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
       combat: { active: false, round: 0, turnTokenId: null },
     },
     log: [],
+    rolls: [],
+    rollSeq: 0,
     createdAt: Date.now(),
   };
 }
@@ -660,6 +668,24 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       }
       const who = actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos');
       addLog(room, `🎲 ${who}: ${formatRoll(r)}`);
+      return;
+    }
+
+    case 'diceRoll': {
+      let s;
+      try {
+        s = summarizeDiceRoll(msg.dice, msg.mod, msg.keep);
+      } catch (e) {
+        throw new UserError((e as Error).message);
+      }
+      const dmRoll = actor.role === 'dm';
+      const who = dmRoll ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos');
+      const purpose = cleanStr(msg.purpose, DICE_ROLL_LIMITS.purpose, '');
+      const secret = !!msg.secret;
+      room.rollSeq += 1;
+      room.rolls.push({ id: room.rollSeq, t: Date.now(), playerId: dmRoll ? null : actor.playerId, who, purpose, text: s.text, total: s.total, secret });
+      if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
+      addLog(room, `🎲 ${who}${purpose ? ` – ${purpose}` : ''}${secret ? ' (titkos)' : ''}: ${s.text}`, secret);
       return;
     }
 
@@ -1221,6 +1247,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
+    rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),
     characters: (dm ? [...attachedIds(room)] : (room.attached[actor.playerId ?? ''] ?? []))
       .map((id) => book.get(id))
       .filter((c): c is Character => !!c),

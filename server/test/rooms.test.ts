@@ -938,3 +938,35 @@ test('a 150 x 150 battle map: the limit holds, the terrain goes out as compact r
   assert.ok(JSON.stringify(view).length < 40_000, `the whole state of a half-wall 150 x 150 map is small (${JSON.stringify(view).length} bytes)`);
   assert.ok(!('terrain' in view.battle), 'the per-cell object is not sent');
 });
+
+test('3D dice: a throw is checked, logged and announced; secret throws are for the DM and the roller only', () => {
+  const { room, player } = setup();
+  const view = (a: Actor) => buildView(room, a, new Set());
+  const other = addPlayer(room, 'Harmadik', 'u-third');
+  const otherActor: Actor = { role: 'player', playerId: other.id };
+
+  handleMessage(room, player, { type: 'diceRoll', purpose: 'Lopakodás', dice: [{ sides: 20, values: [17] }], mod: 5 });
+  assert.deepEqual(view(dm).rolls.map((r) => [r.id, r.who, r.purpose, r.total, r.secret]), [[1, room.players[player.playerId!].name, 'Lopakodás', 22, false]], 'the DM is told, with the purpose and the result');
+  assert.ok(room.log.some((l) => l.text.includes('Lopakodás') && l.text.includes('→ 22')), 'and it is in the log');
+  assert.equal(view(otherActor).rolls.length, 1, 'public throws are seen by the table');
+
+  handleMessage(room, player, { type: 'diceRoll', purpose: 'Titok', dice: [{ sides: 6, values: [2, 5] }], mod: 0, secret: true });
+  assert.equal(view(dm).rolls.length, 2);
+  assert.equal(view(player).rolls.length, 2, 'the roller sees their own secret throw');
+  assert.equal(view(otherActor).rolls.length, 1, 'others do not');
+  assert.ok(room.log.find((l) => l.text.includes('Titok'))?.dmOnly, 'the log line is DM only');
+  assert.ok(!view(otherActor).log.some((l) => l.text.includes('Titok')));
+
+  handleMessage(room, dm, { type: 'diceRoll', purpose: '', dice: [{ sides: 20, values: [4, 15] }], mod: 0, keep: 'kh' });
+  const last = view(dm).rolls.at(-1)!;
+  assert.deepEqual([last.who, last.playerId, last.total, last.id], ['DM', null, 15, 3]);
+
+  // refused: an impossible die value, a die that does not exist
+  assert.throws(() => handleMessage(room, player, { type: 'diceRoll', purpose: '', dice: [{ sides: 6, values: [9] }], mod: 0 }), /kockaérték/);
+  assert.throws(() => handleMessage(room, player, { type: 'diceRoll', purpose: '', dice: [{ sides: 13, values: [1] }], mod: 0 }), /kockával/);
+  assert.equal(room.rolls.length, 3, 'nothing was recorded');
+  // the buffer keeps the latest 30
+  for (let i = 0; i < 35; i++) handleMessage(room, player, { type: 'diceRoll', purpose: String(i), dice: [{ sides: 4, values: [1] }], mod: 0 });
+  assert.equal(room.rolls.length, 30);
+  assert.equal(room.rolls.at(-1)!.id, 38);
+});

@@ -6,6 +6,8 @@ const target = process.env.API_TARGET ?? 'http://localhost:3001';
 
 export default defineConfig({
   plugins: [react()],
+  // the dice engine loads its physics worker through import.meta.url: pre-bundling would move it
+  optimizeDeps: { exclude: ['@3d-dice/dice-box'] },
   server: {
     port: 5173,
     // Docker Desktop on Windows does not forward file-change events through bind mounts -> poll instead.

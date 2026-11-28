@@ -154,6 +154,21 @@ export interface PlayerInfo {
   online: boolean;
 }
 
+/** One throw of the table's dice: shown in the log and announced to the DM. */
+export interface DiceRollEntry {
+  /** Counts up in a room: a client that has seen id N is told about N + 1 onwards. */
+  id: number;
+  t: number;
+  playerId: string | null; // null = the DM
+  who: string;
+  purpose: string;
+  /** "d20 [17] +5 -> 22" */
+  text: string;
+  total: number;
+  /** Only the DM (and the roller) sees it. */
+  secret: boolean;
+}
+
 export interface RoomView {
   code: string;
   name: string;
@@ -162,6 +177,8 @@ export interface RoomView {
   players: PlayerInfo[];
   battle: BattleView;
   log: LogEntry[];
+  /** The latest throws of the 3D dice (the DM sees all, players the public ones and their own secret ones). */
+  rolls: DiceRollEntry[];
   /** The characters brought into this adventure. DM: all of them; player: only their own. */
   characters: Character[];
   /** DM only (null for players). */
@@ -208,6 +225,8 @@ export type ClientMsg =
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }
   | { type: 'roll'; expr: string }
+  /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
+  | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */
   | { type: 'saveCharacter'; character: Partial<Character> & { id: string } }
   /** Bring one of the player's account characters into this adventure / take it out again (DM may remove any). */

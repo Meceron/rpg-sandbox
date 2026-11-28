@@ -14,6 +14,7 @@ import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
+import { DiceToasts, DiceTray } from './DiceTray';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -209,6 +210,8 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
+      <DiceTray view={view} send={send} />
+      <DiceToasts view={view} />
       {error && <div className="toast">{error}</div>}
     </div>
   );
