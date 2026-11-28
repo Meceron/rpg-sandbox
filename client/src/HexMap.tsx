@@ -28,6 +28,8 @@ interface Props {
   isDm: boolean;
   playerId: string | null;
   selectedId: string | null;
+  /** The target of an attack (drawn with a red ring). */
+  targetId?: string | null;
   onSelect: (id: string | null) => void;
   onMove: (id: string, q: number, r: number) => void;
   paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
@@ -92,7 +94,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect, onMove, paintBrush, onPaint, imageUrl }: Props) {
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, onSelect, onMove, paintBrush, onPaint, imageUrl }: Props) {
   const { cols, rows, tokens, combat } = battle;
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
@@ -298,6 +300,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
               key={t.id}
               t={t}
               selected={t.id === selectedId}
+              target={t.id === targetId}
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
             />
@@ -324,11 +327,13 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, onSelect
 function TokenGlyph({
   t,
   selected,
+  target,
   turn,
   conditions,
 }: {
   t: TokenView;
   selected: boolean;
+  target: boolean;
   turn: boolean;
   conditions: { id: string; short: string; name: string }[];
 }) {
@@ -340,6 +345,7 @@ function TokenGlyph({
     <g transform={`translate(${x} ${y})`} className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''}`} pointerEvents="none">
       {turn && <circle r={R + 6} className="ring-turn" />}
       {selected && <circle r={R + 3} className="ring-sel" />}
+      {target && <circle r={R + 8} className="ring-target" />}
       <circle r={R} fill={t.color} className={`body ${t.kind}`} />
       <text className="tok-initials" dy=".35em" textAnchor="middle">
         {t.down ? '✕' : initials(t.name)}

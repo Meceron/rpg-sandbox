@@ -15,6 +15,7 @@ import { CharactersModal } from './Characters';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
+import { AttackPanel } from './AttackPanel';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -79,6 +80,8 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
 function RoomScreen({ session, username, onLeave, onLogout }: { session: Session; username: string; onLeave: () => void; onLogout: () => void }) {
   const { view, status, error, send } = useRoom(session);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [targetId, setTargetId] = useState<string | null>(null); // the target of an attack
+  const [picking, setPicking] = useState(false); // the next click on a token picks the target
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
@@ -187,7 +190,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             isDm={isDm}
             playerId={view.you.playerId}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            targetId={targetId}
+            onSelect={(id) => {
+              if (picking && id) {
+                setTargetId(id);
+                setPicking(false);
+              } else setSelectedId(id);
+            }}
             onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
             paintBrush={isDm ? brush : null}
             onPaint={(cells) => send({ type: 'paint', cells })}
@@ -198,6 +207,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         <aside className="sidebar">
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
+          <AttackPanel view={view} send={send} session={session} token={selected} targetId={targetId} setTargetId={setTargetId} picking={picking} setPicking={setPicking} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
           {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
           {isDm && <FogTools view={view} send={send} />}
