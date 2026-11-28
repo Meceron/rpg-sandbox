@@ -140,7 +140,8 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .token .body.pc { stroke: #fffc; stroke-width: 2.5; }
 .token.hidden-token { opacity: .5; }
 .token.hidden-token .body { stroke-dasharray: 4 3; }
-.token.down { filter: grayscale(1); opacity: .75; }
+.token.down { opacity: .85; }
+.token.down .body { filter: grayscale(1); }
 .tok-initials { fill: #fff; font-size: 15px; font-weight: 700; paint-order: stroke; stroke: #000a; stroke-width: 2.5px; }
 .cond { fill: #fff; font-size: 7px; font-weight: 700; }
 .ring-sel { fill: none; stroke: #fff; stroke-width: 2.5; }
@@ -399,3 +400,23 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .attack-panel .attack-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 6px 0; }
 .attack-panel .attack-custom > input { grid-column: 1 / -1; }
 .chip.on { border-color: var(--gold); color: var(--gold); }
+
+/* token markers: conditions, claws of a failed death save, the skull of the dead */
+.cond-icon { font-size: 9.5px; }
+.cond-left { fill: #000; font-size: 6px; font-weight: 800; }
+.claw path { fill: none; stroke: #b3121b; stroke-linecap: round; filter: drop-shadow(0 0 1.5px #000); }
+.claw .drip { fill: #b3121b; }
+.pip-win { fill: #5cb85c; stroke: #000a; stroke-width: .8; }
+.pip-empty { fill: none; stroke: #fff9; stroke-width: 1; }
+.tok-skull { font-size: 24px; fill: #f2f2f2; paint-order: stroke; stroke: #000; stroke-width: 2.5px; }
+.tok-stable { font-size: 16px; }
+.token.dead { opacity: .7; }
+.token.dead .body { fill: #3a3a3a; filter: grayscale(1); }
+.token.down:not(.dead) .body.pc { stroke: #b3121b; }
+
+.death-saves { border: 1px solid #b3121b; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #2a0c0e66; display: flex; flex-direction: column; gap: 6px; }
+.death-saves.is-dead { border-color: #777; background: #2227; }
+.death-marks { display: flex; justify-content: space-between; font-size: 18px; }
+.death-marks .mark { margin-right: 4px; opacity: .55; }
+.death-marks .mark.win { color: #5cb85c; opacity: 1; }
+.death-marks .mark.fail { opacity: 1; }

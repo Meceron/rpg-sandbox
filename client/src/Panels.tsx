@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { showBubble, throwDiceOnTable } from './diceTable';
 import {
   type ClientMsg,
   type MonsterDef,
@@ -108,6 +109,7 @@ export function InitiativePanel({ view, send, selectedId, onSelect }: { view: Ro
 export function TokenPanel({ view, send, token, monsters }: { view: RoomView; send: Send; token: TokenView | null; monsters?: MonsterDef[] | null }) {
   const ruleset = getRuleset(view.rulesetId);
   const isDm = view.you.role === 'dm';
+  const [condTurns, setCondTurns] = useState(''); // how many of the token's own turns a new condition lasts (empty = until removed)
   if (!token)
     return (
       <section className="panel">
@@ -119,6 +121,15 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
   const canEdit = isDm || isOwner;
   const patch = (p: Partial<TokenView>) => send({ type: 'updateToken', id: token.id, patch: p as never });
   const hpKnown = token.hp !== undefined;
+  const toggleCondition = (id: string, on: boolean) => {
+    if (on) {
+      const { [id]: _gone, ...rest } = token.conditionTurns ?? {};
+      send({ type: 'updateToken', id: token.id, patch: { conditions: token.conditions.filter((x) => x !== id), conditionTurns: rest } as never });
+      return;
+    }
+    const n = Math.round(Number(condTurns));
+    send({ type: 'updateToken', id: token.id, patch: { conditions: [...token.conditions, id], conditionTurns: { ...(token.conditionTurns ?? {}), ...(n >= 1 ? { [id]: n } : {}) } } as never });
+  };
   const players = view.players;
   const used = Math.min(token.movementUsed, 999) * ruleset.hexFeet;
 
@@ -153,6 +164,8 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         <p className="muted">{token.down ? 'Földön van.' : token.bloodied ? 'Sebesült.' : 'Egészségesnek tűnik.'}</p>
       )}
 
+      {token.kind === 'pc' && hpKnown && (token.hp === 0 || token.dead) && <DeathSavePanel view={view} send={send} token={token} canRoll={isDm || isOwner} />}
+
       <p className="muted small">
         Sebesség: {token.speed} láb
         {view.battle.combat.active && ` · ebben a körben elhasznált: ${used} láb`}
@@ -167,13 +180,22 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
               key={c.id}
               className={`chip cond-chip ${on ? 'on' : ''}`}
               disabled={!isDm}
-              onClick={() => patch({ conditions: on ? token.conditions.filter((x) => x !== c.id) : [...token.conditions, c.id] })}
+              onClick={() => toggleCondition(c.id, on)}
+              title={on && token.conditionTurns?.[c.id] ? `Még ${token.conditionTurns[c.id]} saját kör` : undefined}
             >
-              {c.name}
+              {c.icon} {c.name}
+              {on && token.conditionTurns?.[c.id] ? ` (${token.conditionTurns[c.id]})` : ''}
             </button>
           );
         })}
       </div>
+      {isDm && (
+        <label className="inline small">
+          ⏳ Új állapot ennyi saját körig tart:
+          <NumInput width={50} value={Number(condTurns) || 0} min={0} max={99} onCommit={(n) => setCondTurns(n > 0 ? String(n) : '')} />
+          <span className="muted">(0 = amíg le nem veszed)</span>
+        </label>
+      )}
 
       {isDm && token.monsterId && monsters && (
         <details className="dm-edit" open>
@@ -383,5 +405,60 @@ export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
         <button className="primary">Dobás</button>
       </form>
     </section>
+  );
+}
+
+/** The death saves of a hero at 0 HP: three marks for each side, the roll on the 3D table, and the state (stable, dead). */
+function DeathSavePanel({ view, send, token, canRoll }: { view: RoomView; send: Send; token: TokenView; canRoll: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const isDm = view.you.role === 'dm';
+  const wins = token.deathSaves?.successes ?? 0;
+  const fails = token.deathSaves?.failures ?? 0;
+  const combat = view.battle.combat;
+  const notYourTurn = !isDm && combat.active && combat.turnTokenId !== token.id;
+  const done = combat.active && token.deathSaveRound === combat.round;
+  const block = token.dead || token.stable ? '' : notYourTurn ? 'Nem a te köröd.' : done ? 'Ebben a körben már dobtál.' : '';
+  const roll = async () => {
+    setBusy(true);
+    try {
+      const { groups } = await throwDiceOnTable([{ sides: 20, qty: 1 }]);
+      const d20 = groups.find((g) => g.sides === 20)?.values[0];
+      send({ type: 'deathSave', id: token.id, ...(d20 ? { d20 } : {}) });
+      showBubble(`Halálmentő: ${token.name}`, `d20 [${d20 ?? '?'}]${d20 !== undefined ? (d20 === 20 ? ' – feláll!' : d20 === 1 ? ' – két kudarc' : d20 >= 10 ? ' – siker' : ' – kudarc') : ''}`, 6000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`death-saves ${token.dead ? 'is-dead' : ''}`}>
+      <b>{token.dead ? '☠ Halott' : token.stable ? '🩹 Stabil (0 HP, eszméletlen)' : '🩸 Haldoklik: halálmentők'}</b>
+      {!token.dead && !token.stable && (
+        <div className="death-marks">
+          <span title="Sikerek">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className={`mark ${k < wins ? 'win' : ''}`}>
+                {k < wins ? '✔' : '○'}
+              </span>
+            ))}
+          </span>
+          <span title="Kudarcok (véres karmolás a tokenen)">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className={`mark ${k < fails ? 'fail' : ''}`}>
+                {k < fails ? '🩸' : '○'}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+      <div className="btn-row">
+        {!token.dead && !token.stable && canRoll && (
+          <button className="primary" disabled={busy || !!block} title={block || 'A d20 az asztalra gurul'} onClick={() => void roll()}>
+            {busy ? 'Gurul…' : '🎲 Halálmentő'}
+          </button>
+        )}
+        {isDm && (token.dead || token.stable) && <button onClick={() => send({ type: 'updateToken', id: token.id, patch: { hp: 1 } as never })}>💚 Életre hívás (1 HP)</button>}
+        {block && <span className="muted small">{block}</span>}
+      </div>
+    </div>
   );
 }

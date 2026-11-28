@@ -324,6 +324,18 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
   );
 }
 
+/** One bloody claw scratch (three parallel slashes with a drip), the mark of a failed death save. */
+function Claw({ x, R }: { x: number; R: number }) {
+  return (
+    <g transform={`translate(${x} 0) rotate(-22)`} className="claw">
+      {[-5, 0, 5].map((dx, i) => (
+        <path key={dx} d={`M${dx} ${-R * 0.95} Q${dx + 4} ${-R * 0.1} ${dx - 1} ${R * 0.95}`} strokeWidth={i === 1 ? 2.6 : 1.8} />
+      ))}
+      <circle cx="-6" cy={R * 0.95 + 3} r="1.6" className="drip" />
+    </g>
+  );
+}
+
 function TokenGlyph({
   t,
   selected,
@@ -335,21 +347,43 @@ function TokenGlyph({
   selected: boolean;
   target: boolean;
   turn: boolean;
-  conditions: { id: string; short: string; name: string }[];
+  conditions: { id: string; short: string; name: string; icon: string }[];
 }) {
   const { x, y } = hexToPixel(t.q, t.r, SIZE);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
-  const conds = conditions.filter((c) => t.conditions.includes(c.id)).slice(0, 3);
+  const conds = conditions.filter((c) => t.conditions.includes(c.id)).slice(0, 5);
+  const dying = t.kind === 'pc' && !t.dead && !!t.down;
+  const fails = t.deathSaves?.failures ?? 0;
+  const wins = t.deathSaves?.successes ?? 0;
   return (
-    <g transform={`translate(${x} ${y})`} className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''}`} pointerEvents="none">
+    <g transform={`translate(${x} ${y})`} className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''} ${t.dead ? 'dead' : ''}`} pointerEvents="none">
       {turn && <circle r={R + 6} className="ring-turn" />}
       {selected && <circle r={R + 3} className="ring-sel" />}
       {target && <circle r={R + 8} className="ring-target" />}
       <circle r={R} fill={t.color} className={`body ${t.kind}`} />
       <text className="tok-initials" dy=".35em" textAnchor="middle">
-        {t.down ? '✕' : initials(t.name)}
+        {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
       </text>
+      {t.dead && (
+        <text className="tok-skull" dy=".36em" textAnchor="middle">
+          ☠
+        </text>
+      )}
+      {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
+      {dying && !t.stable && Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} />)}
+      {dying && !t.stable && (
+        <g transform={`translate(0 ${R + 12})`}>
+          {[0, 1, 2].map((k) => (
+            <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
+          ))}
+        </g>
+      )}
+      {dying && t.stable && (
+        <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
+          🩹
+        </text>
+      )}
       {hpPct !== null && (
         <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
           <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
@@ -357,14 +391,26 @@ function TokenGlyph({
         </g>
       )}
       {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
-      {conds.map((c, i) => (
-        <g key={c.id} transform={`translate(${R * 0.7} ${-R * 0.9 + i * 11})`}>
-          <circle r="6" fill="#111c" stroke="#fff6" strokeWidth=".6" />
-          <text className="cond" dy=".35em" textAnchor="middle">
-            {c.short.slice(0, 2)}
-          </text>
-        </g>
-      ))}
+      {/* conditions: a badge each in a row above the token, with the turns left when timed */}
+      {conds.map((c, i) => {
+        const left = t.conditionTurns?.[c.id];
+        return (
+          <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
+            <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
+            <text className="cond-icon" dy=".36em" textAnchor="middle">
+              {c.icon}
+            </text>
+            {left !== undefined && (
+              <g transform="translate(5.5 5.5)">
+                <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
+                <text className="cond-left" dy=".36em" textAnchor="middle">
+                  {left}
+                </text>
+              </g>
+            )}
+          </g>
+        );
+      })}
     </g>
   );
 }
