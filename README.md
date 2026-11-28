@@ -72,6 +72,7 @@ docker compose exec server npm run roles -w server -- revoke <felhasználónév>
 
 A szerepek a `DATA_DIR/roles.json` fájlban vannak (újraindítás nélkül érvényesülnek); a szerepet így az adhatja ki, aki a szerver adatmappájához fér.
 
+- **Képek tömeges betöltése**: a térképek fa alatt a **📁 Több kép betöltése…** egyszerre több képfájlból csinál térképeket (a fájl neve lesz a név, a kijelölt térkép alá, vagy legfelülre; ugyanolyan nevű térképnél a kép cserélődik, így a mappa újratöltése nem duplázza meg). A képeket te mented le, a Git nem követi őket; harci térképnél az „Új térkép” fajtája dönt.
 - **Szabad térkép**: nagy kép, amin a csapat szabadon kalandozik, hexa és köd nélkül. A pinek más térképre vezethetnek; a csapatjelölő (🧭) húzható. Az utazást a DM végzi egy pinre kattintva (▶ Odamegyünk), a fenti útvonalra kattintva vagy a legördülő listából.
 - **Harci térkép** (dungeon): hexa rács, terepmezők (a szerkesztőben festhető vagy a képről felismertethető), belépési pont és köd. Utazáskor a kaland harci pályája ezzel áll be (rács, láb / mező, terep, a csapat a bejáratnál, friss köd); ugyanoda visszatérve a harc **folytatódik** (felfedezett rész, ellenségek), az **↺ Elölről** gomb újrakezdi.
 - A játékos csak azt a térképet (és képet) kapja, ahol a csapat jár vagy járt; a pinek célját csak a DM látja, a nem bejárt dungeonok képe nem érhető el.

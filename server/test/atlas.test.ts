@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ATLAS_LIMITS } from '@rpg/shared';
+import { ATLAS_LIMITS, atlasNameFromFile } from '@rpg/shared';
 import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows } from '../src/atlas';
 
 function withStore(fn: (a: AtlasStore, dir: string) => void) {
@@ -103,4 +103,12 @@ test('atlas: images are tracked per map and survive a restart of the store', () 
     const again = new AtlasStore(dir);
     assert.equal(again.get(m.id)!.file, 'bbbbbbbbbbbbbbbb.png');
   });
+});
+
+test('atlas: map names from image file names', () => {
+  assert.equal(atlasNameFromFile('Eastern_Kingdoms-01.PNG'), 'Eastern Kingdoms 01');
+  assert.equal(atlasNameFromFile('C:\\képek\\the barrens.webp'), 'the barrens', 'Windows paths');
+  assert.equal(atlasNameFromFile('/tmp/Durotar.final.jpg'), 'Durotar final');
+  assert.equal(atlasNameFromFile('___.png'), 'Új térkép');
+  assert.equal(atlasNameFromFile('x'.repeat(200) + '.png').length, ATLAS_LIMITS.name);
 });

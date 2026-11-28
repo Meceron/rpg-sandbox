@@ -133,3 +133,10 @@ export interface AtlasRoomView {
 
 export const atlasImageUrl = (code: string, mapId: string, image: string, token: string): string =>
   `/api/rooms/${encodeURIComponent(code)}/atlas/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&t=${encodeURIComponent(token)}`;
+
+/** A map name from an image file name: "eastern_kingdoms-01.PNG" -> "eastern kingdoms 01". */
+export function atlasNameFromFile(fileName: string): string {
+  const base = fileName.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+  const name = base.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, ATLAS_LIMITS.name);
+  return name || 'Új térkép';
+}

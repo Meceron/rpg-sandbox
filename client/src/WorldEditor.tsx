@@ -4,6 +4,7 @@ import {
   PIN_KINDS,
   TERRAINS,
   atlasDescendants,
+  atlasNameFromFile,
   cellCenterFraction,
   fitCols,
   fractionToCell,
@@ -63,6 +64,8 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState<'free' | 'battle'>('free');
+  const [progress, setProgress] = useState('');
+  const [note, setNote] = useState('');
 
   const fail = useCallback(
     (e: unknown) => {
@@ -117,6 +120,40 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
       setSelectedId(m.id);
     });
 
+  /**
+   * Make a map of every picture file (named after the file, under the selected map) and upload it. A map with the same
+   * name under the same parent gets its picture replaced, so loading the same folder again changes nothing but the images.
+   */
+  const importFiles = (files: File[]) =>
+    run(async () => {
+      setNote('');
+      const images = files.filter((f) => /.(png|jpe?g|gif|webp)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (!images.length) throw new Error('A kijelölésben nincs PNG / JPG / GIF / WebP kép.');
+      let list = maps ?? [];
+      let done = 0;
+      const failed: string[] = [];
+      for (const file of images) {
+        setProgress(`${done + failed.length + 1} / ${images.length}: ${file.name}`);
+        try {
+          const name = atlasNameFromFile(file.name);
+          let map = list.find((m) => m.name === name && m.parentId === selectedId);
+          if (!map) {
+            map = await api.createAtlasMap({ name, parentId: selectedId, kind: newKind });
+            list = [...list, map];
+          }
+          await api.uploadAtlasImage(map.id, file);
+          done++;
+        } catch (e) {
+          if (e instanceof Unauthorized) throw e;
+          failed.push(`${file.name}: ${(e as Error).message}`);
+        }
+      }
+      setProgress('');
+      await load();
+      setNote(`${done} kép betöltve${selected ? ` a(z) „${selected.name}” alá` : ''}.`);
+      if (failed.length) throw new Error(`${failed.length} kép nem sikerült: ${failed.slice(0, 3).join(' · ')}${failed.length > 3 ? ' …' : ''}`);
+    });
+
   return (
     <div className="modal-body">
       <div className="side-list">
@@ -142,6 +179,23 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
         <button className="primary" disabled={busy} onClick={create}>
           + Térkép
         </button>
+        <label className="primary-btn small-btn" title="Több képfájl egyszerre: mindegyikből egy térkép lesz a fájl nevével, a kijelölt térkép alá (ugyanilyen nevű meglévőnél a kép cserélődik)">
+          📁 Több kép betöltése…
+          <input
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = '';
+              if (files.length) void importFiles(files);
+            }}
+          />
+        </label>
+        {progress && <p className="muted small">Feltöltés: {progress}</p>}
+        {note && !progress && <p className="muted small">{note}</p>}
         {selected && (
           <button onClick={() => setSelectedId(null)} title="Utána az új térkép a legfelső szintre kerül">
             Kijelölés megszüntetése
