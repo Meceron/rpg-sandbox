@@ -33,6 +33,7 @@ import {
   TERRAINS,
   getRuleset,
   hexKey,
+  distance,
   inBounds,
   initiativeOrder,
   offsetToAxial,
@@ -55,6 +56,19 @@ import {
   visibleFrom,
   rollDice,
   summarizeDiceRoll,
+  ATTACK_LIMITS,
+  attackModifiers,
+  characterAttacks,
+  checkAttackDice,
+  combineMode,
+  describeDamage,
+  describeToHit,
+  monsterAttacks,
+  parseDamageExpr,
+  parseDice,
+  resolveAttack,
+  type AttackOption,
+  type RollMode,
   DICE_ROLL_LIMITS,
   type DiceRollEntry,
   formatRoll,
@@ -689,6 +703,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'attack': {
+      doAttack(room, actor, msg);
+      return;
+    }
+
     case 'spawnMonster': {
       ensureDm(actor);
       spawnMonsters(room, msg.monsterId, clampInt(msg.count, 1, 20, 1), !!msg.hidden, !!msg.rollHp);
@@ -1077,6 +1096,129 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
     const valid = new Set(ruleset.conditions.map((c) => c.id));
     t.conditions = [...new Set(p.conditions.filter((c): c is string => typeof c === 'string' && valid.has(c)))];
   }
+}
+
+// ---------- attacks ----------
+
+/** Dice for attacks come from the roller's 3D dice; tests (and nothing else) swap the random source. */
+let attackRng: () => number = Math.random;
+export const setAttackRng = (f: () => number) => (attackRng = f);
+
+/** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
+export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
+  const cat = catalogOf(room.rulesetId);
+  if (t.monsterId) {
+    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    if (m) return monsterAttacks(m.actions);
+  }
+  if (t.characterId) {
+    const c = book.get(t.characterId);
+    if (c) return characterAttacks(c, deriveStats(c, cat), cat.items);
+  }
+  return [];
+}
+
+/** The attack list of one token, for the DM and for the token's owner (the REST endpoint behind the attack panel). */
+export function attackOptionsForActor(room: Room, actor: Actor, tokenId: string): AttackOption[] {
+  const t = findToken(room, tokenId);
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  return attackOptionsFor(room, t);
+}
+
+const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
+
+function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>): void {
+  const b = room.battle;
+  const att = findToken(room, msg.attackerId);
+  const tgt = findToken(room, msg.targetId);
+  if (att.id === tgt.id) throw new UserError('Magadat nem támadhatod.');
+  const ruleset = getRuleset(room.rulesetId);
+  const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? id;
+  if (actor.role !== 'dm') {
+    if (att.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+    if (b.combat.active && b.combat.turnTokenId !== att.id) throw new UserError('Nem a te köröd.');
+    const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
+    if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
+    // what a player cannot see, they cannot target: hidden tokens, and (with fog of war) what is out of sight
+    if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r)))) throw new UserError('Nem látod a célpontot.');
+  }
+
+  // the attack: one of the token's own, or a hand-typed one
+  let opt: AttackOption;
+  if (msg.custom) {
+    const c = msg.custom;
+    const damage = parseDamageExpr(String(c.damage ?? ''), String(c.type ?? ''));
+    if (!damage) throw new UserError('Érvénytelen sebzés (pl. 1d8+3).');
+    const bonus = clampInt(c.bonus, -ATTACK_LIMITS.bonus, ATTACK_LIMITS.bonus, 0);
+    opt = { id: 'custom', name: cleanStr(c.name, ATTACK_LIMITS.name, 'Támadás'), bonus, damage: [damage], reach: clampInt(c.rangeFt, 5, 600, 5), range: null, source: 'custom' };
+  } else {
+    const found = attackOptionsFor(room, att).find((o) => o.id === msg.attackId);
+    if (!found) throw new UserError('Ennek a tokennek nincs ilyen támadása.');
+    opt = found;
+  }
+
+  // reach: melee within the reach, else the ranged use (disadvantage beyond its normal range)
+  const ft = distance({ q: att.q, r: att.r }, { q: tgt.q, r: tgt.r }) * feetPerHex(room);
+  let melee = false;
+  let farShot = false;
+  if (opt.reach !== null && ft <= opt.reach) melee = true;
+  else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
+  else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
+
+  const mods = attackModifiers(att.conditions, tgt.conditions, ft, melee);
+  const why = (ids: string[]) => ids.map(condName);
+  const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
+  const adv = why(mods.adv);
+  const manual: RollMode = msg.mode === 'adv' || msg.mode === 'dis' ? msg.mode : 'normal';
+  const mode = combineMode({ ...mods, dis: farShot ? [...mods.dis, 'far'] : mods.dis }, manual);
+
+  // the roller's dice are used when they fit this attack (the right number of dice); values out of range are refused
+  const wantD20 = mode === 'normal' ? 1 : 2;
+  const d20In = Array.isArray(msg.d20) && msg.d20.length === wantD20 ? msg.d20 : undefined;
+  const fits =
+    Array.isArray(msg.dmg) &&
+    msg.dmg.length === opt.damage.length &&
+    opt.damage.every((p, i) => Array.isArray(msg.dmg![i]) && msg.dmg![i].length === (p.dice ? (parseDice(p.dice)?.count ?? 0) : 0));
+  let dice: { d20?: number[]; dmg?: number[][] };
+  try {
+    dice = checkAttackDice({ mode, damage: opt.damage, d20: d20In, dmg: fits ? msg.dmg : undefined });
+  } catch (e) {
+    throw new UserError((e as Error).message);
+  }
+  const res = resolveAttack({ bonus: opt.bonus, ac: tgt.ac, mode, damage: opt.damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
+
+  // the damage
+  const before = tgt.hp;
+  if (res.hit) tgt.hp = Math.max(0, tgt.hp - res.total);
+  const dropped = res.hit && before > 0 && tgt.hp === 0;
+  if (dropped && tgt.kind === 'pc' && !tgt.conditions.includes('unconscious')) tgt.conditions.push('unconscious');
+
+  // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
+  const A = publicName(att);
+  const T = publicName(tgt);
+  const secret = att.hidden || tgt.hidden;
+  const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
+  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${tgt.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
+  addLog(room, shown, secret);
+  const notes = [...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []), ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : [])];
+  if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
+  addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
+  if (dropped) addLog(room, `💀 ${T} ${tgt.kind === 'pc' ? 'eszméletlenül összeesett' : 'elesett'}.`, secret);
+  else if (res.hit && tgt.conditions.includes('concentrating')) addLog(room, `🧠 ${T} koncentrációja: Constitution mentő, DC ${Math.max(10, Math.floor(res.total / 2))}.`, secret);
+
+  // the DM is told (a notification), like any throw of the table's dice
+  room.rollSeq += 1;
+  room.rolls.push({
+    id: room.rollSeq,
+    t: Date.now(),
+    playerId: actor.role === 'dm' ? null : actor.playerId,
+    who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
+    purpose: `Támadás: ${opt.name} → ${T}`,
+    text: `${describeToHit(res)} – ${verdict}${res.hit ? `, ${res.total} sebzés` : ''}`,
+    total: res.hit ? res.total : 0,
+    secret,
+  });
+  if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
 }
 
 function advanceTurn(room: Room, currentId: string | null): void {

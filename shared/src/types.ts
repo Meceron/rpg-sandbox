@@ -225,6 +225,12 @@ export type ClientMsg =
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }
   | { type: 'roll'; expr: string }
+  /**
+   * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks
+   * (`attackId`, see the token's attack list) or a hand-typed one. `d20` and `dmg` are what the 3D dice showed (the server rolls
+   * whatever is missing); `mode` is an advantage / disadvantage the roller adds on top of the conditions.
+   */
+  | { type: 'attack'; attackerId: string; targetId: string; attackId?: string; custom?: { name?: string; bonus: number; damage: string; type?: string; rangeFt?: number }; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][] }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */

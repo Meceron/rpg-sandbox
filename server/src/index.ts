@@ -12,7 +12,7 @@ import { AtlasError, AtlasStore, atlasMapView } from './atlas';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -114,6 +114,19 @@ app.get('/api/rooms/:code/monsters', (req, res) => {
   const room = store.get(req.params.code);
   if (!room || actorOf(room, bearerToken(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
   res.json(catalogOf(room.rulesetId).monsters);
+});
+
+// The attacks a token can make (a bestiary entry's attack actions, a character's weapons): for the DM and the token's owner.
+app.get('/api/rooms/:code/tokens/:id/attacks', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, bearerToken(req)) : null;
+  if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  try {
+    res.json(attackOptionsForActor(room, actor, req.params.id));
+  } catch (e) {
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    throw e;
+  }
 });
 
 app.post('/api/rooms', (req, res) => {
