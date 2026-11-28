@@ -41,6 +41,8 @@ import {
   terrainToRows,
   atlasPath,
   emptyRoomAtlas,
+  pinKey,
+  type AtlasPinView,
   type AtlasMap,
   type AtlasMapBrief,
   type AtlasRoomView,
@@ -581,6 +583,16 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'setPinHidden': {
+      ensureDm(actor);
+      const map = atlasMapById(msg.mapId);
+      if (!map?.pins.some((p) => p.id === msg.pinId)) throw new UserError('Nincs ilyen pin.');
+      const key = pinKey(map.id, msg.pinId);
+      const rest = room.atlas.hiddenPins.filter((k) => k !== key);
+      room.atlas.hiddenPins = msg.hidden ? [...rest, key] : rest;
+      return;
+    }
+
     case 'moveMarker': {
       const map = atlasMapById(msg.mapId);
       const here = room.atlas;
@@ -1072,6 +1084,32 @@ function worldView(room: Room, dm: boolean) {
 
 const brief = (m: AtlasMap): AtlasMapBrief => ({ id: m.id, name: m.name, parentId: m.parentId, kind: m.kind });
 
+/** The pins of a map as one side sees them: players do not get the hidden ones, the DM gets all (the links too) and which are hidden. */
+function pinViews(room: Room, map: AtlasMap, dm: boolean): AtlasPinView[] {
+  const hidden = new Set(room.atlas.hiddenPins);
+  return map.pins
+    .filter((p) => dm || !hidden.has(pinKey(map.id, p.id)))
+    .map((p) => ({
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      kind: p.kind,
+      title: p.title,
+      note: p.note,
+      ...(dm ? { linkMapId: p.linkMapId, ...(hidden.has(pinKey(map.id, p.id)) ? { hidden: true } : {}) } : {}),
+    }));
+}
+
+/** DM: the pins of every map a scene is linked to (they come along with the imported map). */
+function scenePins(room: Room): Record<string, AtlasPinView[]> {
+  const out: Record<string, AtlasPinView[]> = {};
+  for (const s of room.adventure.scenes) {
+    const m = s.atlasMapId ? atlasMapById(s.atlasMapId) : null;
+    if (m && !out[m.id]) out[m.id] = pinViews(room, m, true);
+  }
+  return out;
+}
+
 /** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
 function atlasView(room: Room, dm: boolean): AtlasRoomView {
   const all = atlasMaps();
@@ -1088,11 +1126,12 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
           description: loc.description,
           image: loc.file,
           crop: loc.crop ?? null,
-          pins: loc.pins.map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(dm ? { linkMapId: p.linkMapId } : {}) })),
+          pins: pinViews(room, loc, dm),
         }
       : null,
     path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
     marks: room.atlas.marks,
+    ...(dm ? { scenePins: scenePins(room) } : {}),
     maps: all.filter(known).map(brief),
   };
 }

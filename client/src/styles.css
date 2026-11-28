@@ -358,3 +358,4 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .atlas-pin .pin-label { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; line-height: 1.1; padding: 1px 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.6); color: #f3e3b3; pointer-events: none; }
 .crop-row { align-items: center; gap: 8px; }
 .crop-frame { position: absolute; border: 2px dashed var(--gold); pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); }
+.atlas-pin.hidden-pin { opacity: .45; filter: grayscale(1); }

@@ -27,6 +27,7 @@ export class Store {
           room.journal ??= [];
           room.world ??= emptyWorld();
           room.atlas ??= emptyRoomAtlas();
+          room.atlas.hiddenPins ??= [];
           this.rooms.set(room.code, room);
         }
       } catch (e) {

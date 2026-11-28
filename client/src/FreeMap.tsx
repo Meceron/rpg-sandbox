@@ -145,9 +145,9 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
             return (
               <span
                 key={p.id}
-                className={`atlas-pin ${p.id === pinId ? 'sel' : ''} ${p.linkMapId ? 'linked' : ''}`}
+                className={`atlas-pin ${p.id === pinId ? 'sel' : ''} ${p.linkMapId ? 'linked' : ''} ${p.hidden ? 'hidden-pin' : ''}`}
                 style={at}
-                title={p.title}
+                title={p.hidden ? `${p.title} (elrejtve a játékosok elől)` : p.title}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   setPinId(p.id === pinId ? null : p.id);
@@ -166,6 +166,11 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
             {PIN_KINDS[pin.kind].icon} {pin.title}
           </h3>
           {pin.note && <p>{pin.note}</p>}
+          {isDm && (
+            <button title="A pin a világ térképéhez tartozik, itt nem módosítható; a játékosok elől elrejthető" onClick={() => send({ type: 'setPinHidden', mapId: loc.id, pinId: pin.id, hidden: !pin.hidden })}>
+              {pin.hidden ? '👁 Megmutatom a játékosoknak' : '🙈 Elrejtem a játékosok elől'}
+            </button>
+          )}
           {isDm && pin.linkMapId && (
             <button className="primary" onClick={() => send({ type: 'travel', mapId: pin.linkMapId! })}>
               ▶ Odamegyünk: {view.atlas.maps.find((m) => m.id === pin.linkMapId)?.name ?? 'térkép'}

@@ -109,9 +109,13 @@ export interface RoomAtlas {
   locationId: string | null;
   visited: string[];
   marks: Record<string, { x: number; y: number }>;
+  /** Pins the DM hid from the players in this adventure ("mapId:pinId"). The pins themselves belong to the atlas and cannot be changed here. */
+  hiddenPins: string[];
 }
 
-export const emptyRoomAtlas = (): RoomAtlas => ({ locationId: null, visited: [], marks: {} });
+export const emptyRoomAtlas = (): RoomAtlas => ({ locationId: null, visited: [], marks: {}, hiddenPins: [] });
+
+export const pinKey = (mapId: string, pinId: string): string => `${mapId}:${pinId}`;
 
 export interface AtlasPinView {
   id: string;
@@ -122,6 +126,8 @@ export interface AtlasPinView {
   note: string;
   /** DM only: the map the pin leads to (a click travels there). */
   linkMapId?: string | null;
+  /** DM only: hidden from the players in this adventure (only set when true). */
+  hidden?: boolean;
 }
 
 export interface AtlasMapBrief {
@@ -138,6 +144,8 @@ export interface AtlasRoomView {
   /** The chain of maps down to the location (Azeroth > Kalimdor > the Barrens). */
   path: AtlasMapBrief[];
   marks: Record<string, { x: number; y: number }>;
+  /** DM only: the pins of the maps the scenes are linked to (imported with the map; read-only, they can only be hidden). */
+  scenePins?: Record<string, AtlasPinView[]>;
   /** DM: every map (to travel anywhere); players: the maps the party has been to. */
   maps: AtlasMapBrief[];
 }

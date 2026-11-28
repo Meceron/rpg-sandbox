@@ -4,6 +4,7 @@ import {
   type Adventure,
   type AtlasMapBrief,
   type ClientMsg,
+  PIN_KINDS,
   type ItemDef,
   type LootItem,
   type MonsterDef,
@@ -395,6 +396,29 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                     </div>
                   );
                 })()}
+
+                {scene.atlasMapId && (view.atlas.scenePins?.[scene.atlasMapId]?.length ?? 0) > 0 && (
+                  <>
+                    <h4>Pinek a térképen</h4>
+                    <p className="muted small">A térképpel együtt jöttek, a világszerkesztőben módosíthatók; itt csak elrejthetők a játékosok elől.</p>
+                    <div className="equip">
+                      {view.atlas.scenePins![scene.atlasMapId].map((p) => (
+                        <div key={p.id} className={`equip-row ${p.hidden ? 'muted' : ''}`}>
+                          <span>{PIN_KINDS[p.kind].icon}</span>
+                          <b className="grow">{p.title}</b>
+                          {p.linkMapId && <span className="muted small">→ {atlasMaps.find((m) => m.id === p.linkMapId)?.name ?? 'térkép'}</span>}
+                          <button
+                            className="btn-mini"
+                            title={p.hidden ? 'A játékosok nem látják: megmutatás' : 'A játékosok látják: elrejtés'}
+                            onClick={() => send({ type: 'setPinHidden', mapId: scene.atlasMapId!, pinId: p.id, hidden: !p.hidden })}
+                          >
+                            {p.hidden ? '🙈 elrejtve' : '👁 látható'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
 
                 <h4>Történet (DM jegyzet)</h4>
                 <textarea className="area" rows={6} value={scene.story} onChange={(e) => editScene(scene.id, (s) => (s.story = e.target.value))} placeholder="Mi történik, mit tehetnek a játékosok, hogyan reagál a világ…" />

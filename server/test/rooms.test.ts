@@ -833,6 +833,27 @@ test('adventure: a scene linked to a global map keeps the link (unknown maps are
   }
 });
 
+test('adventure: the pins of a linked map come along, read-only; the DM can only hide them from the players', () => {
+  const { room, player, playerView, dmView } = atlasSetup();
+  const adv = adventure();
+  adv.scenes[0].atlasMapId = 'az';
+  handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
+  assert.deepEqual(dmView().atlas.scenePins?.az.map((p) => [p.id, p.title, p.hidden]), [['p1', 'Halottbánya', undefined]], 'the pins of the scene\'s map are in the DM view');
+  assert.equal(playerView().atlas.scenePins, undefined, 'players do not get the scene list');
+
+  handleMessage(room, dm, { type: 'travel', mapId: 'az' });
+  assert.equal(playerView().atlas.location!.pins.length, 1);
+  assert.throws(() => handleMessage(room, player, { type: 'setPinHidden', mapId: 'az', pinId: 'p1', hidden: true }), UserError);
+  assert.throws(() => handleMessage(room, dm, { type: 'setPinHidden', mapId: 'az', pinId: 'nope', hidden: true }), /pin/);
+  handleMessage(room, dm, { type: 'setPinHidden', mapId: 'az', pinId: 'p1', hidden: true });
+  assert.equal(playerView().atlas.location!.pins.length, 0, 'a hidden pin is not sent to the players');
+  assert.equal(dmView().atlas.location!.pins[0].hidden, true, 'the DM still sees it, marked as hidden');
+  assert.equal(dmView().atlas.scenePins!.az[0].hidden, true);
+  handleMessage(room, dm, { type: 'setPinHidden', mapId: 'az', pinId: 'p1', hidden: false });
+  assert.equal(playerView().atlas.location!.pins.length, 1);
+  assert.equal(fakeAtlas()[0].pins[0].title, 'Halottbánya', 'the atlas pin itself is untouched');
+});
+
 test('atlas travel: a battle map needs a picture and a grid', () => {
   const { room } = atlasSetup();
   assert.throws(() => handleMessage(room, dm, { type: 'travel', mapId: 'nofile' }), /kép/);

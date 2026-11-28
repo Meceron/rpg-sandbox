@@ -197,6 +197,8 @@ export type ClientMsg =
   | { type: 'gatherParty'; x: number; y: number }
   /** DM: move the party to an atlas map (null = no location). A battle map is set up as the hex battle (fresh = from scratch). */
   | { type: 'travel'; mapId: string | null; fresh?: boolean }
+  /** DM: hide / show a pin of an atlas map for the players of this adventure (the pin itself is not editable here). */
+  | { type: 'setPinHidden'; mapId: string; pinId: string; hidden: boolean }
   /** Move the party marker on the free map the party is on (everybody at the table may). */
   | { type: 'moveMarker'; mapId: string; x: number; y: number }
   /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
