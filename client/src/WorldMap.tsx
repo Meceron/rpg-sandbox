@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PIN_KINDS, mapImageUrl, type ClientMsg, type PinKind, type PinView, type RoomView, type WorldMapView } from '@rpg/shared';
 import type { Session } from './api';
 import { useAsBattleMap } from './BattleTools';
+import { AtlasImportModal, kindIcon } from './AtlasImport';
 
 type Send = (m: ClientMsg) => void;
 
@@ -23,6 +24,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
   const [pinMode, setPinMode] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [error, setError] = useState('');
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -67,7 +69,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
   };
 
   const onImageClick = (e: React.MouseEvent) => {
-    if (!isDm || !pinMode || !map) return;
+    if (!isDm || !pinMode || !map || map.atlasId) return;
     awaitingNewPin.current = true;
     send({ type: 'addPin', mapId: map.id, ...rel(e) });
   };
@@ -79,7 +81,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
   };
   const onPinMove = (e: React.PointerEvent) => {
     const d = dragInfo.current;
-    if (!d || !isDm) return;
+    if (!d || !isDm || map?.atlasId) return;
     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
     d.moved = true;
     setDrag({ id: d.id, ...rel(e) });
@@ -88,7 +90,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
     const d = dragInfo.current;
     dragInfo.current = null;
     if (!d || !map) return;
-    if (d.moved && isDm) send({ type: 'updatePin', mapId: map.id, pinId: p.id, patch: rel(e) });
+    if (d.moved && isDm && !map.atlasId) send({ type: 'updatePin', mapId: map.id, pinId: p.id, patch: rel(e) });
     else setPinId(p.id === pinId ? null : p.id);
     setDrag(null);
   };
@@ -109,10 +111,12 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
               <button key={m.id} className={`char-item ${map?.id === m.id ? 'sel' : ''}`} onClick={() => { setMapId(m.id); setPinId(null); }}>
                 <b>
                   {world.focusMapId === m.id ? '✨ ' : ''}
+                  {m.atlasId ? '🌍 ' : ''}
                   {m.name}
                 </b>
                 <span className="muted small">
                   {isDm ? (m.shared ? 'megosztva' : 'rejtett') + ' · ' : ''}
+                  {m.atlasId && m.atlasKind ? `${kindIcon(m.atlasKind)} atlasz · ` : ''}
                   {m.pins.length} pin
                 </span>
               </button>
@@ -133,6 +137,11 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 />
               </label>
             )}
+            {isDm && (
+              <button title="Térkép a globális atlaszból, a pinjeivel együtt (a pinek nem módosíthatók, csak elrejthetők)" onClick={() => setImportOpen(true)}>
+                🌍 Import az atlaszból
+              </button>
+            )}
             {!world.maps.length && <p className="muted small">{isDm ? 'Tölts fel egy térképképet (PNG, JPG, GIF, WebP, max 8 MB).' : 'A DM még nem osztott meg térképet.'}</p>}
             {error && <p className="error small">{error}</p>}
           </nav>
@@ -149,23 +158,37 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                       <label className="inline">
                         <input type="checkbox" checked={map.shared} onChange={(e) => send({ type: 'updateMap', id: map.id, patch: { shared: e.target.checked } })} /> megosztva
                       </label>
-                      <button className={pinMode ? 'primary' : ''} onClick={() => setPinMode((v) => !v)} title="Kattints a térképre új pin letételéhez">
-                        📍 Pin mód
-                      </button>
+                      {!map.atlasId && (
+                        <button className={pinMode ? 'primary' : ''} onClick={() => setPinMode((v) => !v)} title="Kattints a térképre új pin letételéhez">
+                          📍 Pin mód
+                        </button>
+                      )}
                       <button className={world.focusMapId === map.id ? 'primary' : ''} onClick={() => send({ type: 'focusMap', mapId: world.focusMapId === map.id ? null : map.id })} title="Megmutatja a térképet a játékosoknak">
                         ✨ Mutasd az asztalnak
                       </button>
-                      <button
-                        title="A harci pálya alá teszi ezt a képet (rács, mezőtípusok), hogy a kalandozók a térképen járjanak"
-                        disabled={!map.image}
-                        onClick={() => map.image && void useAsBattleMap(send, session, map, 40, view.battle.feetPerHex ?? 5)}
-                      >
-                        🎮 Játék ezen a térképen
-                      </button>
-                      <label className="primary-btn small-btn">
-                        Kép cseréje
-                        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void doUpload(f, { mapId: map.id }); }} />
-                      </label>
+                      {map.atlasId ? (
+                        <button
+                          disabled={view.atlas.locationId === map.atlasId}
+                          title={map.atlasKind === 'battle' ? 'A csapat a harci térképre megy (rács, terep és köd betöltődik)' : 'A csapat erre a térképre megy'}
+                          onClick={() => send({ type: 'travel', mapId: map.atlasId! })}
+                        >
+                          {view.atlas.locationId === map.atlasId ? '📍 A csapat itt van' : '🧭 Odautazás'}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            title="A harci pálya alá teszi ezt a képet (rács, mezőtípusok), hogy a kalandozók a térképen járjanak"
+                            disabled={!map.image}
+                            onClick={() => map.image && void useAsBattleMap(send, session, map, 40, view.battle.feetPerHex ?? 5)}
+                          >
+                            🎮 Játék ezen a térképen
+                          </button>
+                          <label className="primary-btn small-btn">
+                            Kép cseréje
+                            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void doUpload(f, { mapId: map.id }); }} />
+                          </label>
+                        </>
+                      )}
                       <button className="danger" onClick={() => confirm(`Törlöd a térképet: ${map.name}?`) && send({ type: 'deleteMap', id: map.id })}>
                         Törlés
                       </button>
@@ -204,12 +227,13 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                       })}
                     </div>
                   ) : (
-                    <p className="muted pad">Ehhez a térképhez még nincs kép.</p>
+                    <p className="muted pad">{map.atlasId ? 'Az atlaszból ez a térkép vagy a képe már eltűnt.' : 'Ehhez a térképhez még nincs kép.'}</p>
                   )}
                 </div>
 
                 <div className="world-detail">
-                  {!pin && <p className="muted small">{isDm ? 'Kapcsold be a Pin módot, és kattints a térképre; a pineket húzással mozgathatod.' : 'Kattints egy pinre a részletekért.'}</p>}
+                  {!pin && map.atlasId && <p className="muted small">{isDm ? 'Az atlaszból importált térkép: a pinjei nem módosíthatók (a világszerkesztőben igen), itt csak elrejthetők a játékosok elől.' : 'Kattints egy pinre a részletekért.'}</p>}
+                  {!pin && !map.atlasId && <p className="muted small">{isDm ? 'Kapcsold be a Pin módot, és kattints a térképre; a pineket húzással mozgathatod.' : 'Kattints egy pinre a részletekért.'}</p>}
                   {pin && !isDm && (
                     <>
                       <h3>
@@ -218,7 +242,20 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                       <p className="pre">{pin.publicNote || 'Nincs több információ.'}</p>
                     </>
                   )}
-                  {pin && isDm && (
+                  {pin && isDm && map.atlasId && (
+                    <div className="pin-edit">
+                      <div className="row">
+                        <h3 className="grow">
+                          {PIN_KINDS[pin.kind]?.icon} {pin.title}
+                        </h3>
+                        <button className={pin.revealed ? 'primary' : ''} title="A pin az atlaszé, itt nem módosítható; a játékosok elől elrejthető" onClick={() => send({ type: 'setPinHidden', mapId: map.atlasId!, pinId: pin.id, hidden: !!pin.revealed })}>
+                          {pin.revealed ? '👁 Látható a játékosoknak' : '🙈 Elrejtve'}
+                        </button>
+                      </div>
+                      <p className="pre">{pin.publicNote || 'Nincs szöveg.'}</p>
+                    </div>
+                  )}
+                  {pin && isDm && !map.atlasId && (
                     <div className="pin-edit">
                       <div className="row">
                         <select value={pin.kind} onChange={(e) => patchPin({ kind: e.target.value as PinKind })}>
@@ -272,6 +309,17 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
           </div>
         </div>
       </div>
+      {importOpen && (
+        <AtlasImportModal
+          title="Térkép az atlaszból"
+          intro="A kijelölt térképek bekerülnek a Világtérképbe a pinjeikkel együtt. Élő hivatkozás: a kép és a pinek az atlaszban maradnak (ott módosíthatók), itt a pineket csak elrejtheted a játékosok elől."
+          takenLabel="már importálva"
+          maps={view.atlas.maps}
+          taken={new Set(world.maps.map((m) => m.atlasId).filter((x): x is string => !!x))}
+          onImport={(picked) => send({ type: 'importAtlasMaps', atlasIds: picked.map((m) => m.id) })}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
     </div>
   );
 }

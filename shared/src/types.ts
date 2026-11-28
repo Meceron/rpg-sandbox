@@ -221,6 +221,8 @@ export type ClientMsg =
   | { type: 'deletePin'; mapId: string; pinId: string }
   /** DM: show a map to the whole table (shares it and flags it for the players). */
   | { type: 'focusMap'; mapId: string | null }
+  /** DM: bring maps of the global atlas into this adventure's map window (live links; their pins can only be hidden). */
+  | { type: 'importAtlasMaps'; atlasIds: string[] }
   /** DM: replace the whole adventure (the editor saves as one document). */
   | { type: 'saveAdventure'; adventure: Adventure }
   /** DM: add a journal entry for the players; hintId marks that hint as revealed. */

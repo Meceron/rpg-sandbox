@@ -12,7 +12,7 @@ import { AtlasError, AtlasStore, atlasMapView } from './atlas';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
@@ -291,12 +291,14 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
-  if (!room || !actor || !map?.file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
-  if (!isSafeImageName(map.file)) return res.status(404).end();
-  res.setHeader('Content-Type', MIME_BY_EXT[map.file.split('.')[1]] ?? 'application/octet-stream');
+  const file = map ? mapFileOf(map) : null;
+  if (!room || !actor || !map || !file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
+  if (!isSafeImageName(file)) return res.status(404).end();
+  if (map.atlasId) return sendAtlasImage(res, file); // an imported map: its picture lives in the atlas
+  res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
-  res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), map.file));
+  res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), file));
 });
 
 // An atlas map's picture inside an adventure: the DM sees any, players only where the party is or has been.

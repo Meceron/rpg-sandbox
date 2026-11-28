@@ -688,9 +688,25 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return; // the image file is removed by the server after the message (see index.ts)
     }
 
+    case 'importAtlasMaps': {
+      ensureDm(actor);
+      const ids = [...new Set(Array.isArray(msg.atlasIds) ? msg.atlasIds.map(String) : [])];
+      if (!ids.length) throw new UserError('Nincs kijelölt térkép.');
+      const fresh = ids.filter((id) => !room.world.maps.some((m) => m.atlasId === id));
+      for (const id of fresh) {
+        const a = atlasMapById(id);
+        if (!a) throw new UserError('Nincs ilyen térkép az atlaszban.');
+        if (!a.file) throw new UserError(`Ehhez a térképhez nincs kép az atlaszban: ${a.name}`);
+      }
+      if (room.world.maps.length + fresh.length > WORLD_LIMITS.maps) throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy szobában.`);
+      for (const id of fresh) room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
+      return;
+    }
+
     case 'addPin': {
       ensureDm(actor);
       const map = findMap(room, msg.mapId);
+      noAtlasPinEdit(map);
       if (map.pins.length >= WORLD_LIMITS.pins) throw new UserError('Ezen a térképen elfogyott a pin-hely.');
       map.pins.push({
         id: newId(4),
@@ -708,6 +724,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'updatePin': {
       ensureDm(actor);
+      noAtlasPinEdit(findMap(room, msg.mapId));
       const pin = findMap(room, msg.mapId).pins.find((p) => p.id === msg.pinId);
       if (!pin) throw new UserError('Nincs ilyen pin.');
       const p = msg.patch ?? {};
@@ -725,6 +742,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     case 'deletePin': {
       ensureDm(actor);
       const map = findMap(room, msg.mapId);
+      noAtlasPinEdit(map);
       map.pins = map.pins.filter((p) => p.id !== msg.pinId);
       return;
     }
@@ -736,7 +754,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         return;
       }
       const map = findMap(room, msg.mapId);
-      if (!map.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
+      if (!mapFileOf(map)) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
       map.shared = true; // showing a map to the table implies the players can open it
       room.world.focusMapId = map.id;
       addLog(room, `🗺 A DM megmutatta a térképet: ${map.name}`);
@@ -898,6 +916,14 @@ const clampFloat = (v: unknown, min: number, max: number, fb: number): number =>
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
 };
 
+/** The picture of a map of this adventure: its own upload, or (imported) the atlas map's. */
+export const mapFileOf = (m: WorldMap): string | null => (m.atlasId ? (atlasMapById(m.atlasId)?.file ?? null) : m.file);
+
+/** Pins of an imported map belong to the atlas: here they cannot be added, moved, edited or removed (see setPinHidden). */
+function noAtlasPinEdit(m: WorldMap): void {
+  if (m.atlasId) throw new UserError('Az atlaszból importált térkép pinjei nem módosíthatók, csak elrejthetők a játékosok elől.');
+}
+
 function findMap(room: Room, id: unknown): WorldMap {
   const m = room.world.maps.find((x) => x.id === id);
   if (!m) throw new UserError('Nincs ilyen térkép.');
@@ -915,6 +941,7 @@ export function addMap(room: Room, name: string, file: string): WorldMap {
 /** Replace a map's image; returns the previous file so the caller can delete it. */
 export function setMapImage(room: Room, mapId: string, file: string): string | null {
   const map = findMap(room, mapId);
+  if (map.atlasId) throw new UserError('Az atlaszból importált térkép képe az atlaszban cserélhető.');
   const old = map.file;
   map.file = file;
   return old;
@@ -1065,19 +1092,26 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
 function worldView(room: Room, dm: boolean) {
   const maps: WorldMapView[] = room.world.maps
     .filter((m) => dm || m.shared)
-    .map((m) => ({
-      id: m.id,
-      name: m.name,
-      shared: m.shared,
-      image: m.file,
-      pins: m.pins
-        .filter((p) => dm || p.revealed)
-        .map((p) =>
-          dm
-            ? { ...p }
-            : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote },
-        ),
-    }));
+    .map((m) => {
+      const linked = m.atlasId ? atlasMapById(m.atlasId) : null;
+      // an imported map: the picture and the pins are the atlas's (the pins public: their text is for everybody, only hidden ones are left out)
+      const pins = linked
+        ? (() => {
+            const hidden = new Set(room.atlas.hiddenPins);
+            return linked.pins.map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.note, note: '', revealed: !hidden.has(pinKey(linked.id, p.id)), sceneId: null }));
+          })()
+        : m.pins.map((p) => ({ ...p }));
+      return {
+        id: m.id,
+        name: m.name,
+        shared: m.shared,
+        image: mapFileOf(m),
+        ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
+        pins: pins
+          .filter((p) => dm || p.revealed)
+          .map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
+      };
+    });
   const focus = room.world.focusMapId;
   return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
 }

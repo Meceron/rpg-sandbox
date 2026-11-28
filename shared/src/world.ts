@@ -32,6 +32,8 @@ export interface WorldMap {
   file: string | null; // stored image file name (server side)
   shared: boolean; // the players can open this map
   pins: Pin[];
+  /** Imported from the global atlas: a live link (picture and pins come from the atlas, read-only here; the pins can only be hidden). */
+  atlasId?: string | null;
 }
 
 export interface WorldState {
@@ -63,6 +65,9 @@ export interface WorldMapView {
   shared: boolean;
   image: string | null; // file name, also used as cache-buster in the image URL
   pins: PinView[];
+  /** Imported from the atlas (read-only picture and pins) and what kind of atlas map it is. */
+  atlasId?: string | null;
+  atlasKind?: 'free' | 'battle';
 }
 
 export interface WorldView {

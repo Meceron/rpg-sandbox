@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, parseTerrainRows, sanitizeCharacter, terrainToRows, type Adventure, type AtlasMap, type Character } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, canSeeAtlasImage, canSeeMapImage, setAtlas, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { actorFor, addMap, addPlayer, buildView, atlasImageFile, canSeeAtlasImage, canSeeMapImage, setAtlas, setMapImage, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -852,6 +852,44 @@ test('adventure: the pins of a linked map come along, read-only; the DM can only
   handleMessage(room, dm, { type: 'setPinHidden', mapId: 'az', pinId: 'p1', hidden: false });
   assert.equal(playerView().atlas.location!.pins.length, 1);
   assert.equal(fakeAtlas()[0].pins[0].title, 'Halottbánya', 'the atlas pin itself is untouched');
+});
+
+test('world map window: an atlas map is imported with its pins, read-only; the pins can only be hidden', () => {
+  const { room, player, playerView, dmView } = atlasSetup();
+  assert.throws(() => handleMessage(room, player, { type: 'importAtlasMaps', atlasIds: ['az'] }), UserError);
+  assert.throws(() => handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: [] }), /kijelölt/);
+  assert.throws(() => handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['nope'] }), /atlasz/);
+  assert.throws(() => handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['nofile'] }), /kép/);
+
+  handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['az', 'ka', 'az'] });
+  assert.equal(room.world.maps.length, 2, 'two maps (the duplicate id counts once)');
+  handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['az'] });
+  assert.equal(room.world.maps.length, 2, 'importing the same map again changes nothing');
+
+  const az = dmView().world.maps.find((m) => m.atlasId === 'az')!;
+  assert.deepEqual([az.name, az.image, az.shared, az.atlasKind], ['Azeroth', 'az.png', false, 'free'], 'name and picture come from the atlas');
+  assert.deepEqual(az.pins.map((p) => [p.title, p.publicNote, p.revealed]), [['Halottbánya', 'Egy bánya.', true]], 'the pins come along, visible');
+  assert.equal(playerView().world.maps.length, 0, 'not shared yet: the players see nothing');
+  handleMessage(room, dm, { type: 'updateMap', id: az.id, patch: { shared: true } });
+  const pv = playerView().world.maps[0];
+  assert.deepEqual(pv.pins.map((p) => p.title), ['Halottbánya']);
+  assert.equal('note' in pv.pins[0], false, 'no DM fields for the players');
+
+  // read-only: no adding, moving, editing or deleting the atlas pins, no new picture
+  assert.throws(() => handleMessage(room, dm, { type: 'addPin', mapId: az.id, x: 0.1, y: 0.1 }), /nem módosíthatók/);
+  assert.throws(() => handleMessage(room, dm, { type: 'updatePin', mapId: az.id, pinId: 'p1', patch: { x: 0.9 } }), /nem módosíthatók/);
+  assert.throws(() => handleMessage(room, dm, { type: 'deletePin', mapId: az.id, pinId: 'p1' }), /nem módosíthatók/);
+  assert.throws(() => setMapImage(room, az.id, 'x.png'), /atlasz/);
+  // hiding works (the same switch as in the adventure), the DM still sees the pin
+  handleMessage(room, dm, { type: 'setPinHidden', mapId: 'az', pinId: 'p1', hidden: true });
+  assert.equal(playerView().world.maps[0].pins.length, 0);
+  assert.equal(dmView().world.maps.find((m) => m.atlasId === 'az')!.pins[0].revealed, false);
+  // showing it to the table works for an imported map, and deleting only drops the entry
+  handleMessage(room, dm, { type: 'focusMap', mapId: az.id });
+  assert.equal(playerView().world.focusMapId, az.id);
+  handleMessage(room, dm, { type: 'deleteMap', id: az.id });
+  assert.equal(room.world.maps.length, 1);
+  assert.equal(atlasImageFile('az'), 'az.png', 'the atlas picture is untouched');
 });
 
 test('atlas travel: a battle map needs a picture and a grid', () => {
