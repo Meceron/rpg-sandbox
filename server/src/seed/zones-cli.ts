@@ -9,6 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { AtlasMapView } from '@rpg/shared';
+import { DUNGEONS } from './dungeons';
 import { CONTINENTS, WORLD_FILE, ZONES, ZONE_BY_KEY, type ZonePin } from './zones';
 
 const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -74,7 +75,9 @@ async function setPins(map: AtlasMapView, pins: (ZonePin & { to?: string })[], l
   for (const p of current?.pins ?? []) await call(`/api/atlas/maps/${map.id}/pins/${p.id}`, 'DELETE');
   for (const p of pins) {
     const pin = await call<{ id: string }>(`/api/atlas/maps/${map.id}/pins`, 'POST', { x: p.x, y: p.y, kind: p.kind });
-    const target = p.to ? link(p.to) : null;
+    // a dungeon pin leads to the battle map of the same name below this zone (see dungeons.ts), when that exists
+    const dungeon = p.to || p.kind !== 'dungeon' ? null : DUNGEONS.find((d) => d.parent === map.name && d.pin?.test(p.title));
+    const target = p.to ? link(p.to) : dungeon ? (maps.find((m) => m.kind === 'battle' && m.name === dungeon.name && m.parentId === map.id)?.id ?? null) : null;
     await call(`/api/atlas/maps/${map.id}/pins/${pin.id}`, 'PUT', { title: p.title || (p.to ? (ZONE_BY_KEY.get(p.to)?.name ?? '') : ''), note: p.note ?? '', linkMapId: target });
   }
 }

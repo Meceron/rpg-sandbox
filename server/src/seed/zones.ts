@@ -61,7 +61,7 @@ export const ZONES: Zone[] = [
   {
     key: 'ashenvale', name: 'Ashenvale', continent: 'kalimdor', file: 'Ashenvale.webp', at: { x: 0.3, y: 0.38 },
     pins: [
-      town(0.38, 0.54, 'Astranaar'), town(0.14, 0.23, "Zoram'gar Outpost"), town(0.29, 0.39, "Maestra's Post"), place(0.61, 0.53, 'Raynewood Retreat'), town(0.72, 0.64, 'Splintertree Post'), town(0.91, 0.58, 'Warsong Lumber Camp'),
+      dungeon(0.12, 0.3, 'Blackfathom Deeps', 'A tengerparton, Zoram\u2019gar közelében.'), town(0.38, 0.54, 'Astranaar'), town(0.14, 0.23, "Zoram'gar Outpost"), town(0.29, 0.39, "Maestra's Post"), place(0.61, 0.53, 'Raynewood Retreat'), town(0.72, 0.64, 'Splintertree Post'), town(0.91, 0.58, 'Warsong Lumber Camp'),
       to(0.57, 0.16, 'felwood'), to(0.14, 0.88, 'stonetalon'), to(0.97, 0.62, 'barrens'),
     ],
   },

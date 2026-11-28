@@ -85,10 +85,13 @@ Egy kész kampány kipróbáláshoz: 6 fiók (DM, 4 játékos és az **Atlasz_Sz
 
 ```powershell
 docker compose exec server npm run import:maps -w server   # a hivatalos WoW térképek letöltése (egyszer)
+docker compose exec server npm run import:dungeons -w server   # a 6 dungeon harci térképként az atlaszba (zónák alá, pinekkel)
 docker compose exec server npm run seed:demo -w server
 ```
 
-A `import:maps` a WoW könyv 4 térképét (Azeroth és Halottbánya, DM és játékos változat, ~1,7 MB) tölti le a nyilvános 5etools képtükörből a `DATA_DIR/import-cache/img` mappába. **Ezek Blizzard/Wizards művei, csak a saját gépeden maradnak** (a Git nem követi őket, a tárba nem kerülnek); a demó nélkülük generált térképekkel indul. Már létező demó kalandnál: `seed:demo -- --update`.
+A `import:maps` a WoW könyv 8 térképét (Azeroth, Halottbánya, Azjol-Nerub, Blackfathom Deeps, Dire Maul, Onyxia's Lair, Scarlet Monastery, Shadowfang Keep; DM és játékos változat, ~9 MB) tölti le a nyilvános 5etools képtükörből a `DATA_DIR/import-cache/img` mappába. **Ezek Blizzard/Wizards művei, csak a saját gépeden maradnak** (a Git nem követi őket, a tárba nem kerülnek); a demó nélkülük generált térképekkel indul. Már létező demó kalandnál: `seed:demo -- --update`.
+
+Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térképként** teszi az atlaszba a játékos-változat képével: a megfelelő zóna alá (Ashenvale, Feralas, Dustwallow Marsh, Tirisfal Glades, Silverpine Forest; az Azjol-Nerub a világtérkép alá), 10 láb / mező rácson (a térképek kinyomtatott lépték szerint), a képből felismert fal/padló rajzzal (`seed/dungeon-terrain.ts`, kép nélkül a tárban), bejárattal és a zóna pinjéről ide vezető hivatkozással. Újrafuttatható: a már megfestett terepet nem írja felül (`-- --update`: visszaállítja). A bejáratok becslések, a világszerkesztőben áthúzhatók. A `import:zones` újrafuttatása is megtartja a dungeon-hivatkozásokat.
 
 ### Játék a térkép képén
 

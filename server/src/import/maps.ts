@@ -1,4 +1,4 @@
-// Downloads the official WoW book maps (webp) from the public 5etools image mirror into DATA_DIR/import-cache/img.
+// Downloads the official WoW book maps (the world and 7 dungeons, webp) from the public 5etools image mirror into DATA_DIR/import-cache/img.
 //   docker compose exec server npm run import:maps -w server
 // The images are Blizzard / Wizards artwork: they stay on this machine (the import-cache is git-ignored and never part of
 // the repository). The demo adventure uses them when present and falls back to generated maps otherwise.
@@ -15,12 +15,24 @@ export interface WowMap {
   credit: string;
 }
 
-/** The maps of the WoW book that the demo uses. "Player version" = the same map without the DM's secrets. */
+/** The maps of the WoW book that the demo and the atlas use (the world map and the dungeons). "Player version" = the same map without the DM's secrets. */
 export const WOW_MAPS: WowMap[] = [
   { key: 'azeroth-dm', file: 'book/WoW/074-05-009.azeroth.webp', title: 'World Map of Azeroth', credit: 'Joseph Lacroix' },
   { key: 'azeroth-player', file: 'book/WoW/075-05-009.azeroth-player.webp', title: 'World Map of Azeroth (Player Version)', credit: 'Joseph Lacroix' },
   { key: 'deadmines-dm', file: 'book/WoW/100-06-031.map-deadmines.webp', title: 'Map: Deadmines', credit: 'Wizards of the Coast / Blizzard Entertainment' },
   { key: 'deadmines-player', file: 'book/WoW/101-06-031.map-deadmines-player.webp', title: 'Map: Deadmines (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'azjol-nerub-dm', file: 'book/WoW/090-06-029.map-azjol-nerub.webp', title: 'Map: Azjol-Nerub', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'azjol-nerub-player', file: 'book/WoW/091-06-029.map-azjol-nerub-player.webp', title: 'Map: Azjol-Nerub (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'blackfathom-dm', file: 'book/WoW/096-06-030.map-blackfathom-deeps.webp', title: 'Map: Blackfathom Deeps', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'blackfathom-player', file: 'book/WoW/097-06-030.map-blackfathom-deeps-player.webp', title: 'Map: Blackfathom Deeps (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'dire-maul-dm', file: 'book/WoW/103-06-032.map-dire-maul.webp', title: 'Map: Dire Maul', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'dire-maul-player', file: 'book/WoW/104-06-032.map-dire-maul-player.webp', title: 'Map: Dire Maul (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'onyxia-dm', file: 'book/WoW/110-06-033.map-onyxias-lair.webp', title: "Map: Onyxia's Lair", credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'onyxia-player', file: 'book/WoW/111-06-033.map-onyxias-lair-player.webp', title: "Map: Onyxia's Lair (Player Version)", credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'scarlet-dm', file: 'book/WoW/113-06-034.map-scarlet-monastery.webp', title: 'Map: Scarlet Monastery', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'scarlet-player', file: 'book/WoW/114-06-034.map-scarlet-monastery-player.webp', title: 'Map: Scarlet Monastery (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'shadowfang-dm', file: 'book/WoW/119-06-035.map-shadowfang-keep.webp', title: 'Map: Shadowfang Keep', credit: 'Wizards of the Coast / Blizzard Entertainment' },
+  { key: 'shadowfang-player', file: 'book/WoW/120-06-035.map-shadowfang-keep-player.webp', title: 'Map: Shadowfang Keep (Player Version)', credit: 'Wizards of the Coast / Blizzard Entertainment' },
 ];
 
 export const mapCacheDir = (dataDir: string) => path.join(dataDir, 'import-cache', 'img');
