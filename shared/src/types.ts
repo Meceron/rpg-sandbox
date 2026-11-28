@@ -114,6 +114,18 @@ export function parseTerrainRows(rows: string[], cols: number, rowCount: number)
   return out;
 }
 
+/** Terrain rows of one grid size -> another (nearest cell), so a layout keeps its place on the picture when the grid is refitted. */
+export function resampleTerrainRows(rows: string[], cols: number, rowCount: number, newCols: number, newRowCount: number): string[] {
+  const out: string[] = [];
+  for (let r = 0; r < newRowCount; r++) {
+    const src = rows[Math.min(rowCount - 1, Math.floor(((r + 0.5) * rowCount) / newRowCount))] ?? '';
+    let line = '';
+    for (let c = 0; c < newCols; c++) line += src[Math.min(cols - 1, Math.floor(((c + 0.5) * cols) / newCols))] ?? TERRAIN_CHARS.floor;
+    out.push(line);
+  }
+  return out;
+}
+
 /** Terrain map -> text rows (the inverse of parseTerrainRows). */
 export function terrainToRows(terrain: Record<string, Terrain>, cols: number, rowCount: number): string[] {
   const rows: string[] = [];

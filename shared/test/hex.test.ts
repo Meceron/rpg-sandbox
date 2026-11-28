@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   axialToOffset,
+  GRID_LIMITS,
   cellsToRows,
+  fitGrid,
+  resampleTerrainRows,
   findPath,
   fogRows,
   hexLine,
@@ -213,4 +216,28 @@ test('fog rows: cells <-> rows round trip, and the three fog states', () => {
   assert.equal(fog[0][0], '2');
   assert.equal(fog[0][1], '1');
   assert.equal(fog[2][3], '0');
+});
+
+test('fitGrid: the rows shrink when the picture is too wide for the column limit', () => {
+  const normal = fitGrid(1.5, 40);
+  assert.deepEqual(normal, { cols: fitCols(1.5, 40), rows: 40 }, 'a normal picture keeps the rows');
+  const wide = fitGrid(1.563, 70); // 70 rows would need 95 columns
+  assert.ok(wide.cols <= GRID_LIMITS.maxCols && wide.rows < 70, `${wide.cols} x ${wide.rows}`);
+  assert.ok(Math.abs(wide.cols - fitCols(1.563, wide.rows)) === 0, 'and the grid still matches the picture');
+  const extreme = fitGrid(20, 40);
+  assert.ok(extreme.cols <= GRID_LIMITS.maxCols && extreme.rows >= GRID_LIMITS.minRows);
+  assert.equal(fitGrid(1.5, 9999).rows <= GRID_LIMITS.maxRows, true);
+});
+
+test('resampleTerrainRows: a layout keeps its place when the grid changes size', () => {
+  const rows = ['##..', '#..#', '....']; // 4 x 3
+  assert.deepEqual(resampleTerrainRows(rows, 4, 3, 4, 3), rows, 'same size = same rows');
+  const bigger = resampleTerrainRows(rows, 4, 3, 8, 6);
+  assert.equal(bigger.length, 6);
+  assert.ok(bigger.every((l) => l.length === 8));
+  assert.equal(bigger[0], '####....', 'every cell becomes two');
+  assert.equal(bigger[1], bigger[0]);
+  const smaller = resampleTerrainRows(bigger, 8, 6, 4, 3);
+  assert.deepEqual(smaller, rows, 'and back again');
+  assert.deepEqual(resampleTerrainRows([], 0, 0, 3, 2), ['...', '...'], 'no terrain = floor');
 });

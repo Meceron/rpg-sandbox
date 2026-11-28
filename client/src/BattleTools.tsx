@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { atlasImageUrl, detectTerrain, fitCols, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
@@ -28,7 +28,8 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
 export async function useAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
   const img = await loadImage(mapImageUrl(session.code, map.id, map.image, session.token));
-  send({ type: 'setBattleBackground', mapId: map.id, rows, cols: fitCols(img.naturalWidth / img.naturalHeight, rows), feetPerHex: feet, opacity });
+  const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
+  send({ type: 'setBattleBackground', mapId: map.id, rows: g.rows, cols: g.cols, feetPerHex: feet, opacity });
 }
 
 /** Draft the terrain of the current grid from the background picture (rock -> wall, blue -> water). */

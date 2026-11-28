@@ -204,6 +204,21 @@ export function fractionToCell(cols: number, rows: number, fx: number, fy: numbe
   return offsetToAxial(Math.min(cols - 1, Math.max(0, col)), Math.min(rows - 1, Math.max(0, row)));
 }
 
+/** The biggest grid a battle map may have (the server clamps to it). */
+export const GRID_LIMITS = { minCols: 4, minRows: 4, maxCols: 90, maxRows: 70 } as const;
+
+/**
+ * The grid (columns and rows) that fits a picture's aspect ratio, as close to `rows` rows as the limits allow: when the
+ * picture is so wide that `rows` rows would need more than the maximum columns, the rows shrink instead (the server would
+ * otherwise clamp the columns silently and the grid would no longer match the picture).
+ */
+export function fitGrid(aspect: number, rows: number): { cols: number; rows: number } {
+  let r = Math.min(GRID_LIMITS.maxRows, Math.max(GRID_LIMITS.minRows, Math.round(rows)));
+  let cols = fitCols(aspect, r);
+  while (cols > GRID_LIMITS.maxCols && r > GRID_LIMITS.minRows) cols = fitCols(aspect, --r);
+  return { cols: Math.min(GRID_LIMITS.maxCols, cols), rows: r };
+}
+
 /** Number of columns that makes the grid's bounding box match a picture's aspect ratio (width / height) for a given row count. */
 export function fitCols(aspect: number, rows: number): number {
   return Math.max(4, Math.round((aspect * (1.5 * rows + 0.5)) / SQRT3 - 0.5));

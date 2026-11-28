@@ -6,9 +6,10 @@ import {
   atlasDescendants,
   atlasNameFromFile,
   cellCenterFraction,
-  fitCols,
+  fitGrid,
   fractionToCell,
   parseTerrainRows,
+  resampleTerrainRows,
   terrainToRows,
   type AtlasBattle,
   type AtlasMapView,
@@ -497,7 +498,11 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
           onClick={() =>
             run(async () => {
               const img = await loadImage(url);
-              onChanged(await api.updateAtlasMap(map.id, { battle: { cols: fitCols(img.naturalWidth / img.naturalHeight, battle.rows) } }));
+              const g = fitGrid(img.naturalWidth / img.naturalHeight, battle.rows);
+              // the layout is resampled to the new grid, so the walls stay where they are on the picture
+              const terrain = resampleTerrainRows(battle.terrain, battle.cols, battle.rows, g.cols, g.rows);
+              onChanged(await api.updateAtlasMap(map.id, { battle: { cols: g.cols, rows: g.rows, terrain } }));
+              setNote(g.rows !== battle.rows ? `A kép olyan széles, hogy ${battle.rows} sorhoz több mint 90 oszlop kellene: a rács ${g.cols} × ${g.rows} lett.` : `A rács a kép arányához igazítva: ${g.cols} × ${g.rows}.`);
             })
           }
         >
