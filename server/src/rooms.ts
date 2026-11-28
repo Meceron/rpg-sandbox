@@ -57,6 +57,12 @@ import {
   rollDice,
   summarizeDiceRoll,
   ATTACK_LIMITS,
+  cleanConditionTurns,
+  damageAtZero,
+  massiveDamage,
+  noDeathSaves,
+  rollDeathSave,
+  tickConditions,
   attackModifiers,
   characterAttacks,
   checkAttackDice,
@@ -473,6 +479,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         return;
       }
       if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (t.dead) throw new UserError(`${t.name} halott.`);
+      const stuckC = t.conditions.find((c) => IMMOBILE.includes(c));
+      if (stuckC) throw new UserError(`${t.name} most nem mozoghat (${getRuleset(room.rulesetId).conditions.find((c) => c.id === stuckC)?.name ?? stuckC}).`);
       if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
       if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
@@ -628,9 +637,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       ensureDm(actor);
       const order = initiativeOrder(b.tokens);
       if (!order.length) throw new UserError('Előbb dobj kezdeményezést legalább egy tokennek.');
-      b.combat = { active: true, round: 1, turnTokenId: order[0].id };
+      const first = order.find((t) => !t.dead) ?? order[0];
+      b.combat = { active: true, round: 1, turnTokenId: first.id };
       resetMovement(room);
-      addLog(room, `⚔ Harc kezdődik! 1. kör – ${publicName(order[0])} jön.`);
+      addLog(room, `⚔ Harc kezdődik! 1. kör – ${publicName(first)} jön.`);
+      announceDying(room, first);
       return;
     }
 
@@ -705,6 +716,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'attack': {
       doAttack(room, actor, msg);
+      return;
+    }
+
+    case 'deathSave': {
+      doDeathSave(room, actor, msg);
       return;
     }
 
@@ -1073,6 +1089,8 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
     if (t.hp !== before) {
       const delta = t.hp - before;
       addLog(room, `${delta < 0 ? '💥' : '💚'} ${publicName(t)}: ${delta > 0 ? '+' : ''}${delta} HP`, t.kind === 'npc');
+      if (before > 0 && t.hp === 0) fallToZero(room, t, 0);
+      else if (before === 0 && t.hp > 0) wakeUp(room, t);
     }
   }
   if (p.maxHp !== undefined) {
@@ -1095,6 +1113,12 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   if (Array.isArray(p.conditions)) {
     const valid = new Set(ruleset.conditions.map((c) => c.id));
     t.conditions = [...new Set(p.conditions.filter((c): c is string => typeof c === 'string' && valid.has(c)))];
+  }
+  if (p.conditionTurns !== undefined || Array.isArray(p.conditions)) {
+    // timers only for conditions the token has; a condition that was removed loses its timer
+    const turns = cleanConditionTurns(p.conditionTurns !== undefined ? p.conditionTurns : t.conditionTurns, t.conditions);
+    if (Object.keys(turns).length) t.conditionTurns = turns;
+    else delete t.conditionTurns;
   }
 }
 
@@ -1132,6 +1156,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const att = findToken(room, msg.attackerId);
   const tgt = findToken(room, msg.targetId);
   if (att.id === tgt.id) throw new UserError('Magadat nem támadhatod.');
+  if (tgt.dead) throw new UserError(`${tgt.name} már halott.`);
   const ruleset = getRuleset(room.rulesetId);
   const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? id;
   if (actor.role !== 'dm') {
@@ -1191,7 +1216,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const before = tgt.hp;
   if (res.hit) tgt.hp = Math.max(0, tgt.hp - res.total);
   const dropped = res.hit && before > 0 && tgt.hp === 0;
-  if (dropped && tgt.kind === 'pc' && !tgt.conditions.includes('unconscious')) tgt.conditions.push('unconscious');
+  const downHit = res.hit && before === 0; // hit while already down: a failed death save
 
   // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
   const A = publicName(att);
@@ -1203,7 +1228,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const notes = [...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []), ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : [])];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
-  if (dropped) addLog(room, `💀 ${T} ${tgt.kind === 'pc' ? 'eszméletlenül összeesett' : 'elesett'}.`, secret);
+  if (dropped) fallToZero(room, tgt, res.total - before);
+  else if (downHit) damageWhileDown(room, tgt, res.total, res.crit);
   else if (res.hit && tgt.conditions.includes('concentrating')) addLog(room, `🧠 ${T} koncentrációja: Constitution mentő, DC ${Math.max(10, Math.floor(res.total / 2))}.`, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
@@ -1223,6 +1249,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 
 function advanceTurn(room: Room, currentId: string | null): void {
   const b = room.battle;
+  // the turn that ends: the token's timed conditions count down
+  const leaving = currentId ? b.tokens.find((t) => t.id === currentId) : undefined;
+  if (leaving) tickConditionTimers(room, leaving);
   const order = initiativeOrder(b.tokens);
   if (!order.length) {
     b.combat = { active: false, round: 0, turnTokenId: null };
@@ -1230,17 +1259,138 @@ function advanceTurn(room: Room, currentId: string | null): void {
   }
   const idx = currentId ? order.findIndex((t) => t.id === currentId) : -1;
   let next = idx + 1;
-  if (idx === -1) {
-    // Current token vanished (deleted / initiative cleared): continue with the first one.
-    next = 0;
-  } else if (next >= order.length) {
-    next = 0;
-    b.combat.round += 1;
+  if (idx === -1) next = 0; // the current token vanished (deleted / initiative cleared): continue with the first one
+  // the dead are skipped (when everybody is dead the turn goes on regardless)
+  for (let i = 0; i < order.length; i++) {
+    if (next >= order.length) {
+      next = 0;
+      if (idx !== -1 || i > 0) b.combat.round += 1;
+    }
+    if (!order[next].dead) break;
+    next += 1;
   }
+  if (next >= order.length) next = 0;
   const t = order[next];
   b.combat.turnTokenId = t.id;
   resetMovement(room, t.id);
   addLog(room, `▶ ${b.combat.round}. kör – ${publicName(t)} jön.`);
+  announceDying(room, t);
+}
+
+// ---------- dying, death saves, timed conditions ----------
+
+const IMMOBILE = ['paralyzed', 'petrified', 'stunned', 'unconscious'];
+
+const conditionName = (room: Room, id: string): string => getRuleset(room.rulesetId).conditions.find((c) => c.id === id)?.name ?? id;
+
+function addCondition(t: Token, id: string): void {
+  if (!t.conditions.includes(id)) t.conditions.push(id);
+}
+
+/** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
+function fallToZero(room: Room, t: Token, overflow: number): void {
+  const name = publicName(t);
+  if (t.kind === 'npc') {
+    killToken(room, t);
+    return;
+  }
+  if (massiveDamage(overflow, t.maxHp)) {
+    killToken(room, t, 'a sebzés megölte egy csapásra');
+    return;
+  }
+  addCondition(t, 'unconscious');
+  t.deathSaves = noDeathSaves();
+  t.stable = false;
+  delete t.deathSaveRound;
+  addLog(room, `🩸 ${name} elesett: haldoklik (0 HP). Halálmentők jönnek.`, t.hidden);
+}
+
+function killToken(room: Room, t: Token, why = ''): void {
+  t.hp = 0;
+  t.dead = true;
+  t.stable = false;
+  if (t.kind === 'pc') {
+    addCondition(t, 'unconscious');
+    t.deathSaves = { successes: t.deathSaves?.successes ?? 0, failures: 3 };
+  }
+  addLog(room, `${t.kind === 'pc' ? '☠' : '💀'} ${publicName(t)} ${t.kind === 'pc' ? 'meghalt' : 'elesett'}${why ? ` (${why})` : ''}.`, t.hidden);
+}
+
+/** Back above 0 HP: the dying state is over (the saves reset, the token is awake). */
+function wakeUp(room: Room, t: Token): void {
+  if (!t.dead && !t.deathSaves && !t.stable && !t.conditions.includes('unconscious')) return;
+  t.dead = false;
+  t.stable = false;
+  delete t.deathSaves;
+  delete t.deathSaveRound;
+  t.conditions = t.conditions.filter((c) => c !== 'unconscious');
+  if (t.conditionTurns) {
+    delete t.conditionTurns.unconscious;
+    if (!Object.keys(t.conditionTurns).length) delete t.conditionTurns;
+  }
+  addLog(room, `💚 ${publicName(t)} magához tért.`, t.hidden);
+}
+
+/** A hit on a hero who is already down: a failed death save (two for a critical hit), massive damage kills. */
+function damageWhileDown(room: Room, t: Token, damage: number, crit: boolean): void {
+  if (t.kind !== 'pc' || t.dead) return;
+  const r = damageAtZero(t.stable ? noDeathSaves() : (t.deathSaves ?? noDeathSaves()), damage, t.maxHp, crit);
+  t.stable = false;
+  t.deathSaves = r.saves;
+  if (r.dead) killToken(room, t, damage >= t.maxHp ? 'a sebzés megölte egy csapásra' : 'három kudarc');
+  else addLog(room, `🩸 ${publicName(t)}: a földön ért sebzés ${crit ? 'két kudarc' : 'kudarc'} (${r.saves.failures}/3).`, t.hidden);
+}
+
+/** The turn of a downed hero (not stable, not dead) comes: remind the table of the death save. */
+function announceDying(room: Room, t: Token): void {
+  if (t.kind === 'pc' && t.hp <= 0 && !t.dead && !t.stable) addLog(room, `🩸 ${publicName(t)} haldoklik: halálmentő! (${t.deathSaves?.successes ?? 0}/3 siker, ${t.deathSaves?.failures ?? 0}/3 kudarc)`, t.hidden);
+}
+
+/** One of the token's turns is over: its timed conditions count down and the finished ones end. */
+function tickConditionTimers(room: Room, t: Token): void {
+  if (!t.conditionTurns) return;
+  const r = tickConditions(t.conditionTurns, t.conditions);
+  t.conditions = r.conditions;
+  if (Object.keys(r.turns).length) t.conditionTurns = r.turns;
+  else delete t.conditionTurns;
+  for (const id of r.expired) addLog(room, `⏳ ${publicName(t)}: ${conditionName(room, id)} véget ért.`, t.hidden);
+}
+
+function doDeathSave(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'deathSave' }>): void {
+  const b = room.battle;
+  const t = findToken(room, msg.id);
+  if (actor.role !== 'dm') {
+    if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+    if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+  }
+  if (t.kind !== 'pc' || t.hp > 0 || t.dead) throw new UserError('Ennek a tokennek nincs halálmentője.');
+  if (t.stable) throw new UserError(`${t.name} stabil, nem kell halálmentőt dobnia.`);
+  if (b.combat.active && t.deathSaveRound === b.combat.round) throw new UserError('Ebben a körben már dobtál halálmentőt.');
+  const given = Number(msg.d20);
+  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  const r = rollDeathSave(t.deathSaves ?? noDeathSaves(), d20);
+  const name = publicName(t);
+  if (b.combat.active) t.deathSaveRound = b.combat.round;
+  t.deathSaves = r.saves;
+  let text: string;
+  if (r.revived) {
+    t.hp = 1;
+    text = `természetes 20: feláll 1 HP-val`;
+    wakeUp(room, t);
+  } else if (r.dead) {
+    text = `${r.kind === 'nat1' ? 'természetes 1: két kudarc' : 'kudarc'} – ${r.saves.failures}/3 kudarc: meghalt`;
+    killToken(room, t, 'három kudarc');
+  } else if (r.stable) {
+    t.stable = true;
+    text = `siker – ${r.saves.successes}/3 siker: stabilizálódott`;
+    addLog(room, `🩹 ${name} stabilizálódott (0 HP, eszméletlen, de nem hal meg).`, t.hidden);
+  } else {
+    text = r.kind === 'success' ? `siker (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)` : `${r.kind === 'nat1' ? 'természetes 1: két kudarc' : 'kudarc'} (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)`;
+  }
+  addLog(room, `🩸 ${name} halálmentője: d20 [${d20}] – ${text}`, t.hidden);
+  room.rollSeq += 1;
+  room.rolls.push({ id: room.rollSeq, t: Date.now(), playerId: actor.role === 'dm' ? null : actor.playerId, who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'), purpose: `Halálmentő: ${name}`, text: `d20 [${d20}] – ${text}`, total: d20, secret: t.hidden });
+  if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
 }
 
 // ---------- per-client views ----------

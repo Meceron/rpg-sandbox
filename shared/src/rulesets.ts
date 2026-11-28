@@ -5,6 +5,8 @@ export interface ConditionDef {
   id: string;
   name: string;
   short: string; // 1-2 letter badge on the token
+  /** The picture of the badge on the token. */
+  icon: string;
 }
 
 export interface Ruleset {
@@ -21,21 +23,21 @@ export interface Ruleset {
 }
 
 const DND5E_CONDITIONS: ConditionDef[] = [
-  { id: 'blinded', name: 'Vak', short: 'Va' },
-  { id: 'charmed', name: 'Elbűvölt', short: 'El' },
-  { id: 'deafened', name: 'Süket', short: 'Sü' },
-  { id: 'frightened', name: 'Rémült', short: 'Ré' },
-  { id: 'grappled', name: 'Megragadott', short: 'Mr' },
-  { id: 'incapacitated', name: 'Cselekvésképtelen', short: 'Cs' },
-  { id: 'invisible', name: 'Láthatatlan', short: 'Lá' },
-  { id: 'paralyzed', name: 'Megbénult', short: 'Mb' },
-  { id: 'petrified', name: 'Kővé vált', short: 'Kő' },
-  { id: 'poisoned', name: 'Mérgezett', short: 'Mé' },
-  { id: 'prone', name: 'Földön fekvő', short: 'Fö' },
-  { id: 'restrained', name: 'Lefogott', short: 'Lf' },
-  { id: 'stunned', name: 'Kábult', short: 'Kb' },
-  { id: 'unconscious', name: 'Eszméletlen', short: 'Es' },
-  { id: 'concentrating', name: 'Koncentrál', short: 'Ko' },
+  { id: 'blinded', name: 'Vak', short: 'Va', icon: '🕶️' },
+  { id: 'charmed', name: 'Elbűvölt', short: 'El', icon: '💘' },
+  { id: 'deafened', name: 'Süket', short: 'Sü', icon: '🔇' },
+  { id: 'frightened', name: 'Rémült', short: 'Ré', icon: '😱' },
+  { id: 'grappled', name: 'Megragadott', short: 'Mr', icon: '🤝' },
+  { id: 'incapacitated', name: 'Cselekvésképtelen', short: 'Cs', icon: '💫' },
+  { id: 'invisible', name: 'Láthatatlan', short: 'Lá', icon: '👻' },
+  { id: 'paralyzed', name: 'Megbénult', short: 'Mb', icon: '⚡' },
+  { id: 'petrified', name: 'Kővé vált', short: 'Kő', icon: '🗿' },
+  { id: 'poisoned', name: 'Mérgezett', short: 'Mé', icon: '🤢' },
+  { id: 'prone', name: 'Földön fekvő', short: 'Fö', icon: '⬇️' },
+  { id: 'restrained', name: 'Lefogott', short: 'Lf', icon: '⛓️' },
+  { id: 'stunned', name: 'Kábult', short: 'Kb', icon: '😵' },
+  { id: 'unconscious', name: 'Eszméletlen', short: 'Es', icon: '💤' },
+  { id: 'concentrating', name: 'Koncentrál', short: 'Ko', icon: '🧠' },
 ];
 
 export const RULESETS: Record<string, Ruleset> = {

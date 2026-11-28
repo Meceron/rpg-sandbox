@@ -33,6 +33,16 @@ export interface Token {
   initBonus: number;
   initiative: number | null;
   conditions: string[];
+  /** Remaining turns of the token per timed condition (counts down at the end of its own turns; conditions without an entry last until removed). */
+  conditionTurns?: Record<string, number>;
+  /** A hero at 0 HP: the death saves so far (successes / failures; 3 failures = dead). */
+  deathSaves?: { successes: number; failures: number };
+  /** Three successes: unconscious at 0 HP, but no more saves. */
+  stable?: boolean;
+  /** Dead: a hero with three failed death saves (or killed outright), a monster at 0 HP. */
+  dead?: boolean;
+  /** The combat round of the last death save (one per turn). */
+  deathSaveRound?: number;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
 }
@@ -194,7 +204,7 @@ export interface RoomView {
 export type TokenPatch = Partial<
   Pick<
     Token,
-    'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'hidden'
+    'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'
   >
 >;
 
@@ -225,6 +235,8 @@ export type ClientMsg =
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }
   | { type: 'roll'; expr: string }
+  /** A death save of a hero at 0 HP (the DM for anybody, a player for their own, on their turn in combat). `d20` = what the 3D die showed. */
+  | { type: 'deathSave'; id: string; d20?: number }
   /**
    * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks
    * (`attackId`, see the token's attack list) or a hand-typed one. `d20` and `dmg` are what the 3D dice showed (the server rolls

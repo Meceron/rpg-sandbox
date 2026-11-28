@@ -130,7 +130,7 @@ test('attack: conditions give advantage or disadvantage, a paralyzed target is a
     pc.hp = 3;
     handleMessage(room, dm, { type: 'attack', attackerId: brute.id, targetId: pc.id, attackId: 'm1', d20: [18], dmg: [[8]] });
     assert.deepEqual([pc.hp, pc.conditions.includes('unconscious')], [0, true]);
-    assert.ok(room.log.some((l) => l.text.includes('eszméletlenül összeesett')));
+    assert.ok(room.log.some((l) => l.text.includes('Arthas elesett: haldoklik')));
     brute.hp = 2;
     swing({ d20: [18], dmg: [[5]] });
     assert.equal(brute.hp, 0);
