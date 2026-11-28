@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { THEMES, applyTheme, getTheme, type ThemeId } from './theme';
 
-/** Small look switcher (classic dark / WoW fantasy) for the page headers. */
+/** Small look switcher (classic dark / WoW fantasy / Warcraft portál) for the page headers. */
 export function ThemePicker() {
   const [theme, setTheme] = useState<ThemeId>(getTheme());
   return (

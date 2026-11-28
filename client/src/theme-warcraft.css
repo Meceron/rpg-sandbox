@@ -1,0 +1,208 @@
+/*
+ * "Warcraft portál" theme, after the look of the Warcraft WordPress demo (demo.warcraftwordpress.com): a black page with a
+ * forest-green glow at the edges, dark weathered panels, cream body text, gold outlined headings with small ‹ › ornaments,
+ * list rows with a faint orange tint, and parchment-gold buttons. Only colours, outlines and gradients are taken over: no
+ * image or font file of that site is used (the heading face falls back to a fantasy serif when "Germania One" is not installed).
+ * Active when <html data-theme="warcraft">. Like the other themes it only overrides variables and adds decoration.
+ */
+
+[data-theme='warcraft'] {
+  --bg: #0b0906;
+  --bg2: #15110b;
+  --bg3: #221a11;
+  --line: #6b6445;
+  --text: #d9cda0;
+  --muted: #a89c74;
+  --gold: #e8d060;
+  --red: #e0524d;
+  --green: #7fd77a;
+  --blue: #4aa3ff;
+  --primary: #8a5a18;
+  --accent-0: #1c150c;
+  --accent-1: #3a2c12;
+  --accent-2: #2c2210;
+  --accent-3: #4a3a16;
+  --accent-line: #8a7a3a;
+  --danger-text: #ff9a8a;
+  --danger-line: #8a2a22;
+  --toast-bg: #4a1410;
+  --map-1: #1f2616;
+  --map-2: #050604;
+  --viewer-bg: #040503;
+  --cond-bg: #2f2a4a;
+  --cond-line: #8a7ad8;
+  --user-text: #a9d0ff;
+  --serif: 'Noto Serif', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --sans: 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
+  --display: 'Germania One', 'Cinzel', 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --tint: rgba(231, 157, 96, 0.035);
+  --tint-line: rgba(231, 157, 96, 0.125);
+  --outline: -1px 0 0 #000, 0 1px 0 #000, 1px 0 0 #000, 0 -1px 0 #000;
+  scrollbar-color: #6b6445 #0b0906;
+}
+
+/* the page: black, with the green of a druid grove glowing at both sides */
+[data-theme='warcraft'] body {
+  font-family: var(--sans);
+  font-size: 15px;
+  background:
+    radial-gradient(ellipse 38% 70% at 0% 55%, rgba(38, 104, 32, 0.55), rgba(38, 104, 32, 0) 100%),
+    radial-gradient(ellipse 38% 70% at 100% 55%, rgba(38, 104, 32, 0.5), rgba(38, 104, 32, 0) 100%),
+    radial-gradient(ellipse 60% 30% at 50% 0%, rgba(96, 74, 30, 0.35), rgba(96, 74, 30, 0) 100%),
+    linear-gradient(#030503, #000) fixed;
+}
+[data-theme='warcraft'] ::selection { background: #6b5a1a; color: #fff6c8; }
+[data-theme='warcraft'] a { color: var(--gold); }
+
+/* headings: gold with a black outline, subheads pale gold */
+[data-theme='warcraft'] h1,
+[data-theme='warcraft'] h2,
+[data-theme='warcraft'] h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-shadow: var(--outline);
+  color: var(--gold);
+}
+[data-theme='warcraft'] h1 { font-size: 32px; }
+[data-theme='warcraft'] h2 { color: #fff2b8; }
+[data-theme='warcraft'] h4 { font-family: var(--serif); color: #fff2b8; letter-spacing: 0.08em; text-shadow: var(--outline); }
+[data-theme='warcraft'] h4::before { content: '‹ '; color: #8a7a3a; }
+[data-theme='warcraft'] h4::after { content: ' ›'; color: #8a7a3a; }
+[data-theme='warcraft'] .landing > h1::after,
+[data-theme='warcraft'] .home-head h1::after {
+  content: '';
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  background: linear-gradient(90deg, var(--gold), rgba(232, 208, 96, 0));
+  box-shadow: 0 1px 0 #000;
+}
+
+/* frames: dark wood panels with a bronze edge and an engraved title band */
+[data-theme='warcraft'] .panel {
+  background:
+    repeating-linear-gradient(90deg, rgba(231, 157, 96, 0.018) 0 1px, rgba(0, 0, 0, 0) 1px 5px),
+    linear-gradient(180deg, rgba(26, 20, 13, 0.96), rgba(11, 8, 5, 0.97));
+  border: 1px solid rgba(231, 157, 96, 0.38);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 30px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.7);
+}
+[data-theme='warcraft'] .panel > h2,
+[data-theme='warcraft'] .panel > h3 {
+  margin: -2px -2px 10px;
+  padding: 6px 12px;
+  font-size: 17px;
+  text-align: center;
+  background:
+    repeating-linear-gradient(45deg, rgba(231, 157, 96, 0.07) 0 3px, rgba(0, 0, 0, 0) 3px 7px),
+    linear-gradient(#2a2012, #120d07);
+  border-bottom: 1px solid rgba(231, 157, 96, 0.35);
+}
+[data-theme='warcraft'] .panel > h2::before,
+[data-theme='warcraft'] .panel > h3::before { content: '‹ '; color: #8a7a3a; }
+[data-theme='warcraft'] .panel > h2::after,
+[data-theme='warcraft'] .panel > h3::after { content: ' ›'; color: #8a7a3a; }
+[data-theme='warcraft'] .topbar {
+  background: linear-gradient(#000, #0d0a06);
+  border-bottom: 2px solid rgba(231, 157, 96, 0.4);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.8);
+}
+[data-theme='warcraft'] .sidebar { background: rgba(6, 5, 3, 0.94); border-left: 2px solid rgba(231, 157, 96, 0.3); }
+[data-theme='warcraft'] .modal {
+  background: linear-gradient(180deg, #1b140c, #0b0805);
+  border: 2px solid rgba(231, 157, 96, 0.45);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #000, 0 0 0 4px #1c150b, 0 14px 70px #000;
+}
+[data-theme='warcraft'] .modal-head {
+  background:
+    repeating-linear-gradient(45deg, rgba(231, 157, 96, 0.07) 0 3px, rgba(0, 0, 0, 0) 3px 7px),
+    linear-gradient(#2a2012, #120d07);
+  border-bottom: 1px solid rgba(231, 157, 96, 0.4);
+}
+[data-theme='warcraft'] .modal-head h2 { color: var(--gold); }
+[data-theme='warcraft'] .modal-back { background: rgba(0, 0, 0, 0.85); }
+[data-theme='warcraft'] .char-list { background: rgba(8, 6, 4, 0.9); }
+[data-theme='warcraft'] .statblock,
+[data-theme='warcraft'] .pick-detail,
+[data-theme='warcraft'] .equip-detail,
+[data-theme='warcraft'] .invite-card { background: #0d0a06; border-color: rgba(231, 157, 96, 0.4); }
+[data-theme='warcraft'] .journal-entry { border-left-color: var(--gold); background: var(--tint); border-color: var(--tint-line); }
+[data-theme='warcraft'] .log { background: #070503; border: 1px solid var(--tint-line); }
+[data-theme='warcraft'] .toast { border-color: #d24a3a; }
+
+/* controls: bronze-edged dark plates; the main action is a parchment-gold plate like the site's menu button */
+[data-theme='warcraft'] button {
+  background: var(--tint), linear-gradient(#2c2212, #170f07);
+  border: 1px solid rgba(231, 157, 96, 0.4);
+  border-radius: 3px;
+  color: var(--gold);
+  font-family: var(--sans);
+  text-shadow: 0 1px 0 #000;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 170, 0.1), 0 1px 2px #000;
+}
+[data-theme='warcraft'] button:hover:not(:disabled) { border-color: var(--gold); color: #fff6c8; box-shadow: inset 0 1px 0 rgba(255, 235, 170, 0.2), 0 0 10px rgba(232, 208, 96, 0.3); }
+[data-theme='warcraft'] button:active:not(:disabled) { transform: translateY(1px); }
+[data-theme='warcraft'] button.primary {
+  background: linear-gradient(#efe2b0, #b99a4a);
+  border-color: #fff2b8;
+  color: #1f1606;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  font-weight: 600;
+}
+[data-theme='warcraft'] button.primary:hover:not(:disabled) { background: linear-gradient(#fff3c4, #cfae58); color: #000; }
+[data-theme='warcraft'] button.danger { background: linear-gradient(#3e1812, #200c09); border-color: #8a2a22; color: #ffb0a0; }
+[data-theme='warcraft'] input,
+[data-theme='warcraft'] select,
+[data-theme='warcraft'] textarea {
+  background: #221a11;
+  border: 1px solid #6b6445;
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--sans);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+[data-theme='warcraft'] input:focus,
+[data-theme='warcraft'] select:focus,
+[data-theme='warcraft'] textarea:focus { border-color: var(--gold); box-shadow: inset 0 1px 4px #000, 0 0 6px rgba(232, 208, 96, 0.35); }
+[data-theme='warcraft'] label { color: #b5a97e; }
+[data-theme='warcraft'] .chip { background: var(--tint); border-color: rgba(231, 157, 96, 0.35); color: #e6dbb0; }
+[data-theme='warcraft'] .chip.code { color: var(--gold); letter-spacing: 0.25em; }
+[data-theme='warcraft'] .chip.user { border-color: var(--blue); background: #0e1c2a; }
+[data-theme='warcraft'] .chip.role { border-color: var(--gold); background: #2e2610; }
+[data-theme='warcraft'] .notice { background: #2e2610; border-color: var(--gold); }
+
+/* lists: faintly orange rows with gold links, like the site's forum and post lists */
+[data-theme='warcraft'] .init-row,
+[data-theme='warcraft'] .char-item,
+[data-theme='warcraft'] .pick { background: var(--tint); border-color: var(--tint-line); color: var(--gold); }
+[data-theme='warcraft'] .init-row:hover,
+[data-theme='warcraft'] .char-item:hover,
+[data-theme='warcraft'] .pick:hover { border-color: rgba(231, 157, 96, 0.5); background: rgba(231, 157, 96, 0.08); }
+[data-theme='warcraft'] .init-row.sel { border-color: var(--blue); }
+[data-theme='warcraft'] .init-row.turn,
+[data-theme='warcraft'] .char-item.sel,
+[data-theme='warcraft'] .pick.sel { border-color: var(--gold); background: rgba(232, 208, 96, 0.1); box-shadow: 0 0 10px rgba(232, 208, 96, 0.22); }
+[data-theme='warcraft'] .step { background: var(--tint); border-color: var(--tint-line); }
+[data-theme='warcraft'] .step.on { border-color: var(--gold); color: #fff6c8; }
+[data-theme='warcraft'] .ability,
+[data-theme='warcraft'] .stat { background: #0d0a06; border-color: rgba(231, 157, 96, 0.35); box-shadow: inset 0 0 0 1px #000; }
+[data-theme='warcraft'] .big { font-family: var(--display); color: var(--gold); text-shadow: var(--outline); }
+[data-theme='warcraft'] .skill.on { background: rgba(232, 208, 96, 0.1); }
+
+/* the battle map: the grove at night */
+[data-theme='warcraft'] .map-wrap { background: radial-gradient(circle at 50% 38%, var(--map-1), var(--map-2) 78%); box-shadow: inset 0 0 80px #000; }
+[data-theme='warcraft'] .hex { stroke: rgba(0, 0, 0, 0.7); }
+[data-theme='warcraft'] .hex.t-floor { fill: #34301f; }
+[data-theme='warcraft'] .hex.t-difficult { fill: #3f5a24; }
+[data-theme='warcraft'] .hex.t-water { fill: #1d5a80; }
+[data-theme='warcraft'] .hex.t-wall { fill: #050403; stroke: rgba(231, 157, 96, 0.35); }
+[data-theme='warcraft'] .hex.reach { fill: #e8d060; fill-opacity: 0.2; stroke: #e8d060; stroke-opacity: 0.6; }
+[data-theme='warcraft'] .hex.hover { fill: #fff2b8; fill-opacity: 0.1; stroke: #fff2b8; }
+[data-theme='warcraft'] .token .body.pc { stroke: #e8d060; }
+[data-theme='warcraft'] .tok-initials { font-family: var(--display); }
+[data-theme='warcraft'] .ring-turn { stroke: #e8d060; }
+[data-theme='warcraft'] .world-viewer { background: #040503; }
+[data-theme='warcraft'] .pin-label { background: rgba(8, 6, 3, 0.88); border: 1px solid rgba(231, 157, 96, 0.4); font-family: var(--serif); }
+[data-theme='warcraft'] .pin.sel .pin-label { background: var(--gold); color: #1b1203; }
