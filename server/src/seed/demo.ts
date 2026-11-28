@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
 import { inBounds, offsetToAxial, type ItemDef, type MonsterDef } from '@rpg/shared';
+import { seedPortraits } from './portraits';
 import { ADVENTURE_NAME, BACKSTORY, DEADMINES_ENTRANCE, DEMO_USERS, HANDOUT, LEVEL, MAPS, PARTY, SCENES, XP, type CharacterSpec } from './content';
 import { deadminesMap, elwynnMap, kingdomsMap } from './maps';
 import { DEADMINES_GRID, DEADMINES_TERRAIN } from './deadmines-terrain';
@@ -243,6 +244,8 @@ async function main() {
     charIds[spec.name] = created.id;
     log(`  karakter kész: ${spec.name} (${spec.owner})`);
   }
+  // a generated badge for every hero without a picture (the owners replace them with their own)
+  for (const owner of new Set(PARTY.map((c) => c.owner))) await seedPortraits(BASE, tokens[owner], log);
 
   // DM phase: adventure, maps, battle map, journal
   const dm = await Conn.open(code, dmToken);

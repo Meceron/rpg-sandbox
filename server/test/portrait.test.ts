@@ -58,3 +58,15 @@ test('portraits: the token takes the character\'s picture, the whole party sees 
   assert.equal(tok('Lyra').portrait, undefined, 'removing the picture takes it off the token');
   assert.equal(buildView(room, dm, new Set()).party[0].portrait, undefined);
 });
+
+import { detectImage } from '../src/images';
+import { portraitFor } from '../src/seed/portraits';
+
+test('generated badges: a real PNG under the upload limit, the same for the same hero, different for different classes', () => {
+  const a = portraitFor('Lyra Napfény', 'elf', 'mage');
+  assert.equal(detectImage(a)?.ext, 'png');
+  assert.ok(a.length > 5_000 && a.length < 1024 * 1024, `size ${a.length}`);
+  assert.ok(a.equals(portraitFor('Lyra Napfény', 'elf', 'mage')), 'deterministic');
+  for (const cls of ['mage', 'warrior', 'paladin', 'priest', 'rogue', 'shaman', 'unknown']) assert.equal(detectImage(portraitFor('X', 'human', cls))?.ext, 'png', cls);
+  assert.ok(!a.equals(portraitFor('Lyra Napfény', 'elf', 'warrior')), 'the class changes the picture');
+});
