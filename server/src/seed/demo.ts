@@ -337,7 +337,8 @@ async function main() {
   // otherwise a painted cave arena. The party starts at the mine entrance.
   const deadmines = dm.view.world.maps.find((m: any) => m.name === 'A Halottbánya – játékos térkép');
   if (deadmines) {
-    if (UPDATE || dm.view.battle.background?.mapId !== deadmines.id) {
+    // an atlas battle map (the party travelled there) is left alone: the adventure's own copy is only for a fresh adventure
+    if (UPDATE || (dm.view.battle.background?.mapId !== deadmines.id && !dm.view.battle.background?.atlas)) {
       await dm.send({ type: 'setBattleBackground', mapId: deadmines.id, cols: DEADMINES_GRID.cols, rows: DEADMINES_GRID.rows, feetPerHex: DEADMINES_GRID.feetPerHex, opacity: 1 });
       await dm.send({ type: 'setTerrainRows', rows: DEADMINES_TERRAIN });
       await dm.send({ type: 'gatherParty', ...DEADMINES_ENTRANCE });
