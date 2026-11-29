@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Roles, listRoles, setRole } from '../src/roles';
+import { closeDb } from '../src/db';
 import { Accounts } from '../src/accounts';
 import { atlasDescendants, atlasPath, atlasWouldLoop } from '@rpg/shared';
 
@@ -25,6 +26,7 @@ test('roles: granting and revoking goes through the file, names are case-insensi
     assert.deepEqual(listRoles(dir), { worldEditor: [] });
     assert.throws(() => setRole(dir, 'x', 'admin' as never, true), /Ismeretlen szerep/);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -43,6 +45,7 @@ test('roles: an account shows its roles to the client', async () => {
     const again = await accounts.login('szerkeszto', 'jelszo-12345');
     assert.deepEqual(again.user.roles, ['worldEditor']);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -3,9 +3,12 @@
 // `npm run backup -w server` makes one by hand. Restoring is copying a dated folder's content back into DATA_DIR (see the README).
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { DB_FILE, openDb } from './db';
 
-/** Folders and files that are documents (small, vital); the pictures are listed apart. */
-const DOCUMENTS = ['rooms', 'accounts.json', 'characters.json', 'roles.json', 'world-catalog.json', 'atlas.json'];
+/** The documents that are still JSON files (small, vital); the pictures are listed apart. */
+const DOCUMENTS = ['roles.json', 'world-catalog.json', 'atlas.json'];
+/** The data of the time before the database: only copied when there is no database (otherwise they are an old, stale copy). */
+const LEGACY = ['rooms', 'accounts.json', 'characters.json'];
 const PICTURES = ['uploads', 'portraits', 'atlas', 'catalog-images'];
 
 export interface BackupOptions {
@@ -45,6 +48,14 @@ export function backupData(dataDir: string, opts: BackupOptions = {}): { dir: st
     cpSync(from, path.join(tmp, rel), { recursive: true });
     copied.push(rel);
   };
+  // the database: a consistent snapshot made by SQLite itself (safe while the server writes), not a copy of the file
+  if (existsSync(path.join(dataDir, DB_FILE))) {
+    const target = path.join(tmp, DB_FILE);
+    openDb(dataDir).exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    copied.push(DB_FILE);
+  } else {
+    for (const rel of LEGACY) copy(rel);
+  }
   for (const rel of DOCUMENTS) copy(rel);
   // the atlases of the other worlds: their documents always, their pictures with the rest
   const worlds = path.join(dataDir, 'worlds');

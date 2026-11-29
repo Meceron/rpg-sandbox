@@ -33,6 +33,12 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 
 **Kaland törlése:** a kezdőlap „Kalandjaim (DM)” listáján minden saját kalandnál ott a **🗑** gomb (megerősítést kér, megnevezi a kalandot és a csatlakozott játékosok számát). A törlés végleges: a pálya, a térképek és képeik, a jegyzetek és a napló elvesznek, a szerver kapcsolatait bontja (a bent lévők hibaüzenetet kapnak), a **karakterek viszont megmaradnak** a gazdájuknál (fiókszintűek). Csak a kaland gazdája törölheti (`DELETE /api/rooms/:code`); gazda nélküli, régi szobát előbb át kell venni a DM kulccsal.
 
+## Adatbázis
+
+A fiókok (és munkameneteik), a karakterek és a kalandok egyetlen **SQLite** fájlban élnek (`DATA_DIR/hexa.db`, `better-sqlite3`, WAL módban): a szerverben fut, nincs külön szolgáltatás, az írás tranzakciós (egy összeomlás nem hagy félkész mentést), és egy fájlt kell menteni. Táblák: `users`, `sessions` (a token hash-e, törlődik a fiókkal), `characters` (oszlopok: gazda, szabálykönyv, név + a lap JSON-ban), `rooms` (oszlopok: kód, gazda, név, szabálykönyv, világ, időbélyegek + a teljes állapot JSON-ban), `meta`. A sémát `PRAGMA user_version` verziózza (`server/src/db.ts`: a kiadott lépést sosem szerkesztjük, újat adunk hozzá).
+
+A játéklogika a szobákat memóriában tartja, és egy pillanattal a változás után menti a sorukat (a forgalmas asztal változásai egy írás), a karaktereket azonnal írja és memóriában is tartja. **Átállás:** az első indításkor, ha a mellette lévő JSON-fájlok (`accounts.json`, `characters.json`, `rooms/*.json`) léteznek, a szerver egyszer átveszi őket (egy jelző a `meta` táblában, a hibás fájl kimarad), és a fájlokat **érintetlenül hagyja** az átvétel pillanatának mentéseként; később nem olvassa őket. A világkatalógus-szerkesztések, az atlaszok és a szerepek (`world-catalog.json`, `atlas.json`, `roles.json`) egyelőre JSON dokumentumok. A Docker-képek `node:22-slim` alapúak (az SQLite natív modul ehhez kap előre fordított változatot).
+
 ## Biztonság és üzemeltetés
 
 - **Sebesség-korlátok** (`server/src/ratelimit.ts`, token bucket): minden `/api` hívás IP-nként 240-es löketet és 12/mp-et kap; a regisztráció 5-öt, utána óránként 5-öt; a szobakód-keresés és a csatlakozás 20-at, utána percenként 20-at; új kaland felhasználónként óránként 10; egy WebSocket-kapcsolat 40-es löketet és 20 üzenet/mp-et. Fiókból legfeljebb `MAX_ACCOUNTS` (alapból 1000), egy felhasználó legfeljebb 25 kalandot vezethet.
@@ -44,7 +50,7 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 
 **Éles futtatás és mentés.** A produkciós kép (`docker compose -f docker-compose.prod.yml up --build -d`) kétlépcsős: az első lépcső építi a klienst, a második csak a futáshoz kellő csomagokat tartalmazza (nincs vite és tesztkészlet), nem rootként (`node` felhasználó) fut, és `HEALTHCHECK`-je az `/api/health`-et nézi. A szerver és a modulok TypeScriptje a `tsx`-szel fut indulásnál (futásidejű függőség), így egy modul build nélkül hozhat `engine.ts`-t. A CI (`.github/workflows/ci.yml`) minden pushnál lefuttatja a típusellenőrzést, a teszteket, a klienst építi és a Docker-képet.
 
-A szerver **dátumozott biztonsági mentést** készít a `DATA_DIR/backups/ÉÉÉÉ-HH-NN-ÓÓPP` mappába: induláskor (ha a legújabb egy napnál régebbi), aztán hatóránként ellenőrizve; a szobák, a fiókok, a karakterek, a szerepek, a világkatalógus és az atlaszok dokumentumai kerülnek bele (a képek csak `BACKUP_IMAGES=1`-gyel). Beállítás: `BACKUP_KEEP` (alapból 7 mappa marad), `BACKUP_IMAGES`, `BACKUP_DISABLED=1`. Kézzel: `docker compose exec server npm run backup -w server` (`-- --images` a képekkel). **Visszaállítás:** állítsd le a szervert, másold a kívánt dátumozott mappa tartalmát a `DATA_DIR` gyökerébe (felülírva a `rooms/`, `accounts.json` stb.), indítsd újra. A mentés ugyanabban a kötetben van, ezért **gépszintű védelemhez másold ki a `backups/` mappát** máshová is (pl. `docker cp` vagy a kötet mentése).
+A szerver **dátumozott biztonsági mentést** készít a `DATA_DIR/backups/ÉÉÉÉ-HH-NN-ÓÓPP` mappába: induláskor (ha a legújabb egy napnál régebbi), aztán hatóránként ellenőrizve; az adatbázis egy következetes pillanatképe (`VACUUM INTO`, futás közben is biztonságos), a szerepek, a világkatalógus és az atlaszok dokumentumai kerülnek bele (a képek csak `BACKUP_IMAGES=1`-gyel; adatbázis nélküli, régi mappánál a szobák, fiókok és karakterek JSON-ja). Beállítás: `BACKUP_KEEP` (alapból 7 mappa marad), `BACKUP_IMAGES`, `BACKUP_DISABLED=1`. Kézzel: `docker compose exec server npm run backup -w server` (`-- --images` a képekkel). **Visszaállítás:** állítsd le a szervert, másold a kívánt dátumozott mappa tartalmát a `DATA_DIR` gyökerébe (a `hexa.db` felülírja az adatbázist; töröld mellőle a `hexa.db-wal` és `hexa.db-shm` fájlt), indítsd újra. A mentés ugyanabban a kötetben van, ezért **gépszintű védelemhez másold ki a `backups/` mappát** máshová is (pl. `docker cp` vagy a kötet mentése).
 
 ## Futtatás
 
@@ -78,7 +84,7 @@ Tesztek és típusellenőrzés: `npm test`, `npm run typecheck`. Végpontok köz
 ```
 shared/   közös kód: hex matek, kocka, típusok, a modul-regiszter (modules.ts)
 modules/  a HexaRPG modulok: szabályrendszerek, világok, lexikonok, előbeállítások (lásd lent)
-server/   Express + ws; room-core.ts = a szoba magja (típusok, katalógus, segédek), rooms.ts = üzenetkezelés és jogosultságok, rules/ = a szabály-motorok, store.ts = JSON mentés
+server/   Express + ws; room-core.ts = a szoba magja (típusok, katalógus, segédek), rooms.ts = üzenetkezelés és jogosultságok, rules/ = a szabály-motorok, db.ts = az SQLite adatbázis (séma, átvétel), store.ts / accounts.ts / characters.ts = a kalandok, fiókok és karakterek az adatbázisban
 client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 ```
 

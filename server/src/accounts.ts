@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { JsonStore } from './jsonstore';
+import { openDb, type Db } from './db';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, keylen: number) => Promise<Buffer>;
 
@@ -30,15 +30,7 @@ export interface PublicUser {
   roles: string[];
 }
 
-interface Session {
-  userId: string;
-  expiresAt: number;
-}
-
-interface AccountData {
-  users: User[];
-  sessions: Record<string, Session>; // key = sha256(token); the raw token only lives in the client
-}
+// sessions are rows of the `sessions` table, keyed by sha256(token): the raw token only lives in the client
 
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 const USERNAME = /^[\p{L}\p{N}_.-]{3,24}$/u;
@@ -62,7 +54,7 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 }
 
 export class Accounts {
-  private store: JsonStore<AccountData>;
+  private db: Db;
   private byName = new Map<string, string>(); // usernameLower -> user id
   private byId = new Map<string, User>();
   private fails = new Map<string, number[]>(); // "ip|name" -> failure timestamps
@@ -74,8 +66,9 @@ export class Accounts {
     dataDir: string,
     private now: () => number = Date.now,
   ) {
-    this.store = new JsonStore<AccountData>(path.join(dataDir, 'accounts.json'), () => ({ users: [], sessions: {} }));
-    for (const u of this.store.data.users) {
+    this.db = openDb(dataDir);
+    const rows = this.db.prepare('SELECT id, username, username_lower AS usernameLower, password_hash AS passwordHash, created_at AS createdAt FROM users').all() as User[];
+    for (const u of rows) {
       this.byId.set(u.id, u);
       this.byName.set(u.usernameLower, u.id);
     }
@@ -111,7 +104,7 @@ export class Accounts {
     };
     // the name might have been taken while hashing
     if (this.byName.has(lower)) throw new AuthError('Ez a felhasználónév már foglalt.', 409);
-    this.store.data.users.push(user);
+    this.db.prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(user.id, user.username, user.usernameLower, user.passwordHash, user.createdAt);
     this.byId.set(user.id, user);
     this.byName.set(lower, user.id);
     const token = this.newSession(user.id);
@@ -144,41 +137,37 @@ export class Accounts {
     if (newPassword.length > 128) throw new AuthError('A jelszó legfeljebb 128 karakter lehet.');
     user.passwordHash = await hashPassword(newPassword);
     const keep = keepToken ? sha256(keepToken) : '';
-    for (const [h, s] of Object.entries(this.store.data.sessions)) if (s.userId === userId && h !== keep) delete this.store.data.sessions[h];
-    this.store.save();
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(user.passwordHash, userId);
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ? AND hash != ?').run(userId, keep);
+    })();
   }
 
   authenticate(token: string): PublicUser | null {
     if (!token) return null;
     const hash = sha256(token);
-    const s = this.store.data.sessions[hash];
+    const s = this.db.prepare('SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash = ?').get(hash) as { userId: string; expiresAt: number } | undefined;
     if (!s) return null;
     if (s.expiresAt < this.now()) {
-      delete this.store.data.sessions[hash];
-      this.store.save();
+      this.db.prepare('DELETE FROM sessions WHERE hash = ?').run(hash);
       return null;
     }
     return this.getUser(s.userId);
   }
 
   logout(token: string): void {
-    if (token && this.store.data.sessions[sha256(token)]) {
-      delete this.store.data.sessions[sha256(token)];
-      this.store.save();
-    }
+    if (token) this.db.prepare('DELETE FROM sessions WHERE hash = ?').run(sha256(token));
   }
 
-  flush(): void {
-    this.store.flush();
-  }
+  /** Nothing is pending: every change is written when it is made. (Kept so shutdown can treat all stores alike.) */
+  flush(): void {}
 
   private newSession(userId: string): string {
     const token = randomBytes(32).toString('hex');
     // opportunistic cleanup of expired sessions
     const t = this.now();
-    for (const [h, s] of Object.entries(this.store.data.sessions)) if (s.expiresAt < t) delete this.store.data.sessions[h];
-    this.store.data.sessions[sha256(token)] = { userId, expiresAt: t + SESSION_MS };
-    this.store.save();
+    this.db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(t);
+    this.db.prepare('INSERT INTO sessions (hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha256(token), userId, t + SESSION_MS);
     return token;
   }
 

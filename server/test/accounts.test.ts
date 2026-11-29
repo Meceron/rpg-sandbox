@@ -1,6 +1,7 @@
 import { test } from 'node:test';
+import { closeDb, openDb } from '../src/db';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AuthError, Accounts } from '../src/accounts';
@@ -27,6 +28,7 @@ test('register + login + authenticate + logout', async () => {
     assert.equal(acc.authenticate('garbage'), null);
     acc.flush();
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -49,6 +51,7 @@ test('password change: needs the old password, ends the other sessions, keeps th
     await assert.rejects(acc.changePassword('nope', 'a', 'User12345'), AuthError);
     acc.flush();
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -68,6 +71,7 @@ test('registration validation and duplicate names', async () => {
     assert.equal(acc.userCount(), 2);
     acc.flush();
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -91,6 +95,7 @@ test('wrong password / unknown user give the same error; brute force is rate lim
     assert.ok((await acc.login('Sylvanas', 'bansheequeen1', '1.2.3.4')).token, 'the block expires');
     acc.flush();
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -103,7 +108,8 @@ test('sessions expire; data survives a restart; the password is never stored in 
     const { token, user } = await acc.register('Illidan', 'notprepared1');
     acc.flush();
 
-    const raw = readFileSync(path.join(dir, 'accounts.json'), 'utf8');
+    const db = openDb(dir);
+    const raw = JSON.stringify([db.prepare('SELECT * FROM users').all(), db.prepare('SELECT * FROM sessions').all()]);
     assert.equal(raw.includes('notprepared1'), false);
     assert.equal(raw.includes(token), false, 'only a hash of the session token is stored');
     assert.ok(raw.includes('scrypt$'));
@@ -116,6 +122,7 @@ test('sessions expire; data survives a restart; the password is never stored in 
     assert.equal(reloaded.authenticate(token), null, 'session expired after 30 days');
     reloaded.flush();
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -12,7 +12,7 @@ import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atla
 import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
-import { FileBook } from './characters';
+import { SqliteBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
@@ -178,7 +178,7 @@ app.post('/api/rooms', (req, res) => {
 
 // ---------- account characters ----------
 
-const characterBook = new FileBook(DATA_DIR);
+const characterBook = new SqliteBook(DATA_DIR);
 setCharacterBook(characterBook);
 
 const requireUser = (req: express.Request, res: express.Response) => {

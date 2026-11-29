@@ -56,3 +56,22 @@ test('backupDue: no backup yet, or the newest is older than the age', () => {
   assert.equal(backupDue(dir, 24, new Date('2026-11-29T12:00:00Z')), false, 'two hours old');
   assert.equal(backupDue(dir, 24, new Date('2026-11-30T10:00:00Z')), true, 'a day old');
 });
+
+test('backupData with a database: a consistent snapshot of hexa.db (not the stale JSON files), restorable as it is', async () => {
+  const { dir } = dataDir(); // it has the old JSON files, as a data folder from before the database
+  const { openDb: open, closeDb: close } = await import('../src/db');
+  const db = open(dir); // imports them
+  db.prepare("INSERT INTO meta (key, value) VALUES ('probe', ?)").run('written after the import');
+  try {
+    const r = backupData(dir, { now: new Date('2026-11-29T20:00:00Z') });
+    assert.ok(r.copied.includes('hexa.db'));
+    assert.ok(!existsSync(path.join(r.dir, 'rooms')) && !existsSync(path.join(r.dir, 'accounts.json')), 'the old JSON files are not in the backup of a database');
+    close(dir);
+    const copy = new (await import('better-sqlite3')).default(path.join(r.dir, 'hexa.db'), { readonly: true });
+    assert.equal((copy.prepare("SELECT value FROM meta WHERE key = 'probe'").get() as { value: string }).value, 'written after the import');
+    assert.equal((copy.prepare('SELECT COUNT(*) AS n FROM rooms').get() as { n: number }).n, 1, 'the room that was imported from rooms/AAAA1111.json');
+    copy.close();
+  } finally {
+    close(dir);
+  }
+});

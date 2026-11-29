@@ -1,6 +1,5 @@
-import path from 'node:path';
 import type { Character } from '@rpg/shared';
-import { JsonStore } from './jsonstore';
+import { openDb, type Db } from './db';
 
 /**
  * The account-level character library. A character belongs to a user and is shared ("live") by every adventure
@@ -23,26 +22,34 @@ export class MemoryBook implements CharacterBook {
   byOwner = (userId: string) => [...this.map.values()].filter((c) => c.ownerId === userId);
 }
 
-export class FileBook implements CharacterBook {
-  private store: JsonStore<{ characters: Record<string, Character> }>;
+/** The character library in the database. Characters are small and read all the time, so they live in memory too (written through). */
+export class SqliteBook implements CharacterBook {
+  private db: Db;
+  private cache = new Map<string, Character>();
 
   constructor(dataDir: string) {
-    this.store = new JsonStore(path.join(dataDir, 'characters.json'), () => ({ characters: {} }));
+    this.db = openDb(dataDir);
+    for (const row of this.db.prepare('SELECT data FROM characters').all() as { data: string }[]) {
+      const c = JSON.parse(row.data) as Character;
+      this.cache.set(c.id, c);
+    }
   }
 
-  get = (id: string) => this.store.data.characters[id];
+  get = (id: string) => this.cache.get(id);
 
   put = (c: Character) => {
-    this.store.data.characters[c.id] = c;
-    this.store.save();
+    this.cache.set(c.id, c);
+    this.db
+      .prepare('INSERT INTO characters (id, owner_id, ruleset_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, ruleset_id = excluded.ruleset_id, name = excluded.name, data = excluded.data, updated_at = excluded.updated_at')
+      .run(c.id, c.ownerId ?? null, c.rulesetId, c.name, JSON.stringify(c), Date.now());
   };
 
   remove = (id: string) => {
-    delete this.store.data.characters[id];
-    this.store.save();
+    this.cache.delete(id);
+    this.db.prepare('DELETE FROM characters WHERE id = ?').run(id);
   };
 
-  byOwner = (userId: string) => Object.values(this.store.data.characters).filter((c) => c.ownerId === userId);
+  byOwner = (userId: string) => [...this.cache.values()].filter((c) => c.ownerId === userId);
 
-  flush = () => this.store.flush();
+  flush = () => undefined;
 }

@@ -1,7 +1,7 @@
 # Production image: builds the client, runs the server (which also serves the static client).
 # The server and the rule modules are TypeScript run by tsx at start (a runtime dependency of the server), so a module can
 # ship its engine.ts without a build step. The process runs as the unprivileged "node" user.
-FROM node:20-alpine AS build
+FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY shared/package.json shared/
@@ -14,7 +14,7 @@ COPY client client
 COPY modules modules
 RUN npm run build
 
-FROM node:20-alpine
+FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001 DATA_DIR=/data
 COPY package.json package-lock.json tsconfig.base.json ./
