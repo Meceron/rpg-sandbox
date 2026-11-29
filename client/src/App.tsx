@@ -16,6 +16,7 @@ import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { AttackPanel } from './AttackPanel';
+import { TurnPanel } from './TurnPanel';
 import { useRoom } from './useRoom';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -209,6 +210,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
           <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
           <AttackPanel view={view} send={send} session={session} token={selected} targetId={targetId} setTargetId={setTargetId} picking={picking} setPicking={setPicking} />
+          <TurnPanel view={view} send={send} token={selected} />
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
           {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
           {isDm && <FogTools view={view} send={send} />}

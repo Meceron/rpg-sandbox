@@ -210,7 +210,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
   const reach = useMemo(() => {
     if (!selected || !canControl(selected)) return null;
     const isTurn = combat.active && combat.turnTokenId === selected.id;
-    const budget = Math.floor(selected.speed / feet) - (combat.active ? selected.movementUsed : 0);
+    const budget = Math.floor((selected.speed * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
     if (combat.active && !isTurn && !isDm) return null;
     return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
       inBounds: (q, r) => inBounds(cols, rows, q, r),
@@ -222,7 +222,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, combat, terrain, tokens, cols, rows]);
+  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, selected?.dashes, combat, terrain, tokens, cols, rows]);
 
   // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (cells are row by row).
   // keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does
@@ -303,6 +303,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
               selected={t.id === selectedId}
               target={t.id === targetId}
               authToken={authToken}
+              combat={combat.active}
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
             />
@@ -344,6 +345,7 @@ function TokenGlyph({
   target,
   authToken,
   turn,
+  combat,
   conditions,
 }: {
   t: TokenView;
@@ -351,12 +353,14 @@ function TokenGlyph({
   target: boolean;
   authToken?: string;
   turn: boolean;
+  combat: boolean;
   conditions: { id: string; short: string; name: string; icon: string }[];
 }) {
   const { x, y } = hexToPixel(t.q, t.r, SIZE);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
-  const conds = conditions.filter((c) => t.conditions.includes(c.id)).slice(0, 5);
+  const states = [t.dodging && { id: 'dodging', icon: '🌀' }, t.disengaged && { id: 'disengaged', icon: '🛡' }, t.helpedBy && { id: 'helped', icon: '🤝' }].filter(Boolean) as { id: string; icon: string }[];
+  const conds = [...conditions.filter((c) => t.conditions.includes(c.id)), ...states].slice(0, 6) as { id: string; icon: string }[];
   const dying = t.kind === 'pc' && !t.dead && !!t.down;
   const fails = t.deathSaves?.failures ?? 0;
   const wins = t.deathSaves?.successes ?? 0;
@@ -410,6 +414,14 @@ function TokenGlyph({
         <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
           {t.name}
         </text>
+      )}
+      {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
+      {combat && !t.dead && (turn || t.reactionUsed) && (
+        <g transform={`translate(${R + 6} ${-6})`}>
+          {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
+          {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
+          <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
+        </g>
       )}
       {/* conditions: a badge each in a row above the token, with the turns left when timed */}
       {conds.map((c, i) => {

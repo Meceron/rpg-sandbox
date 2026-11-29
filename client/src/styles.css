@@ -437,3 +437,18 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .token.down .face, .token.dead .face { filter: grayscale(1); }
 .tok-name { fill: #fff; font-size: 9px; font-weight: 700; paint-order: stroke; stroke: #000d; stroke-width: 2.6px; stroke-linejoin: round; }
 .portrait-editor .portrait-pick { border-radius: 50% !important; }
+
+/* the economy of a turn */
+.eco-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.eco-pip b { font-size: 16px; }
+.eco-pip.eco-action b { color: #5cb85c; }
+.eco-pip.eco-bonus b { color: #e6a23c; }
+.eco-pip.eco-reaction b { color: #4aa3ff; }
+.eco-pip.used { opacity: .5; }
+.eco-note { width: 100%; margin: 4px 0; }
+.eco-actions button { flex: 1 1 auto; }
+.eco-dot { stroke: #000a; stroke-width: .8; }
+.eco-dot.action { fill: #5cb85c; }
+.eco-dot.bonus { fill: #e6a23c; }
+.eco-dot.reaction { fill: #4aa3ff; }
+.eco-dot.used { fill: #555; }

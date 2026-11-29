@@ -44,6 +44,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [custom, setCustom] = useState({ name: 'Támadás', bonus: '5', damage: '1d8+3', type: '', rangeFt: '5' });
   const [manual, setManual] = useState<RollMode>('normal');
   const [busy, setBusy] = useState(false);
+  const [reaction, setReaction] = useState(false); // an attack out of turn: a reaction
   const [note, setNote] = useState('');
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
 
@@ -108,8 +109,13 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   if (!token || !allowed) return null;
 
   const stuck = !isDm ? token.conditions.find((c) => CANNOT_ACT.includes(c)) : undefined;
-  const notYourTurn = !isDm && view.battle.combat.active && view.battle.combat.turnTokenId !== token.id;
-  const block = notYourTurn ? 'Nem a te köröd.' : stuck ? `${token.name} most nem tud támadni.` : !target ? 'Válassz célpontot.' : !opt ? 'Hiányos támadás (bónusz, sebzés).' : rules?.problem || '';
+  const inCombat = view.battle.combat.active;
+  const ownTurn = inCombat && view.battle.combat.turnTokenId === token.id;
+  // out of turn an attack is a reaction (an opportunity attack): the player has to say so
+  const asReaction = inCombat && !ownTurn && reaction;
+  const spent = ownTurn && !token.attacksLeft && !!token.actionUsed;
+  const notYourTurn = !isDm && inCombat && !ownTurn && !reaction;
+  const block = notYourTurn ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).' : !isDm && asReaction && token.reactionUsed ? 'A reakciót már elhasználtad.' : !isDm && spent ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).' : stuck ? `${token.name} most nem tud támadni.` : !target ? 'Válassz célpontot.' : !opt ? 'Hiányos támadás (bónusz, sebzés).' : rules?.problem || '';
 
   const attack = async () => {
     if (!opt || !target || !rules || block || busy) return;
@@ -138,6 +144,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         targetId: target.id,
         ...(attackId === 'custom' ? { custom: { name: opt.name, bonus: opt.bonus, damage: custom.damage, type: custom.type, rangeFt: opt.reach ?? 5 } } : { attackId }),
         ...(manual !== 'normal' ? { mode: manual } : {}),
+        ...(asReaction ? { reaction: true } : {}),
         d20,
         dmg,
       });
@@ -226,8 +233,13 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       )}
       <div className="btn-row">
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
-          {busy ? 'Gurul…' : '⚔ Támadás!'}
+          {busy ? 'Gurul…' : `⚔ Támadás!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
+        {inCombat && !ownTurn && (
+          <label className="inline small" title="Lehetőségi támadás vagy más körön kívüli támadás: a reakciódat használja">
+            <input type="checkbox" checked={reaction} onChange={(e) => setReaction(e.target.checked)} /> reakció
+          </label>
+        )}
         {block && <span className="muted small">{block}</span>}
       </div>
       {note && <p className="error small">{note}</p>}
