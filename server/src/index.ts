@@ -14,6 +14,7 @@ import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
+import { lexiconStatus } from './import/tools';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
 const PORT = Number(process.env.PORT ?? 3001);
@@ -101,6 +102,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }
 
 // every loaded module's manifest (the client registers them before it draws anything)
 app.get('/api/modules', (_req, res) => res.json(modules.list()));
+// the books (lexicons) with how many entries of each kind they hold now
+app.get('/api/lexicons', (_req, res) => res.json(lexiconStatus(modules, getCatalog())));
 app.get('/api/rulesets', (_req, res) =>
   res.json(listRulesets().map((r) => ({ id: r.id, name: r.name, description: r.description }))),
 );

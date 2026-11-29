@@ -78,6 +78,8 @@ A keret (fiókok, szobák, hexa-térkép, kocka, atlasz) nem ismer játékrendsz
 
 A szerver indulásnál betölti a mappákat (`server/src/modules.ts`), a hibás manifestet kihagyja és kiírja az okát, a hivatkozási hibákat (olyan szabályrendszerre hivatkozó preset, amilyen nincs) is. A kliens a `GET /api/modules` válaszából regisztrálja ugyanezeket, mielőtt bármit kirajzol. A motor a presetet a vékony `getRuleset(id)` nézeten át olvassa. Új lexikon vagy előbeállítás hozzáadása csak egy új mappa és egy `module.json`; a Docker fejlesztői és a produkciós képbe is bekerül a `modules/` mappa. Új szabályrendszer-motor (a szabály-kód kihúzása a `rooms.ts`-ből) a következő fázisokban jön.
 
+**Lexikonok feltöltése.** A lexikon manifestje megmondja, hogyan töltődik: `"import": { "tool": "5etools", "args": [...] }` (a szerver importer-eszközei: `5etools`, `wc5e`), vagy `"import": { "via": "wow" }` (egy másik lexikon importere hozza az ő elemeit is: az XPHB felszerelése és varázslatai a WoW importtal jönnek). Futtatás: `docker compose exec server npm run import:module -w server` (minden lexikon, ami importálható), `-- wow wc5e` (a megnevezettek), `-- --refresh` (újraletöltés); ugyanazt a parancsot kérő lexikonok egyszer futnak. A `GET /api/lexicons` megmutatja, melyik könyvben hány faj, osztály, szörny, tárgy és varázslat van most, és melyik importálható. A régi `import:5etools` és `import:wc5e` parancsok változatlanul működnek.
+
 A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a szerver ellenőriz, majd mindenkinek a saját, szűrt nézetét küldi vissza (`buildView`). Így a rejtett tokenek és NPC statok nem szivárognak ki a játékosokhoz.
 
 ## Világszerkesztő és az atlasz (globális világ)

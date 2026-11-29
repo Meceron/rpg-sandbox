@@ -48,6 +48,8 @@ export interface LexiconModule extends Base {
   provides: LexiconKind[];
   /** The rule systems it is written for (empty = any). */
   rules?: string[];
+  /** How the book is filled: an importer tool of the server with its arguments, or `via`: another lexicon's importer brings this one's entries too. */
+  import?: { tool?: string; args?: string[]; via?: string };
 }
 
 export interface WorldModule extends Base {
@@ -111,7 +113,15 @@ export function validateModule(raw: unknown): Module {
     }
     case 'lexicon': {
       const provides = Array.isArray(r.provides) ? (r.provides.filter((k): k is LexiconKind => LEXICON_KINDS.includes(k as LexiconKind)) as LexiconKind[]) : [];
-      return { ...base, kind, source: text(r.source, 20, 'source'), provides: [...new Set(provides)], rules: ids(r.rules, 'rules') };
+      const imp = (r.import ?? null) as Record<string, unknown> | null;
+      let importSpec: LexiconModule['import'];
+      if (imp && typeof imp === 'object') {
+        const args = Array.isArray(imp.args) ? imp.args.filter((a): a is string => typeof a === 'string').map((a) => a.slice(0, 120)).slice(0, 20) : [];
+        if (typeof imp.via === 'string' && ID.test(imp.via)) importSpec = { via: imp.via };
+        else if (typeof imp.tool === 'string' && ID.test(imp.tool)) importSpec = { tool: imp.tool, ...(args.length ? { args } : {}) };
+        else throw new ModuleError('import: "tool" vagy "via" kell');
+      }
+      return { ...base, kind, source: text(r.source, 20, 'source'), provides: [...new Set(provides)], rules: ids(r.rules, 'rules'), ...(importSpec ? { import: importSpec } : {}) };
     }
     case 'world':
       return { ...base, kind, rules: ids(r.rules, 'rules') };

@@ -12,6 +12,7 @@
     "import:maps": "tsx src/import/maps-cli.ts",
     "roles": "tsx src/roles-cli.ts",
     "import:wc5e": "tsx src/import/wc5e-cli.ts",
+    "import:module": "tsx src/import/module-cli.ts",
     "import:zones": "tsx src/seed/zones-cli.ts",
     "import:dungeons": "tsx src/seed/dungeons-cli.ts"
   },
