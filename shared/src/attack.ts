@@ -24,6 +24,8 @@ export interface AttackOption {
   /** Ranged: normal and long range in feet (null = no ranged use). */
   range: [number, number] | null;
   source: 'monster' | 'weapon' | 'unarmed' | 'custom';
+  /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
+  steps?: string[];
 }
 
 export const ATTACK_LIMITS = { name: 60, bonus: 30, parts: 4, dice: 30 } as const;
@@ -149,13 +151,65 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 
-/** "The brute makes two attacks" / "can make three melee attacks": how many attacks the Multiattack action gives (1 when there is none). */
+/** "The brute makes two attacks" / "makes three Rend attacks" / "one Bite attack and one Tentacle attack": how many attacks the Multiattack action gives (1 when there is none). */
 export function multiattackCount(actions: Trait[]): number {
   const m = actions.find((a) => /^multiattack/i.test(a.name));
   if (!m) return 1;
-  const found = /(?:makes?|make)\s+(?:the following\s+)?(\w+)\s+(?:melee\s+|ranged\s+|weapon\s+)?attacks?/i.exec(m.text ?? '');
+  const text = (m.text ?? '').replace(/\s+/g, ' ');
+  // "one Bite attack and one Grappling Tentacles attack": the counts of the named attacks add up (alternatives after "or" are left out)
+  const named = [...text.split(/,?\s+or\s+/i)[0].matchAll(/\b(one|two|three|four|five|six)\s+[A-Za-z'’ -]+?\s+attacks?\b/gi)];
+  if (named.length >= 2) return Math.min(6, named.reduce((s, e) => s + NUMBER_WORDS[e[1].toLowerCase()], 0));
+  const found = /(?:makes?|make)\s+(?:the following\s+)?(\w+)\s+(?:[A-Za-z'’ -]+?\s+)?attacks?/i.exec(text);
   const n = found ? (NUMBER_WORDS[found[1].toLowerCase()] ?? Number(found[1])) : NaN;
   return Number.isFinite(n) && n >= 1 ? Math.min(6, n) : 2;
+}
+
+const norm = (s: string): string => s.toLowerCase().replace(/[^a-z]/g, '');
+const GENERIC = /^(?:melee|ranged|weapon|melee weapon|ranged weapon|melee or ranged|)$/i;
+
+/**
+ * The attacks of a Multiattack in order, as ids of `options`: "one with its bite and two with its claws" -> bite, claws, claws;
+ * "makes three Rend attacks" -> Rend x3; "Shalamayne or Holy Fire in any combination" -> the first one x N. What the text does not
+ * name is filled from the attacks not used yet, then from the first attack. Empty when there is no Multiattack or nothing to repeat.
+ */
+export function multiattackPlan(actions: Trait[], options: AttackOption[]): string[] {
+  const m = actions.find((a) => /^multiattack/i.test(a.name));
+  if (!m || !options.length) return [];
+  const total = multiattackCount(actions);
+  if (total < 2) return [];
+  const text = (m.text ?? '').replace(/\s+/g, ' ');
+  const find = (name: string): AttackOption | undefined => {
+    const w = norm(name);
+    if (!w) return undefined;
+    return options.find((o) => norm(o.name) === w) ?? options.find((o) => norm(o.name).includes(w) || w.includes(norm(o.name)));
+  };
+  const steps: string[] = [];
+  const add = (count: number, name: string) => {
+    const o = GENERIC.test(name.trim()) ? undefined : find(name);
+    if (o) for (let i = 0; i < count; i++) steps.push(o.id);
+  };
+
+  const combo = /using\s+(.+?)\s+or\s+(.+?)\s+in any combination/i.exec(text);
+  if (combo) {
+    const o = find(combo[1]);
+    if (o) for (let i = 0; i < total; i++) steps.push(o.id);
+  } else {
+    const main = text.split(/,?\s+or\s+/i)[0]; // alternatives ("..., or two with its longbow") are not part of the plan
+    const withIts = /\b(one|two|three|four|five|six)\s+(?:attacks?\s+)?with\s+(?:its|his|her|their|a|an|the|another)?\s*([A-Za-z'’ -]+?)(?=\s+and\b|[,.;:]|$)/gi;
+    let any = false;
+    for (const e of main.matchAll(withIts)) {
+      any = true;
+      add(NUMBER_WORDS[e[1].toLowerCase()], e[2]);
+    }
+    if (!any) {
+      for (const e of main.matchAll(/\b(one|two|three|four|five|six)\s+([A-Za-z'’ -]+?)\s+attacks?\b/gi)) add(NUMBER_WORDS[e[1].toLowerCase()], e[2]);
+    }
+  }
+  const plan = steps.slice(0, total);
+  // the rest: attacks not used yet, then the first attack again
+  const unused = plan.length ? options.filter((o) => !plan.includes(o.id)) : []; // nothing named at all: the first attack, repeated
+  while (plan.length < total) plan.push((unused.shift() ?? options[0]).id);
+  return plan;
 }
 
 /** The Extra Attack of the martial classes: two attacks from level 5, three from level 11 for the warrior, four from 20. */

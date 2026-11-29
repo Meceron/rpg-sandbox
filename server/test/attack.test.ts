@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial } from '@rpg/shared';
-import { addPlayer, attackOptionsForActor, buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, UserError, type Actor } from '../src/rooms';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter } from '@rpg/shared';
+import { addPlayer, attackOptionsForActor, buildView, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, UserError, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -42,7 +42,8 @@ const shown = (room: ReturnType<typeof setup>['room']) => room.log.filter((l) =>
 test('attack: the attack list of a token comes from its bestiary entry; a hit lowers the target\'s HP and is logged', () => {
   const { room, player, pc, brute, done } = setup();
   try {
-    assert.deepEqual(attackOptionsForActor(room, dm, brute.id).map((o) => [o.id, o.name, o.bonus]), [['m1', 'Club', 5], ['m2', 'Javelin', 5]], 'Multiattack is not an attack roll');
+    assert.deepEqual(attackOptionsForActor(room, dm, brute.id).map((o) => [o.id, o.name, o.bonus]), [['multi', 'Többtámadás: 2× Club', 5], ['m1', 'Club', 5], ['m2', 'Javelin', 5]], 'the Multiattack comes first as a whole action, then the single attacks (the Multiattack itself is no attack roll)');
+    assert.deepEqual(attackOptionsForActor(room, dm, brute.id)[0].steps, ['m1', 'm1']);
     assert.throws(() => attackOptionsForActor(room, player, brute.id), UserError, 'a player does not see the monster\'s attacks');
     assert.deepEqual(attackOptionsForActor(room, player, pc.id), [], 'a plain token has no data: it attacks with a hand-typed attack');
 
@@ -154,6 +155,29 @@ test('attack: hidden attackers and targets stay out of the players\' log; the DM
     assert.deepEqual([n.purpose, n.playerId !== null, n.total], ['Támadás: Kard → Brute', true, 7]);
     assert.match(n.text, /találat/);
     assert.ok(playerLog().includes('Arthas → Brute'));
+  } finally {
+    done();
+  }
+});
+
+test('attack: a hero with Extra Attack gets every weapon also as a whole action (N attacks in one)', () => {
+  const { room, p, done } = (() => {
+    const s = setup();
+    return { ...s, p: s.player.playerId! };
+  })();
+  try {
+    const sheet = sanitizeCharacter({ name: 'Harcos', classId: 'fighter', raceId: 'human', level: 5, abilities: { str: 16, dex: 12, con: 14, int: 8, wis: 10, cha: 10 } }, catalogOf('dnd5e-wow'), { id: 'xa1', ownerId: p, rulesetId: 'dnd5e-wow' }, () => 'e1');
+    getCharacterBook().put(sheet);
+    room.attached[p] = [...(room.attached[p] ?? []), 'xa1'];
+    handleMessage(room, dm, { type: 'spawnCharacter', id: 'xa1' });
+    const hero = room.battle.tokens.find((t) => t.characterId === 'xa1')!;
+    const list = attackOptionsForActor(room, dm, hero.id);
+    assert.deepEqual(list.map((o) => o.id), ['unarmed', 'unarmed*']);
+    assert.equal(list[1].name, 'Extra Attack ×2: Ütés (fegyvertelen)');
+    assert.deepEqual(list[1].steps, ['unarmed', 'unarmed']);
+    // level 1: no Extra Attack, no whole-action entries
+    getCharacterBook().put({ ...sheet, level: 1 });
+    assert.deepEqual(attackOptionsForActor(room, dm, hero.id).map((o) => o.id), ['unarmed']);
   } finally {
     done();
   }

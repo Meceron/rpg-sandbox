@@ -81,20 +81,24 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   }, [attackId, options, custom]);
 
   // the same rules the server applies: reach or range, then advantage / disadvantage from the conditions
-  const rules = useMemo(() => {
-    if (!token || !target || !opt || ft === null) return null;
+  const rulesOf = (o: AttackOption, tg: typeof target = target) => {
+    if (!token || !tg) return null;
+    const ftg = distance({ q: token.q, r: token.r }, { q: tg.q, r: tg.r }) * feet;
     let melee = false;
     let far = false;
     let problem = '';
-    if (opt.reach !== null && ft <= opt.reach) melee = true;
-    else if (opt.range && ft <= opt.range[1]) far = ft > opt.range[0];
-    else problem = `Túl messze van (${ft} láb, ${opt.range ? `max ${opt.range[1]}` : `hatótáv ${opt.reach ?? 0}`} láb).`;
-    const m = attackModifiers(token.conditions, target.conditions, ft, melee);
+    if (o.reach !== null && ftg <= o.reach) melee = true;
+    else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0];
+    else problem = `Túl messze van (${ftg} láb, ${o.range ? `max ${o.range[1]}` : `hatótáv ${o.reach ?? 0}`} láb).`;
+    const m = attackModifiers(token.conditions, tg.conditions, ftg, melee);
     const names = getRuleset(view.rulesetId).conditions;
     const nm = (id: string) => names.find((c) => c.id === id)?.name ?? id;
     const mode = combineMode({ ...m, dis: far ? [...m.dis, 'far'] : m.dis }, manual);
     return { melee, mode, problem, adv: m.adv.map(nm), dis: [...m.dis.map(nm), ...(far ? ['nagy távolság'] : [])], autoCrit: m.autoCrit };
-  }, [token, target, opt, ft, manual, view.rulesetId]);
+  };
+  const rules = useMemo(() => (opt ? rulesOf(opt) : null), [token, target, opt, ft, manual, view.rulesetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const viewRef = useRef(view);
+  viewRef.current = view; // a sequence of attacks reads the table as it is NOW, not as it was when it started
 
   // the result comes back as the DM's notification entry of the throw: show it on the table
   useEffect(() => {
@@ -117,44 +121,75 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction;
   const block = notYourTurn ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).' : !isDm && asReaction && token.reactionUsed ? 'A reakciót már elhasználtad.' : !isDm && spent ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).' : stuck ? `${token.name} most nem tud támadni.` : !target ? 'Válassz célpontot.' : !opt ? 'Hiányos támadás (bónusz, sebzés).' : rules?.problem || '';
 
+  /** One attack: the 3D dice, the message; resolves true when the server answered with a result (false: it refused or did not answer). */
+  const swing = async (o: AttackOption, r: NonNullable<ReturnType<typeof rulesOf>>, tg: NonNullable<typeof target>, asReact: boolean): Promise<boolean> => {
+    const needD20 = r.mode === 'normal' ? 1 : 2;
+    const spec = [{ sides: 20, qty: needD20 }];
+    for (const p of o.damage) {
+      const d = p.dice ? parseDice(p.dice) : null;
+      if (d) spec.push({ sides: d.sides, qty: d.count });
+    }
+    const { groups } = await throwDiceOnTable(spec);
+    // hand each part its dice, in the order they were asked for
+    const pool = new Map(groups.map((g) => [g.sides, [...g.values]]));
+    const take = (sides: number, n: number) => (pool.get(sides) ?? []).splice(0, n);
+    const d20 = take(20, needD20);
+    const dmg = o.damage.map((p) => {
+      const d = p.dice ? parseDice(p.dice) : null;
+      return d ? take(d.sides, d.count) : [];
+    });
+    const before = viewRef.current.rolls.at(-1)?.id ?? 0;
+    pending.current = before;
+    send({
+      type: 'attack',
+      attackerId: token!.id,
+      targetId: tg.id,
+      ...(o.id === 'custom' ? { custom: { name: o.name, bonus: o.bonus, damage: custom.damage, type: custom.type, rangeFt: o.reach ?? 5 } } : { attackId: o.id }),
+      ...(manual !== 'normal' ? { mode: manual } : {}),
+      ...(asReact ? { reaction: true } : {}),
+      d20,
+      dmg,
+    });
+    // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r2) => window.setTimeout(r2, 100));
+      if ((viewRef.current.rolls.at(-1)?.id ?? 0) > before) return true;
+    }
+    if (pending.current !== null) {
+      pending.current = null;
+      closeTable();
+    }
+    return false;
+  };
+
   const attack = async () => {
     if (!opt || !target || !rules || block || busy) return;
     setBusy(true);
     setNote('');
     try {
-      const needD20 = rules.mode === 'normal' ? 1 : 2;
-      const spec = [{ sides: 20, qty: needD20 }];
-      for (const p of opt.damage) {
-        const d = p.dice ? parseDice(p.dice) : null;
-        if (d) spec.push({ sides: d.sides, qty: d.count });
-      }
-      const { groups } = await throwDiceOnTable(spec);
-      // hand each part its dice, in the order they were asked for
-      const pool = new Map(groups.map((g) => [g.sides, [...g.values]]));
-      const take = (sides: number, n: number) => (pool.get(sides) ?? []).splice(0, n);
-      const d20 = take(20, needD20);
-      const dmg = opt.damage.map((p) => {
-        const d = p.dice ? parseDice(p.dice) : null;
-        return d ? take(d.sides, d.count) : [];
-      });
-      pending.current = view.rolls.at(-1)?.id ?? 0;
-      send({
-        type: 'attack',
-        attackerId: token.id,
-        targetId: target.id,
-        ...(attackId === 'custom' ? { custom: { name: opt.name, bonus: opt.bonus, damage: custom.damage, type: custom.type, rangeFt: opt.reach ?? 5 } } : { attackId }),
-        ...(manual !== 'normal' ? { mode: manual } : {}),
-        ...(asReaction ? { reaction: true } : {}),
-        d20,
-        dmg,
-      });
-      // no answer = the server refused it (its message shows as an error): do not leave the table open
-      window.setTimeout(() => {
-        if (pending.current !== null) {
-          pending.current = null;
-          closeTable();
+      // a whole action (Multiattack, Extra Attack): every attack of the plan in turn, against the same target
+      const plan = (opt.steps ?? [opt.id]).map((id) => (id === opt.id ? opt : options.find((o) => o.id === id))).filter((o): o is AttackOption => !!o);
+      const steps = asReaction ? plan.slice(0, 1) : plan; // out of turn it is one attack, a reaction
+      for (let i = 0; i < steps.length; i++) {
+        const tg = viewRef.current.battle.tokens.find((x) => x.id === target.id);
+        if (!tg || tg.dead) {
+          setNote('A célpont kiesett: a sorozat megáll.');
+          break;
         }
-      }, 4000);
+        const r = rulesOf(steps[i], tg);
+        if (!r || r.problem) {
+          setNote(r?.problem ?? 'A sorozat megáll.');
+          break;
+        }
+        if (steps.length > 1) setNote(`${i + 1}. támadás a(z) ${steps.length}-ból…`);
+        const ok = await swing(steps[i], r, tg, asReaction);
+        if (!ok) {
+          setNote('');
+          break;
+        }
+        if (i < steps.length - 1) await new Promise((r2) => window.setTimeout(r2, 1400)); // the table shows the result before the next throw
+      }
+      if (steps.length > 1) setNote((n) => (/megáll/.test(n) ? n : ''));
     } finally {
       setBusy(false);
     }
@@ -233,7 +268,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       )}
       <div className="btn-row">
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
-          {busy ? 'Gurul…' : `⚔ Támadás!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
+          {busy ? 'Gurul…' : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
         {inCombat && !ownTurn && (
           <label className="inline small" title="Lehetőségi támadás vagy más körön kívüli támadás: a reakciódat használja">

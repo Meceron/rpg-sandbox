@@ -23,6 +23,7 @@ import {
   TURN_STATES,
   heroAttacksPerAction,
   multiattackCount,
+  multiattackPlan,
   damageAtZero,
   massiveDamage,
   noDeathSaves,
@@ -56,11 +57,25 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
   const cat = catalogOf(room.rulesetId);
   if (t.monsterId) {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
-    if (m) return monsterAttacks(m.actions);
+    if (m) {
+      const singles = monsterAttacks(m.actions);
+      const plan = multiattackPlan(m.actions, singles);
+      if (plan.length < 2) return singles;
+      // the whole Multiattack as the first choice: one click runs every attack of the action
+      const byId = new Map(singles.map((o) => [o.id, o]));
+      const label = [...new Set(plan)].map((id) => `${plan.filter((x) => x === id).length > 1 ? `${plan.filter((x) => x === id).length}× ` : ''}${byId.get(id)!.name}`).join(' + ');
+      return [{ ...byId.get(plan[0])!, id: 'multi', name: `Többtámadás: ${label}`.slice(0, ATTACK_LIMITS.name), steps: plan }, ...singles];
+    }
   }
   if (t.characterId) {
     const c = getCharacterBook().get(t.characterId);
-    if (c) return characterAttacks(c, deriveStats(c, cat), cat.items);
+    if (c) {
+      const singles = characterAttacks(c, deriveStats(c, cat), cat.items);
+      const n = heroAttacksPerAction(c.classId, c.level);
+      if (n < 2) return singles;
+      // Extra Attack: each weapon also as a whole action
+      return [...singles, ...singles.map((o): AttackOption => ({ ...o, id: `${o.id}*`, name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name), steps: Array(n).fill(o.id) }))];
+    }
   }
   return [];
 }

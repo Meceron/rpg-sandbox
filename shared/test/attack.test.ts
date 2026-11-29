@@ -162,3 +162,38 @@ test('attackModifiers: the Dodge action gives the attacker disadvantage, Help gi
   assert.equal(combineMode(attackModifiers(['helped'], ['dodging'], 5, true)), 'normal');
   assert.ok(TURN_STATES.dodging && TURN_STATES.helped);
 });
+
+import { multiattackPlan, type AttackOption } from '../src/index';
+
+const opt = (id: string, name: string): AttackOption => ({ id, name, bonus: 5, damage: [{ dice: '1d6', flat: 2, type: 'slashing' }], reach: 5, range: null, source: 'monster' });
+const multi = (text: string) => [{ name: 'Multiattack', text }];
+const names = (plan: string[], options: AttackOption[]) => plan.map((id) => options.find((o) => o.id === id)!.name);
+
+test('multiattackPlan: the attacks of a Multiattack in order, from the statblock text', () => {
+  const bearOpts = [opt('m1', 'Bite'), opt('m2', 'Claws')];
+  assert.deepEqual(names(multiattackPlan(multi('The bear makes two attacks: one with its bite and one with its claws.'), bearOpts), bearOpts), ['Bite', 'Claws']);
+  const banshee = [opt('m1', 'Withering Touch'), opt('m2', "Banshee's Curse")];
+  assert.deepEqual(names(multiattackPlan(multi("The banshee makes three attacks: one with its Banshee's Curse and two with its withering touch."), banshee), banshee), ["Banshee's Curse", 'Withering Touch', 'Withering Touch']);
+  const yeti = [opt('m1', 'Claw'), opt('m2', 'Horn')];
+  assert.deepEqual(names(multiattackPlan(multi('The yeti makes two claw attacks.'), yeti), yeti), ['Claw', 'Claw'], 'N x the named attack');
+  const dragon = [opt('m1', 'Rend')];
+  assert.deepEqual(names(multiattackPlan(multi('The dragon makes three Rend attacks. It can replace one attack with a use of Spellcasting to cast Heat Metal.'), dragon), dragon), ['Rend', 'Rend', 'Rend']);
+  const hound = [opt('m1', 'Bite'), opt('m2', 'Grappling Tentacles')];
+  assert.deepEqual(names(multiattackPlan(multi('The felhound makes one Bite attack and one Grappling Tentacles attack.'), hound), hound), ['Bite', 'Grappling Tentacles']);
+  const thrall = [opt('m1', "Dra'gora"), opt('m2', 'Lava Burst')];
+  assert.deepEqual(names(multiattackPlan(multi("Thrall makes three attacks, using Dra'gora or Lava Burst in any combination."), thrall), thrall), ["Dra'gora", "Dra'gora", "Dra'gora"], 'any combination: the first, the DM can pick singles');
+  const sword = [opt('m1', 'Shortsword'), opt('m2', 'Hand Crossbow')];
+  assert.deepEqual(names(multiattackPlan(multi('The ghost makes two melee attacks.'), sword), sword), ['Shortsword', 'Shortsword'], 'no named attack: the first one');
+});
+
+test('multiattackPlan: what the text does not name is filled in; alternatives are ignored; no Multiattack, no plan', () => {
+  const wyrm = [opt('m1', 'Bite'), opt('m2', 'Constrict')];
+  assert.deepEqual(names(multiattackPlan(multi('The wyrm makes two attacks: one with its bite and one to constrict.'), wyrm), wyrm), ['Bite', 'Constrict'], 'the unnamed second attack is the next unused one');
+  const centaur = [opt('m1', 'Greataxe'), opt('m2', 'Hooves'), opt('m3', 'Longbow')];
+  assert.deepEqual(names(multiattackPlan(multi('The centaur makes two attacks: one with its hooves and one with another melee weapon, or two with its longbow.'), centaur), centaur), ['Hooves', 'Greataxe'], 'the "or two with its longbow" alternative is not in the plan');
+  const bloodpetal = [opt('m1', 'Thorn Slash'), opt('m2', 'Whirlwind Strike')];
+  assert.deepEqual(names(multiattackPlan(multi('The lasher makes two thorn slash attacks or uses its whirlwind strike.'), bloodpetal), bloodpetal), ['Thorn Slash', 'Thorn Slash']);
+  assert.deepEqual(multiattackPlan([{ name: 'Claw', text: 'x' }], [opt('m1', 'Claw')]), []);
+  assert.deepEqual(multiattackPlan(multi('The ooze makes one attack.'), [opt('m1', 'Slam')]), [], 'one attack is no sequence');
+  assert.deepEqual(multiattackPlan(multi('The yeti makes two claw attacks.'), []), []);
+});
