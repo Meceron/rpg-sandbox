@@ -183,3 +183,92 @@ test('a spell with two damage kinds ("radiant or necrotic") strikes with the fir
     setAttackRng(Math.random);
   }
 });
+
+import { addMap, addPlayer } from '../src/rooms';
+
+const DAGGERS: SpellDef = {
+  id: 'daggers', name: 'Cloud of Daggers', source: 'XPHB', level: 2, school: 'C', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V, S',
+  duration: 'Koncentráció, 1 perc', concentration: true, ritual: false, text: '',
+  damage: [{ dice: '4d4', flat: 0, type: 'slashing' }], area: { shape: 'cube', size: 5, origin: 'point' }, persistent: true, zoneRounds: 10,
+};
+
+test('a persistent spell with no saving throw (Cloud of Daggers) is a zone too: nothing at the cast, the full damage on the turn', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { spells: [DAGGERS] }));
+  setAttackRng(() => 0.5); // a d4 -> 3
+  try {
+    const room: Room = createRoom('ZON003', 'Teszt', 'dnd5e-wow', 'u-dm');
+    room.battle.cols = 30;
+    room.battle.rows = 20;
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Mágus', kind: 'npc', hp: 50, maxHp: 50, ...offsetToAxial(3, 5) } });
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Hős', kind: 'pc', hp: 50, maxHp: 50, ...offsetToAxial(8, 5) } });
+    const [mage, hero] = room.battle.tokens;
+    mage.initiative = 20;
+    hero.initiative = 10;
+    handleMessage(room, dm, { type: 'cast', casterId: mage.id, spellId: 'daggers', slot: 2, aim: offsetToAxial(8, 5), free: true });
+    assert.equal(hero.hp, 50, 'nothing at the cast');
+    assert.equal(room.battle.zones?.length, 1);
+    assert.equal(room.battle.zones?.[0].save, null);
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(hero.hp, 50 - 12, '4d4 = 12, no save to make');
+  } finally {
+    setCatalog(prev);
+    setAttackRng(Math.random);
+  }
+});
+
+test('fog of war: a player does not see the area of a caster they cannot see; they do see the aura of a visible friend', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS] }));
+  try {
+    const room: Room = createRoom('ZON004', 'Teszt', 'dnd5e-wow', 'u-dm');
+    const p = addPlayer(room, 'Arthas', 'u-zone-arthas');
+    const player: Actor = { role: 'player', playerId: p.id };
+    room.battle.cols = 40;
+    room.battle.rows = 20;
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Hős', kind: 'pc', ownerId: p.id, hp: 50, maxHp: 50, ...offsetToAxial(3, 5) } });
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Szörny', kind: 'npc', hp: 50, maxHp: 50, ...offsetToAxial(30, 5) } });
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Társ', kind: 'pc', hp: 50, maxHp: 50, ...offsetToAxial(5, 5) } });
+    const map = addMap(room, 'Köd', 'fog.webp');
+    handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id }); // the fog is on with a picture
+    const monster = room.battle.tokens.find((t) => t.name === 'Szörny')!;
+    const friend = room.battle.tokens.find((t) => t.name === 'Társ')!;
+    handleMessage(room, dm, { type: 'cast', casterId: monster.id, spellId: 'guardians', slot: 3, free: true });
+    handleMessage(room, dm, { type: 'cast', casterId: friend.id, spellId: 'guardians', slot: 3, free: true });
+    assert.ok(!buildView(room, player, new Set()).battle.tokens.some((t) => t.name === 'Szörny'), 'the monster is out of sight');
+    assert.equal(buildView(room, player, new Set()).battle.zones.length, 1, 'only the visible friend has an aura on the player view');
+    assert.equal(buildView(room, dm, new Set()).battle.zones.length, 2, 'the DM sees both');
+  } finally {
+    setCatalog(prev);
+  }
+});
+
+test('zones: a removed caster takes the zone along; a caster without initiative still runs out; the DM dragging a token does not trigger it', () => {
+  const { room, caster, far, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true }); // 3 rounds
+    caster.initiative = null; // no turn of its own
+    handleMessage(room, dm, { type: 'startCombat' });
+    // the DM drags the far hero into the aura out of turn: nothing happens
+    handleMessage(room, dm, { type: 'moveToken', id: far.id, ...offsetToAxial(6, 6) });
+    assert.equal(far.hp, 100, 'a DM drag is no creature walking in');
+    // the rounds pass: the zone counts down once a round although the caster never has a turn
+    for (let i = 0; i < 12 && room.battle.zones; i++) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.zones, undefined, 'it ran out');
+    assert.ok(!caster.conditions.includes('concentrating'));
+  } finally {
+    done();
+  }
+  const b = setup();
+  try {
+    handleMessage(b.room, dm, { type: 'cast', casterId: b.caster.id, spellId: 'guardians', slot: 3, free: true });
+    handleMessage(b.room, dm, { type: 'startCombat' });
+    handleMessage(b.room, dm, { type: 'removeToken', id: b.caster.id });
+    handleMessage(b.room, dm, { type: 'nextTurn' });
+    handleMessage(b.room, dm, { type: 'nextTurn' });
+    assert.equal(b.room.battle.zones, undefined, 'the zone of a removed caster is gone');
+  } finally {
+    b.done();
+  }
+});

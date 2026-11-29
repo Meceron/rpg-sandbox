@@ -128,11 +128,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (offer && opt.reach === null) throw new UserError('A lehetőségi támadás közelharci támadás.');
   let melee = false;
   let farShot = false;
-  if (opt.reach !== null && ft <= opt.reach) melee = true;
+  if (opt.reach !== null && ft <= Math.max(opt.reach, feetPerHex(room))) melee = true; // at least the next hex, also on a map of 10 ft hexes
   else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
   else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
 
-  const mods = attackModifiers(att.helpedBy ? [...att.conditions, 'helped'] : att.conditions, tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions, ft, melee);
+  const mods = attackModifiers(att.helpedBy ? [...att.conditions, 'helped'] : att.conditions, tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions, ft <= feetPerHex(room) ? Math.min(ft, 5) : ft, melee); // next door counts as 5 ft whatever the hex size
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -279,8 +279,36 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   } else addLog(room, line, secret);
 }
 
+/**
+ * Zones whose caster is gone are dropped; the zones of a caster with no initiative (it never gets a turn to end) are counted
+ * down once a round, when a new round's first turn starts.
+ */
+function tidyZones(room: Room): void {
+  const b = room.battle;
+  if (!b.zones?.length) return;
+  for (const z of [...b.zones]) {
+    if (!b.zones) break; // an expired zone dropped the last one
+    const caster = b.tokens.find((x) => x.id === z.casterId);
+    if (!caster) {
+      b.zones = b.zones.filter((x) => x !== z);
+      continue;
+    }
+    if (caster.initiative === null && b.combat.active && z.lastRound !== undefined && b.combat.round > z.lastRound) {
+      z.rounds -= b.combat.round - z.lastRound;
+      z.lastRound = b.combat.round;
+      if (z.rounds <= 0) {
+        addLog(room, `🌀 ${z.name}: a varázslat lejárt.`, caster.hidden);
+        if (z.concentration) breakConcentration(room, caster, 'a varázslat lejárt');
+        dropZones(room, caster.id);
+      }
+    }
+  }
+  if (b.zones && !b.zones.length) delete b.zones;
+}
+
 /** Every zone the token stands in strikes it (when it starts its turn there). */
 function zonesAtTurnStart(room: Room, t: Token): void {
+  tidyZones(room);
   for (const z of [...(room.battle.zones ?? [])]) {
     const cells = zoneCells(room, z);
     if (cells?.has(hexKey(t.q, t.r)) && zoneAffects(z, t)) zoneStrike(room, z, t);
@@ -289,7 +317,8 @@ function zonesAtTurnStart(room: Room, t: Token): void {
 
 /** A token moved: a zone it was not in before, and is in now, strikes it. */
 function zonesOnEntering(room: Room, t: Token, from: { q: number; r: number }): void {
-  if (!room.battle.combat.active) return;
+  // only on the creature's own turn: the DM dragging a token around the map is not a creature walking in
+  if (!room.battle.combat.active || room.battle.combat.turnTokenId !== t.id) return;
   for (const z of [...(room.battle.zones ?? [])]) {
     const cells = zoneCells(room, z);
     if (cells && cells.has(hexKey(t.q, t.r)) && !cells.has(hexKey(from.q, from.r)) && zoneAffects(z, t)) zoneStrike(room, z, t);
@@ -510,7 +539,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   };
 
   let newZone: Zone | null = null;
-  if (spell.persistent && area && areaHexes && spell.save && parts.length) {
+  if (spell.persistent && area && areaHexes && parts.length) {
     // an area that stays: nobody is hit now; it strikes whoever starts a turn in it, or enters it (see zoneStrike)
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
     newZone = {
@@ -522,12 +551,13 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       aim: area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape) ? null : aim,
       rounds: spell.zoneRounds ?? 10,
       parts: parts.slice(0, 1), // "radiant or necrotic", "at the start of a turn and at its end": the first kind only (a zone strikes once a time)
-      save: { ability: spell.save.ability, half: spell.save.half, dc },
+      save: spell.save ? { ability: spell.save.ability, half: spell.save.half, dc } : null, // Cloud of Daggers has none: the damage is plain
+      lastRound: room.battle.combat.active ? room.battle.combat.round : 0,
       exclude: [...new Set((msg.exclude ?? []).map(String))],
       concentration: spell.concentration,
       hit: {},
     };
-    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
+    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor${spell.save ? `, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc}` : ', mentő nélkül'})`, caster.hidden);
     summary.push('a terület a pályán marad');
   } else if (spell.attack) {
     // a spell attack roll against each target's AC (the first with the roller's dice)
@@ -657,6 +687,8 @@ function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }): 
   const b = room.battle;
   if (!b.combat.active || b.combat.turnTokenId !== t.id || t.disengaged) return;
   const ft = feetPerHex(room);
+  // the reach of an enemy in hexes: its longest melee reach, at least the next hex (a hex may be 10 ft)
+  const reachHexes = (e: Token): number => Math.max(1, Math.floor(Math.max(5, ...attackOptionsFor(room, e).map((o) => o.reach ?? 0)) / ft));
   const who = b.tokens.filter(
     (e) =>
       e.kind !== t.kind &&
@@ -664,10 +696,10 @@ function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }): 
       e.hp > 0 &&
       !e.reactionUsed &&
       !e.conditions.some((c) => CANNOT_ACT.includes(c)) &&
-      distance({ q: e.q, r: e.r }, from) * ft <= 5 &&
-      distance({ q: e.q, r: e.r }, { q: t.q, r: t.r }) * ft > 5,
+      distance({ q: e.q, r: e.r }, from) <= reachHexes(e) &&
+      distance({ q: e.q, r: e.r }, { q: t.q, r: t.r }) > reachHexes(e),
   );
-  for (const e of who) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: from.q, r: from.r }]; // the offer lasts until the mover's turn ends
+  if (!t.hidden) for (const e of who) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: from.q, r: from.r }]; // the offer lasts until the mover's turn ends
   if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
 }
 

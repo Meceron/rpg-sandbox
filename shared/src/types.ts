@@ -1,10 +1,9 @@
 import { hexKey, offsetToAxial } from './hex';
-import type { Character } from './character';
+import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
-import type { Ability } from './character';
 import type { SpellArea } from './spell';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor';
@@ -136,6 +135,8 @@ export interface Zone {
   concentration: boolean;
   /** Token id -> the round it was last hurt by this area (once a round each). */
   hit: Record<string, number>;
+  /** The combat round the zone was last counted down in, for a caster who has no turn of its own (no initiative). */
+  lastRound?: number;
 }
 
 /** What a client needs to draw a zone. */

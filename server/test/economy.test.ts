@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeCatalogs, offsetToAxial } from '@rpg/shared';
-import { addPlayer, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor } from '../src/rooms';
+import { addPlayer, buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;
@@ -241,5 +241,38 @@ test('opportunity attack: only melee, an untaken offer ends with the mover\'s tu
     assert.equal(ogre.opportunity, undefined);
   } finally {
     done();
+  }
+});
+
+test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), the offers go to the owner and the DM only, a hidden mover makes none', () => {
+  const { room, player, pc, ogre, done } = setup();
+  try {
+    room.battle.feetPerHex = 10; // an atlas map with 10 ft per hex
+    room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas = 10 ft
+    // a melee attack with a 5 ft reach still reaches the next hex
+    handleMessage(room, player, { type: 'attack', attackerId: pc.id, targetId: ogre.id, custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 5 }, d20: [12], dmg: [[4]] });
+    assert.ok(ogre.hp < 59, 'it hit from the next hex');
+    startOn(room, pc.id);
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) });
+    assert.equal(ogre.opportunity?.length, 1, 'the ogre was next to Arthas: an offer, though one hex is 10 ft');
+    const theirs = buildView(room, player, new Set()).battle.tokens.find((x) => x.id === ogre.id)!;
+    assert.equal(theirs.opportunity, undefined, 'a player does not get the enemy offers');
+    assert.ok(buildView(room, dm, new Set()).battle.tokens.find((x) => x.id === ogre.id)!.opportunity, 'the DM does');
+  } finally {
+    done();
+  }
+  // a hidden mover: no offer
+  const h = setup();
+  try {
+    h.room.battle.feetPerHex = 10;
+    h.room.battle.tokens = h.room.battle.tokens.filter((x) => x.name !== 'Thrall');
+    handleMessage(h.room, dm, { type: 'moveToken', id: h.ogre.id, ...offsetToAxial(6, 5) });
+    h.pc.hidden = true;
+    startOn(h.room, h.pc.id);
+    handleMessage(h.room, h.player, { type: 'moveToken', id: h.pc.id, ...offsetToAxial(2, 5) });
+    assert.equal(h.ogre.opportunity, undefined, 'a hidden creature leaves quietly');
+  } finally {
+    h.done();
   }
 });

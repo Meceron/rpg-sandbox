@@ -1427,6 +1427,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     .filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)))
     .map((t) => {
       const v = tokenView(t, actor.role);
+      if (!dm && t.ownerId !== actor.playerId) delete v.opportunity; // the offers are for the owner's panel only
       return { ...v, ...engineFor(room).viewToken(room, t) };
     });
   let known = b.terrain;
@@ -1451,7 +1452,8 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     backgroundImage: bgFile,
     zones: (b.zones ?? []).flatMap((z) => {
       const caster = b.tokens.find((x) => x.id === z.casterId);
-      if (!caster || (!dm && caster.hidden)) return [];
+      // a player sees an area only where they can see its caster (a follow-the-caster aura would give the unseen enemy away)
+      if (!caster || (!dm && (caster.hidden || !tokens.some((x) => x.id === caster.id)))) return [];
       const at = { q: caster.q, r: caster.r };
       return [{ id: z.id, name: z.name, cells: areaCells(z.area, at, z.aim ?? at, feetPerHex(room), { cols: b.cols, rows: b.rows }) }];
     }),

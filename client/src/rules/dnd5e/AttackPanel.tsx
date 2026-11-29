@@ -93,10 +93,10 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     let melee = false;
     let far = false;
     let problem = '';
-    if (o.reach !== null && ftg <= o.reach) melee = true;
+    if (o.reach !== null && ftg <= Math.max(o.reach, feet)) melee = true; // at least the next hex
     else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0];
     else problem = `Túl messze van (${ftg} láb, ${o.range ? `max ${o.range[1]}` : `hatótáv ${o.reach ?? 0}`} láb).`;
-    const m = attackModifiers(token.conditions, tg.conditions, ftg, melee);
+    const m = attackModifiers(token.conditions, tg.conditions, ftg <= feet ? Math.min(ftg, 5) : ftg, melee);
     const names = getRuleset(view.rulesetId).conditions;
     const nm = (id: string) => names.find((c) => c.id === id)?.name ?? id;
     const mode = combineMode({ ...m, dis: far ? [...m.dis, 'far'] : m.dis }, manual);

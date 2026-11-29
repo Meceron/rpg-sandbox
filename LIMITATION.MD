@@ -14,10 +14,11 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ### Tartós területek (Spirit Guardians, Moonbeam ...)
 
-- A zóna csak sebez (mentő + sebzés): az állapotot, a lökést és a terep-hatást (nehéz terep, takarás) nem kezeli.
+- A zóna csak sebez (mentő + sebzés, a Cloud of Daggersnél mentő nélkül): az állapotot, a lökést és a terep-hatást (nehéz terep, takarás) nem kezeli.
+- Egy játékos csak azt a zónát látja, aminek a kasztolóját látja (a követő aura különben elárulná a ködben álló ellenséget).
 - Ha a varázslatnak több sebzés-fajtája van („radiant or necrotic”, kör eleje és vége), mindig az **első** érvényes; a kasztoló nem választhat.
-- Belépéskor csak az sebződik, aki **maga mozog** be a zónába; ha a kasztoló mozgása viszi az aurát valaki fölé, az a kör elején kapja meg.
-- A körök csak harcban telnek (a kasztoló körének végén); harcon kívül a zóna a koncentráció elvesztéséig marad. A 10 perces varázslat 99 körre vágott.
+- Belépéskor csak az sebződik, aki a **saját körében maga mozog** be a zónába (a DM húzása vagy a kasztoló mozgása nem számít); ha a kasztoló mozgása viszi az aurát valaki fölé, az a kör elején kapja meg.
+- A körök csak harcban telnek (a kasztoló körének végén, kezdeményezés nélküli kasztolónál körönként egyszer); harcon kívül a zóna a koncentráció elvesztéséig marad. A 10 perces varázslat 99 körre vágott. A törölt kasztoló zónája a következő kör elején eltűnik.
 - A zónát a kasztoló a koncentráció feladásával szünteti meg (külön gomb nincs); a hosszabb vagy kör nélküli, pontra tett területek (falak, ködök hatásai) nem zónák.
 - A zóna nem néz falat és látóvonalat (mint a többi sablon).
 
@@ -25,7 +26,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - A **Multiattack** a statblock szövegéből áll össze (`multiattackPlan`), ezért heurisztika: az „X or Y in any combination” az első támadást ismétli, a „..., or ...” alternatívák kimaradnak, a meg nem nevezett támadást a még nem használtak, végül az első pótolja; a „can replace one attack with a spell” csere nincs. Ha a szöveg nem értelmezhető, az első támadást ismétli. A támadássor minden lépése ugyanarra a célpontra megy (egy sorozaton belül nem lehet váltani), a DM az egyes támadásokat külön is használhatja.
 - A hősök **Extra Attack**-ja fegyvereként külön „×N” bejegyzés, a Multiattack-hez hasonlóan ugyanarra a célpontra.
-- A **lehetőségi támadás** csak 5 láb hatókörre figyel (a hosszú fegyver 10 láb hatókörét nem veszi figyelembe), csak közelharci lehet, és csak a mozgó saját körében, Disengage nélkül kínál ajánlatot; a Sentinel és a Polearm Master típusú kivételek nincsenek. Az ajánlat a mozgó körének végén lejár.
+- A **lehetőségi támadás** az ellenség leghosszabb közelharci hatókörére figyel (legalább a szomszéd hexa, a 10 láb/hexás térképen is), csak közelharci lehet, és csak a mozgó saját körében, Disengage nélkül, nem rejtett mozgóra kínál ajánlatot; a Sentinel és a Polearm Master típusú kivételek nincsenek. Az ajánlat a mozgó körének végén lejár, és csak a tulajdonos és a DM látja.
 - Az állapotok időzítője kör-számlálós, a „kör vége / kör eleje” finom szabályok nincsenek.
 
 ## Kockák és hitelesség
