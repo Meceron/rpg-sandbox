@@ -36,7 +36,6 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - Az állapot JSON-fájlokban él, minden módosítás teljes pillanatképet küld WebSocketen. Nagy pályán (150×150) ez drága lehet.
 - Docker alatt Windowson a fájlfigyelés polling-gal megy.
 - A 3D kockák motorja (Babylon + Ammo) nehéz, az első dobásnál tölt be.
-- A tesztszobákban maradt próbaadat: a „Teszt” és „Bench 150” szobák tokenjei, és Tirion_DM játékosként beült a 4EXDGU szobába.
 
 ## Jelenetek és térképek
 
