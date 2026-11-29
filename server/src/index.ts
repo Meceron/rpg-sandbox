@@ -17,6 +17,7 @@ import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMa
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
+import { RateLimiter, limit, securityHeaders } from './ratelimit';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
 await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
@@ -44,6 +45,20 @@ watch(catalogDir, () => {
   }, 400);
 });
 const app = express();
+// Behind a reverse proxy (Caddy, Traefik, Cloudflare ...) the client IP comes in X-Forwarded-For: say how many proxies to trust
+// (TRUST_PROXY=1), or leave it unset when the app faces the network itself. Without it every user behind a proxy would share one IP.
+if (process.env.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
+app.disable('x-powered-by');
+app.use(securityHeaders());
+
+// rate limits: a loose one for everything under /api, tight ones where abuse is cheap and expensive for us
+const apiLimit = limit(new RateLimiter(240, 12)); // a burst of 240 (many pictures load at once), then 12 a second
+const signupLimit = limit(new RateLimiter(5, 5 / 3600)); // 5 accounts, then 5 an hour for one IP
+const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
+const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
+const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
+const MAX_ROOMS_PER_USER = 25;
+app.use('/api', apiLimit);
 app.use(express.json({ limit: '96kb' })); // a 150 x 150 terrain is ~23 KB of text rows
 
 // ---------- accounts ----------
@@ -59,8 +74,9 @@ const authFail = (res: express.Response, e: unknown) => {
   return res.status(500).json({ error: 'Szerverhiba.' });
 };
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', signupLimit, async (req, res) => {
   try {
+    if (accounts.userCount() >= MAX_ACCOUNTS) throw new AuthError('A regisztráció most le van zárva (betelt a fiókok száma).', 403);
     res.json(await accounts.register(req.body?.username, req.body?.password));
   } catch (e) {
     authFail(res, e);
@@ -146,6 +162,8 @@ app.post('/api/rooms', (req, res) => {
   // Adventures belong to an account: the creator is the DM.
   const user = requireUser(req, res);
   if (!user) return;
+  if (!roomLimiter.take(user.id)) return res.status(429).json({ error: 'Túl sok új kaland egy órán belül, várj egy kicsit.' });
+  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER) return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
   let code = newCode();
   while (store.get(code)) code = newCode();
   const rulesetId = String(req.body?.rulesetId ?? DEFAULT_RULESET);
@@ -314,7 +332,8 @@ app.post('/api/rooms/:code/claim', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/rooms/:code', (req, res) => {
+app.get('/api/rooms/:code', lookupLimit, (req, res) => {
+  if (!requireUser(req, res)) return;
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
   res.json({
@@ -325,7 +344,7 @@ app.get('/api/rooms/:code', (req, res) => {
   });
 });
 
-app.post('/api/rooms/:code/join', (req, res) => {
+app.post('/api/rooms/:code/join', lookupLimit, (req, res) => {
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen szoba.' });
   // The invite key admits the logged-in user as a player (the owner is the DM and needs no joining).
@@ -705,7 +724,9 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
   if (!conns.has(room.code)) conns.set(room.code, new Set());
   conns.get(room.code)!.add(conn);
   ws.on('pong', () => (conn.alive = true));
+  const msgLimiter = new RateLimiter(40, 20); // a burst of 40 messages, then 20 a second for this connection
   ws.on('message', (data) => {
+    if (!msgLimiter.take('m')) return send(ws, { type: 'error', message: 'Túl gyorsan küldesz üzeneteket.' });
     let msg: ClientMsg;
     try {
       msg = JSON.parse(data.toString());

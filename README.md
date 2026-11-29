@@ -33,6 +33,13 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 
 **Kaland törlése:** a kezdőlap „Kalandjaim (DM)” listáján minden saját kalandnál ott a **🗑** gomb (megerősítést kér, megnevezi a kalandot és a csatlakozott játékosok számát). A törlés végleges: a pálya, a térképek és képeik, a jegyzetek és a napló elvesznek, a szerver kapcsolatait bontja (a bent lévők hibaüzenetet kapnak), a **karakterek viszont megmaradnak** a gazdájuknál (fiókszintűek). Csak a kaland gazdája törölheti (`DELETE /api/rooms/:code`); gazda nélküli, régi szobát előbb át kell venni a DM kulccsal.
 
+## Biztonság és üzemeltetés
+
+- **Sebesség-korlátok** (`server/src/ratelimit.ts`, token bucket): minden `/api` hívás IP-nként 240-es löketet és 12/mp-et kap; a regisztráció 5-öt, utána óránként 5-öt; a szobakód-keresés és a csatlakozás 20-at, utána percenként 20-at; új kaland felhasználónként óránként 10; egy WebSocket-kapcsolat 40-es löketet és 20 üzenet/mp-et. Fiókból legfeljebb `MAX_ACCOUNTS` (alapból 1000), egy felhasználó legfeljebb 25 kalandot vezethet.
+- **Reverse proxy mögött** (Caddy, Traefik, Cloudflare Tunnel) állítsd be a `TRUST_PROXY` környezeti változót (pl. `1`: egy proxy), különben minden felhasználó ugyanazt az IP-t kapja, és a belépés- és a sebesség-korlát közös lesz. Proxy nélkül ne állítsd be.
+- **Szobakód:** 8 karakter (31^8 lehetőség, modulo-torzítás nélküli kisorsolás), a `GET /api/rooms/:code` már bejelentkezést kér és korlátozott; a régi, 6 karakteres kódok érvényesek maradnak.
+- **Biztonsági fejlécek:** szigorú tartalom-biztonsági szabályzat (csak a saját scriptek és a 3D kockák WASM-ja futhat, beágyazás tiltva), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (a tokenek URL-ben is utaznak), HSTS HTTPS-en. Az éles buildet a szabályzat mellett végigpróbáltam: a 3D kocka motorja (munkaszál, WASM) hibátlanul indul.
+
 ## Futtatás
 
 **Docker (fejlesztés, ajánlott)** – forráskód be van csatolva, mentéskor újratölt:

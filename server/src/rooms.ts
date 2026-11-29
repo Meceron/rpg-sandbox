@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import {
   PIN_KINDS,
   fractionToCell,
@@ -192,9 +192,9 @@ const TYPE_COLORS: Record<string, string> = {
 export const newId = (bytes = 6) => randomBytes(bytes).toString('hex');
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** A room code: 8 characters (31^8 is ~8.5e11), drawn without modulo bias. It is the invite key, so it must not be guessable. */
 export function newCode(): string {
-  const bytes = randomBytes(6);
-  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+  return Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 }
 
 export function createRoom(code: string, name: string, rulesetId: string, ownerUserId: string | null = null, worldId?: string): Room {

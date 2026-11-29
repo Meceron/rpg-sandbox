@@ -104,7 +104,7 @@ export const api = {
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
   deleteRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}`, { method: 'DELETE' }),
   createRoom: (name: string, rulesetId: string, worldId?: string) => call<{ code: string }>('/api/rooms', { body: { name, rulesetId, ...(worldId ? { worldId } : {}) } }),
-  roomInfo: (code: string) => call<{ code: string; name: string; rulesetId: string; owner: string | null }>(`/api/rooms/${enc(code)}`, { auth: false }),
+  roomInfo: (code: string) => call<{ code: string; name: string; rulesetId: string; owner: string | null }>(`/api/rooms/${enc(code)}`),
   join: (code: string) => call<{ role: 'dm' | 'player' }>(`/api/rooms/${enc(code)}/join`, { body: {} }),
   claim: (code: string, dmToken: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/claim`, { body: { dmToken } }),
 

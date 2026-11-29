@@ -29,6 +29,12 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A **lehetőségi támadás** az ellenség leghosszabb közelharci hatókörére figyel (legalább a szomszéd hexa, a 10 láb/hexás térképen is), csak közelharci lehet, és csak a mozgó saját körében, Disengage nélkül, nem rejtett mozgóra kínál ajánlatot; a Sentinel és a Polearm Master típusú kivételek nincsenek. Az ajánlat a mozgó körének végén lejár, és csak a tulajdonos és a DM látja.
 - Az állapotok időzítője kör-számlálós, a „kör vége / kör eleje” finom szabályok nincsenek.
 
+## Biztonság
+
+- A sebesség-korlátok memóriában élnek (újraindításkor nullázódnak) és egy szerverpéldányra érvényesek.
+- A tokenek még URL-ben is utaznak (WebSocket, képek): a `Referrer-Policy: no-referrer` védi a szivárgást, de a naplókba bekerülhetnek; rövid életű jegy a következő lépés.
+- A szobakód egyben a meghívó: aki ismeri, bejelentkezve csatlakozhat (korlátozott próbálkozással).
+
 ## Kockák és hitelesség
 
 - A 3D kockákat a dobó böngészője jelenti, a szerver csak a tartományt és a darabszámot ellenőrzi. Egy csaló kliens tehát választhat értéket a tartományon belül.
