@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { emptyAdventure, emptyRoomAtlas, emptyWorld } from '@rpg/shared';
 import type { Room } from './rooms';
@@ -45,6 +45,18 @@ export class Store {
   put(room: Room): void {
     this.rooms.set(room.code, room);
     this.scheduleSave(room.code);
+  }
+
+  /** Remove a room for good: from memory, from the disk, and any save still waiting (so it cannot come back). */
+  delete(code: string): boolean {
+    const key = code.toUpperCase();
+    const timer = this.timers.get(key);
+    if (timer) clearTimeout(timer);
+    this.timers.delete(key);
+    const had = this.rooms.delete(key);
+    rmSync(path.join(this.dir, `${key}.json`), { force: true });
+    rmSync(path.join(this.dir, `${key}.json.tmp`), { force: true });
+    return had;
   }
 
   touch(room: Room): void {

@@ -98,6 +98,17 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? getRuleset(id).name;
   const copyLink = (code: string) => navigator.clipboard?.writeText(`${location.origin}/#${code}`);
 
+  const removeRoom = async (r: RoomSummary) => {
+    const who = r.players ? `\n${r.players} játékos is csatlakozott hozzá; nekik is eltűnik.` : '';
+    if (!confirm(`Biztosan törlöd a(z) „${r.name}” (${r.code}) kalandot?\nA pálya, a térképek, a jegyzetek és a napló végleg elvesznek; a karakterek megmaradnak a gazdájuknál.${who}`)) return;
+    try {
+      await api.deleteRoom(r.code);
+      setRooms((list) => (list ? list.filter((x) => x.code !== r.code) : list));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const roomRow = (r: RoomSummary) => (
     <li key={r.code} className="init-row" onClick={() => onOpenRoom(r.code)}>
       <b className="grow ellipsis">{r.name}</b>
@@ -114,6 +125,18 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
           }}
         >
           🔗
+        </button>
+      )}
+      {r.role === 'dm' && (
+        <button
+          className="danger"
+          title="Kaland törlése (végleges)"
+          onClick={(e) => {
+            e.stopPropagation();
+            void removeRoom(r);
+          }}
+        >
+          🗑
         </button>
       )}
     </li>

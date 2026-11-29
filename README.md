@@ -31,6 +31,8 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 - **Warcraft 5E bestiary importer** (a [wc5etools](https://github.com/orjanbp/wc5etools) MIT licencű repójából, csak saját gépre): +171 szörny (állatok, élőhalottak, gnollok, koboldok, murlocok, trollok, elementálok, sárkányok…) a WC5E forrással, a WoW szabálykönyv mellé. Futtatás: `docker compose exec server npm run import:wc5e -w server` (újraletöltés: `-- --refresh`). A ~180 markdown statblockot (kb. 260 KB) a `data/import-cache/wc5e` mappába tölti, és a `data/catalog/wc5e.json`-t írja; a már meglévő WoW szörnyek névegyezés esetén nem duplázódnak. A szerver magától újratölti, a szerkesztő a világszerkesztőben módosíthatja őket
 - Valós idejű szinkron WebSocketen, szerver-oldali szabályellenőrzés, szobák mentése fájlba
 
+**Kaland törlése:** a kezdőlap „Kalandjaim (DM)” listáján minden saját kalandnál ott a **🗑** gomb (megerősítést kér, megnevezi a kalandot és a csatlakozott játékosok számát). A törlés végleges: a pálya, a térképek és képeik, a jegyzetek és a napló elvesznek, a szerver kapcsolatait bontja (a bent lévők hibaüzenetet kapnak), a **karakterek viszont megmaradnak** a gazdájuknál (fiókszintűek). Csak a kaland gazdája törölheti (`DELETE /api/rooms/:code`); gazda nélküli, régi szobát előbb át kell venni a DM kulccsal.
+
 ## Futtatás
 
 **Docker (fejlesztés, ajánlott)** – forráskód be van csatolva, mentéskor újratölt:

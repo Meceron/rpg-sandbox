@@ -283,6 +283,24 @@ app.get('/api/me/rooms', (req, res) => {
   );
 });
 
+// Delete an adventure for good: only its owner (the DM). The table, its maps and pictures go; the characters stay with their owners.
+app.delete('/api/rooms/:code', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  const room = store.get(req.params.code);
+  if (!room) return res.status(404).json({ error: 'Nincs ilyen kaland.' });
+  if (room.ownerUserId !== user.id) return res.status(403).json({ error: 'Csak a kaland gazdája (a DM) törölheti.' });
+  store.delete(room.code);
+  rmSync(path.join(DATA_DIR, 'uploads', room.code), { recursive: true, force: true });
+  // whoever is still in the room is told and let go
+  for (const c of conns.get(room.code) ?? []) {
+    send(c.ws, { type: 'error', message: 'Ezt a kalandot törölték.' });
+    c.ws.close(4001, 'deleted');
+  }
+  conns.delete(room.code);
+  res.json({ ok: true });
+});
+
 // A legacy room (made before accounts) is taken over by whoever proves they hold its secret DM token.
 app.post('/api/rooms/:code/claim', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
