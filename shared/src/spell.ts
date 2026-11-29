@@ -5,6 +5,19 @@ import { parseDice } from './attack';
 
 export type CastingTime = 'action' | 'bonus' | 'reaction' | 'longer';
 
+export type AreaShape = 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder' | 'emanation';
+
+/** The area of effect of a spell: its shape, size in feet (radius / length / side) and where it starts. */
+export interface SpellArea {
+  shape: AreaShape;
+  /** Feet: the radius of a sphere / cylinder / emanation, the length of a cone / line, the side of a cube. */
+  size: number;
+  /** Feet: the width of a line. */
+  width?: number;
+  /** 'self': starts at the caster (cone, line, emanation, cube from you); 'point': a point chosen within range. */
+  origin: 'self' | 'point';
+}
+
 export interface SpellDef {
   id: string;
   name: string;
@@ -37,6 +50,8 @@ export interface SpellDef {
   conditions?: string[];
   /** Rounds the condition lasts (when the spell's duration is in rounds / minutes), absent = until removed. */
   conditionRounds?: number;
+  /** The area the spell hits (every creature in it); absent = the targets are chosen one by one. */
+  area?: SpellArea;
   classes?: string[];
 }
 

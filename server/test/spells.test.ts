@@ -62,3 +62,19 @@ test('convertSpells: only the wanted sources; the first source has plain ids, th
   const list = convertSpells([{ spell: [FIREBALL, RITUAL, { ...FIREBALL, source: 'PHB' }] }], ['WoW', 'XPHB']);
   assert.deepEqual(list.map((s) => s.id), ['fireball-xphb', 'detect-magic']);
 });
+
+test('convertSpell: the area of effect from the range (self-origin) and from the text (point-origin)', () => {
+  const fireball = convertSpell({ ...FIREBALL, entries: ['Each creature in a 20-foot-radius {@variantrule Sphere [Area of Effect]|XPHB|Sphere} centered on that point makes a save, taking {@damage 8d6} Fire damage.'] }, ['XPHB'])!;
+  assert.deepEqual(fireball.area, { shape: 'sphere', size: 20, origin: 'point' });
+  const cone = convertSpell({ ...FIREBALL, name: 'Burning Hands', range: { type: 'cone', distance: { type: 'feet', amount: 15 } }, entries: ['Each creature in a 15-foot Cone makes a save, taking {@damage 3d6} Fire damage.'] }, ['XPHB'])!;
+  assert.deepEqual(cone.area, { shape: 'cone', size: 15, origin: 'self' });
+  const bolt = convertSpell({ ...FIREBALL, name: 'Lightning Bolt', range: { type: 'line', distance: { type: 'feet', amount: 100 } }, entries: ['A stroke of lightning forming a 100-foot-long, 5-foot-wide Line blasts out from you, taking {@damage 8d6} Lightning damage.'] }, ['XPHB'])!;
+  assert.deepEqual(bolt.area, { shape: 'line', size: 100, width: 5, origin: 'self' });
+  const aura = convertSpell({ ...FIREBALL, name: 'Spirit Guardians', range: { type: 'emanation', distance: { type: 'feet', amount: 15 } }, entries: ['Spirits flit around you in a 15-foot Emanation, taking {@damage 3d8} Radiant damage.'] }, ['XPHB'])!;
+  assert.deepEqual(aura.area, { shape: 'emanation', size: 15, origin: 'self' });
+  const storm = convertSpell({ ...FIREBALL, name: 'Sleet Storm', entries: ['Sleet falls in a 40-foot-tall, 20-foot-radius Cylinder centered on a point you choose within range, taking {@damage 2d6} Cold damage.'] }, ['XPHB'])!;
+  assert.deepEqual(storm.area, { shape: 'cylinder', size: 20, origin: 'point' });
+  const cube = convertSpell({ ...FIREBALL, name: 'Hypnotic Pattern', entries: ['Each creature in a 30-foot Cube within range, taking {@damage 1d4} damage.'] }, ['XPHB'])!;
+  assert.deepEqual(cube.area, { shape: 'cube', size: 30, origin: 'point' });
+  assert.equal(convertSpell(HOLD, ['XPHB'])!.area, undefined);
+});

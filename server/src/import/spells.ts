@@ -1,5 +1,5 @@
 // 5etools spell files -> SpellDef: the description for reading and the numbers for casting (attack / save / damage / healing / scaling).
-import type { Ability, DamagePart, SpellDef, CastingTime } from '@rpg/shared';
+import type { Ability, AreaShape, DamagePart, SpellArea, SpellDef, CastingTime } from '@rpg/shared';
 import { parseDamageExpr, parseDice } from '@rpg/shared';
 import { flattenEntries, stripTags } from './convert';
 
@@ -83,6 +83,43 @@ const diceIn = (raw: string, tags: string[] = ['damage', 'dice']): string[] =>
 const rawText = (node: J): string =>
   node == null ? '' : typeof node === 'string' ? node : Array.isArray(node) ? node.map(rawText).join(' ') : rawText(node.entries ?? node.entry ?? node.items ?? '');
 
+const SHAPE_WORDS: Record<string, AreaShape> = { sphere: 'sphere', cylinder: 'cylinder', cube: 'cube', square: 'cube', cone: 'cone', line: 'line', emanation: 'emanation', radius: 'sphere' };
+const RANGE_SHAPES: Record<string, AreaShape> = { cone: 'cone', line: 'line', cube: 'cube', emanation: 'emanation', sphere: 'sphere', radius: 'sphere', hemisphere: 'sphere' };
+
+/** The area of effect: a self-origin range ("15-foot cone") or a shape named in the text ("20-foot-radius Sphere centered on a point"). */
+export function areaOf(range: J, raw: string): SpellArea | undefined {
+  const plain = raw.replace(/\{@\w+ ([^}|]*)(?:\|[^}]*)?\}/g, '$1');
+  const widthOf = (): number | undefined => {
+    const w = /(\d+)-foot-wide/i.exec(plain);
+    return w ? Number(w[1]) : undefined;
+  };
+  const d = range?.distance;
+  const feet = d?.type === 'feet' ? Number(d.amount) : NaN;
+  const own = RANGE_SHAPES[String(range?.type)];
+  if (own && feet > 0) {
+    const width = own === 'line' ? (widthOf() ?? 5) : undefined;
+    return { shape: own, size: feet, ...(width ? { width } : {}), origin: 'self' };
+  }
+  // the shape word in the text, with the size just before it
+  const m = /(\d+)-foot(?:-radius)?(?:,? (?:\d+-foot-(?:tall|high|wide|long|radius)),?)* (Sphere|Cylinder|Cube|Cone|Line|Emanation|square)\b/i.exec(plain);
+  if (!m) return undefined;
+  const shape = SHAPE_WORDS[m[2].toLowerCase()];
+  const window = plain.slice(Math.max(0, m.index - 40), m.index + m[0].length);
+  let size = Number(m[1]);
+  if (shape === 'sphere' || shape === 'cylinder') {
+    const radius = [...window.matchAll(/(\d+)-foot-radius/gi)].pop();
+    if (radius) size = Number(radius[1]);
+    else if (shape === 'sphere' && !/-radius/i.test(m[0])) size = Math.max(5, Math.round(size / 2)); // "30-foot sphere" = diameter
+  } else if (shape === 'line') {
+    const len = /(\d+)-foot-long/i.exec(window);
+    if (len) size = Number(len[1]);
+  }
+  if (!(size > 0)) return undefined;
+  const self = d?.type === 'self' || shape === 'emanation' || (d?.type !== 'feet' && d?.type !== 'miles');
+  const width = shape === 'line' ? (widthOf() ?? 5) : undefined;
+  return { shape, size, ...(width ? { width } : {}), origin: self ? 'self' : 'point' };
+}
+
 export function convertSpell(s: J, sources: string[]): SpellDef | null {
   if (!s?.name || typeof s.level !== 'number') return null;
   const raw = rawText(s.entries);
@@ -145,6 +182,8 @@ export function convertSpell(s: J, sources: string[]): SpellDef | null {
     out.conditions = conditions;
     if (dur.rounds) out.conditionRounds = Math.min(99, dur.rounds);
   }
+  const area = areaOf(s.range, raw);
+  if (area) out.area = area;
   return out;
 }
 
