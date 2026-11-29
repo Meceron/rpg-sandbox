@@ -86,6 +86,9 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Legnagyobb hatású következő lépések
 
-1. Kaland mentése és áthelyezése (export / import fájlba), és a kilépés egy kalandból a játékosnak.
-2. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása.
-3. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon.
+1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
+2. **Adatbázis** a karaktereknek és a kalandoknak (ma JSON-fájlok: `rooms/*.json`, `characters.json`, `accounts.json`); SQLite az első lépés, egyetlen tárréteg mögött, a mostani két külön perzisztencia (`Store`, `JsonStore`) helyett.
+3. **Világok és lexikonok betöltése .zip / csomagból**: csak-adat csomag (manifest, adat, képek), amit a `validateModule` ellenőriz; kód sosem jöhet benne.
+4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak, aláírt képcímek a tokenek helyett.
+5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
+6. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.
