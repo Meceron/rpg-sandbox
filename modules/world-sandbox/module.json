@@ -1,0 +1,7 @@
+{
+  "kind": "world",
+  "id": "sandbox",
+  "name": "Üres homokozó",
+  "description": "Egy üres világ saját, üres atlasszal: bármelyik szabályrendszerrel játszható, térképeket a világszerkesztőben (🌍) lehet hozzáadni.",
+  "version": "1.0.0"
+}

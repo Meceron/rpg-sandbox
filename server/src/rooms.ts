@@ -975,6 +975,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
           color: PALETTE[b.tokens.filter((t) => t.kind === 'pc').length % PALETTE.length],
         }),
       );
+      const ownExt = engineFor(room).tokenExt?.(c, room);
+      if (ownExt) b.tokens[b.tokens.length - 1].ext = ownExt;
       addLog(room, `📜 ${c.name} a pályán.`);
       return;
     }
@@ -1093,6 +1095,8 @@ function syncTokenFromCharacter(room: Room, t: Token, c: Character): void {
   t.ac = d.ac;
   t.speed = d.speed;
   t.initBonus = d.initBonus;
+  const ext = engineFor(room).tokenExt?.(c, room);
+  if (ext) t.ext = { ...(t.ext ?? {}), ...ext };
 }
 
 function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {

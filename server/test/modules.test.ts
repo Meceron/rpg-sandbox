@@ -27,7 +27,7 @@ test('the old rulesets are now presets and read exactly as before', () => {
   assert.deepEqual(base.itemSources, ['XPHB', 'PHB']);
   assert.equal(getRuleset('nincs-ilyen').id, 'dnd5e-wow', 'an unknown id falls back to the default preset');
   assert.ok(hasRuleset('dnd5e') && !hasRuleset('nincs-ilyen'));
-  assert.deepEqual(listRulesets().map((r) => r.id).sort(), ['dnd5e', 'dnd5e-wow']);
+  assert.deepEqual(listRulesets().map((r) => r.id).sort(), ['dicepool-demo', 'dnd5e', 'dnd5e-wow']);
 });
 
 test('readModules: a broken or duplicate folder is skipped with a reason, the rest loads', () => {
@@ -150,7 +150,7 @@ test('a room can be started in another world when its rule system can play it; o
   modules.register(validateModule({ kind: 'world', id: 'free-world', name: 'Szabad világ' })); // plays with any rule system
   modules.register(validateModule({ kind: 'world', id: 'other-only', name: 'Csak más', rules: ['valami-mas'] }));
   try {
-    assert.deepEqual(modules.worldsFor('dnd5e').map((w) => w.id).sort(), ['azeroth', 'free-world']);
+    assert.deepEqual(modules.worldsFor('dnd5e').map((w) => w.id).sort(), ['azeroth', 'free-world', 'sandbox']);
     assert.equal(createRoom('WLD002', 'T', 'dnd5e-wow', 'u').worldId, 'azeroth', 'no choice: the preset\'s world');
     assert.equal(createRoom('WLD003', 'T', 'dnd5e-wow', 'u', 'free-world').worldId, 'free-world');
     assert.equal(createRoom('WLD004', 'T', 'dnd5e-wow', 'u', 'other-only').worldId, 'azeroth', 'a world the system cannot play is ignored');

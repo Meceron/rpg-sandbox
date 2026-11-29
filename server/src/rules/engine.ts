@@ -37,6 +37,8 @@ export interface RulesEngine {
   rollInitiative?(room: Room, t: Token): { value: number; text: string };
   /** The combat numbers a character sheet gives its token. */
   characterStats(c: Character, room: Room): { maxHp: number; ac: number; speed: number; initBonus: number };
+  /** The system's own data a sheet gives its token (the token's `ext`): dice pools, wound tracks ... Merged over what the token already has. */
+  tokenExt?(c: Character, room: Room): Record<string, unknown> | undefined;
   /** System specific fields added to a token in the view sent to a client (spell slots ...). */
   viewToken(room: Room, t: Token): Partial<TokenView>;
   /** What a token can attack with (the attack panel's list). */

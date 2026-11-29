@@ -1,0 +1,9 @@
+{
+  "kind": "preset",
+  "id": "dicepool-demo",
+  "name": "Kockakészlet (demó rendszer)",
+  "description": "A minimális d6-kockakészlet demó rendszer egy üres homokozó világban, tartalom (bestiary, tárgyak) nélkül. Tokenek kézzel adhatók a pályára.",
+  "rules": "dicepool",
+  "world": "sandbox",
+  "lexicons": []
+}

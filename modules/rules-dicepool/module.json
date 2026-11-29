@@ -1,0 +1,15 @@
+{
+  "kind": "rules",
+  "id": "dicepool",
+  "name": "Kockakészlet (demó)",
+  "description": "Egy minimális, saját kitalálású d6-kockakészlet rendszer, ami azt mutatja meg, hogyan lehet a D&D 5e-n kívül új szabályrendszert hozzáadni: a motor (engine.ts), a UI (ui/index.tsx) és a tartalom nélküli preset egy mappában. Nem egy létező játék szabályai.",
+  "version": "0.1.0",
+  "engine": "dicepool",
+  "hexFeet": 2,
+  "initiativeDie": 6,
+  "conditions": [
+    { "id": "dazed", "name": "Kábult", "short": "Kb", "icon": "💫" },
+    { "id": "prone", "name": "Földön fekvő", "short": "Fö", "icon": "⬇️" },
+    { "id": "burning", "name": "Lángol", "short": "Lá", "icon": "🔥" }
+  ]
+}

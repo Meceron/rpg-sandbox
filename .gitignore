@@ -10,3 +10,7 @@ client/public/theme-assets/
 
 # the dice engine's postinstall copies its assets here; they live in client/public/assets/dice-box
 /public/
+
+# IDE settings
+.idea/
+.vs/
