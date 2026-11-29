@@ -1,4 +1,6 @@
 # Production image: builds the client, runs the server (which also serves the static client).
+# The server and the rule modules are TypeScript run by tsx at start (a runtime dependency of the server), so a module can
+# ship its engine.ts without a build step. The process runs as the unprivileged "node" user.
 FROM node:20-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -7,20 +9,27 @@ COPY server/package.json server/
 COPY client/package.json client/
 RUN npm ci
 COPY shared shared
-COPY modules modules
 COPY server server
 COPY client client
+COPY modules modules
 RUN npm run build
 
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001 DATA_DIR=/data
-COPY --from=build /app/node_modules node_modules
-COPY --from=build /app/package.json /app/tsconfig.base.json ./
-COPY --from=build /app/shared shared
-COPY --from=build /app/modules modules
-COPY --from=build /app/server server
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY shared/package.json shared/
+COPY server/package.json server/
+COPY client/package.json client/
+# only what runs: no vite, no test tools, no type definitions
+RUN npm ci --omit=dev --workspace=@rpg/server --workspace=@rpg/shared --include-workspace-root=false && npm cache clean --force
+COPY shared shared
+COPY server server
+COPY modules modules
 COPY --from=build /app/client/dist client/dist
+RUN mkdir -p /data && chown -R node:node /data /app
+USER node
 VOLUME /data
 EXPOSE 3001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["npm", "run", "start"]

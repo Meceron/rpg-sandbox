@@ -35,6 +35,12 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A tokenek még URL-ben is utaznak (WebSocket, képek): a `Referrer-Policy: no-referrer` védi a szivárgást, de a naplókba bekerülhetnek; rövid életű jegy a következő lépés.
 - A szobakód egyben a meghívó: aki ismeri, bejelentkezve csatlakozhat (korlátozott próbálkozással).
 
+## Üzemeltetés
+
+- A biztonsági mentés ugyanabban a Docker-kötetben van, mint az adat: a kötet elvesztése ellen nem véd, a `backups/` mappát máshová is ki kell másolni.
+- A szerver futás közben TypeScriptet fordít (`tsx`), ezért az indulás lassabb és a képben a `typescript`-eszköz is bent van; teljes build csak akkor lesz, ha a modulok motorjai is lefordítva szállnak.
+- Nincs ESLint és formázó; a CI a típusellenőrzést és a teszteket futtatja.
+
 ## Kockák és hitelesség
 
 - A 3D kockákat a dobó böngészője jelenti, a szerver csak a tartományt és a darabszámot ellenőrzi. Egy csaló kliens tehát választhat értéket a tartományon belül.

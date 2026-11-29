@@ -17,6 +17,7 @@ import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMa
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
+import { backupData, backupDue } from './backup';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
@@ -677,6 +678,30 @@ app.use((err: Error & { status?: number; type?: string }, _req: express.Request,
   res.status(err.status ?? 500).json({ error: 'Szerverhiba.' });
 });
 
+// Backups: a dated copy of the documents when the server starts (if the newest is a day old) and then every six hours.
+// BACKUP_KEEP (default 7) dated folders stay; BACKUP_IMAGES=1 adds the pictures; BACKUP_DISABLED=1 turns it off.
+/** Write every pending change to the disk (before a backup, and at shutdown). */
+function flushAll(): void {
+  store.flush();
+  accounts.flush();
+  characterBook.flush();
+  for (const a of worlds.opened()) a.flush();
+  worldCatalog.flush();
+}
+
+function backupNow(): void {
+  if (process.env.BACKUP_DISABLED === '1' || !backupDue(DATA_DIR)) return;
+  try {
+    flushAll();
+    const r = backupData(DATA_DIR, { keep: Number(process.env.BACKUP_KEEP ?? 7), images: process.env.BACKUP_IMAGES === '1' });
+    console.log(`Biztonsági mentés: ${r.dir}`);
+  } catch (e) {
+    console.error('A biztonsági mentés nem sikerült:', (e as Error).message);
+  }
+}
+setTimeout(backupNow, 15_000).unref();
+setInterval(backupNow, 6 * 3600_000).unref();
+
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
@@ -773,11 +798,7 @@ setInterval(() => {
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
-    store.flush();
-    accounts.flush();
-    characterBook.flush();
-    for (const a of worlds.opened()) a.flush();
-    worldCatalog.flush();
+    flushAll();
     process.exit(0);
   });
 

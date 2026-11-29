@@ -40,6 +40,10 @@ Hobbi RPG platform baráti asztalhoz. A beszélgetés Discordon megy, ez a felü
 - **Szobakód:** 8 karakter (31^8 lehetőség, modulo-torzítás nélküli kisorsolás), a `GET /api/rooms/:code` már bejelentkezést kér és korlátozott; a régi, 6 karakteres kódok érvényesek maradnak.
 - **Biztonsági fejlécek:** szigorú tartalom-biztonsági szabályzat (csak a saját scriptek és a 3D kockák WASM-ja futhat, beágyazás tiltva), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (a tokenek URL-ben is utaznak), HSTS HTTPS-en. Az éles buildet a szabályzat mellett végigpróbáltam: a 3D kocka motorja (munkaszál, WASM) hibátlanul indul.
 
+**Éles futtatás és mentés.** A produkciós kép (`docker compose -f docker-compose.prod.yml up --build -d`) kétlépcsős: az első lépcső építi a klienst, a második csak a futáshoz kellő csomagokat tartalmazza (nincs vite és tesztkészlet), nem rootként (`node` felhasználó) fut, és `HEALTHCHECK`-je az `/api/health`-et nézi. A szerver és a modulok TypeScriptje a `tsx`-szel fut indulásnál (futásidejű függőség), így egy modul build nélkül hozhat `engine.ts`-t. A CI (`.github/workflows/ci.yml`) minden pushnál lefuttatja a típusellenőrzést, a teszteket, a klienst építi és a Docker-képet.
+
+A szerver **dátumozott biztonsági mentést** készít a `DATA_DIR/backups/ÉÉÉÉ-HH-NN-ÓÓPP` mappába: induláskor (ha a legújabb egy napnál régebbi), aztán hatóránként ellenőrizve; a szobák, a fiókok, a karakterek, a szerepek, a világkatalógus és az atlaszok dokumentumai kerülnek bele (a képek csak `BACKUP_IMAGES=1`-gyel). Beállítás: `BACKUP_KEEP` (alapból 7 mappa marad), `BACKUP_IMAGES`, `BACKUP_DISABLED=1`. Kézzel: `docker compose exec server npm run backup -w server` (`-- --images` a képekkel). **Visszaállítás:** állítsd le a szervert, másold a kívánt dátumozott mappa tartalmát a `DATA_DIR` gyökerébe (felülírva a `rooms/`, `accounts.json` stb.), indítsd újra. A mentés ugyanabban a kötetben van, ezért **gépszintű védelemhez másold ki a `backups/` mappát** máshová is (pl. `docker cp` vagy a kötet mentése).
+
 ## Futtatás
 
 **Docker (fejlesztés, ajánlott)** – forráskód be van csatolva, mentéskor újratölt:

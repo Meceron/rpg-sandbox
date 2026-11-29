@@ -14,11 +14,13 @@
     "import:wc5e": "tsx src/import/wc5e-cli.ts",
     "import:module": "tsx src/import/module-cli.ts",
     "import:zones": "tsx src/seed/zones-cli.ts",
-    "import:dungeons": "tsx src/seed/dungeons-cli.ts"
+    "import:dungeons": "tsx src/seed/dungeons-cli.ts",
+    "backup": "tsx src/backup-cli.ts"
   },
   "dependencies": {
     "@rpg/shared": "*",
     "express": "^4.21.0",
+    "tsx": "^4.23.15",
     "ws": "^8.18.0"
   },
   "devDependencies": {
