@@ -57,6 +57,12 @@ import {
   rollDice,
   summarizeDiceRoll,
   ATTACK_LIMITS,
+  abilityMod,
+  crProficiency,
+  rollDamage,
+  spellDamage,
+  spellHealDice,
+  type Ability,
   TURN_STATES,
   heroAttacksPerAction,
   multiattackCount,
@@ -77,6 +83,7 @@ import {
   parseDice,
   resolveAttack,
   type AttackOption,
+  type DamagePart,
   type PartyMember,
   type RollMode,
   DICE_ROLL_LIMITS,
@@ -741,6 +748,25 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'cast': {
+      doCast(room, actor, msg);
+      return;
+    }
+
+    case 'longRest': {
+      const t = findToken(room, msg.id);
+      if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (b.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
+      delete t.slotsUsed;
+      breakConcentration(room, t, 'pihenő');
+      if (t.kind === 'pc') {
+        t.hp = t.maxHp;
+        wakeUp(room, t);
+      }
+      addLog(room, `🛏 ${publicName(t)} hosszan pihent: a varázshelyek és az életerő visszatértek.`, t.hidden);
+      return;
+    }
+
     case 'spawnMonster': {
       ensureDm(actor);
       spawnMonsters(room, msg.monsterId, clampInt(msg.count, 1, 20, 1), !!msg.hidden, !!msg.rollHp);
@@ -1250,10 +1276,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const res = resolveAttack({ bonus: opt.bonus, ac: tgt.ac, mode, damage: opt.damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
 
   // the damage
-  const before = tgt.hp;
-  if (res.hit) tgt.hp = Math.max(0, tgt.hp - res.total);
-  const dropped = res.hit && before > 0 && tgt.hp === 0;
-  const downHit = res.hit && before === 0; // hit while already down: a failed death save
+  const h = res.hit ? hurt(tgt, res.total) : { before: tgt.hp, dropped: false, downHit: false };
+  const before = h.before;
 
   // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
   const A = publicName(att);
@@ -1265,9 +1289,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const notes = [...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []), ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : [])];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
-  if (dropped) fallToZero(room, tgt, res.total - before);
-  else if (downHit) damageWhileDown(room, tgt, res.total, res.crit);
-  else if (res.hit && tgt.conditions.includes('concentrating')) addLog(room, `🧠 ${T} koncentrációja: Constitution mentő, DC ${Math.max(10, Math.floor(res.total / 2))}.`, secret);
+  if (res.hit) afterHurt(room, tgt, h, res.total, res.crit);
 
   // the DM is told (a notification), like any throw of the table's dice
   room.rollSeq += 1;
@@ -1314,6 +1336,309 @@ function advanceTurn(room: Room, currentId: string | null): void {
   for (const o of b.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
   addLog(room, `▶ ${b.combat.round}. kör – ${publicName(t)} jön.`);
   announceDying(room, t);
+}
+
+// ---------- damage in general: HP, the dying state, concentration ----------
+
+/** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
+function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean } {
+  const before = t.hp;
+  t.hp = Math.max(0, before - total);
+  return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
+}
+
+/** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
+function afterHurt(room: Room, t: Token, h: { before: number; dropped: boolean; downHit: boolean }, total: number, crit: boolean): void {
+  if (h.dropped) {
+    fallToZero(room, t, total - h.before);
+    breakConcentration(room, t, 'elesett');
+  } else if (h.downHit) damageWhileDown(room, t, total, crit);
+  else if (total > 0) concentrationCheck(room, t, total);
+}
+
+function breakConcentration(room: Room, t: Token, why: string): void {
+  if (!t.conditions.includes('concentrating') && !t.concentration) return;
+  const spell = t.concentration;
+  t.conditions = t.conditions.filter((c) => c !== 'concentrating');
+  if (t.conditionTurns) {
+    delete t.conditionTurns.concentrating;
+    if (!Object.keys(t.conditionTurns).length) delete t.conditionTurns;
+  }
+  delete t.concentration;
+  addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
+}
+
+/** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
+function saveBonusOf(room: Room, t: Token, ability: Ability): number {
+  const cat = catalogOf(room.rulesetId);
+  if (t.characterId) {
+    const c = book.get(t.characterId);
+    if (c) return deriveStats(c, cat).saves[ability].total;
+  }
+  if (t.monsterId) {
+    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    if (m) {
+      const named = m.saves.map((s) => /^(\w+)\s*([+-]\d+)/.exec(s)).find((x) => x && x[1].toLowerCase().startsWith(ability));
+      return named ? Number(named[2]) : abilityMod(m, ability);
+    }
+  }
+  return 0;
+}
+
+const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`);
+
+/** A concentrating token is hurt: a Constitution save (DC 10 or half the damage) keeps the spell going. */
+function concentrationCheck(room: Room, t: Token, damage: number): void {
+  if (!t.conditions.includes('concentrating')) return;
+  const dc = Math.max(10, Math.floor(damage / 2));
+  const bonus = saveBonusOf(room, t, 'con');
+  const d20 = 1 + Math.floor(attackRng() * 20);
+  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc}`;
+  if (d20 + bonus >= dc) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
+  else breakConcentration(room, t, text);
+}
+
+// ---------- spells ----------
+
+interface CasterInfo {
+  kind: 'pc' | 'monster' | 'plain';
+  attackBonus: number;
+  saveDc: number;
+  /** The spellcasting ability modifier (healing adds it). */
+  mod: number;
+  /** The caster's level (cantrips grow with it). */
+  level: number;
+  /** Spell slots by spell level; known spells (null = any). */
+  slots: number[];
+  known: Set<string> | null;
+}
+
+function casterInfo(room: Room, t: Token): CasterInfo {
+  const cat = catalogOf(room.rulesetId);
+  if (t.characterId) {
+    const c = book.get(t.characterId);
+    if (c) {
+      const d = deriveStats(c, cat);
+      const best = Math.max(d.mods.int, d.mods.wis, d.mods.cha);
+      const mod = d.cls?.spellcasting ? d.mods[d.cls.spellcasting] : best;
+      return { kind: 'pc', attackBonus: d.spellAttack ?? d.proficiency + mod, saveDc: d.spellSaveDc ?? 8 + d.proficiency + mod, mod, level: c.level, slots: d.spellSlots, known: new Set(c.spells ?? []) };
+    }
+  }
+  if (t.monsterId) {
+    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    if (m) {
+      const mod = Math.max(abilityMod(m, 'int'), abilityMod(m, 'wis'), abilityMod(m, 'cha'));
+      const prof = crProficiency(m.crNum);
+      return { kind: 'monster', attackBonus: prof + mod, saveDc: 8 + prof + mod, mod, level: Math.max(1, Math.round(m.crNum)), slots: Array(9).fill(0), known: null };
+    }
+  }
+  return { kind: 'plain', attackBonus: 5, saveDc: 13, mod: 3, level: 5, slots: Array(9).fill(0), known: null };
+}
+
+/** The range of a spell in feet from its text ("60 láb", "Érintés", "Önmaga (30 láb sugarú)"); null when it is not a distance. */
+function spellRangeFeet(range: string): number | null {
+  if (/^Érintés/i.test(range)) return 5;
+  const m = /(\d+)\s*láb/.exec(range);
+  return m ? Number(m[1]) : null;
+}
+
+function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast' }>): void {
+  const b = room.battle;
+  const cat = catalogOf(room.rulesetId);
+  const caster = findToken(room, msg.casterId);
+  const spell = cat.spells.find((s) => s.id === msg.spellId);
+  if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
+  const isDm = actor.role === 'dm';
+  const ruleset = getRuleset(room.rulesetId);
+  const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
+  if (!isDm) {
+    if (caster.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+    const stuck = caster.conditions.find((c) => CANNOT_ACT.includes(c));
+    if (stuck) throw new UserError(`${caster.name} most nem tud varázsolni (${condName(stuck)}).`);
+  }
+  const info = casterInfo(room, caster);
+  if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  if (!isDm && !info.known?.has(spell.id)) throw new UserError('Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).');
+
+  // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
+  const slot = spell.level === 0 ? 0 : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+  const free = info.kind !== 'pc' || spell.level === 0 || (isDm && !!msg.free);
+  if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
+
+  // the turn: the action, bonus action or reaction the spell takes
+  const combat = b.combat.active;
+  const ownTurn = combat && b.combat.turnTokenId === caster.id;
+  if (combat && !isDm) {
+    if (spell.castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
+    if (spell.castingTime === 'reaction') {
+      if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
+    } else {
+      if (!ownTurn) throw new UserError('Nem a te köröd.');
+      if (spell.castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed) throw new UserError(spell.castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
+    }
+  }
+
+  // the targets: seen, alive (unless healed), in range
+  const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
+  const targets = ids.map((id) => findToken(room, id));
+  const needsTarget = !!(spell.attack || spell.save || spell.damage || spell.heal);
+  if (needsTarget && !targets.length) throw new UserError('Válassz célpontot.');
+  const feet = feetPerHex(room);
+  const reachFt = spellRangeFeet(spell.range);
+  const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
+  for (const t of targets) {
+    if (t.dead) throw new UserError(`${t.name} már halott.`);
+    if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
+    const d = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
+    if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+  }
+
+  // the dice: damage (or healing) dice of this cast; the roller's own 3D dice are used when they fit
+  const mod = info.mod;
+  const healDice = spell.heal ? spellHealDice(spell, slot) : null;
+  const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
+  const fits = Array.isArray(msg.dmg) && msg.dmg.length === parts.length && parts.every((p, i) => Array.isArray(msg.dmg![i]) && msg.dmg![i].length === (p.dice ? (parseDice(p.dice)?.count ?? 0) : 0));
+  const manual: RollMode = msg.mode === 'adv' || msg.mode === 'dis' ? msg.mode : 'normal';
+
+  // the roller's dice are checked before anything is spent (a refused cast changes nothing)
+  let firstDice: { d20?: number[]; dmg?: number[][] } = {};
+  try {
+    if (spell.attack && targets[0]) {
+      const t0 = targets[0];
+      const ft0 = distance({ q: caster.q, r: caster.r }, { q: t0.q, r: t0.r }) * feet;
+      const mode0 = combineMode(attackModifiers(caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions, t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions, ft0, spell.attack === 'melee'), manual);
+      firstDice = checkAttackDice({ mode: mode0, damage: parts, d20: Array.isArray(msg.d20) && msg.d20.length === (mode0 === 'normal' ? 1 : 2) ? msg.d20 : undefined, dmg: fits ? msg.dmg : undefined });
+    } else if (parts.length) firstDice = checkAttackDice({ mode: 'normal', damage: parts, dmg: fits ? msg.dmg : undefined });
+  } catch (e) {
+    throw new UserError((e as Error).message);
+  }
+
+  // from here on nothing fails: the economy and the slot are spent
+  if (combat) {
+    if (spell.castingTime === 'reaction') caster.reactionUsed = true;
+    else if (spell.castingTime === 'bonus') caster.bonusUsed = true;
+    else if (spell.castingTime === 'action') {
+      caster.actionUsed = true;
+      delete caster.attacksLeft;
+    }
+  }
+  if (!free) {
+    caster.slotsUsed ??= Array(9).fill(0);
+    caster.slotsUsed[slot - 1] += 1;
+  }
+  const A = publicName(caster);
+  const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
+  const upcast = slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
+  addLog(room, `✨ ${A} varázsol: ${spell.name}${upcast}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : ''}`, caster.hidden);
+  const summary: string[] = [];
+  let dealt = 0;
+
+  const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
+    const h = hurt(t, total);
+    afterHurt(room, t, h, total, crit);
+    return { before: h.before };
+  };
+  const applyConditions = (t: Token): void => {
+    for (const c of spell.conditions ?? []) {
+      if (!ruleset.conditions.some((x) => x.id === c)) continue;
+      if (!t.conditions.includes(c)) t.conditions.push(c);
+      if (spell.conditionRounds) (t.conditionTurns ??= {})[c] = spell.conditionRounds;
+      addLog(room, `   ↳ ${publicName(t)}: ${condName(c)}${spell.conditionRounds ? ` (${spell.conditionRounds} kör)` : ''}`, secretOf(t));
+    }
+  };
+
+  if (spell.attack) {
+    // a spell attack roll against each target's AC (the first with the roller's dice)
+    targets.forEach((t, i) => {
+      const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
+      const mods = attackModifiers(caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions, t.dodging ? [...t.conditions, 'dodging'] : t.conditions, ft, spell.attack === 'melee');
+      const mode = combineMode(mods, manual);
+      const dice = i === 0 ? firstDice : {};
+      const bonus = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
+      const res = resolveAttack({ bonus, ac: t.ac, mode, damage: parts, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
+      if (caster.helpedBy && i === 0) delete caster.helpedBy;
+      const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
+      const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
+      addLog(room, `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`, secretOf(t));
+      addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
+      if (res.hit) {
+        afterHurt(room, t, h, res.total, res.crit);
+        applyConditions(t);
+        dealt += res.total;
+      }
+      summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${res.total})` : ''}`);
+    });
+  } else if (spell.save) {
+    // one damage roll for everybody; every target makes its own saving throw
+    const rolled = parts.length ? rollDamage(parts, firstDice.dmg, attackRng) : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
+    const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
+    if (rolled.total) addLog(room, `   ↳ ${describeParts(rolled.damage)} (a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
+    for (const t of targets) {
+      const bonus = saveBonusOf(room, t, spell.save.ability);
+      const d20 = 1 + Math.floor(attackRng() * 20);
+      const ok = d20 + bonus >= dc;
+      const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
+      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+      if (total > 0) {
+        const h = inflictOn(t, total, false);
+        addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
+        addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
+        dealt += total;
+      } else addLog(room, line, secretOf(t));
+      if (!ok) applyConditions(t);
+      summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
+    }
+  } else if (spell.heal) {
+    const rolled = rollDamage(parts, firstDice.dmg, attackRng);
+    for (const t of targets) {
+      const before = t.hp;
+      t.hp = Math.min(t.maxHp, t.hp + rolled.total);
+      if (before === 0 && t.hp > 0) wakeUp(room, t);
+      addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
+      summary.push(`${publicName(t)}: +${t.hp - before} HP`);
+      dealt += t.hp - before;
+    }
+  } else if (spell.damage) {
+    // damage without a roll or a save (Magic Missile): it just hits
+    for (const t of targets) {
+      const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
+      const h = inflictOn(t, rolled.total, false);
+      addLog(room, `✨ ${publicName(t)}: ${rolled.total} sebzés (${describeParts(rolled.damage)})`, secretOf(t));
+      addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
+      applyConditions(t);
+      dealt += rolled.total;
+      summary.push(`${publicName(t)}: ${rolled.total}`);
+    }
+  } else {
+    // a spell with no numbers (a buff, a utility, a condition): the text is the rule; a listed condition lands on the targets
+    for (const t of targets) applyConditions(t);
+  }
+
+  // concentration: a new spell ends the old one
+  if (spell.concentration) {
+    if (caster.conditions.includes('concentrating')) breakConcentration(room, caster, `új varázslat: ${spell.name}`);
+    if (!caster.conditions.includes('concentrating')) caster.conditions.push('concentrating');
+    caster.concentration = spell.name;
+    addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
+  }
+
+  room.rollSeq += 1;
+  room.rolls.push({
+    id: room.rollSeq,
+    t: Date.now(),
+    playerId: isDm ? null : actor.playerId,
+    who: isDm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
+    purpose: `Varázslat: ${spell.name}${upcast}`,
+    text: summary.length ? summary.join('; ') : 'elvarázsolva',
+    total: dealt,
+    secret: caster.hidden,
+  });
+  if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
+}
+
+/** "8d6 [3, 5, 2, 6, 1, 4, 4, 6] fire" for the log. */
+function describeParts(parts: { part: DamagePart; values: number[]; extra: number[] }[]): string {
+  return parts.map((d) => `${d.part.dice ? `${d.part.dice} [${d.values.join(', ')}]` : ''}${d.part.flat ? ` ${signed(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim()).join(' + ');
 }
 
 // ---------- the economy of a turn: action, bonus action, reaction, movement ----------

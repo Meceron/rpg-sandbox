@@ -59,6 +59,10 @@ export interface Token {
   disengaged?: boolean;
   /** The token that used Help for this one: its next attack has advantage (until the helper's next turn). */
   helpedBy?: string;
+  /** Spell slots used by spell level (index 0 = 1st level), until a long rest. */
+  slotsUsed?: number[];
+  /** The spell this token is concentrating on (the Concentrating condition is on as well). */
+  concentration?: string;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
 }
@@ -274,6 +278,14 @@ export type ClientMsg =
    * Spend part of the turn's economy (combat): Dash, Disengage, Dodge, Help (`targetId` = the ally), Hide, Ready and other actions,
    * a bonus action, a reaction; `refund` gives one back (`which`). The DM may do it for anybody, a player for their own token.
    */
+  /**
+   * Cast a spell of the catalog. `slot` = the level of the slot (above the spell's own = upcast; cantrips need none), `targetIds` the targets.
+   * `d20` and `dmg` are what the 3D dice showed (the server rolls whatever is missing: the saves of the targets always). The DM may cast for any token
+   * (`free`: without a slot; `attackBonus` / `saveDc` for a token that has no sheet).
+   */
+  | { type: 'cast'; casterId: string; spellId: string; slot?: number; targetIds?: string[]; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][]; free?: boolean; attackBonus?: number; saveDc?: number }
+  /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
+  | { type: 'longRest'; id: string }
   | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string }
   /**
    * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks

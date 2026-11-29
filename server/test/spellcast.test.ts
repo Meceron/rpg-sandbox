@@ -1,0 +1,232 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type SpellDef } from '@rpg/shared';
+import { addPlayer, buildView, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+
+const dm: Actor = { role: 'dm', playerId: null };
+let seq = 0;
+
+const spell = (p: Partial<SpellDef> & { id: string; name: string }): SpellDef => ({ source: 'XPHB', level: 1, school: 'V', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V, S', duration: 'Azonnali', concentration: false, ritual: false, text: '', ...p });
+
+const FIREBALL = spell({ id: 'fireball', name: 'Fireball', level: 3, range: '150 láb', save: { ability: 'dex', half: true }, damage: [{ dice: '8d6', flat: 0, type: 'fire' }], higherDice: '1d6' });
+const FIRE_BOLT = spell({ id: 'fire-bolt', name: 'Fire Bolt', level: 0, range: '120 láb', attack: 'ranged', damage: [{ dice: '1d10', flat: 0, type: 'fire' }] });
+const CURE = spell({ id: 'cure-wounds', name: 'Cure Wounds', range: 'Érintés', heal: { dice: '2d8', addMod: true }, higherDice: '2d8' });
+const HOLD = spell({ id: 'hold-person', name: 'Hold Person', level: 2, concentration: true, duration: 'Koncentráció, 1 perc', save: { ability: 'wis', half: false }, conditions: ['paralyzed'], conditionRounds: 10 });
+const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb' });
+const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
+const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
+const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
+
+const monster = (id: string, dex: number, wis = 10) => ({
+  id, name: id, source: 'WoW', size: 'M', type: 'humanoid', cr: '1', crNum: 1, ac: 12, hp: 40, speed: 30, speedText: '30 ft.',
+  abilities: { str: 10, dex, con: 10, int: 10, wis, cha: 10 }, initBonus: 0, saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
+  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+});
+
+/** A level 5 wizard (Int 16: attack +6, DC 14, slots 4/3/2) with all the test spells, two monsters in reach, on a 30 x 20 grid. */
+function setup(known = ['fireball', 'fire-bolt', 'cure-wounds', 'hold-person', 'bless', 'shield', 'magic-missile', 'healing-word']) {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD], monsters: [monster('lumbering', 8), monster('agile', 18)] }));
+  setAttackRng(() => 0.5); // a d20 -> 11, a d6 -> 4, a d8 -> 5
+  const room: Room = createRoom('SPL001', 'Teszt', 'dnd5e-wow', 'u-dm');
+  const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
+  const q = addPlayer(room, 'Thrall', `u-thrall-${++seq}`);
+  const player: Actor = { role: 'player', playerId: p.id };
+  const mate: Actor = { role: 'player', playerId: q.id };
+  room.battle.cols = 30;
+  room.battle.rows = 20;
+  const sheet: Character = sanitizeCharacter({ name: 'Lyra', classId: 'wizard', raceId: 'elf', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 10, cha: 10 }, spells: known }, catalogOf('dnd5e-wow'), { id: `sp${++seq}`, ownerId: p.id, rulesetId: 'dnd5e-wow' }, () => `e${++seq}`);
+  getCharacterBook().put(sheet);
+  handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+  handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Thrall', kind: 'pc', ownerId: q.id, hp: 30, maxHp: 30, ac: 14, speed: 30, ...offsetToAxial(3, 5) } });
+  handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'lumbering' });
+  handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'agile' });
+  const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+  const friend = room.battle.tokens.find((t) => t.name === 'Thrall')!;
+  const slow = room.battle.tokens.find((t) => t.monsterId === 'lumbering')!;
+  const quick = room.battle.tokens.find((t) => t.monsterId === 'agile')!;
+  handleMessage(room, dm, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 5) });
+  handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(9, 5) });
+  handleMessage(room, dm, { type: 'moveToken', id: quick.id, ...offsetToAxial(9, 6) });
+  return { room, player, mate, me, friend, slow, quick, sheet, done: () => (setCatalog(prev), setAttackRng(Math.random)) };
+}
+
+const log = (room: Room) => room.log.map((l) => l.text);
+const cast = (id: string, spellId: string, extra: object = {}) => ({ type: 'cast' as const, casterId: id, spellId, ...extra });
+
+test('slots: a level 5 wizard has 4/3/2 slots; a cast spends one, a long rest gives them back', () => {
+  const { room, player, me, slow, done } = setup();
+  try {
+    slow.hp = slow.maxHp = 500; // the target must survive all of this
+    assert.equal(buildView(room, player, new Set()).characters[0].spells?.length, 8);
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1, 1, 1, 1, 1, 1, 1]] }));
+    assert.deepEqual(me.slotsUsed?.slice(0, 3), [0, 0, 1]);
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] })), /Nincs szabad 3\. szintű varázshelyed/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { slot: 4, targetIds: [slow.id] })), /Nincs szabad 4\. szintű/, 'a level 5 wizard has no 4th level slots');
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.slotsUsed, undefined, 'a long rest: the slots are back');
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
+    // the DM may cast for a hero without spending a slot
+    handleMessage(room, dm, cast(me.id, 'fireball', { targetIds: [slow.id], free: true }));
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(2, 3), [1], 'only the player\'s own cast was counted');
+  } finally {
+    done();
+  }
+});
+
+test('save spell: one damage roll, every target saves; half damage on a success; the roller\'s dice are used', () => {
+  const { room, player, me, slow, quick, done } = setup();
+  try {
+    // 8d6 = 8 dice of 3 = 24. lumbering (Dex 8: -1): d20 11 - 1 = 10 vs DC 14: fails. agile (Dex 18: +4): 15: saves, half.
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id, quick.id], dmg: [[3, 3, 3, 3, 3, 3, 3, 3]] }));
+    assert.equal(slow.hp, 40 - 24);
+    assert.equal(quick.hp, 40 - 12);
+    const lines = log(room);
+    assert.ok(lines.some((l) => l.includes('lumbering: DEX mentő d20 [11] -1 = 10 vs DC 14 – sikertelen, 24 sebzés')));
+    assert.ok(lines.some((l) => l.includes('agile: DEX mentő d20 [11] +4 = 15 vs DC 14 – sikeres, 12 sebzés (a fele)')));
+    assert.ok(lines.some((l) => l.includes('✨ Lyra varázsol: Fireball → lumbering, agile')));
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[7, 1, 1, 1, 1, 1, 1, 1]] })), /sebzés-kockák/, 'a die cannot show 7 on a d6');
+    // the wrong number of dice is no error: the server rolls them itself (8 d6 of 4 = 32)
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1]] }));
+    assert.equal(slow.hp, 16 - 32 < 0 ? 0 : 16 - 32, 'the damage stops at 0: the target is dead');
+    assert.equal(slow.dead, true);
+  } finally {
+    done();
+  }
+});
+
+test('attack spell: a cantrip is free and grows with the level; a hit lowers HP, a miss does nothing', () => {
+  const { room, player, me, slow, quick, done } = setup();
+  try {
+    // level 5: 2d10; d20 [15] + 6 = 21 vs AC 12: a hit; dice 4 + 6
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15], dmg: [[4, 6]] }));
+    assert.equal(slow.hp, 30);
+    assert.equal(me.slotsUsed, undefined, 'a cantrip costs no slot');
+    assert.ok(log(room).some((l) => l.includes('Lyra → lumbering (Fire Bolt): d20 [15] +6 = 21 – találat, 10 sebzés')));
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [3], dmg: [[4, 6]] })); // 3 + 6 = 9 < 12
+    assert.equal(slow.hp, 30);
+    assert.ok(log(room).some((l) => l.includes('Fire Bolt') && l.includes('mellé')));
+    // the wrong number of dice (a level 5 cantrip has two) is no error: the server rolls them itself (d10 -> 6 + 6)
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [quick.id], d20: [15], dmg: [[4]] }));
+    assert.equal(quick.hp, 40 - 12);
+  } finally {
+    done();
+  }
+});
+
+test('healing: heals with the casting modifier, wakes a downed hero; a higher slot heals more; never above the maximum', () => {
+  const { room, player, me, friend, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(6, 5) }); // next to the wizard (touch range)
+    friend.hp = 0;
+    friend.deathSaves = { successes: 1, failures: 1 };
+    friend.conditions.push('unconscious');
+    // Cure Wounds 2d8 + Int (+3): dice 5 + 4 + 3 = 12
+    handleMessage(room, player, cast(me.id, 'cure-wounds', { targetIds: [friend.id], dmg: [[5, 4]] }));
+    assert.deepEqual([friend.hp, friend.conditions.includes('unconscious'), friend.deathSaves], [12, false, undefined]);
+    assert.ok(log(room).some((l) => l.includes('Thrall: +12 HP')));
+    // a 2nd level slot: 4d8
+    friend.hp = 1;
+    handleMessage(room, player, cast(me.id, 'cure-wounds', { slot: 2, targetIds: [friend.id], dmg: [[1, 1, 1, 1]] }));
+    assert.equal(friend.hp, 1 + 4 + 3);
+    assert.deepEqual(me.slotsUsed?.slice(0, 2), [1, 1]);
+    friend.hp = 29;
+    handleMessage(room, player, cast(me.id, 'cure-wounds', { targetIds: [friend.id], dmg: [[8, 8]] }));
+    assert.equal(friend.hp, 30, 'never above the maximum');
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 5) });
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'cure-wounds', { targetIds: [friend.id] })), /túl messze van/, 'a touch is 5 ft');
+  } finally {
+    done();
+  }
+});
+
+test('who may cast what: known spells, targets, range, sight', () => {
+  const { room, player, mate, me, friend, slow, done } = setup(['fire-bolt']);
+  try {
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] })), /nem ismered/);
+    assert.throws(() => handleMessage(room, mate, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /nem a te karaktered/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'nope', { targetIds: [slow.id] })), /Nincs ilyen varázslat/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt')), /Válassz célpontot/);
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(29, 18) }); // well beyond 120 ft
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /túl messze van/);
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(9, 5) });
+    slow.hidden = true;
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /Nem látod/);
+    slow.hidden = false;
+    // the DM casts anything for anyone (a monster casts for free); the player cannot cast for a token without a sheet
+    handleMessage(room, dm, cast(slow.id, 'fireball', { targetIds: [friend.id], dmg: [[3, 3, 3, 3, 3, 3, 3, 3]] }));
+    assert.equal(slow.slotsUsed, undefined, 'a monster has no slots to count');
+    assert.equal(friend.hp, 30 - 12, 'the monster casts with DC 10 (8 + proficiency 2): a plain token saves with +0, 11 passes: half damage');
+    handleMessage(room, dm, { type: 'updateToken', id: friend.id, patch: { ownerId: room.battle.tokens.find((t) => t.kind === 'pc')!.ownerId } });
+    assert.throws(() => handleMessage(room, player, cast(friend.id, 'fire-bolt', { targetIds: [slow.id] })), /Karakterlap nélkül|nem a te karaktered/);
+  } finally {
+    done();
+  }
+});
+
+test('concentration: one spell at a time, a hit asks for a Constitution save, falling loses it; a failed save puts the condition on', () => {
+  const { room, player, me, slow, quick, done } = setup();
+  try {
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // lumbering Wis 10: d20 11 + 0 = 11 < 14: held
+    assert.deepEqual([slow.conditions, slow.conditionTurns], [['paralyzed'], { paralyzed: 10 }]);
+    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration], [true, 'Hold Person']);
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    assert.equal(me.concentration, 'Bless', 'a new concentration spell replaces the old one');
+    assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Hold Person): új varázslat: Bless')));
+
+    // damage: a Constitution save (DC 10); Con 14 = +2; d20 11 + 2 = 13: kept
+    me.hp = me.maxHp;
+    handleMessage(room, dm, { type: 'attack', attackerId: quick.id, targetId: me.id, custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 }, d20: [12] });
+    assert.ok(log(room).some((l) => l.includes('megtartja a koncentrációját') && l.includes('DC 10')));
+    assert.ok(me.conditions.includes('concentrating'));
+    // a big hit: DC half the damage (20 damage: DC 10); fail with a low roll
+    setAttackRng(() => 0); // d20 = 1: 1 + 2 = 3 < 10
+    handleMessage(room, dm, { type: 'attack', attackerId: quick.id, targetId: me.id, custom: { name: 'Csapás', bonus: 20, damage: '2', rangeFt: 60 }, d20: [12] });
+    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration], [false, undefined]);
+    assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
+  } finally {
+    done();
+  }
+});
+
+test('the turn: a spell takes the action, a bonus action spell the bonus, a reaction spell the reaction', () => {
+  const { room, player, me, friend, slow, done } = setup();
+  try {
+    me.initiative = 18;
+    friend.initiative = 10;
+    slow.initiative = 5;
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(room.battle.combat.turnTokenId, me.id);
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15], dmg: [[4, 6]] }));
+    assert.equal(me.actionUsed, true);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /akciódat már elhasználtad/);
+    handleMessage(room, player, cast(me.id, 'healing-word', { targetIds: [friend.id], dmg: [[2]] }));
+    assert.equal(me.bonusUsed, true);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'healing-word', { targetIds: [friend.id] })), /bónusz cselekvésedet már/);
+    handleMessage(room, dm, { type: 'nextTurn' }); // the friend's turn
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /Nem a te köröd/);
+    handleMessage(room, player, cast(me.id, 'shield')); // a reaction: any time, once
+    assert.equal(me.reactionUsed, true);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'shield')), /reakciót már elhasználtad/);
+    assert.throws(() => handleMessage(room, player, { type: 'longRest', id: me.id }), /Harc közben/);
+  } finally {
+    done();
+  }
+});
+
+test('a spell with no roll (Magic Missile) just hits; a long rest restores a hero and the concentration', () => {
+  const { room, player, me, slow, done } = setup();
+  try {
+    handleMessage(room, player, cast(me.id, 'magic-missile', { targetIds: [slow.id], dmg: [[3]] }));
+    assert.equal(slow.hp, 40 - 4, '1d4 + 1 with a 3');
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    me.hp = 3;
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.deepEqual([me.hp === me.maxHp, me.slotsUsed, me.concentration, me.conditions.includes('concentrating')], [true, undefined, undefined, false]);
+    assert.ok(log(room).some((l) => l.includes('Lyra hosszan pihent')));
+  } finally {
+    done();
+  }
+});

@@ -34,7 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { MonsterDef } from './monster';
-import type { SpellDef } from './spell';
+import { casterKind, spellSlotsFor, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -134,6 +134,8 @@ export interface Character {
   notes: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
   portrait?: string;
+  /** Spell ids of the sheet (cantrips and the known / prepared spells). */
+  spells?: string[];
 }
 
 /** Where a portrait is served (the token goes in the query: <img> cannot send headers). */
@@ -190,6 +192,8 @@ export interface Derived {
   initiative: number;
   spellSaveDc?: number;
   spellAttack?: number;
+  /** Spell slots by spell level (index 0 = 1st level): empty (all 0) for a non-caster. */
+  spellSlots: number[];
   features: { source: string; name: string; text?: string; level?: number }[];
 }
 
@@ -250,6 +254,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     initiative: mods.dex,
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,
+    spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting), level),
     features,
   };
 }
@@ -306,6 +311,9 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
+    spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
+      .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
+      .slice(0, 120),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };

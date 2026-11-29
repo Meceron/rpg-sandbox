@@ -270,6 +270,17 @@ export function checkAttackDice(input: { mode: RollMode; damage: DamagePart[]; d
   return out;
 }
 
+/** Roll the dice of damage parts (a critical hit rolls the dice again); `given` are the dice the roller's 3D dice showed, per part. */
+export function rollDamage(parts: DamagePart[], given: number[][] | undefined, rng: () => number, crit = false): { damage: DamageRoll[]; total: number } {
+  const damage = parts.map((part, i): DamageRoll => {
+    const spec = part.dice ? parseDice(part.dice) : null;
+    const values = given?.[i] ?? (spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : []);
+    const extra = crit && spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : [];
+    return { part, values, extra, total: Math.max(0, values.reduce((a, b) => a + b, 0) + extra.reduce((a, b) => a + b, 0) + part.flat) };
+  });
+  return { damage, total: damage.reduce((s, d) => s + d.total, 0) };
+}
+
 export function resolveAttack(input: AttackInput): AttackResult {
   const rng = input.rng ?? Math.random;
   const d20 = input.d20 ?? Array.from({ length: input.mode === 'normal' ? 1 : 2 }, () => die(20, rng));
@@ -278,17 +289,8 @@ export function resolveAttack(input: AttackInput): AttackResult {
   const fumble = kept === 1;
   const hit = kept === 20 || (!fumble && toHit >= input.ac);
   const crit = hit && (kept === 20 || !!input.autoCrit);
-  const damage: DamageRoll[] = [];
-  if (hit) {
-    input.damage.forEach((part, i) => {
-      const spec = part.dice ? parseDice(part.dice) : null;
-      const values = input.dmg?.[i] ?? (spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : []);
-      const extra = crit && spec ? Array.from({ length: spec.count }, () => die(spec.sides, rng)) : []; // a critical hit rolls the dice again
-      const total = values.reduce((a, b) => a + b, 0) + extra.reduce((a, b) => a + b, 0) + part.flat;
-      damage.push({ part, values, extra, total: Math.max(0, total) });
-    });
-  }
-  return { mode: input.mode, d20, kept, bonus: input.bonus, toHit, ac: input.ac, crit, fumble, hit, damage, total: damage.reduce((s, d) => s + d.total, 0) };
+  const rolled = hit ? rollDamage(input.damage, input.dmg, rng, crit) : { damage: [] as DamageRoll[], total: 0 };
+  return { mode: input.mode, d20, kept, bonus: input.bonus, toHit, ac: input.ac, crit, fumble, hit, damage: rolled.damage, total: rolled.total };
 }
 
 const sign = (n: number) => (n < 0 ? `-${-n}` : `+${n}`);
