@@ -167,6 +167,35 @@ test('detectTerrain: parchment is wall, stone is floor, blue is water, tiny isla
   assert.ok(rowOf(0.5) === '.');
 });
 
+test('detectTerrain: a plain white, black or transparent backdrop around the picture is outside (wall); white inside the picture is not', () => {
+  const w = 850;
+  const h = 560;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const fill = (x0: number, y0: number, x1: number, y1: number, rgba: number[]) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set(rgba, (y * w + x) * 4);
+  };
+  fill(0, 0, w, h, [255, 255, 255, 255]); // a white backdrop
+  fill(100, 80, 750, 480, [120, 95, 80, 255]); // the building: a wooden floor (orange, but not the parchment hue)
+  fill(300, 200, 360, 260, [250, 250, 250, 255]); // a white tablecloth INSIDE: not backdrop, it is not connected to the edge
+  fill(0, 0, w, 40, [0, 0, 0, 0]); // a transparent strip along the top
+  const cols = 34;
+  const rows = 22;
+  const out = detectTerrain({ data, width: w, height: h }, cols, rows);
+  const at = (fx: number, fy: number) => {
+    const { q, r } = fractionToCell(cols, rows, fx, fy);
+    const { col, row } = axialToOffset(q, r);
+    return out[row][col];
+  };
+  assert.equal(at(0.03, 0.5), '#', 'the white margin is outside');
+  assert.equal(at(0.5, 0.97), '#', 'so is the bottom margin');
+  assert.equal(at(0.5, 0.02), '#', 'and the transparent strip');
+  assert.equal(at(0.5, 0.5), '.', 'the floor is walkable');
+  assert.equal(at(0.4, 0.4), '.', 'a white patch inside the building is still floor');
+  // switched off: the backdrop is just floor again
+  const off = detectTerrain({ data, width: w, height: h }, cols, rows, { exterior: false });
+  assert.ok(!off.join('').includes('#') || off.join('').split('#').length < out.join('').split('#').length);
+});
+
 test('detectTerrain: options change what counts as rock', () => {
   const strict = detectTerrain(fakeDungeon(), 34, 22, { rockSaturation: 0.95 }); // nothing is that saturated
   assert.ok(!strict.join('').includes('#'), 'no rock at all');

@@ -22,6 +22,11 @@ export interface DetectOptions {
   cellShare: number;
   /** Walkable areas smaller than this many cells are cut off from everything and become wall (noise, tiny islets). */
   minWalkableCells: number;
+  /**
+   * A plain backdrop around the picture (transparent, white or black, connected to the picture's edge) is outside the map, so it
+   * is wall too. Generated and exported maps usually have one, however the parchment is painted.
+   */
+  exterior: boolean;
 }
 
 export const DEFAULT_DETECT: DetectOptions = {
@@ -31,6 +36,7 @@ export const DEFAULT_DETECT: DetectOptions = {
   minRockShare: 0.0017,
   cellShare: 0.5,
   minWalkableCells: 20,
+  exterior: true,
 };
 
 function hsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
@@ -110,6 +116,49 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
     return l >= 0 && big[l];
   };
 
+  // 2b) the backdrop around the picture: transparent / white / black pixels connected to its edge
+  const backdrop = (x: number, y: number): boolean => {
+    const i = (Math.min(h - 1, Math.max(0, Math.floor(y))) * w + Math.min(w - 1, Math.max(0, Math.floor(x)))) * 4;
+    if (data[i + 3] < 40) return true;
+    const p = hsv(data[i], data[i + 1], data[i + 2]);
+    return (p.v > 0.93 && p.s < 0.08) || p.v < 0.06;
+  };
+  const outside = new Uint8Array(mw * mh);
+  if (o.exterior) {
+    const plain = new Uint8Array(mw * mh);
+    for (let y = 0; y < mh; y++)
+      for (let x = 0; x < mw; x++) {
+        let hit = 0;
+        let n = 0;
+        for (let dy = 0; dy < f; dy += 2)
+          for (let dx = 0; dx < f; dx += 2) {
+            n++;
+            if (backdrop(x * f + dx, y * f + dy)) hit++;
+          }
+        plain[y * mw + x] = hit / n >= 0.7 ? 1 : 0;
+      }
+    const stack: number[] = [];
+    const take = (x: number, y: number) => {
+      const p = y * mw + x;
+      if (plain[p] && !outside[p]) {
+        outside[p] = 1;
+        stack.push(p);
+      }
+    };
+    for (let x = 0; x < mw; x++) (take(x, 0), take(x, mh - 1));
+    for (let y = 0; y < mh; y++) (take(0, y), take(mw - 1, y));
+    while (stack.length) {
+      const p = stack.pop()!;
+      const x = p % mw;
+      const y = (p / mw) | 0;
+      if (x > 0) take(x - 1, y);
+      if (x < mw - 1) take(x + 1, y);
+      if (y > 0) take(x, y - 1);
+      if (y < mh - 1) take(x, y + 1);
+    }
+  }
+  const isOutside = (x: number, y: number) => outside[Math.min(mh - 1, Math.max(0, Math.floor(y / f))) * mw + Math.min(mw - 1, Math.max(0, Math.floor(x / f)))] === 1;
+
   // 3) per cell: share of rock samples -> wall, share of blue samples -> water
   const hexW = w / (cols + 0.5); // hex width in picture pixels
   const grid: string[][] = [];
@@ -128,7 +177,7 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
           const x = cx + a * hexW * 0.4;
           const y = cy + b * hexW * 0.4;
           n++;
-          if (isRock(x, y)) rock++;
+          if (isRock(x, y) || isOutside(x, y)) rock++;
           else if (isWater(px(x, y))) water++;
         }
       line.push(rock / n >= o.cellShare ? TERRAIN_CHARS.wall : water / n >= o.cellShare ? TERRAIN_CHARS.water : TERRAIN_CHARS.floor);
