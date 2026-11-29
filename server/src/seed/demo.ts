@@ -244,6 +244,18 @@ async function main() {
     charIds[spec.name] = created.id;
     log(`  karakter kész: ${spec.name} (${spec.owner})`);
   }
+  // the spell books of the casters (names -> catalog ids; a hero that has spells already keeps them)
+  const spellList = ((await (await fetch(`${BASE}/api/spells?ruleset=${RULESET}`)).json().catch(() => [])) as { id: string; name: string; source: string }[]) ?? [];
+  for (const spec of PARTY.filter((c) => c.spells?.length)) {
+    const ids = (spec.spells ?? []).flatMap((n) => {
+      const s = spellList.find((x) => x.name === n && x.source === 'WoW') ?? spellList.find((x) => x.name === n);
+      return s ? [s.id] : [];
+    });
+    const mine = (await must<any[]>('karakterek', http('/api/characters', tokens[spec.owner]))).find((x) => x.name === spec.name);
+    if (!mine || mine.spells?.length || !ids.length) continue;
+    await must(`varázslatok: ${spec.name}`, http(`/api/characters/${mine.id}`, tokens[spec.owner], { character: { ...mine, spells: ids } }, 'PUT'));
+    log(`  varázslatok: ${spec.name} (${ids.length})`);
+  }
   // a generated badge for every hero without a picture (the owners replace them with their own)
   for (const owner of new Set(PARTY.map((c) => c.owner))) await seedPortraits(BASE, tokens[owner], log);
 

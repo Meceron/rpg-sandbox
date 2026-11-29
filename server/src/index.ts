@@ -107,7 +107,12 @@ app.get('/api/rulesets', (_req, res) =>
 // ?ruleset= limits it to that rulebook's races and classes (default: the default ruleset).
 app.get('/api/catalog', (req, res) => {
   const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
-  res.json({ ...catalogOf(ruleset.id), monsters: [], items: [] });
+  res.json({ ...catalogOf(ruleset.id), monsters: [], items: [], spells: [] });
+});
+// The spells of a ruleset (for the spell book of a sheet and for casting); a separate list: it is big, and only the casters need it.
+app.get('/api/spells', (req, res) => {
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  res.json(catalogOf(ruleset.id).spells);
 });
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
 app.get('/api/rooms/:code/monsters', (req, res) => {

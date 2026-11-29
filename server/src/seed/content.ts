@@ -273,6 +273,8 @@ export interface CharacterSpec {
   skills: string[]; // preferred skill ids; filled up from the class options
   equipment: { names: string[]; qty?: number; equipped?: boolean }[];
   notes: string;
+  /** Spells of the sheet by name (found in the imported spell catalog; names it does not have are skipped). */
+  spells?: string[];
 }
 
 /** Where the party enters the Deadmines (the mine tunnels, top left of the picture). */
@@ -291,6 +293,7 @@ export const PARTY: CharacterSpec[] = [
     skills: ['arcana', 'investigation', 'history'],
     equipment: [{ names: ['Quarterstaff'], equipped: true }, { names: ['Dagger'] }, { names: ['Backpack'] }, { names: ['Torch'], qty: 3 }],
     notes: 'Egy elf mágus, aki az arkánum titkait kutatja. Szívesen kérdezgeti az öregeket a régi legendákról.',
+    spells: ['Fire Bolt','Ray of Frost','Magic Missile','Shield','Scorching Ray','Hold Person'],
   },
   {
     owner: 'Jaina_P',
@@ -301,6 +304,7 @@ export const PARTY: CharacterSpec[] = [
     skills: ['persuasion', 'athletics', 'insight'],
     equipment: [{ names: ['Longsword'], equipped: true }, { names: ['Chain Mail'], equipped: true }, { names: ['Shield'], equipped: true }, { names: ['Rope', 'Hempen Rope'] }],
     notes: 'Fiatal, hívő lovag, aki a Stormwindi Őrségben szolgált, mielőtt a kalandozást választotta.',
+    spells: ['Bless','Cure Wounds','Shield of Faith'],
   },
   {
     owner: 'Thrall_P',
@@ -311,6 +315,7 @@ export const PARTY: CharacterSpec[] = [
     skills: ['athletics', 'survival', 'perception'],
     equipment: [{ names: ['Greataxe'], equipped: true }, { names: ['Handaxe'], qty: 2 }, { names: ['Backpack'] }],
     notes: 'Egy ork sámán, aki a földdel és az ősökkel beszél. A hordától távol keresi a saját útját.',
+    spells: ['Guidance','Healing Word','Thunderwave','Shillelagh'],
   },
   {
     owner: 'Selene_P',
@@ -321,6 +326,7 @@ export const PARTY: CharacterSpec[] = [
     skills: ['medicine', 'insight', 'religion'],
     equipment: [{ names: ['Mace'], equipped: true }, { names: ['Scale Mail', 'Chain Shirt'], equipped: true }, { names: ['Shield'], equipped: true }, { names: ['Healer\'s Kit'] }],
     notes: 'Az Északi Apátság egykori novíciusa. Gyógyít, de ha kell, a buzogánya is megszólal.',
+    spells: ['Sacred Flame','Guidance','Cure Wounds','Healing Word','Bless','Spiritual Weapon'],
   },
   {
     owner: 'Valeera_P',

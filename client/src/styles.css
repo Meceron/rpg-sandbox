@@ -452,3 +452,11 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .eco-dot.bonus { fill: #e6a23c; }
 .eco-dot.reaction { fill: #4aa3ff; }
 .eco-dot.used { fill: #555; }
+
+/* spells */
+.slot-row { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
+.slot-lvl b { color: var(--gold); margin-right: 2px; }
+.slot-pip { font-size: 15px; color: #4aa3ff; letter-spacing: 1px; }
+.slot-pip.used { color: #666; }
+.spell-targets { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; max-height: 150px; overflow-y: auto; }
+.spell-detail p { margin: 4px 0; }

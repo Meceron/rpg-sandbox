@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PortraitEditor } from './Portrait';
+import { SpellBook } from './Spells';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -208,6 +209,8 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
         ))}
       </div>
       <p className="muted small">Bal pipa: jártas, jobb pipa: szakértő (dupla jártasság). A halványan keretezettek az osztály lehetséges választásai.</p>
+
+      <SpellBook draft={draft} onChange={patch} />
 
       <h4>Felszerelés</h4>
       <div className="equip">

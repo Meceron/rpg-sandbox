@@ -74,6 +74,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   ac?: number;
   bloodied?: boolean;
   down?: boolean;
+  /** A caster hero: the spell slots by spell level (the part used is `slotsUsed`). */
+  slotsMax?: number[];
 }
 
 export interface Combat {

@@ -1977,6 +1977,15 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
   };
 }
 
+/** The spell slots of a caster hero (null for everything else): the maximum by spell level. */
+function maxSlotsOf(room: Room, t: Token): number[] | null {
+  if (t.kind !== 'pc' || !t.characterId) return null;
+  const c = book.get(t.characterId);
+  if (!c) return null;
+  const slots = deriveStats(c, catalogOf(c.rulesetId)).spellSlots;
+  return slots.some((n) => n > 0) ? slots : null;
+}
+
 /** The public cards of the party: every hero brought into the adventure, with their picture. */
 function partyOf(room: Room): PartyMember[] {
   const cat = catalogOf(room.rulesetId);
@@ -2013,7 +2022,11 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
   const tokens = b.tokens
     .filter((t) => dm || !t.hidden)
     .filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)))
-    .map((t) => tokenView(t, actor.role));
+    .map((t) => {
+      const v = tokenView(t, actor.role);
+      const slots = maxSlotsOf(room, t);
+      return slots ? { ...v, slotsMax: slots } : v;
+    });
   let known = b.terrain;
   if (hideFromPlayers) {
     // known cells and the rock right next to them (the walls that bound what the heroes have seen)
