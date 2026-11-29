@@ -59,6 +59,7 @@ Három dolog kell a mappában, mind a `modules/rules-<név>/` alatt:
 
 1. **`module.json`** (`kind: "rules"`): `engine` (a motor azonosítója), `hexFeet` (egy hexa mérete), `initiativeDie`, `conditions` (az állapotok jelvényei).
 2. **`engine.ts`**: default exportként egy `RulesEngine` (`server/src/rules/engine.ts`). A `NO_RULES`-ból indulj, és csak azt írd felül, ami kell:
+   A szoba magját (`Room`, `Actor`, `UserError`, `addLog`, `findToken`, `publicName`, `catalogOf` ...) a `server/src/room-core.ts` adja; a motor ne importáljon a `rooms.ts`-ből (az a motort tölti be, így körkörös import lenne).
    - `messages` / `actions`: a rendszer saját akciói. Az `actions` a nyitott `{type:'rule', action, payload}` csatornán jön, új üzenettípus nélkül. **A jogosultságot te ellenőrzöd** (`actor.role`, a token tulajdonosa), és a kliens kockáit validáld (ha nem illenek, dobjon a szerver).
    - `moveBlock`, `moveBudget`, `afterMove`: ki mozoghat, mennyit, mi történik utána.
    - `combatStarted/Ended`, `turnStarted/Ended`: a harc és a kör életciklusa.

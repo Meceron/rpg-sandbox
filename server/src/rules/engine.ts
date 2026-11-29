@@ -2,7 +2,7 @@
 // fog, atlas, log, dice) calls it at the points where the rules matter; everything else is the system's own business.
 // A rules module names its engine in module.json ("engine": "5e"); the engine registers itself here.
 import { sanitizeBasicCharacter, type Hex, type ClientMsg, type AttackOption, type Character, type Token, type TokenView } from '@rpg/shared';
-import type { Actor, Room } from '../rooms';
+import type { Actor, Room } from '../room-core';
 
 /** Handlers of the typed client messages a system owns (attack, cast, ...). The core routes a message to the engine when its type is listed. */
 export type MessageHandlers = { [K in ClientMsg['type']]?: (room: Room, actor: Actor, msg: Extract<ClientMsg, { type: K }>) => void };

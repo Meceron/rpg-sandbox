@@ -7,9 +7,9 @@
 //   * initiative: a d6 plus the token's reaction (token.ext.reaction), rolled with the system's own hook.
 //
 // It exists to show what a module has to provide: this file (the engine), ui/index.tsx (the panel) and module.json.
-// Everything it needs from the room core comes through server/src/rooms.ts and rules/engine.ts.
+// Everything it needs from the room core comes through server/src/room-core.ts and rules/engine.ts.
 import type { Character, Token } from '@rpg/shared';
-import { UserError, addLog, findToken, publicName, type Actor, type Room } from '../../server/src/rooms';
+import { UserError, addLog, findToken, publicName, type Actor, type Room } from '../../server/src/room-core';
 import { NO_RULES, type RulesEngine } from '../../server/src/rules/engine';
 
 /** Dice come from the roller's 3D dice; tests (and nothing else) swap the random source. */

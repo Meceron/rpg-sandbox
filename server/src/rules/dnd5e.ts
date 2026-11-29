@@ -45,7 +45,7 @@ import {
   type RollMode,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
-import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, publicName, sightFrom, type Actor, type Room } from '../rooms';
+import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, publicName, sightFrom, type Actor, type Room } from '../room-core';
 
 // ---------- attacks ----------
 

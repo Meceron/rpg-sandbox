@@ -1,0 +1,127 @@
+// The core of a room that everything else builds on: the room, the people in it, the rules catalog and the character library
+// it reads, and the small helpers of every handler. The message handling (rooms.ts) and the rule engines (rules/) both import
+// from here, so neither needs the other for these.
+import { randomBytes, randomInt } from 'node:crypto';
+import {
+  type WorldState,
+  type Adventure,
+  type JournalEntry,
+  BUILTIN_CATALOG,
+  catalogFor,
+  type Catalog,
+  type BattleState,
+  type LogEntry,
+  type Token,
+  getRuleset,
+  inBounds,
+  FOG_LIMITS,
+  type RoomAtlas,
+  visibleFrom,
+  type DiceRollEntry,
+  terrainAt,
+  blocksSight,
+} from '@rpg/shared';
+import { type CharacterBook, MemoryBook } from './characters';
+
+export interface Player {
+  id: string; // for account users this is the user id
+  name: string;
+  userId?: string;
+}
+
+export interface Room {
+  code: string;
+  name: string;
+  rulesetId: string;
+  /** The setting (module id) the adventure is played in; absent = the world of its preset. */
+  worldId?: string;
+  dmToken?: string; // only rooms made before accounts have one: it proves ownership when a legacy DM claims the room
+  ownerUserId?: string | null; // the account that runs (DMs) this adventure
+  players: Record<string, Player>;
+  /** playerId -> ids of the account characters that player brought into this adventure. */
+  attached: Record<string, string[]>;
+  adventure: Adventure;
+  journal: JournalEntry[];
+  world: WorldState;
+  /** Where the party is in the global atlas, and where its marker stands on the free maps. */
+  atlas: RoomAtlas;
+  battle: BattleState;
+  log: LogEntry[];
+  /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
+  rolls: DiceRollEntry[];
+  rollSeq: number;
+  createdAt: number;
+}
+
+export interface Actor {
+  role: 'dm' | 'player';
+  playerId: string | null;
+}
+
+/** Error whose message can safely be shown to the user. */
+export class UserError extends Error {}
+
+// Rules catalog (races, classes, ...). Replaced at startup with builtin + imported data.
+let catalog: Catalog = BUILTIN_CATALOG;
+export const setCatalog = (c: Catalog) => (catalog = c);
+export const getCatalog = () => catalog;
+/** The catalog as a ruleset sees it (only its rulebooks). */
+export const catalogOf = (rulesetId: string): Catalog => catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources, getRuleset(rulesetId).spellSources);
+
+// The account-level character library (swapped for the file-backed one at startup).
+let book: CharacterBook = new MemoryBook();
+export const setCharacterBook = (b: CharacterBook) => (book = b);
+export const getCharacterBook = () => book;
+
+export function addLog(room: Room, text: string, dmOnly = false): void {
+  room.log.push({ t: Date.now(), text, ...(dmOnly ? { dmOnly: true } : {}) });
+  if (room.log.length > 150) room.log.splice(0, room.log.length - 150);
+}
+
+export const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+};
+
+export const cleanStr = (v: unknown, max: number, fallback = ''): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback;
+
+export function findToken(room: Room, id: unknown): Token {
+  const t = room.battle.tokens.find((x) => x.id === id);
+  if (!t) throw new UserError('Nincs ilyen token.');
+  return t;
+}
+
+/** Feet per hex on this battle map: the map's own scale, else the ruleset's. */
+export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getRuleset(room.rulesetId).hexFeet;
+
+/** Cells the heroes (player tokens) stand on. */
+export const heroCells = (room: Room): { q: number; r: number }[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r }));
+
+/** Everything the heroes at `origins` can see right now (walls included as the edge of the view). */
+export function sightFrom(room: Room, origins: { q: number; r: number }[]): Set<string> {
+  const b = room.battle;
+  const radius = Math.min(40, Math.max(1, Math.floor((b.fog?.visionFt ?? FOG_LIMITS.defaultFt) / feetPerHex(room))));
+  const opts = {
+    inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
+    opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
+  };
+  const seen = new Set<string>();
+  for (const o of origins) for (const k of visibleFrom(o, radius, opts)) seen.add(k);
+  return seen;
+}
+
+/** Walls are never "seen": the unreachable rock stays dark, only the open cells of a view are discovered. */
+export function openCells(room: Room, cells: Set<string>): Set<string> {
+  const out = new Set<string>();
+  for (const k of cells) {
+    const [q, r] = k.split(',').map(Number);
+    if (terrainAt(room.battle.terrain, q, r) !== 'wall') out.add(k);
+  }
+  return out;
+}
+
+export function publicName(t: Token): string {
+  return t.hidden ? 'Valaki' : t.name;
+}

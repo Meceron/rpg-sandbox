@@ -9,24 +9,15 @@ import {
   type PinKind,
   type WorldMap,
   type WorldMapView,
-  type WorldState,
   ADVENTURE_LIMITS,
-  type Adventure,
-  type JournalEntry,
   emptyAdventure,
   emptyScene,
   sanitizeSceneBattle,
   type SceneBattle,
   sanitizeAdventure,
-  BUILTIN_CATALOG,
-  catalogFor,
-  type Catalog,
   type Character,
-  sanitizeCharacter,
-  type BattleState,
   type BattleView,
   type ClientMsg,
-  type LogEntry,
   type RoomView,
   type Terrain,
   type Token,
@@ -49,66 +40,34 @@ import {
   type AtlasMap,
   type AtlasMapBrief,
   type AtlasRoomView,
-  type RoomAtlas,
   cellsToRows,
   findPath,
   fogEnabled,
   fogRows,
   rowsToCells,
-  visibleFrom,
   rollDice,
   summarizeDiceRoll,
   cleanConditionTurns,
   type AttackOption,
   type PartyMember,
   DICE_ROLL_LIMITS,
-  type DiceRollEntry,
   formatRoll,
   terrainAt,
   areaCells,
   distance,
-  blocksSight,
   toggledDoor,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
 import { NO_RULES, getEngine } from './rules/engine';
 import './rules/dnd5e'; // the D&D 5e engine registers itself
+import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCatalog, setCatalog, getCharacterBook, setCharacterBook, heroCells, openCells, sightFrom, publicName, type Actor, type Player, type Room } from './room-core';
+export * from './room-core';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 import { type CharacterBook, MemoryBook } from './characters';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
 export const engineFor = (room: { rulesetId: string }) => getEngine(getRuleset(room.rulesetId).engine) ?? NO_RULES;
-
-export interface Player {
-  id: string; // for account users this is the user id
-  name: string;
-  userId?: string;
-}
-
-export interface Room {
-  code: string;
-  name: string;
-  rulesetId: string;
-  /** The setting (module id) the adventure is played in; absent = the world of its preset. */
-  worldId?: string;
-  dmToken?: string; // only rooms made before accounts have one: it proves ownership when a legacy DM claims the room
-  ownerUserId?: string | null; // the account that runs (DMs) this adventure
-  players: Record<string, Player>;
-  /** playerId -> ids of the account characters that player brought into this adventure. */
-  attached: Record<string, string[]>;
-  adventure: Adventure;
-  journal: JournalEntry[];
-  world: WorldState;
-  /** Where the party is in the global atlas, and where its marker stands on the free maps. */
-  atlas: RoomAtlas;
-  battle: BattleState;
-  log: LogEntry[];
-  /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
-  rolls: DiceRollEntry[];
-  rollSeq: number;
-  createdAt: number;
-}
 
 // The global atlas (swapped for the file-backed one at startup): adventures read the live maps through it.
 /** The world (setting) an adventure is played in: its own choice, else the one of its preset. Every world has its own atlas. */
@@ -119,18 +78,6 @@ let atlasOf: (worldId: string) => AtlasMap[] = () => [];
 export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
 const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
 const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
-
-// Rules catalog (races, classes, ...). Replaced at startup with builtin + imported data.
-let catalog: Catalog = BUILTIN_CATALOG;
-export const setCatalog = (c: Catalog) => (catalog = c);
-export const getCatalog = () => catalog;
-/** The catalog as a ruleset sees it (only its rulebooks). */
-export const catalogOf = (rulesetId: string): Catalog => catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources, getRuleset(rulesetId).spellSources);
-
-// The account-level character library (swapped for the file-backed one at startup).
-let book: CharacterBook = new MemoryBook();
-export const setCharacterBook = (b: CharacterBook) => (book = b);
-export const getCharacterBook = () => book;
 
 /** Ids of every character that is part of this adventure. */
 export const attachedIds = (room: Room): Set<string> => new Set(Object.values(room.attached).flat());
@@ -161,14 +108,6 @@ export function removeCharacterFromRoom(room: Room, characterId: string): boolea
   }
   return was;
 }
-
-export interface Actor {
-  role: 'dm' | 'player';
-  playerId: string | null;
-}
-
-/** Error whose message can safely be shown to the user. */
-export class UserError extends Error {}
 
 const PALETTE = ['#e0524d', '#e6a23c', '#d4c14a', '#5cb85c', '#3fb6b2', '#4a90e2', '#8e6bd8', '#d86bb0'];
 const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
@@ -227,11 +166,6 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
   };
 }
 
-export function addLog(room: Room, text: string, dmOnly = false): void {
-  room.log.push({ t: Date.now(), text, ...(dmOnly ? { dmOnly: true } : {}) });
-  if (room.log.length > 150) room.log.splice(0, room.log.length - 150);
-}
-
 /** Add an account user as a player of this adventure (idempotent). The player id is the user id. */
 export function addPlayer(room: Room, name: string, userId: string): Player {
   const existing = room.players[userId];
@@ -250,15 +184,6 @@ export function actorFor(room: Room, userId: string | null): Actor | null {
 }
 
 // ---------- helpers ----------
-
-export const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
-  const n = typeof v === 'number' ? v : Number(v);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, Math.round(n)));
-};
-
-export const cleanStr = (v: unknown, max: number, fallback = ''): string =>
-  typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback;
 
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
 
@@ -288,21 +213,12 @@ function makeToken(room: Room, input: Partial<Token> & { name: string; q: number
   };
 }
 
-export function findToken(room: Room, id: unknown): Token {
-  const t = room.battle.tokens.find((x) => x.id === id);
-  if (!t) throw new UserError('Nincs ilyen token.');
-  return t;
-}
-
 function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | undefined {
   return room.battle.tokens.find((t) => t.q === q && t.r === r && t.id !== exceptId);
 }
 
 const MAX_COLS = GRID_LIMITS.maxCols;
 const MAX_ROWS = GRID_LIMITS.maxRows;
-
-/** Feet per hex on this battle map: the map's own scale, else the ruleset's. */
-export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getRuleset(room.rulesetId).hexFeet;
 
 /** Resize the grid; terrain outside the new bounds is dropped, tokens outside are moved to a free spot. */
 function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
@@ -419,32 +335,6 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
 
 // ---------- fog of war ----------
 
-/** Cells the heroes (player tokens) stand on. */
-export const heroCells = (room: Room): { q: number; r: number }[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r }));
-
-/** Everything the heroes at `origins` can see right now (walls included as the edge of the view). */
-export function sightFrom(room: Room, origins: { q: number; r: number }[]): Set<string> {
-  const b = room.battle;
-  const radius = Math.min(40, Math.max(1, Math.floor((b.fog?.visionFt ?? FOG_LIMITS.defaultFt) / feetPerHex(room))));
-  const opts = {
-    inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
-    opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
-  };
-  const seen = new Set<string>();
-  for (const o of origins) for (const k of visibleFrom(o, radius, opts)) seen.add(k);
-  return seen;
-}
-
-/** Walls are never "seen": the unreachable rock stays dark, only the open cells of a view are discovered. */
-export function openCells(room: Room, cells: Set<string>): Set<string> {
-  const out = new Set<string>();
-  for (const k of cells) {
-    const [q, r] = k.split(',').map(Number);
-    if (terrainAt(room.battle.terrain, q, r) !== 'wall') out.add(k);
-  }
-  return out;
-}
-
 /** Remember what the heroes at `origins` see (no-op when the fog is off). */
 function discover(room: Room, origins: { q: number; r: number }[]): void {
   const b = room.battle;
@@ -454,10 +344,6 @@ function discover(room: Room, origins: { q: number; r: number }[]): void {
   for (const k of openCells(room, sightFrom(room, origins))) explored.add(k);
   if (explored.size === before && b.fog) return;
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: cellsToRows(explored, b.cols, b.rows) };
-}
-
-export function publicName(t: Token): string {
-  return t.hidden ? 'Valaki' : t.name;
 }
 
 function ensureDm(actor: Actor): void {
@@ -937,7 +823,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const loot = scene?.loot.find((l) => l.id === msg.lootId);
       if (!scene || !loot) throw new UserError('Nincs ilyen zsákmány.');
       if (loot.awardedTo) throw new UserError('Ezt a zsákmányt már odaadtad.');
-      const c = book.get(msg.characterId);
+      const c = getCharacterBook().get(msg.characterId);
       if (!c || !attachedIds(room).has(c.id)) throw new UserError('Nincs ilyen karakter a kalandban.');
       const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
       if (same) same.qty = Math.min(9999, same.qty + loot.qty);
@@ -955,7 +841,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         });
       }
       loot.awardedTo = c.id;
-      book.put(c); // the character is shared across adventures: the new item is there everywhere
+      getCharacterBook().put(c); // the character is shared across adventures: the new item is there everywhere
       // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
       refreshCharacterTokens(room, c);
       addLog(room, `💰 ${c.name} megkapta: ${loot.qty > 1 ? `${loot.qty}× ` : ''}${loot.name}`);
@@ -964,7 +850,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'attachCharacter': {
       if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
-      const c = book.get(String(msg.characterId));
+      const c = getCharacterBook().get(String(msg.characterId));
       if (!c || c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       if (c.rulesetId !== room.rulesetId)
         throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
@@ -986,19 +872,19 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'saveCharacter': {
       const input = (msg.character ?? {}) as Partial<Character> & { id: string };
-      const c = book.get(String(input.id));
+      const c = getCharacterBook().get(String(input.id));
       if (!c) throw new UserError('Új karaktert a fiókodban (Karaktereim) hozhatsz létre.');
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
       const saved = engineFor(c).sanitizeCharacter(input, { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId, portrait: c.portrait });
-      book.put(saved);
+      getCharacterBook().put(saved);
       refreshCharacterTokens(room, saved);
       return;
     }
 
     case 'spawnCharacter': {
-      const c = book.get(String(msg.id));
+      const c = getCharacterBook().get(String(msg.id));
       if (!c || !attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       let token = b.tokens.find((t) => t.characterId === c.id);
@@ -1395,7 +1281,7 @@ function partyOf(room: Room): PartyMember[] {
   const out: PartyMember[] = [];
   for (const [playerId, ids] of Object.entries(room.attached)) {
     for (const id of ids) {
-      const c = book.get(id);
+      const c = getCharacterBook().get(id);
       if (!c) continue;
       const token = room.battle.tokens.find((t) => t.characterId === c.id);
       out.push({
@@ -1478,7 +1364,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),
     party: partyOf(room),
     characters: (dm ? [...attachedIds(room)] : (room.attached[actor.playerId ?? ''] ?? []))
-      .map((id) => book.get(id))
+      .map((id) => getCharacterBook().get(id))
       .filter((c): c is Character => !!c),
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
     adventure: dm ? room.adventure : null,

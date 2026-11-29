@@ -78,7 +78,7 @@ Tesztek és típusellenőrzés: `npm test`, `npm run typecheck`. Végpontok köz
 ```
 shared/   közös kód: hex matek, kocka, típusok, a modul-regiszter (modules.ts)
 modules/  a HexaRPG modulok: szabályrendszerek, világok, lexikonok, előbeállítások (lásd lent)
-server/   Express + ws; rooms.ts = játéklogika és jogosultságok, store.ts = JSON mentés
+server/   Express + ws; room-core.ts = a szoba magja (típusok, katalógus, segédek), rooms.ts = üzenetkezelés és jogosultságok, rules/ = a szabály-motorok, store.ts = JSON mentés
 client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 ```
 
