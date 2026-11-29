@@ -10,19 +10,29 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A Magic Missile egy lövés, nem három külön dart.
 - A koncentrációs mentő automatikus (DC 10 vagy a sebzés fele), nem kérdezi meg a játékost.
 - A mellékhatásokat (lökés, terep-hatás) nem kezeli, csak a sebzést, a gyógyítást, az állapotot és a koncentrációt.
-- A tartós zóna csak sebez (mentő + sebzés), az állapotot, a lökést és a terep-hatást (nehéz terep, takarás) nem kezeli; a hosszú, 10 perces varázslat 99 körre vágott; a zónát a kasztoló a koncentráció feladásával szünteti meg (külön gomb nincs).
 - A varázslat-leírások angolul maradnak, csak a felület magyar.
+
+### Tartós területek (Spirit Guardians, Moonbeam ...)
+
+- A zóna csak sebez (mentő + sebzés): az állapotot, a lökést és a terep-hatást (nehéz terep, takarás) nem kezeli.
+- Ha a varázslatnak több sebzés-fajtája van („radiant or necrotic”, kör eleje és vége), mindig az **első** érvényes; a kasztoló nem választhat.
+- Belépéskor csak az sebződik, aki **maga mozog** be a zónába; ha a kasztoló mozgása viszi az aurát valaki fölé, az a kör elején kapja meg.
+- A körök csak harcban telnek (a kasztoló körének végén); harcon kívül a zóna a koncentráció elvesztéséig marad. A 10 perces varázslat 99 körre vágott.
+- A zónát a kasztoló a koncentráció feladásával szünteti meg (külön gomb nincs); a hosszabb vagy kör nélküli, pontra tett területek (falak, ködök hatásai) nem zónák.
+- A zóna nem néz falat és látóvonalat (mint a többi sablon).
 
 ## Harc és cselekvés
 
-- A Multiattack és az Extra Attack nincs automatikus folyamatként összekötve: a támadásokat egyenként indítod, a panel csak számolja a maradékot.
-- A lehetőségi támadás csak 5 láb hatókörre figyel (a hosszú fegyver 10 láb hatókörét nem veszi figyelembe), és csak közelharci támadás lehet; a Sentinel és a Polearm Master típusú kivételek nincsenek.
+- A **Multiattack** a statblock szövegéből áll össze (`multiattackPlan`), ezért heurisztika: az „X or Y in any combination” az első támadást ismétli, a „..., or ...” alternatívák kimaradnak, a meg nem nevezett támadást a még nem használtak, végül az első pótolja; a „can replace one attack with a spell” csere nincs. Ha a szöveg nem értelmezhető, az első támadást ismétli. A támadássor minden lépése ugyanarra a célpontra megy (egy sorozaton belül nem lehet váltani), a DM az egyes támadásokat külön is használhatja.
+- A hősök **Extra Attack**-ja fegyvereként külön „×N” bejegyzés, a Multiattack-hez hasonlóan ugyanarra a célpontra.
+- A **lehetőségi támadás** csak 5 láb hatókörre figyel (a hosszú fegyver 10 láb hatókörét nem veszi figyelembe), csak közelharci lehet, és csak a mozgó saját körében, Disengage nélkül kínál ajánlatot; a Sentinel és a Polearm Master típusú kivételek nincsenek. Az ajánlat a mozgó körének végén lejár.
 - Az állapotok időzítője kör-számlálós, a „kör vége / kör eleje” finom szabályok nincsenek.
 
 ## Kockák és hitelesség
 
 - A 3D kockákat a dobó böngészője jelenti, a szerver csak a tartományt és a darabszámot ellenőrzi. Egy csaló kliens tehát választhat értéket a tartományon belül.
 - Rossz darabszámnál a szerver maga dob, hibás tartománynál hibát ad.
+- A 3D kockák rejtett vagy háttérbe került böngészőablakban megállnak (a fizika a képkockákra épül); automatikus teszteléskor látható ablak kell.
 
 ## Adat, import, jogok
 
@@ -30,6 +40,20 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A WoW-tartalom homebrew, a licencét érdemes külön ellenőrizni, mielőtt bárhol megosztod.
 - A demó jelszava nyilvános (`User1234`), ezért a seedet éles szerveren soha nem szabad futtatni.
 - A demó karakterek varázslatait csak a még könyv nélküli hősök kapják meg, a meglévőket nem frissíti.
+- A fiókok (köztük a tesztfiókok) a felületről nem kezelhetők, a karakterek és a kalandok csak a gazdájuké.
+
+## Kalandok
+
+- A **kaland törlése végleges**: nincs kuka és nincs visszavonás, csak a gazda törölhet; a játékos nem tud kilépni egy kalandból.
+- Mentés vagy export nincs: egy kaland csak a szerver adatkötetében él, másik szerverre vagy fiókba nem vihető át.
+
+## Jelenetek és térképek
+
+- Minden **📋 Mentés jelenetként** kattintás új jelenetet hoz létre (ugyanabból a pályából többet is), a meglévőt a jelenet „Felülírás a mostanival” gombja frissíti.
+- Az elmentett pálya az ellenfeleket tele életerővel, kezdeményezés és állapotok nélkül menti; a hősök állapota nem része.
+- Az **ajtó** egy mezős; nincs zárt (reteszelt) vagy kulcsos állapot, nyitni jobb kattintással lehet. Az állapota a terep része, így a mentett jelenetben is megmarad.
+- A **terepfelismerés** csak a pergamen-narancsot és a kép szélét elérő sima (fehér, fekete, átlátszó) hátteret tekinti falnak: a belső falakat és az ajtókat kézzel kell megrajzolni (vonal-, téglalap- és kitöltés-ecset). A 6 mezőnél kisebb kék folt padló, tehát egy valódi kis tó is padló lesz; a felismerés után az „↩ Előző terep” gomb visszaállítja a régit.
+- Az ecset-kitöltés a nagy területet 6000 mezős csomagokban küldi (a szerver legfeljebb 8000-et fogad egy festésben).
 
 ## Technikai
 
@@ -37,15 +61,9 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - Docker alatt Windowson a fájlfigyelés polling-gal megy.
 - A 3D kockák motorja (Babylon + Ammo) nehéz, az első dobásnál tölt be.
 
-## Jelenetek és térképek
-
-- Minden **📋 Mentés jelenetként** kattintás új jelenetet hoz létre (ugyanabból a pályából többet is), a meglévőt a jelenet „Felülírás a mostanival” gombja frissíti.
-- Az elmentett pálya az ellenfeleket tele életerővel, kezdeményezés és állapotok nélkül menti; a hősök állapota nem része.
-- Az ajtó állapota (zárt / nyitott) a terep része, így a mentett állapotban marad.
-
 ## Moduláris keret (HexaRPG)
 
-- A szabály-motor és a szabály-UI már cserélhető (`RulesEngine`, `registerRulesUi`, karakterlap- és varázsló-slot, `rollInitiative`-horog), de a közös típusok még 5e alakúak: a `Token` típusban vannak a halálmentők, akció-pontok és varázshelyek mezői, a `Character` 5e mezői (képesség, osztály, faj, szint) és a `MonsterDef` / `ItemDef` is. Más rendszer a `token.ext` / `character.ext` zsákot használja, vagy ezeket a mezőket hagyja alapértéken.
+- A szabály-motor és a szabály-UI már cserélhető (`RulesEngine`, `registerRulesUi`, karakterlap- és varázsló-slot, `rollInitiative`-horog), de a közös típusok még 5e alakúak: a `Token` típusban vannak a halálmentők, akció-pontok, varázshelyek és a lehetőségi támadás mezői, a `Character` 5e mezői (képesség, osztály, faj, szint) és a `MonsterDef` / `ItemDef` is. Más rendszer a `token.ext` / `character.ext` zsákot használja, vagy ezeket a mezőket hagyja alapértéken.
 - A `dicepool` demó rendszernek nincs lexikona (nincs bestiary, tárgy): a tokeneket kézzel kell a pályára tenni, a számaikat a DM a panelen állítja.
 - A bestiary és a tárgyak szerkesztője (CatalogEditor) még 5e statblockot szerkeszt.
 - Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); csak-adat csomag (világ, lexikon) telepítése még nincs.
@@ -54,4 +72,6 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Legnagyobb hatású következő lépések
 
-1. (kész: Multiattack, lehetőségi támadás, tartós területek)
+1. Kaland mentése és áthelyezése (export / import fájlba), és a kilépés egy kalandból a játékosnak.
+2. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása.
+3. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon.
