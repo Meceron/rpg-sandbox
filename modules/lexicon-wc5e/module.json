@@ -1,0 +1,9 @@
+{
+  "kind": "lexicon",
+  "id": "wc5e",
+  "name": "Warcraft 5E bestiary",
+  "description": "A Warcraft 5E kiegészítő bestiáriuma (+171 szörny, MIT licenc). Import: npm run import:wc5e.",
+  "source": "WC5E",
+  "provides": ["monsters"],
+  "rules": ["dnd5e"]
+}

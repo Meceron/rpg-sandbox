@@ -1,5 +1,6 @@
 export * from './hex';
 export * from './dice';
+export * from './modules';
 export * from './rulesets';
 export * from './types';
 export * from './character';

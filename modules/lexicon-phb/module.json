@@ -1,0 +1,9 @@
+{
+  "kind": "lexicon",
+  "id": "phb",
+  "name": "Player's Handbook (2014)",
+  "description": "A 2014-es Játékos Kézikönyv (még nincs importálva).",
+  "source": "PHB",
+  "provides": ["races", "classes", "monsters", "items", "spells"],
+  "rules": ["dnd5e"]
+}

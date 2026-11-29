@@ -1,0 +1,13 @@
+{
+  "kind": "preset",
+  "id": "dnd5e-wow",
+  "name": "D&D 5e – World of Warcraft",
+  "description": "WoW-témájú 5e (5e.tools \"wow\" homebrew). Egyelőre az alap 5e állapotok; a WoW fajok/osztályok/képességek később kerülnek be.",
+  "rules": "dnd5e",
+  "world": null,
+  "lexicons": [
+    { "id": "wow" },
+    { "id": "wc5e" },
+    { "id": "xphb", "only": ["items", "spells"] }
+  ]
+}

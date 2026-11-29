@@ -7,6 +7,7 @@ COPY server/package.json server/
 COPY client/package.json client/
 RUN npm ci
 COPY shared shared
+COPY modules modules
 COPY server server
 COPY client client
 RUN npm run build
@@ -17,6 +18,7 @@ ENV NODE_ENV=production PORT=3001 DATA_DIR=/data
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/package.json /app/tsconfig.base.json ./
 COPY --from=build /app/shared shared
+COPY --from=build /app/modules modules
 COPY --from=build /app/server server
 COPY --from=build /app/client/dist client/dist
 VOLUME /data

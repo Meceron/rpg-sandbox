@@ -1,4 +1,4 @@
-import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, MonsterDef, SpellDef } from '@rpg/shared';
+import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, Module, MonsterDef, SpellDef } from '@rpg/shared';
 
 /** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
@@ -90,6 +90,7 @@ export const api = {
   me: () => call<AuthState['user']>('/api/auth/me'),
 
   // rules
+  modules: () => call<Module[]>('/api/modules', { auth: false }),
   rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets', { auth: false }),
   catalog: (rulesetId: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}`, { auth: false }),
   spells: (rulesetId: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}`, { auth: false }),

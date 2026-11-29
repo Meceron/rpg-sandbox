@@ -1,0 +1,27 @@
+{
+  "kind": "rules",
+  "id": "dnd5e",
+  "name": "D&D 5e",
+  "description": "A Dungeons & Dragons 5. kiadás szabályai: d20, védettség, mentők, halálmentők, varázshelyek, cselekvés-gazdaság.",
+  "version": "1.0.0",
+  "engine": "5e",
+  "hexFeet": 5,
+  "initiativeDie": 20,
+  "conditions": [
+    { "id": "blinded", "name": "Vak", "short": "Va", "icon": "🕶️" },
+    { "id": "charmed", "name": "Elbűvölt", "short": "El", "icon": "💘" },
+    { "id": "deafened", "name": "Süket", "short": "Sü", "icon": "🔇" },
+    { "id": "frightened", "name": "Rémült", "short": "Ré", "icon": "😱" },
+    { "id": "grappled", "name": "Megragadott", "short": "Mr", "icon": "🤝" },
+    { "id": "incapacitated", "name": "Cselekvésképtelen", "short": "Cs", "icon": "💫" },
+    { "id": "invisible", "name": "Láthatatlan", "short": "Lá", "icon": "👻" },
+    { "id": "paralyzed", "name": "Megbénult", "short": "Mb", "icon": "⚡" },
+    { "id": "petrified", "name": "Kővé vált", "short": "Kő", "icon": "🗿" },
+    { "id": "poisoned", "name": "Mérgezett", "short": "Mé", "icon": "🤢" },
+    { "id": "prone", "name": "Földön fekvő", "short": "Fö", "icon": "⬇️" },
+    { "id": "restrained", "name": "Lefogott", "short": "Lf", "icon": "⛓️" },
+    { "id": "stunned", "name": "Kábult", "short": "Kb", "icon": "😵" },
+    { "id": "unconscious", "name": "Eszméletlen", "short": "Es", "icon": "💤" },
+    { "id": "concentrating", "name": "Koncentrál", "short": "Ko", "icon": "🧠" }
+  ]
+}

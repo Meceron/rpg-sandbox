@@ -10,6 +10,7 @@ services:
       CHOKIDAR_USEPOLLING: "true"
     volumes:
       - ./shared:/app/shared
+      - ./modules:/app/modules
       - ./server:/app/server
       - ./client:/app/client
       - node_modules:/app/node_modules
@@ -24,6 +25,7 @@ services:
       CHOKIDAR_USEPOLLING: "true"
     volumes:
       - ./shared:/app/shared
+      - ./modules:/app/modules
       - ./server:/app/server
       - ./client:/app/client
       - node_modules:/app/node_modules

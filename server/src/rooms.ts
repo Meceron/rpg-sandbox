@@ -94,6 +94,7 @@ import {
   terrainAt,
 } from '@rpg/shared';
 
+import './modules'; // loads the rule / world / lexicon modules into the registry
 import { type CharacterBook, MemoryBook } from './characters';
 
 export interface Player {

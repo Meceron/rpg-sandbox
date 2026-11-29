@@ -61,10 +61,22 @@ Tesztek és típusellenőrzés: `npm test`, `npm run typecheck`. Végpontok köz
 ## Felépítés
 
 ```
-shared/   közös kód: hex matek, kocka, típusok, szabálymodulok (rulesets.ts)
+shared/   közös kód: hex matek, kocka, típusok, a modul-regiszter (modules.ts)
+modules/  a HexaRPG modulok: szabályrendszerek, világok, lexikonok, előbeállítások (lásd lent)
 server/   Express + ws; rooms.ts = játéklogika és jogosultságok, store.ts = JSON mentés
 client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 ```
+
+### Modulok (a HexaRPG keret)
+
+A keret (fiókok, szobák, hexa-térkép, kocka, atlasz) nem ismer játékrendszert vagy világot: azok **modulok**, mind egy `modules/<mappa>/module.json` manifest. Négy fajta van:
+
+- **rules** – szabályrendszer: lépték (láb/hex), kezdeményezés-kocka, állapotok és az `engine`, ami a szabály-kódot futtatja (`5e`). Most: `rules-dnd5e`. Később: Shadowrun, Trench Crusade stb.
+- **world** – világ (beállítás): az atlasza, térképei, zónái. A `rules` listája megmondja, melyik szabályrendszerekkel játszható (üres = bármelyikkel). Most még nincs; az Azeroth a következő lépésben lesz világ-modul.
+- **lexicon** – lexikon: egy könyv (`source` kód) és amit ad (`provides`: races, classes, monsters, items, spells). Most: `lexicon-wow`, `lexicon-wc5e`, `lexicon-xphb`, `lexicon-phb`.
+- **preset** – egy kész asztal: egy szabályrendszer + egy világ + a felkínált lexikonok (egy lexikon `only`-val egy-két fajtára szűkíthető). **A szoba ezt választja**, a régi `rulesetId` azonosítók (`dnd5e-wow`, `dnd5e`) preset-azonosítók, így a meglévő szobák és karakterek változtatás nélkül betöltődnek.
+
+A szerver indulásnál betölti a mappákat (`server/src/modules.ts`), a hibás manifestet kihagyja és kiírja az okát, a hivatkozási hibákat (olyan szabályrendszerre hivatkozó preset, amilyen nincs) is. A kliens a `GET /api/modules` válaszából regisztrálja ugyanezeket, mielőtt bármit kirajzol. A motor a presetet a vékony `getRuleset(id)` nézeten át olvassa. Új lexikon vagy előbeállítás hozzáadása csak egy új mappa és egy `module.json`; a Docker fejlesztői és a produkciós képbe is bekerül a `modules/` mappa. Új szabályrendszer-motor (a szabály-kód kihúzása a `rooms.ts`-ből) a következő fázisokban jön.
 
 A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a szerver ellenőriz, majd mindenkinek a saját, szűrt nézetét küldi vissza (`buildView`). Így a rejtett tokenek és NPC statok nem szivárognak ki a játékosokhoz.
 

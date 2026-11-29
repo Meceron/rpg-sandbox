@@ -2,10 +2,10 @@
 import { ABILITIES, modifier, type Trait } from './character';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
 import { SIZE_NAMES, crToNumber, type MonsterDef } from './monster';
-import { RULESETS } from './rulesets';
+import { listRulesets } from './rulesets';
 
 /** The rulebooks an entry can belong to (it decides which rulesets offer it): every source some ruleset uses. */
-export const EDITABLE_SOURCES: string[] = [...new Set(Object.values(RULESETS).flatMap((r) => [...r.sources, ...(r.itemSources ?? [])]))];
+export const editableSources = (): string[] => [...new Set(listRulesets().flatMap((r) => [...r.sources, ...r.itemSources, ...r.spellSources]))];
 
 export const RARITIES = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'] as const;
 const EQUIPMENT_KINDS = ['item', 'armor', 'shield'] as const;
@@ -46,7 +46,8 @@ export const newEntryId = (name: string, rand: () => string): string => `wx-${sl
 
 const sourceOf = (input: unknown, base: { source: string } | null): string => {
   if (base) return base.source; // editing never moves an entry to another rulebook
-  return typeof input === 'string' && EDITABLE_SOURCES.includes(input) ? input : EDITABLE_SOURCES[0] ?? 'WoW';
+  const sources = editableSources();
+  return typeof input === 'string' && sources.includes(input) ? input : (sources[0] ?? 'WoW');
 };
 
 export function sanitizeItemDef(input: Partial<ItemDef>, base: ItemDef | null, rand: () => string): ItemDef {

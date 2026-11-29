@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ABILITIES,
-  EDITABLE_SOURCES,
+  editableSources,
   ITEM_CATEGORIES,
   RARITIES,
   SIZE_NAMES,
@@ -174,7 +174,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 <label>
                   Szabálykönyv
                   <select value={draft.source} onChange={(e) => patch({ source: e.target.value })}>
-                    {EDITABLE_SOURCES.map((s) => (
+                    {editableSources().map((s) => (
                       <option key={s}>{s}</option>
                     ))}
                   </select>

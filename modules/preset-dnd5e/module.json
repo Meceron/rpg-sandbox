@@ -1,0 +1,9 @@
+{
+  "kind": "preset",
+  "id": "dnd5e",
+  "name": "D&D 5e (alap)",
+  "description": "Alap D&D 5e szabályok.",
+  "rules": "dnd5e",
+  "world": null,
+  "lexicons": [{ "id": "xphb" }, { "id": "phb" }]
+}

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, RULESETS, getRuleset, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import { DEFAULT_RULESET, getRuleset, hasRuleset, listRulesets, modules, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, AtlasStore, atlasMapView } from './atlas';
@@ -99,8 +99,10 @@ const actorOf = (room: Room, token: string): Actor | null => actorFor(room, acco
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
 
+// every loaded module's manifest (the client registers them before it draws anything)
+app.get('/api/modules', (_req, res) => res.json(modules.list()));
 app.get('/api/rulesets', (_req, res) =>
-  res.json(Object.values(RULESETS).map((r) => ({ id: r.id, name: r.name, description: r.description }))),
+  res.json(listRulesets().map((r) => ({ id: r.id, name: r.name, description: r.description }))),
 );
 
 // Races/classes for the character sheet; the (large) bestiary is served separately.
@@ -177,7 +179,7 @@ app.post('/api/characters', (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
   if (characterBook.byOwner(user.id).length >= 30) return res.status(400).json({ error: 'Legfeljebb 30 karaktered lehet.' });
-  const rulesetId = RULESETS[String(req.body?.rulesetId)] ? String(req.body.rulesetId) : DEFAULT_RULESET;
+  const rulesetId = hasRuleset(String(req.body?.rulesetId)) ? String(req.body.rulesetId) : DEFAULT_RULESET;
   const c = sanitizeCharacter(req.body?.character ?? {}, catalogOf(rulesetId), { id: newId(4), ownerId: user.id, rulesetId }, () => newId(3));
   characterBook.put(c);
   res.json(c);
