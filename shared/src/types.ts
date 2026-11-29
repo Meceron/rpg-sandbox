@@ -285,7 +285,7 @@ export type ClientMsg =
    * `d20` and `dmg` are what the 3D dice showed (the server rolls whatever is missing: the saves of the targets always). The DM may cast for any token
    * (`free`: without a slot; `attackBonus` / `saveDc` for a token that has no sheet).
    */
-  | { type: 'cast'; casterId: string; spellId: string; slot?: number; targetIds?: string[]; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][]; free?: boolean; attackBonus?: number; saveDc?: number }
+  | { type: 'cast'; casterId: string; spellId: string; slot?: number; targetIds?: string[]; aim?: { q: number; r: number }; exclude?: string[]; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][]; free?: boolean; attackBonus?: number; saveDc?: number }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }
   | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string }

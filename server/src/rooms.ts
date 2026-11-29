@@ -62,6 +62,8 @@ import {
   rollDamage,
   spellDamage,
   spellHealDice,
+  areaCells,
+  describeArea,
   type Ability,
   TURN_STATES,
   heroAttacksPerAction,
@@ -1478,19 +1480,38 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
-  // the targets: seen, alive (unless healed), in range
-  const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
-  const targets = ids.map((id) => findToken(room, id));
-  const needsTarget = !!(spell.attack || spell.save || spell.damage || spell.heal);
-  if (needsTarget && !targets.length) throw new UserError('Válassz célpontot.');
+  // the targets: one by one (seen, alive, in range) or, for an area spell, whoever stands in the template
   const feet = feetPerHex(room);
   const reachFt = spellRangeFeet(spell.range);
-  const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
-  for (const t of targets) {
-    if (t.dead) throw new UserError(`${t.name} már halott.`);
-    if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
-    const d = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
-    if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+  const needsTarget = !!(spell.attack || spell.save || spell.damage || spell.heal);
+  const from = { q: caster.q, r: caster.r };
+  let areaHexes: { q: number; r: number }[] | null = null;
+  let targets: Token[];
+  const area = spell.area;
+  // a sphere / aura from yourself needs no aim; every other area wants a cell (otherwise the old way: the targets are picked by hand)
+  const aim = area && msg.aim && Number.isFinite(msg.aim.q) && Number.isFinite(msg.aim.r) ? { q: Math.round(msg.aim.q), r: Math.round(msg.aim.r) } : area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape) ? from : null;
+  if (area && aim) {
+    if (!inBounds(b.cols, b.rows, aim.q, aim.r)) throw new UserError('A célpont a pályán kívül van.');
+    if (area.origin === 'point') {
+      const d = distance(from, aim) * feet;
+      if (reachFt !== null && d > reachFt) throw new UserError(`A célpont túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+    } else if (!['sphere', 'emanation', 'cylinder'].includes(area.shape) && aim.q === from.q && aim.r === from.r) throw new UserError('Jelöld ki, merre irányítod (' + describeArea(area) + ').');
+    areaHexes = areaCells(area, from, aim, feet, { cols: b.cols, rows: b.rows });
+    const covered = new Set(areaHexes.map((h) => hexKey(h.q, h.r)));
+    const spared = new Set((msg.exclude ?? []).map(String));
+    // everyone in the area is hit, hidden or not, seen or not; the dead are not
+    targets = b.tokens.filter((t) => !t.dead && covered.has(hexKey(t.q, t.r)) && !spared.has(t.id) && (t.id !== caster.id || area.origin === 'point')).slice(0, 40);
+  } else {
+    const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
+    targets = ids.map((id) => findToken(room, id));
+    if (needsTarget && !targets.length) throw new UserError(area ? `Jelöld ki a területet a térképen (${describeArea(area)}).` : 'Válassz célpontot.');
+    const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
+    for (const t of targets) {
+      if (t.dead) throw new UserError(`${t.name} már halott.`);
+      if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
+      const d = distance(from, { q: t.q, r: t.r }) * feet;
+      if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+    }
   }
 
   // the dice: damage (or healing) dice of this cast; the roller's own 3D dice are used when they fit
@@ -1529,7 +1550,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
   const upcast = slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
-  addLog(room, `✨ ${A} varázsol: ${spell.name}${upcast}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : ''}`, caster.hidden);
+  addLog(room, `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`, caster.hidden);
   const summary: string[] = [];
   let dealt = 0;
 

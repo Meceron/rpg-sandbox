@@ -17,6 +17,11 @@ const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', ra
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
+const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
+const AREA_CONE = spell({ id: 'area-cone', name: 'Burning Hands', range: 'Önmaga (15 láb kúp)', save: { ability: 'dex', half: true }, damage: [{ dice: '3d6', flat: 0, type: 'fire' }], area: { shape: 'cone', size: 15, origin: 'self' } });
+const AREA_AURA = spell({ id: 'area-aura', name: 'Spirit Guardians', level: 3, range: 'Önmaga (15 láb)', save: { ability: 'wis', half: true }, damage: [{ dice: '3d8', flat: 0, type: 'radiant' }], area: { shape: 'emanation', size: 15, origin: 'self' } });
+const AREA_LINE = spell({ id: 'area-line', name: 'Lightning Bolt', level: 3, range: 'Önmaga (100 láb vonal)', save: { ability: 'dex', half: true }, damage: [{ dice: '8d6', flat: 0, type: 'lightning' }], area: { shape: 'line', size: 100, width: 5, origin: 'self' } });
+
 const monster = (id: string, dex: number, wis = 10) => ({
   id, name: id, source: 'WoW', size: 'M', type: 'humanoid', cr: '1', crNum: 1, ac: 12, hp: 40, speed: 30, speedText: '30 ft.',
   abilities: { str: 10, dex, con: 10, int: 10, wis, cha: 10 }, initBonus: 0, saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
@@ -24,9 +29,9 @@ const monster = (id: string, dex: number, wis = 10) => ({
 });
 
 /** A level 5 wizard (Int 16: attack +6, DC 14, slots 4/3/2) with all the test spells, two monsters in reach, on a 30 x 20 grid. */
-function setup(known = ['fireball', 'fire-bolt', 'cure-wounds', 'hold-person', 'bless', 'shield', 'magic-missile', 'healing-word']) {
+function setup(known = ['fireball', 'fire-bolt', 'cure-wounds', 'hold-person', 'bless', 'shield', 'magic-missile', 'healing-word', 'area-ball', 'area-cone', 'area-aura', 'area-line']) {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD], monsters: [monster('lumbering', 8), monster('agile', 18)] }));
+  setCatalog(mergeCatalogs(prev, { spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE], monsters: [monster('lumbering', 8), monster('agile', 18)] }));
   setAttackRng(() => 0.5); // a d20 -> 11, a d6 -> 4, a d8 -> 5
   const room: Room = createRoom('SPL001', 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -59,7 +64,7 @@ test('slots: a level 5 wizard has 4/3/2 slots; a cast spends one, a long rest gi
   const { room, player, me, slow, done } = setup();
   try {
     slow.hp = slow.maxHp = 500; // the target must survive all of this
-    assert.equal(buildView(room, player, new Set()).characters[0].spells?.length, 8);
+    assert.equal(buildView(room, player, new Set()).characters[0].spells?.length, 12);
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1, 1, 1, 1, 1, 1, 1]] }));
     assert.deepEqual(me.slotsUsed?.slice(0, 3), [0, 0, 1]);
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
@@ -226,6 +231,92 @@ test('a spell with no roll (Magic Missile) just hits; a long rest restores a her
     handleMessage(room, player, { type: 'longRest', id: me.id });
     assert.deepEqual([me.hp === me.maxHp, me.slotsUsed, me.concentration, me.conditions.includes('concentrating')], [true, undefined, undefined, false]);
     assert.ok(log(room).some((l) => l.includes('Lyra hosszan pihent')));
+  } finally {
+    done();
+  }
+});
+
+test('area spell: everyone in the template is hit (the caster too for a point-origin one), the aim is checked, exclude spares', () => {
+  const { room, player, me, friend, slow, quick, done } = setup();
+  try {
+    slow.hp = slow.maxHp = 200;
+    quick.hp = quick.maxHp = 200;
+    friend.hp = friend.maxHp = 200;
+    me.hp = me.maxHp = 200;
+    const aim = { q: slow.q, r: slow.r };
+    // the aim is out of range / outside the map: nothing is spent
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'area-ball', { aim: { q: 40, r: 0 } })), /pályán kívül|túl messze/);
+    assert.equal(me.slotsUsed, undefined);
+    handleMessage(room, player, cast(me.id, 'area-ball', { aim, targetIds: [friend.id] /* ignored: the template decides */ }));
+    const hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.match(hit, /lumbering/);
+    assert.match(hit, /agile/);
+    assert.match(hit, /Lyra/, 'a fireball burns its caster too');
+    assert.doesNotMatch(hit, /Thrall/, 'out of the 20 ft radius');
+    assert.match(log(room).join('\n'), /20 láb sugarú gömb/);
+    // spare the caster and the monster that stands next to the target
+    room.log.length = 0;
+    delete me.slotsUsed;
+    handleMessage(room, player, cast(me.id, 'area-ball', { aim, exclude: [me.id, quick.id] }));
+    const spared = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.match(spared, /lumbering/);
+    assert.doesNotMatch(spared, /agile|Lyra/);
+    // an empty spot is a legal target
+    room.log.length = 0;
+    delete me.slotsUsed;
+    handleMessage(room, player, cast(me.id, 'area-ball', { aim: { q: me.q - 2, r: me.r + 4 }, exclude: [me.id] }));
+    assert.match(log(room).join('\n'), /senkit nem ér el|mentő d20/);
+  } finally {
+    done();
+  }
+});
+
+test('area spell: a cone needs a direction and hits only that side; an aura needs no aim and spares its caster', () => {
+  const { room, player, me, friend, slow, quick, done } = setup();
+  try {
+    slow.hp = slow.maxHp = 200;
+    quick.hp = quick.maxHp = 200;
+    // the monsters are 4 hexes east: a 15 ft cone (3 hexes) falls short, the aura (3 hexes) too; move them closer
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(7, 5) });
+    handleMessage(room, dm, { type: 'moveToken', id: quick.id, ...offsetToAxial(7, 6) });
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'area-cone')), /Jelöld ki a területet/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: me.q, r: me.r } })), /merre irányítod/);
+    handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: slow.q, r: slow.r } }));
+    let hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.match(hit, /lumbering/);
+    assert.doesNotMatch(hit, /Thrall|Lyra/, 'the cone opens to the east: neither the caster nor the friend in the west');
+    // the other way: nobody
+    room.log.length = 0;
+    handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: friend.q + 1, r: friend.r } }));
+    hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.doesNotMatch(hit, /lumbering/);
+    // the aura: no aim, a ring around the caster, never the caster
+    room.log.length = 0;
+    handleMessage(room, player, cast(me.id, 'area-aura'));
+    hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.match(hit, /lumbering/);
+    assert.doesNotMatch(hit, /Lyra/);
+  } finally {
+    done();
+  }
+});
+
+test('area spell: a line from the caster; dead creatures are never hit; the old way (targets by hand) still works with no aim', () => {
+  const { room, player, me, friend, slow, quick, done } = setup();
+  try {
+    slow.hp = slow.maxHp = 200;
+    // the line runs east along the row of the caster: slow (same row) is on it, quick (the next row) is not
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(8, 5) });
+    handleMessage(room, dm, { type: 'moveToken', id: quick.id, ...offsetToAxial(8, 8) });
+    quick.dead = true;
+    handleMessage(room, player, cast(me.id, 'area-line', { aim: { q: slow.q, r: slow.r } }));
+    const hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    assert.match(hit, /lumbering/);
+    assert.doesNotMatch(hit, /agile|Thrall/);
+    // no aim: the old way still needs picked targets
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'area-ball')), /Jelöld ki a területet/);
+    handleMessage(room, player, cast(me.id, 'area-ball', { targetIds: [friend.id] }));
+    assert.match(log(room).join('\n'), /Thrall: DEX mentő/);
   } finally {
     done();
   }
