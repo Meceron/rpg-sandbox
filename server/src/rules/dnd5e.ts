@@ -1,6 +1,8 @@
 // The D&D 5e engine: attacks, damage and dying, death saves, spells and slots, the economy of a turn (action, bonus action,
 // reaction), timed conditions. The room core calls it through the RulesEngine interface (see engine.ts).
+import { randomBytes } from 'node:crypto';
 import {
+  sanitizeCharacter,
   deriveStats,
   type ClientMsg,
   type Token,
@@ -792,6 +794,7 @@ export const dnd5e: RulesEngine = {
     if (before > 0 && t.hp === 0) fallToZero(room, t, 0);
     else if (before === 0 && t.hp > 0) wakeUp(room, t);
   },
+  sanitizeCharacter: (input, base) => sanitizeCharacter(input, catalogOf(base.rulesetId), base, () => randomBytes(3).toString('hex')),
   characterStats(c) {
     const s = deriveStats(c, catalogOf(c.rulesetId));
     return { maxHp: s.maxHp, ac: s.ac, speed: s.speed, initBonus: s.initiative };

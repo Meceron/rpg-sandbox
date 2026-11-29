@@ -61,3 +61,23 @@ test('problems: a preset naming something missing or built for another rule syst
   assert.doesNotMatch(p, /preset ok/);
   assert.equal(r.ruleset('bad-rules'), null, 'a preset of a missing rule system does not resolve');
 });
+
+import { cleanExt, EXT_LIMIT, sanitizeBasicCharacter } from '../src/index';
+
+test('cleanExt: only a plain JSON object of limited size gets through; sanitizeBasicCharacter keeps a system\'s own data in ext', () => {
+  assert.deepEqual(cleanExt({ edge: 3, skills: { a: 1 } }), { edge: 3, skills: { a: 1 } });
+  assert.equal(cleanExt([1, 2]), undefined);
+  assert.equal(cleanExt('x'), undefined);
+  assert.equal(cleanExt(null), undefined);
+  assert.equal(cleanExt({ big: 'x'.repeat(EXT_LIMIT) }), undefined);
+  const cyc: Record<string, unknown> = {};
+  cyc.self = cyc;
+  assert.equal(cleanExt(cyc), undefined, 'a cyclic object is refused, not thrown');
+  assert.deepEqual(cleanExt({ f: () => 1, u: undefined, n: 1 }), { n: 1 }, 'functions and undefined are dropped by the JSON round trip');
+  const c = sanitizeBasicCharacter({ name: '  Runner  ', notes: 'x', ext: { nuyen: 500 }, level: 99, classId: 'wizard' }, { id: 'c1', ownerId: 'u', rulesetId: 'toy-table', portrait: 'p.png' });
+  assert.equal(c.name, 'Runner');
+  assert.deepEqual(c.ext, { nuyen: 500 });
+  assert.equal(c.level, 1, 'the 5e fields are not taken from the client');
+  assert.equal(c.classId, '');
+  assert.equal(c.portrait, 'p.png');
+});

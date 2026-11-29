@@ -22,6 +22,8 @@ export interface Token {
   kind: TokenKind;
   ownerId: string | null; // playerId
   characterId?: string | null; // linked character sheet (stats are synced from it)
+  /** The rule system's own data about this token (wounds, edge, ...): the engine writes it, the clients get it in the view. Never taken from a client message. */
+  ext?: Record<string, unknown>;
   /** The character's picture (a stored file name): the token's face. */
   portrait?: string;
   monsterId?: string | null; // bestiary entry this token was spawned from (DM-only information)

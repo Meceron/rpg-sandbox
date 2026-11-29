@@ -123,3 +123,24 @@ test('a rules module ships its own engine file: it is imported and registered; a
   assert.match(r.failed.find((f) => f.folder === 'rules-wrong-id')!.reason, /nem egyezik/);
   assert.ok(getEngine('shipped')?.actions?.hi);
 });
+
+test('characters go through the engine of their system: 5e keeps its fields, another system keeps its data in ext; initiative can be the system\'s own', () => {
+  const five = engineFor({ rulesetId: 'dnd5e-wow' }).sanitizeCharacter({ name: 'Hős', level: 3, abilities: { str: 16 }, ext: { x: 1 } }, { id: 'c1', ownerId: 'u', rulesetId: 'dnd5e-wow' });
+  assert.equal(five.level, 3);
+  assert.equal(five.abilities.str, 16);
+  assert.equal(five.ext, undefined, '5e has no use for the bag');
+  const toy: RulesEngine = { ...NO_RULES, id: 'toy', rollInitiative: (_room, t) => ({ value: 7, text: `pool ${t.name}` }) };
+  withToySystem(toy, (preset) => {
+    const other = engineFor({ rulesetId: preset }).sanitizeCharacter({ name: 'Runner', ext: { nuyen: 5 }, level: 20 }, { id: 'c2', ownerId: 'u', rulesetId: preset });
+    assert.deepEqual(other.ext, { nuyen: 5 });
+    assert.equal(other.level, 1);
+    const room = createRoom('ENG003', 'Teszt', preset, 'u-dm');
+    const t = joinToken(room, 'Fürge');
+    handleMessage(room, dm, { type: 'rollInitiative', ids: [t.id] });
+    assert.equal(t.initiative, 7);
+    assert.match(room.log.map((l) => l.text).join('\n'), /Kezdeményezés – Fürge: 7 \(pool Fürge\)/);
+    // the engine's data on a token reaches the clients
+    t.ext = { wounds: 2 };
+    assert.deepEqual(buildView(room, dm, new Set()).battle.tokens.find((x) => x.id === t.id)!.ext, { wounds: 2 });
+  });
+});

@@ -136,6 +136,23 @@ export interface Character {
   portrait?: string;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
+  /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
+  ext?: Record<string, unknown>;
+}
+
+/** The most text a character's `ext` bag may take once written as JSON. */
+export const EXT_LIMIT = 8000;
+
+/** A client-sent `ext` bag cleaned: a plain JSON object of limited size, or undefined (nothing / too big / not an object). */
+export function cleanExt(v: unknown): Record<string, unknown> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  try {
+    const json = JSON.stringify(v);
+    if (json.length > EXT_LIMIT) return undefined;
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Where a portrait is served (the token goes in the query: <img> cannot send headers). */
@@ -315,6 +332,34 @@ export function sanitizeCharacter(
       .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
       .slice(0, 120),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
+    ...(base.portrait ? { portrait: base.portrait } : {}),
+  };
+}
+
+/** A sheet for a rule system with no sheet of its own: a name, notes and the system's `ext` data (the 5e fields stay at their defaults). */
+export function sanitizeBasicCharacter(input: unknown, base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string }): Character {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
+  const abilities = {} as Record<Ability, number>;
+  for (const a of ABILITIES) abilities[a] = 10;
+  const ext = cleanExt(i.ext);
+  return {
+    id: base.id,
+    ownerId: base.ownerId,
+    rulesetId: base.rulesetId,
+    name: str(i.name, 40, 'Névtelen'),
+    raceId: '',
+    classId: '',
+    level: 1,
+    xp: 0,
+    abilities,
+    skillProf: [],
+    expertise: [],
+    hpBonus: 0,
+    acBonus: 0,
+    speedBonus: 0,
+    equipment: [],
+    notes: str(i.notes, 4000),
+    ...(ext ? { ext } : {}),
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };
 }

@@ -684,6 +684,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         targets = own;
       }
       for (const t of targets) {
+        const own = engineFor(room).rollInitiative?.(room, t); // a system with its own initiative (a dice pool ...)
+        if (own) {
+          t.initiative = own.value;
+          addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${own.value} (${own.text})`, t.hidden);
+          continue;
+        }
         const r = rollDice(`d${die}`);
         t.initiative = r.total + t.initBonus;
         addLog(
@@ -924,7 +930,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const saved = sanitizeCharacter(input, catalogOf(c.rulesetId), { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId, portrait: c.portrait }, () => newId(3));
+      const saved = engineFor(c).sanitizeCharacter(input, { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId, portrait: c.portrait });
       book.put(saved);
       refreshCharacterTokens(room, saved);
       return;

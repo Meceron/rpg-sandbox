@@ -1,7 +1,7 @@
 // A rules engine: the code of one game system (D&D 5e, later Shadowrun, Trench Crusade, ...). The room core (tokens, hex map,
 // fog, atlas, log, dice) calls it at the points where the rules matter; everything else is the system's own business.
 // A rules module names its engine in module.json ("engine": "5e"); the engine registers itself here.
-import type { Hex, ClientMsg, AttackOption, Character, Token, TokenView } from '@rpg/shared';
+import { sanitizeBasicCharacter, type Hex, type ClientMsg, type AttackOption, type Character, type Token, type TokenView } from '@rpg/shared';
 import type { Actor, Room } from '../rooms';
 
 /** Handlers of the typed client messages a system owns (attack, cast, ...). The core routes a message to the engine when its type is listed. */
@@ -31,6 +31,10 @@ export interface RulesEngine {
 
   /** Someone set a token's hit points by hand (the DM, or a player on their own token): falling, waking up. */
   hpChanged(room: Room, t: Token, before: number): void;
+  /** A character sheet that came over the wire, cleaned for this system (the 5e engine knows the abilities, classes ...; another system keeps its data in `ext`). */
+  sanitizeCharacter(input: unknown, base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string }): Character;
+  /** The initiative roll of a token, when the system does not use the core's "d<die> + bonus" (a dice pool, a card ...). The core logs `text`. */
+  rollInitiative?(room: Room, t: Token): { value: number; text: string };
   /** The combat numbers a character sheet gives its token. */
   characterStats(c: Character, room: Room): { maxHp: number; ac: number; speed: number; initBonus: number };
   /** System specific fields added to a token in the view sent to a client (spell slots ...). */
@@ -60,6 +64,7 @@ export const NO_RULES: RulesEngine = {
   turnEnded: () => undefined,
   turnStarted: () => undefined,
   hpChanged: () => undefined,
+  sanitizeCharacter: (input, base) => sanitizeBasicCharacter(input, base),
   characterStats: () => ({ maxHp: 10, ac: 10, speed: 30, initBonus: 0 }),
   viewToken: () => ({}),
   attackOptions: () => [],
