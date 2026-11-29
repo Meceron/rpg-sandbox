@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClientMsg, RoomView, ServerMsg } from '@rpg/shared';
-import type { Session } from './api';
+import { api, type Session } from './api';
 
 export type Status = 'connecting' | 'open' | 'reconnecting' | 'denied';
 
@@ -15,11 +15,25 @@ export function useRoom(session: Session) {
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const connect = () => {
+    const retry = () => {
+      if (closed) return;
+      attempts++;
+      if (attempts >= 4 && !view) return setStatus('denied');
+      setStatus('reconnecting');
+      timer = setTimeout(connect, Math.min(5000, 400 * attempts));
+    };
+
+    const connect = async () => {
+      // the token never goes into a URL: a one-time ticket does
+      let ticket: string;
+      try {
+        ticket = (await api.wsTicket(session.code)).ticket;
+      } catch {
+        return retry();
+      }
+      if (closed) return;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const ws = new WebSocket(
-        `${proto}://${location.host}/ws?code=${encodeURIComponent(session.code)}&token=${encodeURIComponent(session.token)}`,
-      );
+      const ws = new WebSocket(`${proto}://${location.host}/ws?code=${encodeURIComponent(session.code)}&ticket=${encodeURIComponent(ticket)}`);
       wsRef.current = ws;
       ws.onopen = () => {
         attempts = 0;
@@ -30,15 +44,9 @@ export function useRoom(session: Session) {
         if (msg.type === 'state') setView(msg.view);
         else setError(msg.message);
       };
-      ws.onclose = () => {
-        if (closed) return;
-        attempts++;
-        if (attempts >= 4 && !view) return setStatus('denied');
-        setStatus('reconnecting');
-        timer = setTimeout(connect, Math.min(5000, 400 * attempts));
-      };
+      ws.onclose = retry;
     };
-    connect();
+    void connect();
     return () => {
       closed = true;
       clearTimeout(timer);

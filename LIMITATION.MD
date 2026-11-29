@@ -32,7 +32,8 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Biztonság
 
 - A sebesség-korlátok memóriában élnek (újraindításkor nullázódnak) és egy szerverpéldányra érvényesek.
-- A tokenek még URL-ben is utaznak (WebSocket, képek): a `Referrer-Policy: no-referrer` védi a szivárgást, de a naplókba bekerülhetnek; rövid életű jegy a következő lépés.
+- A WebSocket már egyszer használatos jegyet kap az URL-ben, de a képek (`?t=`) még a munkamenet-tokent viszik az URL-ben (a `<img>` nem küldhet fejlécet); aláírt, lejáró képcímek a következő lépés.
+- Egy valódi, de szokatlan fejlécű kép (pl. nem szabványos JPEG) „olvashatatlan méret” hibával elutasítódhat.
 - A szobakód egyben a meghívó: aki ismeri, bejelentkezve csatlakozhat (korlátozott próbálkozással).
 
 ## Üzemeltetés

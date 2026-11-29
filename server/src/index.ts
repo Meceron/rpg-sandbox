@@ -18,8 +18,9 @@ import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { backupData, backupDue } from './backup';
+import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, imageProblem, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
 await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
 const PORT = Number(process.env.PORT ?? 3001);
@@ -236,6 +237,7 @@ app.post('/api/characters/:id/portrait', express.raw({ type: () => true, limit: 
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
   writeFileSync(path.join(portraitsDir(DATA_DIR), file), body);
   const old = existing.portrait;
@@ -333,6 +335,16 @@ app.post('/api/rooms/:code/claim', (req, res) => {
   res.json({ ok: true });
 });
 
+// A one-time ticket for opening the room's WebSocket (the token itself must not travel in a URL).
+const tickets = new Tickets();
+app.post('/api/rooms/:code/ws-ticket', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  const room = store.get(req.params.code);
+  if (!room || !actorFor(room, user.id)) return res.status(403).json({ error: 'Nincs jogosultságod ehhez a kalandhoz.' });
+  res.json({ ticket: tickets.issue(user.id, room.code) });
+});
+
 app.get('/api/rooms/:code', lookupLimit, (req, res) => {
   if (!requireUser(req, res)) return;
   const room = store.get(req.params.code);
@@ -375,6 +387,7 @@ app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMA
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
   try {
     const dir = uploadsDir(DATA_DIR, room.code);
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
@@ -533,6 +546,7 @@ app.post('/api/atlas/maps/:id/image', express.raw({ type: () => true, limit: MAX
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
   if (!atlas.get(req.params.id)) return res.status(404).json({ error: 'Nincs ilyen térkép.' });
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
   writeFileSync(path.join(atlas.imageDir, file), body);
@@ -618,6 +632,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
     const img = detectImage(body);
     if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
     const entry = current(req.params.id);
     if (!entry) return res.status(404).json({ error: `Nincs ilyen ${KIND_NAME[kind]}.` });
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
@@ -716,8 +731,8 @@ server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (url.pathname !== '/ws') return socket.destroy();
   const room = store.get(url.searchParams.get('code') ?? '');
-  const token = url.searchParams.get('token') ?? '';
-  const actor = room ? authenticate(room, token) : null;
+  const userId = room ? tickets.redeem(url.searchParams.get('ticket'), room.code) : null;
+  const actor = room && userId ? actorFor(room, userId) : null;
   if (!room || !actor) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     return socket.destroy();

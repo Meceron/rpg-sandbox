@@ -9,6 +9,54 @@ export interface DetectedImage {
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /**
+ * An 8 MB file can unpack into a picture far too big for a browser (a "decompression bomb": a 30000 x 30000 PNG is a few
+ * kilobytes of one colour). Pictures are limited by their size in pixels, read from the header without decoding anything.
+ */
+export const IMAGE_LIMITS = { side: 12000, pixels: 50_000_000 } as const;
+
+/** Width and height from the file header; null when the header cannot be read. */
+export function imageSize(buf: Buffer, ext: DetectedImage['ext']): { width: number; height: number } | null {
+  try {
+    if (ext === 'png') return buf.length >= 24 ? { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) } : null;
+    if (ext === 'gif') return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    if (ext === 'webp') {
+      const kind = buf.subarray(12, 16).toString('latin1');
+      if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+      if (kind === 'VP8L') {
+        const v = buf.readUInt32LE(21);
+        return { width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 };
+      }
+      if (kind === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+      return null;
+    }
+    // jpeg: walk the segments to the first "start of frame"
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) return null;
+      const marker = buf[i + 1];
+      if (marker === 0xff) {
+        i += 1; // fill byte
+        continue;
+      }
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      i += 2 + buf.readUInt16BE(i + 2);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why a detected picture is refused (too big in pixels, or a header that cannot be read); null = fine. */
+export function imageProblem(buf: Buffer, img: DetectedImage): string | null {
+  const size = imageSize(buf, img.ext);
+  if (!size || !size.width || !size.height) return 'A kép mérete nem olvasható, a fájl sérült lehet.';
+  if (size.width > IMAGE_LIMITS.side || size.height > IMAGE_LIMITS.side || size.width * size.height > IMAGE_LIMITS.pixels)
+    return `A kép túl nagy (${size.width}×${size.height} képpont); legfeljebb ${IMAGE_LIMITS.side} képpont egy oldal és ${IMAGE_LIMITS.pixels / 1_000_000} megapixel lehet.`;
+  return null;
+}
+
+/**
  * Identify an uploaded image from its magic bytes. The client-sent Content-Type is never trusted,
  * and SVG/HTML (which can carry scripts) is rejected simply by not being on this list.
  */

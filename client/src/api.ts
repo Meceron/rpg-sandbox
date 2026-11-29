@@ -102,6 +102,7 @@ export const api = {
 
   // adventures
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
+  wsTicket: (code: string) => call<{ ticket: string }>(`/api/rooms/${enc(code)}/ws-ticket`, { body: {} }),
   deleteRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}`, { method: 'DELETE' }),
   createRoom: (name: string, rulesetId: string, worldId?: string) => call<{ code: string }>('/api/rooms', { body: { name, rulesetId, ...(worldId ? { worldId } : {}) } }),
   roomInfo: (code: string) => call<{ code: string; name: string; rulesetId: string; owner: string | null }>(`/api/rooms/${enc(code)}`),
