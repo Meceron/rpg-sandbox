@@ -65,7 +65,7 @@ export function CharacterWizard({
     setClassId('');
     setSkills([]);
     setEquipment([]);
-    api.catalog(rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [] }));
+    api.catalog(rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
     api.itemsFor(rulesetId).then(setItems).catch(() => setItems([]));
   }, [rulesetId]);
 

@@ -19,7 +19,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const [library, setLibrary] = useState<Character[] | null>(null);
 
   useEffect(() => {
-    api.catalog(view.rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [] }));
+    api.catalog(view.rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
   }, [view.rulesetId]);
 
   // The player's own characters that could still be brought along.

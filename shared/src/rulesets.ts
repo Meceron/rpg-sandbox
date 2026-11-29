@@ -20,6 +20,8 @@ export interface Ruleset {
   sources: string[];
   /** Rulebooks whose items are offered; defaults to `sources`. The WoW book builds on the 2024 PHB's basic gear. */
   itemSources?: string[];
+  /** Rulebooks whose spells are offered; defaults to `sources`. */
+  spellSources?: string[];
 }
 
 const DND5E_CONDITIONS: ConditionDef[] = [
@@ -52,6 +54,7 @@ export const RULESETS: Record<string, Ruleset> = {
     // WoW: the 5etools homebrew book; WC5E: the Warcraft 5E supplement's bestiary (npm run import:wc5e)
     sources: ['WoW', 'WC5E'],
     itemSources: ['WoW', 'XPHB'],
+    spellSources: ['WoW', 'XPHB'], // the Warcraft classes cast spells of the WoW book and of the 2024 PHB
   },
   dnd5e: {
     id: 'dnd5e',

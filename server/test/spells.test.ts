@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { convertSpell, convertSpells } from '../src/import/spells';
+
+const FIREBALL = {
+  name: 'Fireball', source: 'XPHB', level: 3, school: 'V', time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 150 } }, components: { v: true, s: true, m: 'a ball of bat guano and sulfur' },
+  duration: [{ type: 'instant' }],
+  entries: ['A bright streak flashes. Each creature in a 20-foot-radius Sphere makes a {@filter Dexterity|spells} saving throw, taking {@damage 8d6} Fire damage on a failed save or half as much damage on a successful one.'],
+  entriesHigherLevel: [{ type: 'entries', name: 'Using a Higher-Level Spell Slot', entries: ['The damage increases by {@scaledamage 8d6|3-9|1d6} for each spell slot level above 3.'] }],
+  damageInflict: ['fire'], savingThrow: ['dexterity'],
+};
+const FIRE_BOLT = {
+  name: 'Fire Bolt', source: 'XPHB', level: 0, school: 'V', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'feet', amount: 120 } },
+  components: { v: true, s: true }, duration: [{ type: 'instant' }], entries: ['Make a ranged spell attack. On a hit, the target takes {@damage 1d10} Fire damage.'],
+  damageInflict: ['fire'], spellAttack: ['R'], scalingLevelDice: { label: 'fire damage', scaling: { 1: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' } },
+};
+const CURE = {
+  name: 'Cure Wounds', source: 'XPHB', level: 1, school: 'A', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'touch' } },
+  components: { v: true, s: true }, duration: [{ type: 'instant' }], entries: ['A creature you touch regains a number of Hit Points equal to {@dice 2d8} plus your spellcasting ability modifier.'],
+  entriesHigherLevel: [{ type: 'entries', entries: ['The healing increases by {@scaledice 2d8|1-9|2d8} for each spell slot level above 1.'] }],
+};
+const HOLD = {
+  name: 'Hold Person', source: 'XPHB', level: 2, school: 'E', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'feet', amount: 60 } },
+  components: { v: true, s: true, m: { text: 'a straight piece of iron' } }, duration: [{ type: 'timed', duration: { type: 'minute', amount: 1 }, concentration: true }],
+  entries: ['Choose a Humanoid. The target must succeed on a Wisdom saving throw or have the {@condition Paralyzed|XPHB} condition.'],
+  savingThrow: ['wisdom'], conditionInflict: ['paralyzed'],
+};
+const RITUAL = { name: 'Detect Magic', source: 'WoW', level: 1, school: 'D', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'self' } }, components: { v: true, s: true }, duration: [{ type: 'timed', duration: { type: 'minute', amount: 10 }, concentration: true }], meta: { ritual: true }, entries: ['You sense magic.'] };
+const SLOW = { name: 'Find Familiar', source: 'XPHB', level: 1, school: 'C', time: [{ number: 1, unit: 'hour' }], range: { type: 'point', distance: { type: 'feet', amount: 10 } }, components: { v: true }, duration: [{ type: 'instant' }], entries: ['A spirit appears.'] };
+
+test('convertSpell: a saving-throw spell with half damage and a higher-slot bonus', () => {
+  const s = convertSpell(FIREBALL, ['XPHB'])!;
+  assert.deepEqual([s.id, s.level, s.castingTime, s.range, s.duration, s.concentration], ['fireball', 3, 'action', '150 láb', 'Azonnali', false]);
+  assert.deepEqual(s.save, { ability: 'dex', half: true });
+  assert.deepEqual(s.damage, [{ dice: '8d6', flat: 0, type: 'fire' }]);
+  assert.equal(s.higherDice, '1d6');
+  assert.match(s.components, /^V, S, M \(a ball of bat guano/);
+  assert.ok(!s.text.includes('{@'), 'tags are stripped');
+});
+
+test('convertSpell: a cantrip attack scales with the caster level', () => {
+  const s = convertSpell(FIRE_BOLT, ['XPHB'])!;
+  assert.deepEqual([s.level, s.attack, s.save], [0, 'ranged', undefined]);
+  assert.deepEqual(s.cantripDice, { 1: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' });
+});
+
+test('convertSpell: healing, conditions with their duration, concentration, ritual, long casting time', () => {
+  const cure = convertSpell(CURE, ['XPHB'])!;
+  assert.deepEqual([cure.heal, cure.damage, cure.higherDice, cure.range], [{ dice: '2d8', addMod: true }, undefined, '2d8', 'Érintés']);
+  const hold = convertSpell(HOLD, ['XPHB'])!;
+  assert.deepEqual([hold.concentration, hold.conditions, hold.conditionRounds, hold.save], [true, ['paralyzed'], 10, { ability: 'wis', half: false }], '1 minute = 10 rounds');
+  assert.equal(hold.duration, 'Koncentráció, 1 perc');
+  assert.match(hold.components, /M \(a straight piece of iron\)/);
+  const ritual = convertSpell(RITUAL, ['XPHB'])!;
+  assert.deepEqual([ritual.ritual, ritual.range, ritual.id], [true, 'Önmaga', 'detect-magic-wow']);
+  assert.equal(convertSpell(SLOW, ['XPHB'])!.castingTime, 'longer');
+  assert.equal(convertSpell({ name: 'Broken' }, ['XPHB']), null, 'no level: not a spell');
+});
+
+test('convertSpells: only the wanted sources; the first source has plain ids, the others get a suffix', () => {
+  const list = convertSpells([{ spell: [FIREBALL, RITUAL, { ...FIREBALL, source: 'PHB' }] }], ['WoW', 'XPHB']);
+  assert.deepEqual(list.map((s) => s.id), ['fireball-xphb', 'detect-magic']);
+});

@@ -34,6 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { MonsterDef } from './monster';
+import type { SpellDef } from './spell';
 import type { ItemDef } from './item';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -74,23 +75,24 @@ export interface Catalog {
   classes: ClassDef[];
   monsters: MonsterDef[];
   items: ItemDef[];
+  spells: SpellDef[];
 }
 
 /** The part of a catalog that belongs to a ruleset's rulebooks ("builtin" fallback entries are always allowed). */
-export function catalogFor(c: Catalog, sources: string[], itemSources: string[] = sources): Catalog {
+export function catalogFor(c: Catalog, sources: string[], itemSources: string[] = sources, spellSources: string[] = sources): Catalog {
   const allow = (list: string[]) => new Set([...list.map((s) => s.toLowerCase()), 'builtin']);
   const keep = <T extends { source: string }>(list: T[], ok: Set<string>): T[] => list.filter((e) => ok.has(e.source.toLowerCase()));
   const main = allow(sources);
-  return { races: keep(c.races, main), classes: keep(c.classes, main), monsters: keep(c.monsters, main), items: keep(c.items, allow(itemSources)) };
+  return { races: keep(c.races, main), classes: keep(c.classes, main), monsters: keep(c.monsters, main), items: keep(c.items, allow(itemSources)), spells: keep(c.spells ?? [], allow(spellSources)) };
 }
 
 /** Merge catalogs; later ones override earlier ones by id. */
 export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
-  const out: Catalog = { races: [], classes: [], monsters: [], items: [] };
-  for (const key of ['races', 'classes', 'monsters', 'items'] as const) {
-    const map = new Map<string, RaceDef | ClassDef | MonsterDef | ItemDef>();
+  const out: Catalog = { races: [], classes: [], monsters: [], items: [], spells: [] };
+  for (const key of ['races', 'classes', 'monsters', 'items', 'spells'] as const) {
+    const map = new Map<string, RaceDef | ClassDef | MonsterDef | ItemDef | SpellDef>();
     for (const p of parts) for (const e of p[key] ?? []) map.set(e.id, e);
-    (out[key] as (RaceDef | ClassDef | MonsterDef | ItemDef)[]) = [...map.values()];
+    (out[key] as (RaceDef | ClassDef | MonsterDef | ItemDef | SpellDef)[]) = [...map.values()];
   }
   return out;
 }

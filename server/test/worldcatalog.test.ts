@@ -13,7 +13,7 @@ const SWORD: ItemDef = {
   dexCap: null, damage: '1d8 slashing', properties: ['Versatile (1d10)'], mastery: ['Sap'], text: '',
 };
 const GOBLIN = sanitizeMonsterDef({ name: 'Goblin', source: 'WoW', cr: '1/4', hp: 7, ac: 15 }, null, rand);
-const BASE: Catalog = { races: [], classes: [], items: [SWORD], monsters: [{ ...GOBLIN, id: 'goblin|wow' }] };
+const BASE: Catalog = { races: [], classes: [], spells: [], items: [SWORD], monsters: [{ ...GOBLIN, id: 'goblin|wow' }] };
 
 function withCatalog(fn: (w: WorldCatalog, dir: string) => void) {
   const dir = mkdtempSync(path.join(tmpdir(), 'rpg-wcat-'));

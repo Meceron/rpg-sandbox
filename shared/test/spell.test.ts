@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cantripTier, casterKind, spellDamage, spellHealDice, spellSlotsFor, type SpellDef } from '../src/index';
+
+const spell = (p: Partial<SpellDef>): SpellDef => ({ id: 's', name: 'S', source: 'X', level: 1, school: 'V', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V', duration: 'Azonnali', concentration: false, ritual: false, text: '', ...p });
+
+test('spell slots: full, half and pact casters by level', () => {
+  assert.deepEqual(spellSlotsFor('full', 1), [2, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(spellSlotsFor('full', 5), [4, 3, 2, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(spellSlotsFor('full', 20), [4, 3, 3, 3, 3, 2, 2, 1, 1]);
+  assert.deepEqual(spellSlotsFor('half', 1), Array(9).fill(0), 'a half caster has no slots at level 1');
+  assert.deepEqual(spellSlotsFor('half', 5), [4, 2, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(spellSlotsFor('pact', 5), [0, 0, 2, 0, 0, 0, 0, 0, 0], 'two 3rd-level slots');
+  assert.deepEqual(spellSlotsFor('none', 10), Array(9).fill(0));
+  assert.deepEqual(spellSlotsFor('full', 99), spellSlotsFor('full', 20), 'the level is clamped');
+});
+
+test('casterKind: who casts how', () => {
+  assert.equal(casterKind('mage', 'int'), 'full');
+  assert.equal(casterKind('priest', 'wis'), 'full');
+  assert.equal(casterKind('paladin', 'cha'), 'half');
+  assert.equal(casterKind('warlock', 'cha'), 'pact');
+  assert.equal(casterKind('warrior', undefined), 'none');
+});
+
+test('spellDamage: a higher slot adds dice, a cantrip grows with the caster level', () => {
+  const fireball = spell({ level: 3, damage: [{ dice: '8d6', flat: 0, type: 'fire' }], higherDice: '1d6' });
+  assert.equal(spellDamage(fireball, 3, 5)[0].dice, '8d6');
+  assert.equal(spellDamage(fireball, 5, 9)[0].dice, '10d6', 'two slot levels above: +2d6');
+  assert.equal(spellDamage(fireball, 2, 9)[0].dice, '8d6', 'a lower slot changes nothing');
+  assert.equal(fireball.damage![0].dice, '8d6', 'the catalog entry is not changed');
+  const bolt = spell({ level: 0, damage: [{ dice: '1d10', flat: 0, type: 'fire' }] });
+  assert.deepEqual([1, 4, 5, 10, 11, 16, 17, 20].map((l) => spellDamage(bolt, 0, l)[0].dice), ['1d10', '1d10', '2d10', '2d10', '3d10', '3d10', '4d10', '4d10']);
+  const listed = spell({ level: 0, damage: [{ dice: '1d8', flat: 0, type: 'cold' }], cantripDice: { 1: '1d8', 5: '2d8', 11: '3d8', 17: '4d8' } });
+  assert.equal(spellDamage(listed, 0, 12)[0].dice, '3d8', 'the table of the spell wins');
+  assert.equal(cantripTier(11), 3);
+  assert.deepEqual(spellDamage(spell({}), 1, 1), [], 'a spell without damage');
+});
+
+test('spellHealDice: healing grows with the slot', () => {
+  const cure = spell({ level: 1, heal: { dice: '2d8', addMod: true }, higherDice: '2d8' });
+  assert.equal(spellHealDice(cure, 1), '2d8');
+  assert.equal(spellHealDice(cure, 3), '6d8');
+  assert.equal(spellHealDice(spell({}), 1), null);
+});

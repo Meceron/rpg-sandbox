@@ -1,6 +1,7 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier } from '@rpg/shared';
 import type { Ability, Catalog, ClassDef, ClassFeature, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
+import { convertSpells } from './spells';
 
 type J = any; // raw 5etools data is loosely typed on purpose
 
@@ -442,8 +443,8 @@ export function convertItems(raw: { items: J; base: J }, sources: string[], repo
 }
 
 export function convertCatalog(
-  raw: { races: J; classFiles: J[]; monsterFiles?: J[]; itemFiles?: { items: J; base: J } },
-  opts: ConvertOptions & { itemSources?: string[] },
+  raw: { races: J; classFiles: J[]; monsterFiles?: J[]; itemFiles?: { items: J; base: J }; spellFiles?: J[] },
+  opts: ConvertOptions & { itemSources?: string[]; spellSources?: string[] },
 ): { catalog: Catalog; report: ConvertReport } {
   const report: ConvertReport = { warnings: [] };
   return {
@@ -452,6 +453,7 @@ export function convertCatalog(
       classes: convertClasses(raw.classFiles, opts, report),
       monsters: convertMonsters(raw.monsterFiles ?? [], opts, report),
       items: raw.itemFiles ? convertItems(raw.itemFiles, opts.itemSources ?? opts.sources, report) : [],
+      spells: convertSpells(raw.spellFiles ?? [], opts.spellSources ?? opts.sources),
     },
     report,
   };
