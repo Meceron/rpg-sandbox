@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  areaCells,
   attackModifiers,
   combineMode,
+  describeArea,
   distance,
   getRuleset,
   parseDice,
@@ -14,6 +16,7 @@ import {
   type TokenView,
 } from '@rpg/shared';
 import { closeTable, showBubble, throwDiceOnTable } from './diceTable';
+import { getAim, lockAim, setAim, useAim } from './aimStore';
 import { SpellDetail, SpellPickerModal, levelLabel, useSpells } from './Spells';
 
 type Send = (m: ClientMsg) => void;
@@ -33,6 +36,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [anyOpen, setAnyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const aimState = useAim();
   const pending = useRef<number | null>(null);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
   const allowed = !!token && (isDm || token.ownerId === view.you.playerId);
@@ -66,6 +71,27 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     }
   }, [view.rolls, isDm, view.you.playerId]);
 
+  // an area spell: the template is put on the map (the click locks it); whoever stands in it is hit
+  const area = spell?.area;
+  const reachFeet = spell ? rangeFt(spell.range) : null;
+  const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
+  const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
+  useEffect(() => {
+    if (!token || !allowed || !area) return;
+    setAim({ casterId: token.id, area, rangeFt: area.origin === 'point' ? reachFeet : null, locked: selfShape ? { q: token.q, r: token.r } : null });
+    return () => {
+      if (getAim()?.casterId === token.id) setAim(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spell?.id, token?.id, allowed]);
+  useEffect(() => setExcluded([]), [locked?.q, locked?.r, spell?.id]);
+  const feetPer = view.battle.feetPerHex ?? 5;
+  const inTemplate = useMemo(() => {
+    if (!token || !area || !locked) return [];
+    const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, { cols: view.battle.cols, rows: view.battle.rows }).map((h) => `${h.q},${h.r}`));
+    return view.battle.tokens.filter((x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point'));
+  }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows]);
+
   const known = useMemo(() => {
     const ids = new Set(sheet?.spells ?? []);
     return (spells ?? []).filter((s) => ids.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
@@ -81,8 +107,10 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const level = sheet?.level ?? 5;
   const parts: DamagePart[] = spell?.heal ? [{ dice: spellHealDice(spell, slot) ?? '', flat: 0, type: 'gyógyítás' }] : spell ? spellDamage(spell, slot, level) : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
-  const reach = spell ? rangeFt(spell.range) : null;
-  const farTarget = spell && reach !== null ? targets.map((id) => others.find((t) => t.id === id)).find((t) => t && distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet > reach) : undefined;
+  const reach = reachFeet;
+  const hit = area && locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : targets;
+  const aimedFar = !!(area && area.origin === 'point' && locked && reach !== null && distance({ q: token.q, r: token.r }, locked) * feet > reach);
+  const farTarget = !area && spell && reach !== null ? targets.map((id) => others.find((t) => t.id === id)).find((t) => t && distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet > reach) : undefined;
 
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
@@ -92,7 +120,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   else if (!isDm && combat.active && spell.castingTime === 'action' && (!ownTurn || token.actionUsed)) block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
   else if (!isDm && combat.active && spell.castingTime === 'bonus' && (!ownTurn || token.bonusUsed)) block = ownTurn ? 'A bónusz cselekvést már elhasználtad.' : 'Nem a te köröd.';
   else if (!isDm && combat.active && spell.castingTime === 'reaction' && token.reactionUsed) block = 'A reakciót már elhasználtad.';
-  else if (needsTarget && !targets.length) block = 'Válassz célpontot.';
+  else if (area && needsTarget && !locked) block = `Kattints a térképen (${describeArea(area)}).`;
+  else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
+  else if (!area && needsTarget && !targets.length) block = 'Válassz célpontot.';
   else if (farTarget) block = `${farTarget.name} túl messze van (hatótáv ${reach} láb).`;
 
   const cast = async () => {
@@ -102,7 +132,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       // the dice: the d20 of a spell attack (two with advantage / disadvantage), then the damage / healing dice
       let mode: 'normal' | 'adv' | 'dis' = 'normal';
       if (spell.attack) {
-        const t0 = others.find((t) => t.id === targets[0]);
+        const t0 = others.find((t) => t.id === hit[0]);
         if (t0) {
           const ft = distance({ q: token.q, r: token.r }, { q: t0.q, r: t0.r }) * feet;
           mode = combineMode(attackModifiers(token.helpedBy ? [...token.conditions, 'helped'] : token.conditions, t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions, ft, spell.attack === 'melee'));
@@ -127,7 +157,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         });
       }
       pending.current = view.rolls.at(-1)?.id ?? 0;
-      send({ type: 'cast', casterId: token.id, spellId: spell.id, ...(spell.level > 0 ? { slot } : {}), targetIds: targets, ...(d20 ? { d20 } : {}), ...(dmg ? { dmg } : {}), ...(isDm && free ? { free: true } : {}) });
+      send({ type: 'cast', casterId: token.id, spellId: spell.id, ...(spell.level > 0 ? { slot } : {}), targetIds: hit, ...(area && locked ? { aim: locked, exclude: excluded } : {}), ...(d20 ? { d20 } : {}), ...(dmg ? { dmg } : {}), ...(isDm && free ? { free: true } : {}) });
+      if (area && !selfShape) lockAim(null); // the next cast is aimed anew
       window.setTimeout(() => {
         if (pending.current !== null) {
           pending.current = null;
@@ -214,7 +245,28 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               </select>
             </label>
           )}
-          {needsTarget && (
+          {area && needsTarget && (
+            <div className="spell-targets">
+              <span className="muted small">
+                Terület: <b>{describeArea(area)}</b>
+                {selfShape ? ' (körülötted)' : locked ? '' : ' – kattints a térképen a ' + (area.origin === 'point' ? 'célpontra' : 'irányra') + ' (jobb klikk: újra)'}
+              </span>
+              {locked && !selfShape && (
+                <button className="btn-mini" onClick={() => lockAim(null)}>
+                  ↺ Újracélzás
+                </button>
+              )}
+              {(locked || selfShape) &&
+                inTemplate.map((x) => (
+                  <label key={x.id} className="inline small">
+                    <input type="checkbox" checked={!excluded.includes(x.id)} onChange={() => setExcluded((e) => (e.includes(x.id) ? e.filter((y) => y !== x.id) : [...e, x.id]))} /> {x.name}
+                    {x.kind === 'pc' ? ' (társ)' : ''} · {distance({ q: token.q, r: token.r }, { q: x.q, r: x.r }) * feet} láb
+                  </label>
+                ))}
+              {(locked || selfShape) && !inTemplate.length && <span className="muted small">Senki sincs a sablonban.</span>}
+            </div>
+          )}
+          {!area && needsTarget && (
             <div className="spell-targets">
               <span className="muted small">Célpontok{spell.attack || (!spell.save && !spell.heal) ? '' : ' (egy dobás, mindenki külön mentőt dob)'}:</span>
               {others.map((t) => {

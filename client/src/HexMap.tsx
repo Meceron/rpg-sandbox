@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { lockAim, useAim } from './aimStore';
 import {
   type BattleView,
   type Hex,
@@ -6,6 +7,7 @@ import {
   type TokenView,
   SQRT3,
   TERRAINS,
+  areaCells,
   distance,
   getRuleset,
   hexCorners,
@@ -113,6 +115,8 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
   const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; mode: 'pan' | 'paint' } | null>(null);
 
   const selected = tokens.find((t) => t.id === selectedId) ?? null;
+  const aim = useAim(); // an area spell is being aimed: the template follows the pointer, a click locks it
+  const aimCaster = aim ? (tokens.find((t) => t.id === aim.casterId) ?? null) : null;
   const canControl = (t: TokenView) => isDm || (t.kind === 'pc' && t.ownerId === playerId);
 
   // Server confirmed the painting -> drop the local preview.
@@ -182,6 +186,9 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     setView((v) => ({ ...v, tx: d.tx + dx / scale, ty: d.ty + dy / scale }));
   };
 
+  /** A point-origin template can only be put within the spell's range. */
+  const aimInRange = (h: Hex): boolean => !aim || !aimCaster || aim.area.origin === 'self' || aim.rangeFt === null || distance({ q: aimCaster.q, r: aimCaster.r }, h) * feet <= aim.rangeFt;
+
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
@@ -199,6 +206,11 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     }
     if (d.moved) return;
     const h = hexFromEvent(e);
+    if (aim && aimCaster) {
+      // aiming: the click chooses the point / direction (never selects or moves)
+      if (h && aimInRange(h)) lockAim(h);
+      return;
+    }
     if (!h) return onSelect(null);
     const tok = tokens.find((t) => t.q === h.q && t.r === h.r);
     if (tok) return onSelect(tok.id === selectedId ? null : tok.id);
@@ -241,6 +253,16 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fogKey, cells, cols]);
 
+  // the template of an area spell: the cells it covers at the locked cell (or under the pointer)
+  const aimAt = aim ? (aim.locked ?? hover) : null;
+  const aimOut = !!(aim && aimAt && !aimInRange(aimAt));
+  const aimCells = useMemo(() => {
+    if (!aim || !aimCaster || !aimAt) return null;
+    return areaCells(aim.area, { q: aimCaster.q, r: aimCaster.r }, aimAt, feet, { cols, rows });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aim?.area, aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r, feet, cols, rows]);
+  const aimKeys = useMemo(() => new Set((aimCells ?? []).map((h) => hexKey(h.q, h.r))), [aimCells]);
+
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
   const paintPreview = paintBrush !== null ? pending : null;
 
@@ -250,13 +272,16 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${imageUrl ? 'has-bg' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => setHover(null)}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (aim?.locked) lockAim(null); // a right click takes the template back
+        }}
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
           {imageUrl && (
@@ -285,7 +310,17 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
               .filter((c) => reach.has(c.key) && !occupied.has(c.key))
               .map((c) => <polygon key={c.key} points={c.points} className="hex reach" pointerEvents="none" />)}
 
-          {hover && (
+          {aim && aimCells && !aimOut && (
+            <g pointerEvents="none" className={`area-template ${aim.locked ? 'locked' : ''}`}>
+              {cells.filter((c) => aimKeys.has(c.key)).map((c) => (
+                <polygon key={c.key} points={c.points} className="hex area" />
+              ))}
+              {aim.area.origin === 'point' && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-aim" />}
+            </g>
+          )}
+          {aim && aimOut && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-out" pointerEvents="none" />}
+
+          {hover && !aim && (
             <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />
           )}
 
@@ -308,6 +343,16 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
               conditions={ruleset.conditions}
             />
           ))}
+
+          {aim &&
+            aimCells &&
+            !aimOut &&
+            tokens
+              .filter((t) => !t.dead && aimKeys.has(hexKey(t.q, t.r)))
+              .map((t) => {
+                const p = hexToPixel(t.q, t.r, SIZE);
+                return <circle key={t.id} cx={p.x} cy={p.y} r={SIZE * 0.88} className="area-hit" pointerEvents="none" />;
+              })}
         </g>
       </svg>
 

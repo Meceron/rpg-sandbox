@@ -293,7 +293,7 @@ export const PARTY: CharacterSpec[] = [
     skills: ['arcana', 'investigation', 'history'],
     equipment: [{ names: ['Quarterstaff'], equipped: true }, { names: ['Dagger'] }, { names: ['Backpack'] }, { names: ['Torch'], qty: 3 }],
     notes: 'Egy elf mágus, aki az arkánum titkait kutatja. Szívesen kérdezgeti az öregeket a régi legendákról.',
-    spells: ['Fire Bolt','Ray of Frost','Magic Missile','Shield','Scorching Ray','Hold Person'],
+    spells: ['Fire Bolt','Ray of Frost','Magic Missile','Shield','Scorching Ray','Hold Person','Burning Hands'],
   },
   {
     owner: 'Jaina_P',

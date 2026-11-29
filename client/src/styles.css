@@ -460,3 +460,11 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .slot-pip.used { color: #666; }
 .spell-targets { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; max-height: 150px; overflow-y: auto; }
 .spell-detail p { margin: 4px 0; }
+
+/* the template of an area spell */
+.hex.area { fill: #ff3b1f; fill-opacity: .4; stroke: #fff2c4; stroke-width: 1.6; stroke-opacity: .95; }
+.area-template.locked .hex.area { fill-opacity: .55; stroke: #fff; stroke-width: 2; }
+.hex.area-aim { fill: none; stroke: #fff; stroke-width: 2.5; stroke-opacity: .9; }
+.hex.area-out { fill: #7a7a7a; fill-opacity: .3; stroke: #d33; stroke-opacity: .8; stroke-width: 2; }
+.area-hit { fill: none; stroke: #ff5a1f; stroke-width: 3; stroke-dasharray: 5 3; }
+svg.map.aiming { cursor: crosshair; }
