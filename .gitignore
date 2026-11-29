@@ -14,3 +14,6 @@ client/public/theme-assets/
 # IDE settings
 .idea/
 .vs/
+
+# local screenshots for review
+screenshots/

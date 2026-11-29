@@ -521,13 +521,13 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       area,
       aim: area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape) ? null : aim,
       rounds: spell.zoneRounds ?? 10,
-      parts,
+      parts: parts.slice(0, 1), // "radiant or necrotic", "at the start of a turn and at its end": the first kind only (a zone strikes once a time)
       save: { ability: spell.save.ability, half: spell.save.half, dc },
       exclude: [...new Set((msg.exclude ?? []).map(String))],
       concentration: spell.concentration,
       hit: {},
     };
-    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
+    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
     summary.push('a terület a pályán marad');
   } else if (spell.attack) {
     // a spell attack roll against each target's AC (the first with the roller's dice)

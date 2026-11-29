@@ -160,3 +160,26 @@ test('a hidden caster\'s area is not shown to the players; the spared are not hu
     done();
   }
 });
+
+test('a spell with two damage kinds ("radiant or necrotic") strikes with the first only, not both at once', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { spells: [{ ...GUARDIANS, id: 'twin', damage: [{ dice: '3d8', flat: 0, type: 'necrotic' }, { dice: '3d8', flat: 0, type: 'radiant' }] }] }));
+  setAttackRng(() => 0.5);
+  try {
+    const room: Room = createRoom('ZON002', 'Teszt', 'dnd5e-wow', 'u-dm');
+    room.battle.cols = 30;
+    room.battle.rows = 20;
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Pap', kind: 'npc', hp: 100, maxHp: 100, ...offsetToAxial(5, 5) } });
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Hős', kind: 'pc', hp: 100, maxHp: 100, ...offsetToAxial(6, 5) } });
+    const [pap, hero] = room.battle.tokens;
+    pap.initiative = 20;
+    hero.initiative = 10;
+    handleMessage(room, dm, { type: 'cast', casterId: pap.id, spellId: 'twin', slot: 3, free: true });
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(hero.hp, 100 - 15, 'one 3d8, not two');
+  } finally {
+    setCatalog(prev);
+    setAttackRng(Math.random);
+  }
+});
