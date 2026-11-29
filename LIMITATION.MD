@@ -38,6 +38,12 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A 3D kockák motorja (Babylon + Ammo) nehéz, az első dobásnál tölt be.
 - A tesztszobákban maradt próbaadat: a „Teszt” és „Bench 150” szobák tokenjei, és Tirion_DM játékosként beült a 4EXDGU szobába.
 
+## Jelenetek és térképek
+
+- Minden **📋 Mentés jelenetként** kattintás új jelenetet hoz létre (ugyanabból a pályából többet is), a meglévőt a jelenet „Felülírás a mostanival” gombja frissíti.
+- Az elmentett pálya az ellenfeleket tele életerővel, kezdeményezés és állapotok nélkül menti; a hősök állapota nem része.
+- Az ajtó állapota (zárt / nyitott) a terep része, így a mentett állapotban marad.
+
 ## Moduláris keret (HexaRPG)
 
 - A szabály-motor és a szabály-UI már cserélhető (`RulesEngine`, `registerRulesUi`, karakterlap- és varázsló-slot, `rollInitiative`-horog), de a közös típusok még 5e alakúak: a `Token` típusban vannak a halálmentők, akció-pontok és varázshelyek mezői, a `Character` 5e mezői (képesség, osztály, faj, szint) és a `MonsterDef` / `ItemDef` is. Más rendszer a `token.ext` / `character.ext` zsákot használja, vagy ezeket a mezőket hagyja alapértéken.

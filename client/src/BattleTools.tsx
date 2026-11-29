@@ -105,6 +105,11 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
           🎮 Pálya erről a térképről
         </button>
         {bg && <button onClick={() => send({ type: 'setBattleBackground', mapId: null })}>Háttér eltávolítása</button>}
+        {bg && (
+          <button title="A térkép, a rács, a terep (falak, ajtók), az ellenfelek és a csapat kezdőpontja egy új jelenetbe kerül; a Kaland ablakban betölthető" onClick={() => send({ type: 'saveSceneBattle' })}>
+            📋 Mentés jelenetként
+          </button>
+        )}
       </div>
       {bg && (
         <label className="inline">

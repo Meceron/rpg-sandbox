@@ -1,6 +1,8 @@
 // Adventure module: backstory, scenes (story, read-aloud text, hints, encounters, loot) + the players' journal.
 // The adventure is DM-only; the DM shares pieces of it with the players through journal entries.
 import type { EquipmentKind } from './character';
+import { GRID_LIMITS } from './hex';
+import { TERRAIN_CHARS } from './types';
 
 export interface Hint {
   id: string;
@@ -26,6 +28,43 @@ export interface LootItem {
   awardedTo: string | null; // characterId
 }
 
+/** One enemy of a saved battle: what it is and where it stands. */
+export interface SceneToken {
+  /** The bestiary entry it was made from (null for a hand-made token). */
+  monsterId: string | null;
+  name: string;
+  hp: number;
+  maxHp: number;
+  ac: number;
+  speed: number;
+  initBonus: number;
+  color: string;
+  hidden: boolean;
+  q: number;
+  r: number;
+}
+
+/**
+ * A whole battle saved into a scene: the map picture, the grid and its scale, the painted terrain (walls, doors ...), where the
+ * enemies stand and where the party starts. "Start the scene" puts the table back into exactly this.
+ */
+export interface SceneBattle {
+  /** The picture: an adventure map (`atlas` false) or a global atlas map (true). */
+  mapId: string;
+  atlas: boolean;
+  opacity: number;
+  cols: number;
+  rows: number;
+  feetPerHex: number;
+  /** Terrain as text rows (see TERRAIN_CHARS). */
+  terrain: string[];
+  tokens: SceneToken[];
+  /** A cell next to which the heroes are put (the middle of where the party stood when it was saved). */
+  party: { q: number; r: number } | null;
+}
+
+export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
+
 export interface Scene {
   id: string;
   title: string;
@@ -37,6 +76,8 @@ export interface Scene {
   at?: { x: number; y: number } | null;
   /** The global (atlas) map this scene is played on: a live link, the party travels there from the editor. */
   atlasMapId?: string | null;
+  /** A saved battle (map, grid, terrain, enemies, party start); see SceneBattle. */
+  battle?: SceneBattle;
   loot: LootItem[];
   done: boolean;
 }
@@ -82,6 +123,55 @@ const uid = (v: unknown, makeId: () => string, used: Set<string>): string => {
   return id;
 };
 
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const TERRAIN_SET = new Set(Object.values(TERRAIN_CHARS));
+
+/** A saved battle cleaned up: sizes within the grid limits, terrain rows exactly rows x cols of known characters, at most 100 tokens inside the grid. */
+export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
+  const b = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!b || typeof b.mapId !== 'string' || !/^[\w-]{1,40}$/.test(b.mapId)) return null;
+  const cols = num(b.cols, GRID_LIMITS.minCols, GRID_LIMITS.maxCols, 0);
+  const rows = num(b.rows, GRID_LIMITS.minRows, GRID_LIMITS.maxRows, 0);
+  if (!cols || !rows) return null;
+  const src = list(b.terrain, GRID_LIMITS.maxRows);
+  const terrain = Array.from({ length: rows }, (_, r) => {
+    const line = typeof src[r] === 'string' ? (src[r] as string) : '';
+    let out = '';
+    for (let c = 0; c < cols; c++) out += TERRAIN_SET.has(line[c]) ? line[c] : TERRAIN_CHARS.floor;
+    return out.replace(/\.+$/, ''); // trailing floor is the default and is not stored
+  });
+  const tokens = list(b.tokens, SCENE_BATTLE_LIMITS.tokens)
+    .filter((x) => x && typeof x.name === 'string' && Number.isFinite(Number(x.q)) && Number.isFinite(Number(x.r)))
+    .map((x): SceneToken => {
+      const maxHp = num(x.maxHp ?? x.hp, 1, 9999, 10);
+      return {
+        monsterId: typeof x.monsterId === 'string' && x.monsterId ? text(x.monsterId, 80) : null,
+        name: text(x.name, 40, 'Ellenség').trim() || 'Ellenség',
+        hp: num(x.hp, 0, 9999, maxHp),
+        maxHp,
+        ac: num(x.ac, 0, 50, 10),
+        speed: num(x.speed, 0, 300, 30),
+        initBonus: num(x.initBonus, -10, 30, 0),
+        color: typeof x.color === 'string' && COLOR.test(x.color) ? x.color : '#e0524d',
+        hidden: !!x.hidden,
+        q: num(x.q, -1000, 1000, 0),
+        r: num(x.r, -1000, 1000, 0),
+      };
+    });
+  const party = b.party && Number.isFinite(Number(b.party.q)) && Number.isFinite(Number(b.party.r)) ? { q: num(b.party.q, -1000, 1000, 0), r: num(b.party.r, -1000, 1000, 0) } : null;
+  return {
+    mapId: b.mapId,
+    atlas: !!b.atlas,
+    opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
+    cols,
+    rows,
+    feetPerHex: num(b.feetPerHex, 1, 100, 5),
+    terrain,
+    tokens,
+    party,
+  };
+}
+
 /** Validates and normalizes a whole adventure received from the DM's editor. */
 export function sanitizeAdventure(input: unknown, makeId: () => string): Adventure {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -119,6 +209,10 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
           ? { x: Math.min(1, Math.max(0, Number(s.at.x))), y: Math.min(1, Math.max(0, Number(s.at.y))) }
           : null,
       ...(typeof s?.atlasMapId === 'string' && /^[\w-]{1,40}$/.test(s.atlasMapId) ? { atlasMapId: s.atlasMapId } : {}),
+      ...((): { battle?: SceneBattle } => {
+        const battle = sanitizeSceneBattle(s?.battle);
+        return battle ? { battle } : {};
+      })(),
       done: !!s?.done,
     };
   });

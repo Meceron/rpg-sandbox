@@ -334,6 +334,10 @@ export type ClientMsg =
   | { type: 'deleteJournal'; id: string }
   /** DM: spawn every monster of a scene's encounter list. */
   | { type: 'spawnEncounter'; sceneId: string }
+  /** DM: save the battle on the table (map, grid, terrain, enemies, party start) into a scene: a new one, or the given one. */
+  | { type: 'saveSceneBattle'; sceneId?: string }
+  /** DM: put the table back into the battle saved in a scene. */
+  | { type: 'startSceneBattle'; sceneId: string }
   /** DM: give a scene's loot item to a character (added to their equipment). */
   | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */

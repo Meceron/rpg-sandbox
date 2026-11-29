@@ -318,6 +318,26 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                   );
                 })()}
 
+                {scene.battle && (
+                  <>
+                    <h4>Elmentett pálya</h4>
+                    <div className="btn-row">
+                      <span className="small">
+                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező, {scene.battle.tokens.length} ellenség{scene.battle.tokens.some((t) => t.hidden) ? ' (van rejtett)' : ''}
+                      </span>
+                      <button className="primary" disabled={dirty} title={needSave ?? 'A térkép, a rács, a terep és az ellenfelek visszakerülnek a pályára, a hősök a kezdőpont mellé'} onClick={() => confirm('A jelenlegi pálya felülíródik (a hősök megmaradnak, az ellenfelek nem). Folytatod?') && send({ type: 'startSceneBattle', sceneId: scene.id })}>
+                        🎬 Pálya betöltése
+                      </button>
+                      <button disabled={dirty || !view.battle.background} title={needSave ?? 'A pályán most lévő állapot lesz az elmentett'} onClick={() => confirm('Az elmentett pálya a mostani állapotra cserélődik. Folytatod?') && send({ type: 'saveSceneBattle', sceneId: scene.id })}>
+                        💾 Felülírás a mostanival
+                      </button>
+                      <button className="danger" onClick={() => editScene(scene.id, (s) => delete s.battle)}>
+                        ✕
+                      </button>
+                    </div>
+                  </>
+                )}
+
                 {scene.atlasMapId && (view.atlas.scenePins?.[scene.atlasMapId]?.length ?? 0) > 0 && (
                   <>
                     <h4>Pinek a térképen</h4>
