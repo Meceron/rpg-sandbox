@@ -41,6 +41,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Moduláris keret (HexaRPG)
 
 - A szabály-motor és a szabály-UI már cserélhető (`RulesEngine`, `registerRulesUi`, karakterlap- és varázsló-slot, `rollInitiative`-horog), de a közös típusok még 5e alakúak: a `Token` típusban vannak a halálmentők, akció-pontok és varázshelyek mezői, a `Character` 5e mezői (képesség, osztály, faj, szint) és a `MonsterDef` / `ItemDef` is. Más rendszer a `token.ext` / `character.ext` zsákot használja, vagy ezeket a mezőket hagyja alapértéken.
+- A `dicepool` demó rendszernek nincs lexikona (nincs bestiary, tárgy): a tokeneket kézzel kell a pályára tenni, a számaikat a DM a panelen állítja.
 - A bestiary és a tárgyak szerkesztője (CatalogEditor) még 5e statblockot szerkeszt.
 - Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); csak-adat csomag (világ, lexikon) telepítése még nincs.
 - Mindkét preset az Azeroth világban játszik (a régi viselkedés), nincs általános világ.

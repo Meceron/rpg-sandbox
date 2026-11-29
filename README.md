@@ -69,6 +69,8 @@ client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
 
 ### Modulok (a HexaRPG keret)
 
+> Új rendszer, világ vagy lexikon hozzáadásának teljes útmutatója: [docs/MODULES.md](docs/MODULES.md). Mintapélda egy második szabályrendszerre: `modules/rules-dicepool` (saját d6-kockakészlet motor + UI), a `dicepool-demo` presettel és a `world-sandbox` üres világgal.
+
 A keret (fiókok, szobák, hexa-térkép, kocka, atlasz) nem ismer játékrendszert vagy világot: azok **modulok**, mind egy `modules/<mappa>/module.json` manifest. Négy fajta van:
 
 - **rules** – szabályrendszer: lépték (láb/hex), kezdeményezés-kocka, állapotok és az `engine`, ami a szabály-kódot futtatja (`5e`). Most: `rules-dnd5e`. Később: Shadowrun, Trench Crusade stb.
