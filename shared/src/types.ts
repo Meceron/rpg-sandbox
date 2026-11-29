@@ -45,6 +45,20 @@ export interface Token {
   dead?: boolean;
   /** The combat round of the last death save (one per turn). */
   deathSaveRound?: number;
+  // The economy of the token's turn (see TurnActionKind): all of it starts over when its turn starts. Absent = not used.
+  actionUsed?: boolean;
+  bonusUsed?: boolean;
+  reactionUsed?: boolean;
+  /** Dash actions this turn: each one adds the base speed to the movement. */
+  dashes?: number;
+  /** Attacks left of the Attack action that was started (Multiattack / Extra Attack). */
+  attacksLeft?: number;
+  /** Took the Dodge action: attacks against it have disadvantage until its next turn. */
+  dodging?: boolean;
+  /** Took the Disengage action: moving away this turn gives no opportunity attacks. */
+  disengaged?: boolean;
+  /** The token that used Help for this one: its next attack has advantage (until the helper's next turn). */
+  helpedBy?: string;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
 }
@@ -218,6 +232,8 @@ export interface RoomView {
   atlas: AtlasRoomView;
 }
 
+export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 'ready' | 'action' | 'bonus' | 'reaction' | 'refund';
+
 export type TokenPatch = Partial<
   Pick<
     Token,
@@ -255,11 +271,16 @@ export type ClientMsg =
   /** A death save of a hero at 0 HP (the DM for anybody, a player for their own, on their turn in combat). `d20` = what the 3D die showed. */
   | { type: 'deathSave'; id: string; d20?: number }
   /**
+   * Spend part of the turn's economy (combat): Dash, Disengage, Dodge, Help (`targetId` = the ally), Hide, Ready and other actions,
+   * a bonus action, a reaction; `refund` gives one back (`which`). The DM may do it for anybody, a player for their own token.
+   */
+  | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string }
+  /**
    * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks
    * (`attackId`, see the token's attack list) or a hand-typed one. `d20` and `dmg` are what the 3D dice showed (the server rolls
    * whatever is missing); `mode` is an advantage / disadvantage the roller adds on top of the conditions.
    */
-  | { type: 'attack'; attackerId: string; targetId: string; attackId?: string; custom?: { name?: string; bonus: number; damage: string; type?: string; rangeFt?: number }; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][] }
+  | { type: 'attack'; attackerId: string; targetId: string; reaction?: boolean; attackId?: string; custom?: { name?: string; bonus: number; damage: string; type?: string; rangeFt?: number }; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][] }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */

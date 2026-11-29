@@ -135,3 +135,30 @@ test('checkAttackDice: the dice a roller reports must fit the attack', () => {
   ])
     assert.throws(() => checkAttackDice(bad), /Érvénytelen/, JSON.stringify(bad));
 });
+
+import { heroAttacksPerAction, multiattackCount, TURN_STATES } from '../src/index';
+
+test('multiattackCount: how many attacks one Attack action of a monster gives', () => {
+  const m = (text: string) => [{ name: 'Multiattack', text }];
+  assert.equal(multiattackCount([]), 1, 'no Multiattack: one attack');
+  assert.equal(multiattackCount(m('The brute makes two attacks.')), 2);
+  assert.equal(multiattackCount(m('The dragon can make three melee attacks: one with its bite and two with its claws.')), 3);
+  assert.equal(multiattackCount(m('The captain makes the following attacks: scimitar, scimitar, dagger.')), 2, 'not counted in words: the safe default is two');
+  assert.equal(multiattackCount(m('The ogre makes two greatclub attacks.')), 2);
+  assert.equal(multiattackCount(m('The beast makes 4 attacks.')), 4);
+  assert.equal(multiattackCount(m('The beast makes nine attacks.')), 2, 'a number it does not know: two');
+  assert.equal(multiattackCount([{ name: 'Multiattack', text: undefined }]), 2);
+});
+
+test('heroAttacksPerAction: Extra Attack for the martial classes', () => {
+  assert.deepEqual([1, 4, 5, 10, 11, 19, 20].map((l) => heroAttacksPerAction('warrior', l)), [1, 1, 2, 2, 3, 3, 4]);
+  assert.deepEqual([4, 5, 20].map((l) => heroAttacksPerAction('paladin', l)), [1, 2, 2]);
+  assert.equal(heroAttacksPerAction('mage', 20), 1);
+});
+
+test('attackModifiers: the Dodge action gives the attacker disadvantage, Help gives advantage; they are named', () => {
+  assert.deepEqual(attackModifiers([], ['dodging'], 5, true).dis, ['dodging']);
+  assert.deepEqual(attackModifiers(['helped'], [], 5, true).adv, ['helped']);
+  assert.equal(combineMode(attackModifiers(['helped'], ['dodging'], 5, true)), 'normal');
+  assert.ok(TURN_STATES.dodging && TURN_STATES.helped);
+});

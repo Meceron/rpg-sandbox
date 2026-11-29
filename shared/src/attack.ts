@@ -145,7 +145,34 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
   return out;
 }
 
+// ---------- how many attacks one Attack action gives ----------
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/** "The brute makes two attacks" / "can make three melee attacks": how many attacks the Multiattack action gives (1 when there is none). */
+export function multiattackCount(actions: Trait[]): number {
+  const m = actions.find((a) => /^multiattack/i.test(a.name));
+  if (!m) return 1;
+  const found = /(?:makes?|make)\s+(?:the following\s+)?(\w+)\s+(?:melee\s+|ranged\s+|weapon\s+)?attacks?/i.exec(m.text ?? '');
+  const n = found ? (NUMBER_WORDS[found[1].toLowerCase()] ?? Number(found[1])) : NaN;
+  return Number.isFinite(n) && n >= 1 ? Math.min(6, n) : 2;
+}
+
+/** The Extra Attack of the martial classes: two attacks from level 5, three from level 11 for the warrior, four from 20. */
+export function heroAttacksPerAction(classId: string, level: number): number {
+  const martial = ['warrior', 'fighter', 'paladin', 'hunter', 'ranger', 'barbarian', 'monk'];
+  if (!martial.includes(classId)) return 1;
+  if (['warrior', 'fighter'].includes(classId)) return level >= 20 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1;
+  return level >= 5 ? 2 : 1;
+}
+
 // ---------- advantage and disadvantage from conditions ----------
+
+/** States that come from a turn's actions, not from a condition: they work like conditions in attackModifiers. */
+export const TURN_STATES: Record<string, string> = {
+  dodging: 'Védekezés (Dodge)',
+  helped: 'Segítség (Help)',
+};
 
 export interface AttackModifiers {
   /** Condition ids that give advantage / disadvantage (shown to the table as the reason). */
@@ -161,11 +188,12 @@ export function attackModifiers(attacker: string[], target: string[], ft: number
   const dis: string[] = [];
   for (const c of attacker) {
     if (['blinded', 'frightened', 'poisoned', 'prone', 'restrained'].includes(c)) dis.push(c);
-    if (c === 'invisible') adv.push(c);
+    if (c === 'invisible' || c === 'helped') adv.push(c); // helped: an ally used the Help action for this attack
   }
   for (const c of target) {
     if (['blinded', 'paralyzed', 'restrained', 'stunned', 'unconscious', 'petrified'].includes(c)) adv.push(c);
-    if (c === 'invisible') dis.push(c);
+    if (c === 'invisible' || c === 'dodging') dis.push(c); // dodging: the target took the Dodge action
+
     if (c === 'prone') (melee && ft <= 5 ? adv : dis).push(c);
   }
   return { adv, dis, autoCrit: melee && ft <= 5 && target.some((c) => c === 'paralyzed' || c === 'unconscious') };

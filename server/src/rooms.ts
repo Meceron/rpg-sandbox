@@ -57,6 +57,9 @@ import {
   rollDice,
   summarizeDiceRoll,
   ATTACK_LIMITS,
+  TURN_STATES,
+  heroAttacksPerAction,
+  multiattackCount,
   cleanConditionTurns,
   damageAtZero,
   massiveDamage,
@@ -475,9 +478,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const t = findToken(room, msg.id);
       if (!inBounds(b.cols, b.rows, msg.q, msg.r)) throw new UserError('A pályán kívül van.');
       if (tokenAt(room, msg.q, msg.r, t.id)) throw new UserError('Ez a mező foglalt.');
+      const from = { q: t.q, r: t.r };
       if (actor.role === 'dm') {
         t.q = msg.q;
         t.r = msg.r;
+        warnOpportunity(room, t, from);
         return;
       }
       if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
@@ -488,7 +493,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
-      const budget = b.combat.active ? Math.floor(t.speed / feetPerHex(room)) - t.movementUsed : Infinity;
+      const budget = b.combat.active ? Math.floor((t.speed * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity; // each Dash adds the base speed
       const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, {
         inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
         cost: (q, r) => {
@@ -504,6 +509,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       t.q = msg.q;
       t.r = msg.r;
       if (b.combat.active) t.movementUsed += walk.cost;
+      warnOpportunity(room, t, from);
       return;
     }
 
@@ -639,6 +645,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       ensureDm(actor);
       const order = initiativeOrder(b.tokens);
       if (!order.length) throw new UserError('Előbb dobj kezdeményezést legalább egy tokennek.');
+      for (const t of b.tokens) resetEconomy(t);
       const first = order.find((t) => !t.dead) ?? order[0];
       b.combat = { active: true, round: 1, turnTokenId: first.id };
       resetMovement(room);
@@ -658,7 +665,10 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       ensureDm(actor);
       if (!b.combat.active) return;
       b.combat = { active: false, round: 0, turnTokenId: null };
-      for (const t of b.tokens) t.initiative = null;
+      for (const t of b.tokens) {
+        t.initiative = null;
+        resetEconomy(t);
+      }
       resetMovement(room);
       addLog(room, '🏁 A harc véget ért.');
       return;
@@ -723,6 +733,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'deathSave': {
       doDeathSave(room, actor, msg);
+      return;
+    }
+
+    case 'turnAction': {
+      doTurnAction(room, actor, msg);
       return;
     }
 
@@ -1163,12 +1178,17 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.id === tgt.id) throw new UserError('Magadat nem támadhatod.');
   if (tgt.dead) throw new UserError(`${tgt.name} már halott.`);
   const ruleset = getRuleset(room.rulesetId);
-  const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? id;
+  const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
+  // in combat an attack is the Attack action (the first one; Multiattack / Extra Attack give more), or a reaction out of turn
+  const ownTurn = b.combat.active && b.combat.turnTokenId === att.id;
+  const asReaction = b.combat.active && !ownTurn && !!msg.reaction;
   if (actor.role !== 'dm') {
     if (att.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-    if (b.combat.active && b.combat.turnTokenId !== att.id) throw new UserError('Nem a te köröd.');
+    if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction) throw new UserError('Nem a te köröd. (Lehetőségi támadásnál jelöld a reakciót.)');
     const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
+    if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
+    if (ownTurn && !att.attacksLeft && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     // what a player cannot see, they cannot target: hidden tokens, and (with fog of war) what is out of sight
     if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r)))) throw new UserError('Nem látod a célpontot.');
   }
@@ -1195,7 +1215,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
   else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
 
-  const mods = attackModifiers(att.conditions, tgt.conditions, ft, melee);
+  const mods = attackModifiers(att.helpedBy ? [...att.conditions, 'helped'] : att.conditions, tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions, ft, melee);
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -1215,6 +1235,18 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   } catch (e) {
     throw new UserError((e as Error).message);
   }
+  // the turn's economy is spent now that the attack is certain to happen
+  if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
+  if (ownTurn) {
+    if (att.attacksLeft) {
+      att.attacksLeft -= 1;
+      if (att.attacksLeft <= 0) delete att.attacksLeft;
+    } else {
+      att.actionUsed = true;
+      const more = attacksPerAction(room, att) - 1;
+      if (more > 0) att.attacksLeft = more;
+    }
+  } else if (asReaction) att.reactionUsed = true;
   const res = resolveAttack({ bonus: opt.bonus, ac: tgt.ac, mode, damage: opt.damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
 
   // the damage
@@ -1278,8 +1310,135 @@ function advanceTurn(room: Room, currentId: string | null): void {
   const t = order[next];
   b.combat.turnTokenId = t.id;
   resetMovement(room, t.id);
+  resetEconomy(t);
+  for (const o of b.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
   addLog(room, `▶ ${b.combat.round}. kör – ${publicName(t)} jön.`);
   announceDying(room, t);
+}
+
+// ---------- the economy of a turn: action, bonus action, reaction, movement ----------
+
+/** A new turn (or a new combat): the token's action, bonus action, reaction and the turn's states start over. */
+function resetEconomy(t: Token): void {
+  delete t.actionUsed;
+  delete t.bonusUsed;
+  delete t.reactionUsed;
+  delete t.dashes;
+  delete t.attacksLeft;
+  delete t.dodging;
+  delete t.disengaged;
+}
+
+/** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
+function attacksPerAction(room: Room, t: Token): number {
+  const cat = catalogOf(room.rulesetId);
+  if (t.monsterId) {
+    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    if (m) return multiattackCount(m.actions);
+  }
+  if (t.characterId) {
+    const c = book.get(t.characterId);
+    if (c) return heroAttacksPerAction(c.classId, c.level);
+  }
+  return 1;
+}
+
+/** A token leaves the reach of enemies (5 ft) without Disengage: the table is told who may take an opportunity attack (a reaction). */
+function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }): void {
+  const b = room.battle;
+  if (!b.combat.active || b.combat.turnTokenId !== t.id || t.disengaged) return;
+  const ft = feetPerHex(room);
+  const who = b.tokens.filter(
+    (e) =>
+      e.kind !== t.kind &&
+      !e.dead &&
+      e.hp > 0 &&
+      !e.reactionUsed &&
+      !e.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+      distance({ q: e.q, r: e.r }, from) * ft <= 5 &&
+      distance({ q: e.q, r: e.r }, { q: t.q, r: t.r }) * ft > 5,
+  );
+  if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+}
+
+const TURN_ACTION_TEXT: Record<string, string> = {
+  hide: '🫥 elbújik (Hide)',
+  ready: '⏳ vár egy eseményre (Ready)',
+  action: '✋ akciót használ',
+};
+
+function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'turnAction' }>): void {
+  const b = room.battle;
+  const t = findToken(room, msg.id);
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  if (!b.combat.active) throw new UserError('A cselekvéseket csak harcban követjük.');
+  const strict = actor.role !== 'dm'; // the DM may bend the economy; a player may not
+  const name = publicName(t);
+  const note = cleanStr(msg.note, 80);
+  const tail = note ? `: ${note}` : '';
+  const ownTurn = b.combat.turnTokenId === t.id;
+
+  if (msg.kind === 'refund') {
+    const which = msg.which;
+    if (which !== 'action' && which !== 'bonus' && which !== 'reaction') throw new UserError('Mit adjak vissza?');
+    if (which === 'action') {
+      delete t.actionUsed;
+      delete t.attacksLeft;
+    } else if (which === 'bonus') delete t.bonusUsed;
+    else delete t.reactionUsed;
+    addLog(room, `↺ ${name}: a(z) ${which === 'action' ? 'akció' : which === 'bonus' ? 'bónusz cselekvés' : 'reakció'} visszaadva.`, t.hidden);
+    return;
+  }
+  if (msg.kind === 'reaction') {
+    if (t.reactionUsed && strict) throw new UserError('A reakciód már elhasználtad.');
+    t.reactionUsed = true;
+    addLog(room, `↩ ${name} reakciót használt${tail}`, t.hidden);
+    return;
+  }
+  if (strict && !ownTurn) throw new UserError('Nem a te köröd.');
+  const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
+  if (strict && stuck) throw new UserError(`${t.name} most nem cselekedhet (${getRuleset(room.rulesetId).conditions.find((c) => c.id === stuck)?.name ?? stuck}).`);
+  if (msg.kind === 'bonus') {
+    if (t.bonusUsed && strict) throw new UserError('A bónusz cselekvésed már elhasználtad.');
+    t.bonusUsed = true;
+    addLog(room, `➕ ${name} bónusz cselekvést használt${tail}`, t.hidden);
+    return;
+  }
+
+  // everything else is the action of the turn
+  let ally: Token | undefined;
+  if (msg.kind === 'help') {
+    ally = b.tokens.find((o) => o.id === msg.targetId && o.id !== t.id && o.kind === t.kind && !o.dead);
+    if (!ally) throw new UserError('Válassz egy szövetségest, akit segítesz.');
+  }
+  if (t.actionUsed && strict) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  t.actionUsed = true;
+  delete t.attacksLeft; // a started Attack action is over
+  switch (msg.kind) {
+    case 'dash':
+      t.dashes = (t.dashes ?? 0) + 1;
+      addLog(room, `🏃 ${name} rohan: még ${t.speed} láb mozgás.`, t.hidden);
+      break;
+    case 'disengage':
+      t.disengaged = true;
+      addLog(room, `🛡 ${name} kitér (Disengage): mozgása nem von lehetőségi támadást.`, t.hidden);
+      break;
+    case 'dodge':
+      t.dodging = true;
+      addLog(room, `🌀 ${name} védekezik (Dodge): a támadások ellene hátránnyal mennek a következő köréig.`, t.hidden);
+      break;
+    case 'help':
+      ally!.helpedBy = t.id;
+      addLog(room, `🤝 ${name} segít ${publicName(ally!)}-nak: a következő támadása előnnyel megy.`, t.hidden);
+      break;
+    case 'hide':
+    case 'ready':
+    case 'action':
+      addLog(room, `${name} ${TURN_ACTION_TEXT[msg.kind]}${tail}`, t.hidden);
+      break;
+    default:
+      throw new UserError('Ismeretlen cselekvés.');
+  }
 }
 
 // ---------- dying, death saves, timed conditions ----------
