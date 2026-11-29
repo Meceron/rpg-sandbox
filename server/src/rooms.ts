@@ -94,6 +94,7 @@ import {
   terrainAt,
 } from '@rpg/shared';
 
+import { DEFAULT_WORLD } from './atlas';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 import { type CharacterBook, MemoryBook } from './characters';
 
@@ -107,6 +108,8 @@ export interface Room {
   code: string;
   name: string;
   rulesetId: string;
+  /** The setting (module id) the adventure is played in; absent = the world of its preset. */
+  worldId?: string;
   dmToken?: string; // only rooms made before accounts have one: it proves ownership when a legacy DM claims the room
   ownerUserId?: string | null; // the account that runs (DMs) this adventure
   players: Record<string, Player>;
@@ -126,9 +129,14 @@ export interface Room {
 }
 
 // The global atlas (swapped for the file-backed one at startup): adventures read the live maps through it.
-let atlasMaps: () => AtlasMap[] = () => [];
-export const setAtlas = (f: () => AtlasMap[]) => (atlasMaps = f);
-const atlasMapById = (id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps().find((m) => m.id === id) : undefined);
+/** The world (setting) an adventure is played in: its own choice, else the one of its preset. Every world has its own atlas. */
+export const worldOf = (room: { worldId?: string; rulesetId: string }): string => room.worldId ?? getRuleset(room.rulesetId).world ?? DEFAULT_WORLD;
+
+let atlasOf: (worldId: string) => AtlasMap[] = () => [];
+/** The server tells the rooms where the atlas of a world is (a function of the world id). */
+export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
+const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
+const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
 
 // Rules catalog (races, classes, ...). Replaced at startup with builtin + imported data.
 let catalog: Catalog = BUILTIN_CATALOG;
@@ -213,6 +221,7 @@ export function createRoom(code: string, name: string, rulesetId: string, ownerU
     ownerUserId,
     name: name.trim().slice(0, 60) || 'Új kaland',
     rulesetId: getRuleset(rulesetId).id,
+    worldId: getRuleset(rulesetId).world ?? DEFAULT_WORLD,
     players: {},
     attached: {},
     adventure: emptyAdventure(),
@@ -392,13 +401,13 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     here.locationId = null;
     return;
   }
-  const map = atlasMapById(mapId);
+  const map = atlasMapById(room, mapId);
   if (!map) throw new UserError('Nincs ilyen térkép.');
   if (map.kind === 'battle' && !map.battle) throw new UserError('Ennek a harci térképnek nincs rácsa beállítva.');
   if (map.kind === 'battle' && !map.file) throw new UserError('Ehhez a harci térképhez még nincs kép feltöltve.');
   here.locationId = map.id;
   // the way there is known too (Azeroth > Kalimdor > the Barrens)
-  for (const p of atlasPath({ maps: atlasMaps() }, map.id)) if (!here.visited.includes(p.id)) here.visited.push(p.id);
+  for (const p of atlasPath({ maps: atlasMaps(room) }, map.id)) if (!here.visited.includes(p.id)) here.visited.push(p.id);
   if (map.kind === 'free') {
     addLog(room, `🧭 A csapat ide érkezett: ${map.name}.`);
     return;
@@ -634,7 +643,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'setPinHidden': {
       ensureDm(actor);
-      const map = atlasMapById(msg.mapId);
+      const map = atlasMapById(room, msg.mapId);
       if (!map?.pins.some((p) => p.id === msg.pinId)) throw new UserError('Nincs ilyen pin.');
       const key = pinKey(map.id, msg.pinId);
       const rest = room.atlas.hiddenPins.filter((k) => k !== key);
@@ -643,7 +652,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     }
 
     case 'moveMarker': {
-      const map = atlasMapById(msg.mapId);
+      const map = atlasMapById(room, msg.mapId);
       const here = room.atlas;
       if (!map || map.kind !== 'free' || (actor.role !== 'dm' && !here.visited.includes(map.id) && here.locationId !== map.id))
         throw new UserError('Ezen a térképen nem mozgathatod a jelölőt.');
@@ -801,12 +810,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!ids.length) throw new UserError('Nincs kijelölt térkép.');
       const fresh = ids.filter((id) => !room.world.maps.some((m) => m.atlasId === id));
       for (const id of fresh) {
-        const a = atlasMapById(id);
+        const a = atlasMapById(room, id);
         if (!a) throw new UserError('Nincs ilyen térkép az atlaszban.');
         if (!a.file) throw new UserError(`Ehhez a térképhez nincs kép az atlaszban: ${a.name}`);
       }
       if (room.world.maps.length + fresh.length > WORLD_LIMITS.maps) throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy szobában.`);
-      for (const id of fresh) room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
+      for (const id of fresh) room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(room, id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
       return;
     }
 
@@ -861,7 +870,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         return;
       }
       const map = findMap(room, msg.mapId);
-      if (!mapFileOf(map)) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
+      if (!mapFileOf(room, map)) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
       map.shared = true; // showing a map to the table implies the players can open it
       room.world.focusMapId = map.id;
       addLog(room, `🗺 A DM megmutatta a térképet: ${map.name}`);
@@ -872,7 +881,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       ensureDm(actor);
       room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
       // a link to a global map that no longer exists is dropped
-      for (const s of room.adventure.scenes) if (s.atlasMapId && !atlasMapById(s.atlasMapId)) delete s.atlasMapId;
+      for (const s of room.adventure.scenes) if (s.atlasMapId && !atlasMapById(room, s.atlasMapId)) delete s.atlasMapId;
       return;
     }
 
@@ -903,7 +912,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId).monsters.some((m) => m.id === e.monsterId));
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
       // a scene with its own battle map: the party is taken there first (nothing happens if they already stand on it)
-      const sceneMap = scene.atlasMapId ? atlasMapById(scene.atlasMapId) : null;
+      const sceneMap = scene.atlasMapId ? atlasMapById(room, scene.atlasMapId) : null;
       if (sceneMap?.kind === 'battle' && !(b.background?.atlas && b.background.mapId === sceneMap.id)) travel(room, sceneMap.id, false);
       for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false, scene.at);
       return;
@@ -1025,7 +1034,7 @@ const clampFloat = (v: unknown, min: number, max: number, fb: number): number =>
 };
 
 /** The picture of a map of this adventure: its own upload, or (imported) the atlas map's. */
-export const mapFileOf = (m: WorldMap): string | null => (m.atlasId ? (atlasMapById(m.atlasId)?.file ?? null) : m.file);
+export const mapFileOf = (room: Room, m: WorldMap): string | null => (m.atlasId ? (atlasMapById(room, m.atlasId)?.file ?? null) : m.file);
 
 /** Pins of an imported map belong to the atlas: here they cannot be added, moved, edited or removed (see setPinHidden). */
 function noAtlasPinEdit(m: WorldMap): void {
@@ -1062,12 +1071,12 @@ export function canSeeMapImage(room: Room, map: WorldMap, role: 'dm' | 'player')
 
 /** May this role open the image of an atlas map in this adventure? The DM any, players only where the party is or has been. */
 export function canSeeAtlasImage(room: Room, mapId: string, role: 'dm' | 'player'): boolean {
-  if (!atlasMapById(mapId)) return false;
+  if (!atlasMapById(room, mapId)) return false;
   const onBattleMap = !!room.battle.background?.atlas && room.battle.background.mapId === mapId;
   return role === 'dm' || room.atlas.locationId === mapId || room.atlas.visited.includes(mapId) || onBattleMap;
 }
 
-export const atlasImageFile = (mapId: string): string | null => atlasMapById(mapId)?.file ?? null;
+export const atlasImageFile = (room: Room, mapId: string): string | null => atlasMapById(room, mapId)?.file ?? null;
 
 /** Map image files that are referenced by the room (everything else in its upload folder is garbage). */
 export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps.map((m) => m.file).filter((f): f is string => !!f));
@@ -1922,7 +1931,7 @@ function worldView(room: Room, dm: boolean) {
   const maps: WorldMapView[] = room.world.maps
     .filter((m) => dm || m.shared)
     .map((m) => {
-      const linked = m.atlasId ? atlasMapById(m.atlasId) : null;
+      const linked = m.atlasId ? atlasMapById(room, m.atlasId) : null;
       // an imported map: the picture and the pins are the atlas's (the pins public: their text is for everybody, only hidden ones are left out)
       const pins = linked
         ? (() => {
@@ -1934,7 +1943,7 @@ function worldView(room: Room, dm: boolean) {
         id: m.id,
         name: m.name,
         shared: m.shared,
-        image: mapFileOf(m),
+        image: mapFileOf(room, m),
         ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
         pins: pins
           .filter((p) => dm || p.revealed)
@@ -1967,7 +1976,7 @@ function pinViews(room: Room, map: AtlasMap, dm: boolean): AtlasPinView[] {
 function scenePins(room: Room): Record<string, AtlasPinView[]> {
   const out: Record<string, AtlasPinView[]> = {};
   for (const s of room.adventure.scenes) {
-    const m = s.atlasMapId ? atlasMapById(s.atlasMapId) : null;
+    const m = s.atlasMapId ? atlasMapById(room, s.atlasMapId) : null;
     if (m && !out[m.id]) out[m.id] = pinViews(room, m, true);
   }
   return out;
@@ -1975,8 +1984,8 @@ function scenePins(room: Room): Record<string, AtlasPinView[]> {
 
 /** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
 function atlasView(room: Room, dm: boolean): AtlasRoomView {
-  const all = atlasMaps();
-  const loc = atlasMapById(room.atlas.locationId);
+  const all = atlasMaps(room);
+  const loc = atlasMapById(room, room.atlas.locationId);
   const known = (m: AtlasMap) => dm || room.atlas.visited.includes(m.id) || m.id === loc?.id;
   return {
     locationId: loc?.id ?? null,
@@ -2060,7 +2069,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
   }
   const { terrain: _full, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
   const turn = b.combat.turnTokenId;
-  const bgFile = !b.background ? null : b.background.atlas ? atlasImageFile(b.background.mapId) : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
+  const bgFile = !b.background ? null : b.background.atlas ? atlasImageFile(room, b.background.mapId) : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...battleRest,
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)

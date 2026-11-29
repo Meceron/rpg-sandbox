@@ -89,3 +89,59 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
   assert.equal(none.importable, false);
   assert.equal(none.empty, true, 'it should hold monsters and items but has none yet');
 });
+
+import { mkdtempSync as mkTmp } from 'node:fs';
+import { AtlasStore, DEFAULT_WORLD } from '../src/atlas';
+import { Worlds } from '../src/worlds';
+import { createRoom, setAtlas, worldOf, buildView, type Actor } from '../src/rooms';
+
+test('the worlds: Azeroth is a world module and both presets play in it', () => {
+  assert.ok(modules.get('world', 'azeroth'));
+  assert.equal(getRuleset('dnd5e-wow').world, 'azeroth');
+  assert.equal(getRuleset('dnd5e').world, 'azeroth');
+});
+
+test('every world has its own atlas; the default world keeps the old files', () => {
+  const dir = mkTmp(path.join(tmpdir(), 'hexa-world-'));
+  const worlds = new Worlds(dir);
+  assert.ok(worlds.has('azeroth') && !worlds.has('nincs'));
+  const az = worlds.atlas('azeroth');
+  assert.equal(az.imageDir, path.join(dir, 'atlas'), 'the default world sits where the world-less atlas always was');
+  assert.equal(worlds.atlas('nincs'), az, 'an unknown world gives the default world\'s atlas');
+  assert.equal(worlds.atlas('azeroth'), az, 'one store per world');
+  // a second world is separate (registered here by hand: only the module registry knows worlds)
+  modules.register(validateModule({ kind: 'world', id: 'test-world', name: 'Test' }));
+  try {
+    const other = worlds.atlas('test-world');
+    assert.equal(other.worldId, 'test-world');
+    assert.equal(other.imageDir, path.join(dir, 'worlds', 'test-world', 'atlas'));
+    az.create({ name: 'Azeroth térkép', kind: 'free' });
+    assert.equal(az.maps.length, 1);
+    assert.equal(other.maps.length, 0, 'the other world does not see it');
+    other.create({ name: 'Másik', kind: 'free' });
+    az.flush();
+    other.flush();
+    assert.equal(new AtlasStore(dir, 'test-world').maps[0].name, 'Másik', 'and it was saved in its own folder');
+    assert.equal(new AtlasStore(dir).maps[0].name, 'Azeroth térkép');
+  } finally {
+    modules.clear();
+    for (const m of loadedModules.loaded) modules.register(m);
+  }
+});
+
+test('a room plays in the world of its preset (an old room without a world too), and sees only that world\'s atlas', () => {
+  const room = createRoom('WLD001', 'Teszt', 'dnd5e-wow', 'u-dm');
+  assert.equal(room.worldId, 'azeroth');
+  const legacy = { ...room, worldId: undefined };
+  assert.equal(worldOf(legacy), 'azeroth');
+  assert.equal(worldOf({ ...room, worldId: 'masik' }), 'masik');
+  const maps: Record<string, { id: string; name: string }[]> = { azeroth: [{ id: 'a1', name: 'Azeroth' }], masik: [{ id: 'm1', name: 'Másik' }] };
+  setAtlas((w) => (maps[w] ?? []) as never);
+  try {
+    const dm: Actor = { role: 'dm', playerId: null };
+    assert.deepEqual(buildView(room, dm, new Set()).atlas.maps.map((m) => m.id), ['a1']);
+    assert.deepEqual(buildView({ ...room, worldId: 'masik' }, dm, new Set()).atlas.maps.map((m) => m.id), ['m1']);
+  } finally {
+    setAtlas(() => []);
+  }
+});

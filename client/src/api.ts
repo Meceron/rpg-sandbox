@@ -82,6 +82,11 @@ export interface RoomSummary {
   players: number;
 }
 
+/** The world (module id) the world editor works on: every atlas call of the editor carries it. */
+let editorWorld = 'azeroth';
+export const setEditorWorld = (id: string): void => void (editorWorld = id);
+const atlasPath = (p: string): string => `${p}?world=${encodeURIComponent(editorWorld)}`;
+
 export const api = {
   // account
   register: (username: string, password: string) => call<AuthState>('/api/auth/register', { body: { username, password }, auth: false }),
@@ -114,16 +119,16 @@ export const api = {
   items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
   monsters: (code: string) => call<MonsterDef[]>(`/api/rooms/${enc(code)}/monsters`),
 
-  // world editors: the global atlas and the shared items / bestiary
-  atlas: () => call<{ maps: AtlasMapView[] }>('/api/atlas'),
-  createAtlasMap: (body: { name: string; parentId: string | null; kind: 'free' | 'battle' }) => call<AtlasMapView>('/api/atlas/maps', { body }),
-  updateAtlasMap: (id: string, patch: AtlasMapPatch) => call<AtlasMapView>(`/api/atlas/maps/${enc(id)}`, { method: 'PUT', body: patch }),
-  deleteAtlasMap: (id: string) => call<{ ok: true }>(`/api/atlas/maps/${enc(id)}`, { method: 'DELETE' }),
-  addAtlasPin: (mapId: string, body: { x: number; y: number; kind?: string }) => call<AtlasPin>(`/api/atlas/maps/${enc(mapId)}/pins`, { body }),
-  updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) => call<AtlasPin>(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`, { method: 'PUT', body: patch }),
-  deleteAtlasPin: (mapId: string, pinId: string) => call<{ ok: true }>(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`, { method: 'DELETE' }),
+  // world editors: the atlas of the world being edited (see setEditorWorld) and the shared items / bestiary
+  atlas: () => call<{ maps: AtlasMapView[] }>(atlasPath('/api/atlas')),
+  createAtlasMap: (body: { name: string; parentId: string | null; kind: 'free' | 'battle' }) => call<AtlasMapView>(atlasPath('/api/atlas/maps'), { body }),
+  updateAtlasMap: (id: string, patch: AtlasMapPatch) => call<AtlasMapView>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'PUT', body: patch }),
+  deleteAtlasMap: (id: string) => call<{ ok: true }>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'DELETE' }),
+  addAtlasPin: (mapId: string, body: { x: number; y: number; kind?: string }) => call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins`), { body }),
+  updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) => call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`), { method: 'PUT', body: patch }),
+  deleteAtlasPin: (mapId: string, pinId: string) => call<{ ok: true }>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`), { method: 'DELETE' }),
   uploadAtlasImage: async (mapId: string, file: File): Promise<{ file: string }> => {
-    const res = await fetch(`/api/atlas/maps/${enc(mapId)}/image`, { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const res = await fetch(atlasPath(`/api/atlas/maps/${enc(mapId)}/image`), { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { file: string };
@@ -144,4 +149,4 @@ export const api = {
 
 /** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the token is in the query). */
 export const atlasEditorImageUrl = (mapId: string, image: string): string =>
-  `/api/atlas/maps/${enc(mapId)}/image?v=${enc(image)}&t=${enc(getAuth()?.token ?? '')}`;
+  `/api/atlas/maps/${enc(mapId)}/image?v=${enc(image)}&t=${enc(getAuth()?.token ?? '')}&world=${enc(editorWorld)}`;

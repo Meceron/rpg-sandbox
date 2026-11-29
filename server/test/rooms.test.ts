@@ -889,7 +889,7 @@ test('world map window: an atlas map is imported with its pins, read-only; the p
   assert.equal(playerView().world.focusMapId, az.id);
   handleMessage(room, dm, { type: 'deleteMap', id: az.id });
   assert.equal(room.world.maps.length, 1);
-  assert.equal(atlasImageFile('az'), 'az.png', 'the atlas picture is untouched');
+  assert.equal(atlasImageFile(room, 'az'), 'az.png', 'the atlas picture is untouched');
 });
 
 test('atlas travel: a battle map needs a picture and a grid', () => {

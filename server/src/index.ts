@@ -8,14 +8,15 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_RULESET, getRuleset, hasRuleset, listRulesets, modules, isMundane, sanitizeCharacter, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
-import { AtlasError, AtlasStore, atlasMapView } from './atlas';
+import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
+import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { FileBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, atlasDir, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -360,10 +361,10 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
-  const file = map ? mapFileOf(map) : null;
+  const file = map && room ? mapFileOf(room, map) : null;
   if (!room || !actor || !map || !file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
   if (!isSafeImageName(file)) return res.status(404).end();
-  if (map.atlasId) return sendAtlasImage(res, file); // an imported map: its picture lives in the atlas
+  if (map.atlasId) return sendAtlasImage(res, worlds.atlas(worldOf(room)), file); // an imported map: its picture lives in the atlas
   res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
@@ -375,7 +376,7 @@ app.get('/api/rooms/:code/atlas/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   if (!room || !actor || !canSeeAtlasImage(room, req.params.mapId, actor.role)) return res.status(404).end();
-  sendAtlasImage(res, atlasImageFile(req.params.mapId));
+  sendAtlasImage(res, worlds.atlas(worldOf(room)), atlasImageFile(room, req.params.mapId));
 });
 
 // Item catalog for the pickers. The DM gets everything; players only the mundane gear, so magic items stay a reward.
@@ -396,8 +397,14 @@ app.get('/api/items', (req, res) => {
 
 // ---------- the atlas (global world, edited by world editors) ----------
 
-const atlas = new AtlasStore(DATA_DIR);
-setAtlas(() => atlas.maps);
+const worlds = new Worlds(DATA_DIR);
+setAtlas((worldId) => worlds.atlas(worldId).maps);
+
+/** The world an atlas request is about: ?world=<module id> (default: the default world); null = no such world. */
+function worldOfRequest(req: express.Request): AtlasStore | null {
+  const id = typeof req.query.world === 'string' && req.query.world ? req.query.world : DEFAULT_WORLD;
+  return worlds.has(id) ? worlds.atlas(id) : null;
+}
 
 /** The logged-in world editor, or a 401/403 answer. The token may also come as ?t= (images). */
 function requireEditor(req: express.Request, res: express.Response) {
@@ -426,62 +433,79 @@ function atlasCall(res: express.Response, fn: () => unknown): void {
   }
 }
 
+// every atlas route works on one world: ?world=<id> (default: azeroth)
+/** The atlas of the requested world for an editor call, or the answer that says why not (nothing is returned then). */
+function editorAtlas(req: express.Request, res: express.Response): AtlasStore | null {
+  if (!requireEditor(req, res)) return null;
+  const atlas = worldOfRequest(req);
+  if (!atlas) res.status(404).json({ error: 'Nincs ilyen világ.' });
+  return atlas;
+}
+
 app.get('/api/atlas', (req, res) => {
-  if (requireEditor(req, res)) res.json({ maps: atlas.views() });
+  const atlas = editorAtlas(req, res);
+  if (atlas) res.json({ maps: atlas.views() });
 });
 
 app.post('/api/atlas/maps', (req, res) => {
-  if (requireEditor(req, res)) atlasCall(res, () => atlasMapView(atlas.create(req.body ?? {})));
+  const atlas = editorAtlas(req, res);
+  if (atlas) atlasCall(res, () => atlasMapView(atlas.create(req.body ?? {})));
 });
 
 app.put('/api/atlas/maps/:id', (req, res) => {
-  if (requireEditor(req, res)) atlasCall(res, () => atlasMapView(atlas.update(req.params.id, req.body ?? {})));
+  const atlas = editorAtlas(req, res);
+  if (atlas) atlasCall(res, () => atlasMapView(atlas.update(req.params.id, req.body ?? {})));
 });
 
 app.delete('/api/atlas/maps/:id', (req, res) => {
-  if (!requireEditor(req, res)) return;
+  const atlas = editorAtlas(req, res);
+  if (!atlas) return;
   atlasCall(res, () => {
     const removed = atlas.remove(req.params.id);
-    pruneUploads(atlasDir(DATA_DIR), atlas.usedFiles());
+    pruneUploads(atlas.imageDir, atlas.usedFiles());
     return { ok: true, id: removed.id };
   });
 });
 
 app.post('/api/atlas/maps/:id/pins', (req, res) => {
-  if (requireEditor(req, res)) atlasCall(res, () => atlas.addPin(req.params.id, req.body ?? {}));
+  const atlas = editorAtlas(req, res);
+  if (atlas) atlasCall(res, () => atlas.addPin(req.params.id, req.body ?? {}));
 });
 
 app.put('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
-  if (requireEditor(req, res)) atlasCall(res, () => atlas.updatePin(req.params.id, req.params.pinId, req.body ?? {}));
+  const atlas = editorAtlas(req, res);
+  if (atlas) atlasCall(res, () => atlas.updatePin(req.params.id, req.params.pinId, req.body ?? {}));
 });
 
 app.delete('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
-  if (requireEditor(req, res)) atlasCall(res, () => (atlas.deletePin(req.params.id, req.params.pinId), { ok: true }));
+  const atlas = editorAtlas(req, res);
+  if (atlas) atlasCall(res, () => (atlas.deletePin(req.params.id, req.params.pinId), { ok: true }));
 });
 
 // Image upload: the raw body is the picture (checked by its magic bytes, like the adventure maps).
 app.post('/api/atlas/maps/:id/image', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
-  if (!requireEditor(req, res)) return;
+  const atlas = editorAtlas(req, res);
+  if (!atlas) return;
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
   if (!atlas.get(req.params.id)) return res.status(404).json({ error: 'Nincs ilyen térkép.' });
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-  writeFileSync(path.join(atlasDir(DATA_DIR), file), body);
+  writeFileSync(path.join(atlas.imageDir, file), body);
   atlasCall(res, () => {
     atlas.setImage(req.params.id, file);
-    pruneUploads(atlasDir(DATA_DIR), atlas.usedFiles());
+    pruneUploads(atlas.imageDir, atlas.usedFiles());
     return { id: req.params.id, file };
   });
 });
 
 app.get('/api/atlas/maps/:id/image', (req, res) => {
-  if (!requireEditor(req, res)) return;
-  sendAtlasImage(res, atlas.get(req.params.id)?.file);
+  const atlas = editorAtlas(req, res);
+  if (atlas) sendAtlasImage(res, atlas, atlas.get(req.params.id)?.file);
 });
 
-function sendAtlasImage(res: express.Response, file: string | null | undefined): void {
+function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string | null | undefined): void {
   if (!file || !isSafeImageName(file)) {
     res.status(404).end();
     return;
@@ -489,7 +513,7 @@ function sendAtlasImage(res: express.Response, file: string | null | undefined):
   res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
-  res.sendFile(path.join(atlasDir(DATA_DIR), file));
+  res.sendFile(path.join(atlas.imageDir, file));
 }
 
 // ---------- items and bestiary, edited by world editors ----------
@@ -708,7 +732,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     store.flush();
     accounts.flush();
     characterBook.flush();
-    atlas.flush();
+    for (const a of worlds.opened()) a.flush();
     worldCatalog.flush();
     process.exit(0);
   });

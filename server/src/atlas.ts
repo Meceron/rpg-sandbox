@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import {
@@ -78,14 +79,19 @@ export const atlasMapView = (m: AtlasMap): AtlasMapView => {
   return { ...rest, image: file, battle: m.kind === 'battle' ? battle : null };
 };
 
-/** The global world: maps in a tree, kept in DATA_DIR/atlas.json, images in DATA_DIR/atlas/. */
+/** The world whose files live at the old, world-less paths (DATA_DIR/atlas.json, DATA_DIR/atlas/): nothing had to move when worlds became modules. */
+export const DEFAULT_WORLD = 'azeroth';
+
+/** The atlas of one world: maps in a tree, kept in DATA_DIR/atlas.json and DATA_DIR/atlas/ (the default world) or DATA_DIR/worlds/<id>/ (every other). */
 export class AtlasStore {
   private store: JsonStore<Atlas>;
   readonly imageDir: string;
 
-  constructor(dataDir: string) {
-    this.store = new JsonStore<Atlas>(path.join(dataDir, 'atlas.json'), emptyAtlas);
-    this.imageDir = path.join(dataDir, 'atlas');
+  constructor(dataDir: string, readonly worldId: string = DEFAULT_WORLD) {
+    const base = worldId === DEFAULT_WORLD ? dataDir : path.join(dataDir, 'worlds', worldId);
+    this.store = new JsonStore<Atlas>(path.join(base, 'atlas.json'), emptyAtlas);
+    this.imageDir = path.join(base, 'atlas');
+    mkdirSync(this.imageDir, { recursive: true });
   }
 
   get maps(): AtlasMap[] {

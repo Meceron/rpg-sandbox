@@ -1,0 +1,8 @@
+{
+  "kind": "world",
+  "id": "azeroth",
+  "name": "Azeroth",
+  "description": "A Warcraft világa: Kalimdor, a Keleti Királyságok, városok és dungeonok (Halottbánya, Shadowfang Keep, ...). Az atlasz a világszerkesztőben bővíthető; a seed:demo és az import:zones/dungeons ezt tölti.",
+  "version": "1.0.0",
+  "rules": ["dnd5e"]
+}

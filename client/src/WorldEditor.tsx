@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATLAS_KINDS,
+  modules,
   GRID_LIMITS,
   PIN_KINDS,
   TERRAINS,
@@ -20,7 +21,7 @@ import {
   type Terrain,
   type TokenView,
 } from '@rpg/shared';
-import { api, atlasEditorImageUrl, Unauthorized, clearAuth } from './api';
+import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth } from './api';
 import { HexMap } from './HexMap';
 import { NumInput } from './Panels';
 import { loadImage, terrainFromPicture } from './BattleTools';
@@ -31,12 +32,25 @@ type Tab = 'maps' | 'items' | 'monsters';
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
 export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>('maps');
+  // the maps belong to a world (a module): with several worlds the editor picks which atlas it works on
+  const worlds = modules.list('world');
+  const [world, setWorld] = useState(worlds.find((x) => x.id === 'azeroth')?.id ?? worlds[0]?.id ?? 'azeroth');
+  setEditorWorld(world);
   return (
     <div className="modal-back">
       <div className="modal world-editor">
         <div className="modal-head">
           <h2>🌍 Világszerkesztő</h2>
           <div className="btn-row">
+            {worlds.length > 1 && (
+              <select value={world} onChange={(e) => setWorld(e.target.value)} title="Melyik világ atlaszát szerkeszted">
+                {worlds.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    🌍 {x.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {(
               [
                 ['maps', '🗺 Térképek'],
@@ -51,7 +65,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
             <button onClick={onClose}>Bezár ✕</button>
           </div>
         </div>
-        {tab === 'maps' && <MapsTab onLoggedOut={onLoggedOut} />}
+        {tab === 'maps' && <MapsTab key={world} onLoggedOut={onLoggedOut} />}
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
       </div>
