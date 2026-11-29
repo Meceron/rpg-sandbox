@@ -288,6 +288,8 @@ export type ClientMsg =
   | { type: 'cast'; casterId: string; spellId: string; slot?: number; targetIds?: string[]; aim?: { q: number; r: number }; exclude?: string[]; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][]; free?: boolean; attackBonus?: number; saveDc?: number }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }
+  /** The open channel of a rule system: its own actions without a new message type in the core. */
+  | { type: 'rule'; action: string; payload?: unknown }
   | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string }
   /**
    * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks

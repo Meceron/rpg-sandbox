@@ -1,0 +1,66 @@
+// A rules engine: the code of one game system (D&D 5e, later Shadowrun, Trench Crusade, ...). The room core (tokens, hex map,
+// fog, atlas, log, dice) calls it at the points where the rules matter; everything else is the system's own business.
+// A rules module names its engine in module.json ("engine": "5e"); the engine registers itself here.
+import type { Hex, ClientMsg, AttackOption, Character, Token, TokenView } from '@rpg/shared';
+import type { Actor, Room } from '../rooms';
+
+/** Handlers of the typed client messages a system owns (attack, cast, ...). The core routes a message to the engine when its type is listed. */
+export type MessageHandlers = { [K in ClientMsg['type']]?: (room: Room, actor: Actor, msg: Extract<ClientMsg, { type: K }>) => void };
+
+export interface RulesEngine {
+  /** The id the rules module's "engine" field refers to. */
+  id: string;
+  /** The messages this system handles itself. */
+  messages: MessageHandlers;
+  /** `{ type: 'rule', action, payload }` messages: the open channel for a system's own actions (no change to the core's message type needed). */
+  actions?: Record<string, (room: Room, actor: Actor, payload: unknown) => void>;
+
+  /** Why a player's token may not walk now (dead, held by a condition ...); null = it may. */
+  moveBlock(room: Room, t: Token): string | null;
+  /** How many hexes the token may still walk now (Infinity out of combat; the budget of the turn in combat). */
+  moveBudget(room: Room, t: Token): number;
+  /** The token moved (from where): opportunity attacks, reactions ... */
+  afterMove(room: Room, t: Token, from: Hex): void;
+
+  /** Combat starts / ends: reset the per-turn state of every token. */
+  combatStarted(room: Room): void;
+  combatEnded(room: Room): void;
+  /** A token's turn ends (timed effects tick) / begins (its per-turn state resets, the table is told what it needs). */
+  turnEnded(room: Room, t: Token): void;
+  turnStarted(room: Room, t: Token): void;
+
+  /** Someone set a token's hit points by hand (the DM, or a player on their own token): falling, waking up. */
+  hpChanged(room: Room, t: Token, before: number): void;
+  /** The combat numbers a character sheet gives its token. */
+  characterStats(c: Character, room: Room): { maxHp: number; ac: number; speed: number; initBonus: number };
+  /** System specific fields added to a token in the view sent to a client (spell slots ...). */
+  viewToken(room: Room, t: Token): Partial<TokenView>;
+  /** What a token can attack with (the attack panel's list). */
+  attackOptions(room: Room, t: Token): AttackOption[];
+}
+
+const engines = new Map<string, RulesEngine>();
+
+export function registerEngine(e: RulesEngine): void {
+  engines.set(e.id, e);
+}
+
+export const getEngine = (id: string): RulesEngine | undefined => engines.get(id);
+export const engineIds = (): string[] => [...engines.keys()];
+
+/** The rules-free engine: a table where nothing but the map matters. Systems start from it and override what they need. */
+export const NO_RULES: RulesEngine = {
+  id: 'none',
+  messages: {},
+  moveBlock: (_room, t) => (t.dead ? `${t.name} halott.` : null),
+  moveBudget: (_room, t) => (t.speed > 0 ? Infinity : 0),
+  afterMove: () => undefined,
+  combatStarted: () => undefined,
+  combatEnded: () => undefined,
+  turnEnded: () => undefined,
+  turnStarted: () => undefined,
+  hpChanged: () => undefined,
+  characterStats: () => ({ maxHp: 10, ac: 10, speed: 30, initBonus: 0 }),
+  viewToken: () => ({}),
+  attackOptions: () => [],
+};

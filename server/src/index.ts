@@ -16,8 +16,10 @@ import { FileBook } from './characters';
 import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, getCharacterBook, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
+import { loadModuleEngines } from './modules';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
 
+await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
 const PORT = Number(process.env.PORT ?? 3001);
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

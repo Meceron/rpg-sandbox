@@ -2,7 +2,7 @@
 // built-in modules once, so the rooms and the tests always see them.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ModuleError, modules, registerModules, validateModule, type Module } from '@rpg/shared';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,3 +48,32 @@ export function loadModules(dir = MODULES_DIR): LoadReport {
 }
 
 export const loadedModules = loadModules();
+
+/**
+ * A rules module may ship its own engine: `modules/<folder>/engine.ts` whose default export is a RulesEngine (see
+ * rules/engine.ts). It is imported and registered under the engine id the module names. The built-in D&D 5e engine needs no
+ * file: it lives in server/src/rules and registers itself. Returns what happened, for the log.
+ */
+export async function loadModuleEngines(dir = MODULES_DIR): Promise<{ loaded: string[]; failed: { folder: string; reason: string }[] }> {
+  const { registerEngine } = await import('./rules/engine');
+  const out = { loaded: [] as string[], failed: [] as { folder: string; reason: string }[] };
+  if (!existsSync(dir)) return out;
+  for (const folder of readdirSync(dir).sort()) {
+    const file = ['engine.ts', 'engine.js', 'engine.mjs'].map((f) => path.join(dir, folder, f)).find((f) => existsSync(f));
+    if (!file) continue;
+    try {
+      const manifest = validateModule(JSON.parse(readFileSync(path.join(dir, folder, 'module.json'), 'utf8')));
+      if (manifest.kind !== 'rules') throw new ModuleError('csak szabályrendszer-modul hozhat motort');
+      const mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
+      const engine = mod.default as { id?: string; messages?: unknown } | undefined;
+      if (!engine || typeof engine !== 'object' || !engine.messages) throw new ModuleError('az engine fájl default exportja nem RulesEngine');
+      if (engine.id !== manifest.engine) throw new ModuleError(`a motor azonosítója (${engine.id}) nem egyezik a manifest "engine" mezőjével (${manifest.engine})`);
+      registerEngine(engine as never);
+      out.loaded.push(manifest.engine);
+    } catch (e) {
+      out.failed.push({ folder, reason: e instanceof Error ? e.message : String(e) });
+      console.warn(`[modul] a(z) ${folder} motorja nem töltődött be: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  return out;
+}
