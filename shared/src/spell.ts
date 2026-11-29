@@ -52,6 +52,13 @@ export interface SpellDef {
   conditionRounds?: number;
   /** The area the spell hits (every creature in it); absent = the targets are chosen one by one. */
   area?: SpellArea;
+  /**
+   * The spell leaves its area on the map for its duration and hurts whoever starts a turn (or enters it) there, instead of
+   * hitting everybody once when it is cast (Spirit Guardians, Moonbeam, Hunger of Hadar ...).
+   */
+  persistent?: boolean;
+  /** Rounds the persistent area lasts (a minute is 10 rounds); with concentration it also ends when that is lost. */
+  zoneRounds?: number;
   classes?: string[];
 }
 

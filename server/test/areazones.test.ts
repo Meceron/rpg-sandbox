@@ -1,0 +1,162 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeCatalogs, offsetToAxial, type SpellDef } from '@rpg/shared';
+import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+
+const dm: Actor = { role: 'dm', playerId: null };
+
+const GUARDIANS: SpellDef = {
+  id: 'guardians', name: 'Spirit Guardians', source: 'XPHB', level: 3, school: 'C', castingTime: 'action', castingText: '1 akció', range: 'Önmaga (15 láb)', components: 'V, S',
+  duration: 'Koncentráció, 10 perc', concentration: true, ritual: false, text: '',
+  save: { ability: 'wis', half: true }, damage: [{ dice: '3d8', flat: 0, type: 'radiant' }],
+  area: { shape: 'emanation', size: 15, origin: 'self' }, persistent: true, zoneRounds: 3,
+};
+const MOONBEAM: SpellDef = {
+  id: 'moonbeam', name: 'Moonbeam', source: 'XPHB', level: 2, school: 'V', castingTime: 'action', castingText: '1 akció', range: '120 láb', components: 'V, S',
+  duration: 'Koncentráció, 1 perc', concentration: true, ritual: false, text: '',
+  save: { ability: 'con', half: true }, damage: [{ dice: '2d10', flat: 0, type: 'radiant' }],
+  area: { shape: 'cylinder', size: 5, origin: 'point' }, persistent: true, zoneRounds: 10,
+};
+
+/** A caster (a plain token the DM casts for), two heroes (one next to the caster, one far away), 30 x 20 grid, combat not started. */
+function setup() {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS, MOONBEAM] }));
+  setAttackRng(() => 0.5); // a d20 -> 11 (fails a DC 13 save), a d8 -> 5, a d10 -> 6
+  const room: Room = createRoom('ZON001', 'Teszt', 'dnd5e-wow', 'u-dm');
+  room.battle.cols = 30;
+  room.battle.rows = 20;
+  const add = (name: string, kind: 'pc' | 'npc', col: number, row = 5) =>
+    handleMessage(room, dm, { type: 'addToken', token: { name, kind, hp: 100, maxHp: 100, ac: 10, speed: 30, ...offsetToAxial(col, row) } });
+  add('Pap', 'npc', 5);
+  add('Közeli', 'pc', 6);
+  add('Távoli', 'pc', 15);
+  const caster = room.battle.tokens.find((t) => t.name === 'Pap')!;
+  const near = room.battle.tokens.find((t) => t.name === 'Közeli')!;
+  const far = room.battle.tokens.find((t) => t.name === 'Távoli')!;
+  caster.initiative = 20;
+  near.initiative = 10;
+  far.initiative = 5;
+  const log = () => room.log.map((l) => l.text);
+  return { room, caster, near, far, log, done: () => (setCatalog(prev), setAttackRng(Math.random)) };
+}
+
+test('a persistent area: casting hurts nobody; the area stays on the map and is in the view', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true });
+    assert.equal(near.hp, 100, 'nothing at the cast');
+    assert.equal(room.battle.zones?.length, 1);
+    const view = buildView(room, dm, new Set()).battle.zones;
+    assert.equal(view.length, 1);
+    assert.equal(view[0].name, 'Spirit Guardians');
+    assert.ok(view[0].cells.length >= 30, 'the 15 ft aura around the caster');
+    assert.ok(!view[0].cells.some((c) => c.q === caster.q && c.r === caster.r), 'not the caster\'s own cell');
+    assert.ok(caster.conditions.includes('concentrating'));
+  } finally {
+    done();
+  }
+});
+
+test('the zone strikes at the start of a turn, once a round, with a save: whoever stands outside is not hurt', () => {
+  const { room, caster, near, far, log, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true });
+    handleMessage(room, dm, { type: 'startCombat' }); // the caster's turn (initiative 20)
+    assert.equal(near.hp, 100);
+    handleMessage(room, dm, { type: 'nextTurn' }); // the near hero's turn: starts inside the aura
+    assert.equal(room.battle.combat.turnTokenId, near.id);
+    assert.equal(near.hp, 100 - 15, '3d8 = 15, the save (d20 11 vs DC 13) fails');
+    assert.ok(log().some((l) => /Közeli a\(z\) Spirit Guardians területén: 3d8 .* WIS mentő d20 \[11\] \+0 = 11 vs DC 13: sikertelen, 15 sebzés/.test(l)));
+    handleMessage(room, dm, { type: 'nextTurn' }); // the far hero: outside
+    assert.equal(far.hp, 100);
+    // a successful save: half
+    setAttackRng(() => 0.99); // d20 20, d8 8
+    handleMessage(room, dm, { type: 'nextTurn' }); // round 2, the caster
+    handleMessage(room, dm, { type: 'nextTurn' }); // the near hero again
+    assert.equal(near.hp, 100 - 15 - 12, '3d8 = 24, the save succeeds (20 >= 13): half');
+  } finally {
+    done();
+  }
+});
+
+test('entering the area hurts (once a round); leaving and re-entering in the same round does not hurt again', () => {
+  const { room, caster, near, far, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'moonbeam', slot: 2, aim: offsetToAxial(15, 5), free: true });
+    assert.equal(room.battle.zones?.[0].aim?.q, offsetToAxial(15, 5).q, 'a point area stays where it was put');
+    // the far hero stands in it, but combat has not started: nothing
+    assert.equal(far.hp, 100);
+    handleMessage(room, dm, { type: 'startCombat' });
+    // the far hero takes its turn: starts in the beam -> hurt
+    while (room.battle.combat.turnTokenId !== far.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(far.hp, 100 - 12, '2d10 = 12 (6 + 6), failed save');
+    // moves out and back in during the same round: no second hit
+    handleMessage(room, dm, { type: 'moveToken', id: far.id, ...offsetToAxial(18, 5) });
+    handleMessage(room, dm, { type: 'moveToken', id: far.id, ...offsetToAxial(15, 5) });
+    assert.equal(far.hp, 100 - 12);
+    // the near hero walks in on its own turn: hurt on entering
+    while (room.battle.combat.turnTokenId !== near.id) handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'moveToken', id: near.id, ...offsetToAxial(14, 5) });
+    assert.equal(near.hp, 100 - 12, 'entering the beam');
+  } finally {
+    done();
+  }
+});
+
+test('the zone ends with the concentration (taken off by hand too), after its rounds, and with the combat', () => {
+  const a = setup();
+  try {
+    handleMessage(a.room, dm, { type: 'cast', casterId: a.caster.id, spellId: 'guardians', slot: 3, free: true });
+    handleMessage(a.room, dm, { type: 'updateToken', id: a.caster.id, patch: { conditions: [] } }); // the DM takes concentrating off
+    assert.equal(a.room.battle.zones, undefined);
+    assert.ok(a.log().some((l) => /a DM levette/.test(l)));
+  } finally {
+    a.done();
+  }
+  const b = setup();
+  try {
+    handleMessage(b.room, dm, { type: 'cast', casterId: b.caster.id, spellId: 'guardians', slot: 3, free: true }); // 3 rounds
+    handleMessage(b.room, dm, { type: 'startCombat' });
+    const casterTurnEnd = () => {
+      while (b.room.battle.combat.turnTokenId !== b.caster.id) handleMessage(b.room, dm, { type: 'nextTurn' });
+      handleMessage(b.room, dm, { type: 'nextTurn' }); // the caster's turn ends
+    };
+    casterTurnEnd();
+    assert.equal(b.room.battle.zones?.[0].rounds, 2);
+    casterTurnEnd();
+    assert.equal(b.room.battle.zones?.[0].rounds, 1);
+    casterTurnEnd();
+    assert.equal(b.room.battle.zones, undefined, 'the rounds ran out');
+    assert.ok(!b.caster.conditions.includes('concentrating'), 'and so did the concentration');
+    assert.ok(b.log().some((l) => /a varázslat lejárt/.test(l)));
+  } finally {
+    b.done();
+  }
+  const c = setup();
+  try {
+    handleMessage(c.room, dm, { type: 'cast', casterId: c.caster.id, spellId: 'moonbeam', slot: 2, aim: offsetToAxial(15, 5), free: true });
+    handleMessage(c.room, dm, { type: 'startCombat' });
+    handleMessage(c.room, dm, { type: 'endCombat' });
+    assert.equal(c.room.battle.zones, undefined, 'the combat is over, the areas are gone');
+  } finally {
+    c.done();
+  }
+});
+
+test('a hidden caster\'s area is not shown to the players; the spared are not hurt', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true, aim: offsetToAxial(5, 5), exclude: [near.id] });
+    handleMessage(room, dm, { type: 'updateToken', id: caster.id, patch: { hidden: true } });
+    const player: Actor = { role: 'player', playerId: 'nobody' };
+    assert.equal(buildView(room, player, new Set()).battle.zones.length, 0, 'a hidden caster gives nothing away');
+    assert.equal(buildView(room, dm, new Set()).battle.zones.length, 1);
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, near.id);
+    assert.equal(near.hp, 100, 'the caster spared it');
+  } finally {
+    done();
+  }
+});

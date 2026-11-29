@@ -478,3 +478,6 @@ svg.map.has-bg .hex.t-opendoor { fill: rgba(90, 200, 120, 0.1); stroke: rgba(255
 /* an opportunity attack on offer in the attack panel */
 .attack-panel .opportunity { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid #d98a2b; border-radius: 6px; background: rgba(217, 138, 43, 0.14); font-size: 13px; }
 .attack-panel .opportunity span { flex: 1 1 100%; }
+
+/* an area that stays on the map (Spirit Guardians, Moonbeam ...) */
+.hex.zone { fill: #b05cf0; fill-opacity: 0.22; stroke: #d9a8ff; stroke-opacity: 0.8; stroke-width: 1.4; stroke-dasharray: 4 3; }

@@ -3,6 +3,9 @@ import type { Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
+import type { DamagePart } from './attack';
+import type { Ability } from './character';
+import type { SpellArea } from './spell';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor';
 
@@ -109,6 +112,37 @@ export interface BattleState {
   combat: Combat;
   /** Fog of war: players only see what their tokens can see now (and remember what they saw). */
   fog?: FogState;
+  /** Areas of spells that stay on the map (Spirit Guardians, Moonbeam ...). */
+  zones?: Zone[];
+}
+
+/** A spell area that stays: it hurts whoever starts a turn in it (or enters it) until it runs out, or its caster loses concentration. */
+export interface Zone {
+  id: string;
+  spellId: string;
+  name: string;
+  casterId: string;
+  area: SpellArea;
+  /** The chosen cell of a point-origin / aimed area; the area of a "self" origin follows the caster. */
+  aim: { q: number; r: number } | null;
+  /** Rounds left (counted down when the caster's turn ends). */
+  rounds: number;
+  /** The damage rolled anew each time (the slot level is already in it). */
+  parts: DamagePart[];
+  save: { ability: Ability; half: boolean; dc: number } | null;
+  /** Creatures the caster spared. */
+  exclude: string[];
+  /** Whether it ends when the caster loses concentration. */
+  concentration: boolean;
+  /** Token id -> the round it was last hurt by this area (once a round each). */
+  hit: Record<string, number>;
+}
+
+/** What a client needs to draw a zone. */
+export interface ZoneView {
+  id: string;
+  name: string;
+  cells: { q: number; r: number }[];
 }
 
 /** Server-side fog of war: sight range and the cells the party has already discovered. */
@@ -131,7 +165,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones'> {
+  /** The spell areas on the map, as the cells they cover now. */
+  zones: ZoneView[];
   /** The terrain as text rows (see TERRAIN_CHARS): 22 KB for a 150 x 150 grid instead of a 170 KB object. Parse with parseTerrainRows. */
   terrainRows: string[];
   tokens: TokenView[];

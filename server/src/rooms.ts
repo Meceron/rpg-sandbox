@@ -65,6 +65,7 @@ import {
   type DiceRollEntry,
   formatRoll,
   terrainAt,
+  areaCells,
   distance,
   blocksSight,
   toggledDoor,
@@ -1185,7 +1186,9 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   if (p.hidden !== undefined) t.hidden = !!p.hidden;
   if (Array.isArray(p.conditions)) {
     const valid = new Set(ruleset.conditions.map((c) => c.id));
+    const before = t.conditions;
     t.conditions = [...new Set(p.conditions.filter((c): c is string => typeof c === 'string' && valid.has(c)))];
+    engineFor(room).conditionsChanged?.(room, t, before);
   }
   if (p.conditionTurns !== undefined || Array.isArray(p.conditions)) {
     // timers only for conditions the token has; a condition that was removed loses its timer
@@ -1446,6 +1449,12 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')) } // a missing cell = never seen
       : null,
     backgroundImage: bgFile,
+    zones: (b.zones ?? []).flatMap((z) => {
+      const caster = b.tokens.find((x) => x.id === z.casterId);
+      if (!caster || (!dm && caster.hidden)) return [];
+      const at = { q: caster.q, r: caster.r };
+      return [{ id: z.id, name: z.name, cells: areaCells(z.area, at, z.aim ?? at, feetPerHex(room), { cols: b.cols, rows: b.rows }) }];
+    }),
     tokens,
     combat: {
       ...room.battle.combat,

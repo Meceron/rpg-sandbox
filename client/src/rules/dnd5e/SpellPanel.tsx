@@ -140,10 +140,12 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       }
       const needD20 = spell.attack ? (mode === 'normal' ? 1 : 2) : 0;
       const spec: { sides: number; qty: number }[] = needD20 ? [{ sides: 20, qty: needD20 }] : [];
-      for (const p of parts) {
-        const d = p.dice ? parseDice(p.dice) : null;
-        if (d) spec.push({ sides: d.sides, qty: d.count });
-      }
+      // an area that stays rolls its damage when it strikes (at the start of a turn), not now
+      if (!spell.persistent)
+        for (const p of parts) {
+          const d = p.dice ? parseDice(p.dice) : null;
+          if (d) spec.push({ sides: d.sides, qty: d.count });
+        }
       let d20: number[] | undefined;
       let dmg: number[][] | undefined;
       if (spec.length) {
@@ -151,7 +153,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         const pool = new Map(groups.map((g) => [g.sides, [...g.values]]));
         const take = (sides: number, n: number) => (pool.get(sides) ?? []).splice(0, n);
         if (needD20) d20 = take(20, needD20);
-        dmg = parts.map((p) => {
+        dmg = spell.persistent ? undefined : parts.map((p) => {
           const d = p.dice ? parseDice(p.dice) : null;
           return d ? take(d.sides, d.count) : [];
         });

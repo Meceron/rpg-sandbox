@@ -10,7 +10,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A Magic Missile egy lövés, nem három külön dart.
 - A koncentrációs mentő automatikus (DC 10 vagy a sebzés fele), nem kérdezi meg a játékost.
 - A mellékhatásokat (lökés, terep-hatás) nem kezeli, csak a sebzést, a gyógyítást, az állapotot és a koncentrációt.
-- A tartós területek (Spirit Guardians, Moonbeam) egyszer találnak, nem követik a köröket és nem sebeznek minden kör elején.
+- A tartós zóna csak sebez (mentő + sebzés), az állapotot, a lökést és a terep-hatást (nehéz terep, takarás) nem kezeli; a hosszú, 10 perces varázslat 99 körre vágott; a zónát a kasztoló a koncentráció feladásával szünteti meg (külön gomb nincs).
 - A varázslat-leírások angolul maradnak, csak a felület magyar.
 
 ## Harc és cselekvés
@@ -54,5 +54,4 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Legnagyobb hatású következő lépések
 
-1. A tartós területek körönkénti sebzése.
-2. (kész: Multiattack és lehetőségi támadás)
+1. (kész: Multiattack, lehetőségi támadás, tartós területek)

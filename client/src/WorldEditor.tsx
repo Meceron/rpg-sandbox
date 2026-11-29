@@ -491,7 +491,7 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
   };
   const view: BattleView = {
     cols: battle.cols, rows: battle.rows, feetPerHex: battle.feetPerHex, terrainRows: battle.terrain, tokens: [marker],
-    combat: { active: false, round: 0, turnTokenId: null }, background: { mapId: map.id, opacity: 1 }, backgroundImage: map.image, fog: null,
+    combat: { active: false, round: 0, turnTokenId: null }, background: { mapId: map.id, opacity: 1 }, backgroundImage: map.image, fog: null, zones: [],
   };
 
   return (

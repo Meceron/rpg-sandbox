@@ -78,3 +78,18 @@ test('convertSpell: the area of effect from the range (self-origin) and from the
   assert.deepEqual(cube.area, { shape: 'cube', size: 30, origin: 'point' });
   assert.equal(convertSpell(HOLD, ['XPHB'])!.area, undefined);
 });
+
+test('convertSpell: an area that stays (starts its turn there / enters for the first time) is persistent, with its rounds; an instant blast is not', () => {
+  const base = { name: 'X', source: 'XPHB', level: 3, school: 'C', time: [{ number: 1, unit: 'action' }], components: { v: true, s: true }, damageInflict: ['radiant'], savingThrow: ['wisdom'] };
+  const guardians = convertSpell({ ...base, name: 'Spirit Guardians', range: { type: 'emanation', distance: { type: 'feet', amount: 15 } }, duration: [{ type: 'timed', duration: { type: 'minute', amount: 10 }, concentration: true }],
+    entries: ['Spirits flit around you in a 15-foot Emanation. Each creature of your choice that enters the area for the first time on a turn or starts its turn there makes a Wisdom saving throw, taking {@damage 3d8} Radiant damage.'] }, ['XPHB'])!;
+  assert.equal(guardians.persistent, true);
+  assert.equal(guardians.zoneRounds, 99, 'ten minutes: capped');
+  const moonbeam = convertSpell({ ...base, name: 'Moonbeam', range: { type: 'point', distance: { type: 'feet', amount: 120 } }, duration: [{ type: 'timed', duration: { type: 'minute', amount: 1 }, concentration: true }],
+    entries: ['A silvery beam in a 5-foot-radius, 40-foot-high Cylinder. A creature that enters the area for the first time on a turn or starts its turn there makes a Constitution save, taking {@damage 2d10} Radiant damage.'] }, ['XPHB'])!;
+  assert.equal(moonbeam.persistent, true);
+  assert.equal(moonbeam.zoneRounds, 10, 'a minute: ten rounds');
+  const burst = convertSpell({ ...base, name: 'Fireball', range: { type: 'point', distance: { type: 'feet', amount: 150 } }, duration: [{ type: 'instant' }],
+    entries: ['Each creature in a 20-foot-radius Sphere makes a Dexterity saving throw, taking {@damage 8d6} Fire damage.'] }, ['XPHB'])!;
+  assert.equal(burst.persistent, undefined, 'an instant spell leaves nothing behind');
+});

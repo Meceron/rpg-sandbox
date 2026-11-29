@@ -35,6 +35,8 @@ export interface RulesEngine {
   sanitizeCharacter(input: unknown, base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string }): Character;
   /** The initiative roll of a token, when the system does not use the core's "d<die> + bonus" (a dice pool, a card ...). The core logs `text`. */
   rollInitiative?(room: Room, t: Token): { value: number; text: string };
+  /** Someone set a token's conditions by hand (the list before is given): a lost concentration, ... */
+  conditionsChanged?(room: Room, t: Token, before: string[]): void;
   /** The combat numbers a character sheet gives its token. */
   characterStats(c: Character, room: Room): { maxHp: number; ac: number; speed: number; initBonus: number };
   /** The system's own data a sheet gives its token (the token's `ext`): dice pools, wound tracks ... Merged over what the token already has. */

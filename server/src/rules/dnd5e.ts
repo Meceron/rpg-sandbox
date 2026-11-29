@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   sanitizeCharacter,
+  type Zone,
   deriveStats,
   type ClientMsg,
   type Token,
@@ -226,6 +227,88 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   }
   delete t.concentration;
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
+  dropZones(room, t.id, true);
+}
+
+// ---------- areas that stay: Spirit Guardians, Moonbeam, Hunger of Hadar ... ----------
+
+/** Take a caster's areas off the map (all of them, or only the ones that depend on concentration). */
+function dropZones(room: Room, casterId: string, onlyConcentration = false): void {
+  const zones = room.battle.zones;
+  if (!zones?.length) return;
+  const rest = zones.filter((z) => z.casterId !== casterId || (onlyConcentration && !z.concentration));
+  if (rest.length === zones.length) return;
+  for (const z of zones) if (!rest.includes(z)) addLog(room, `🌀 ${z.name}: a terület eltűnt.`, room.battle.tokens.find((x) => x.id === casterId)?.hidden);
+  if (rest.length) room.battle.zones = rest;
+  else delete room.battle.zones;
+}
+
+/** The cells a zone covers now (a "self" origin follows its caster). */
+function zoneCells(room: Room, z: Zone): Set<string> | null {
+  const caster = room.battle.tokens.find((x) => x.id === z.casterId);
+  if (!caster) return null;
+  const at = { q: caster.q, r: caster.r };
+  const b = room.battle;
+  return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), { cols: b.cols, rows: b.rows }).map((h) => hexKey(h.q, h.r)));
+}
+
+const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !z.exclude.includes(t.id) && (t.id !== z.casterId || z.area.origin === 'point');
+
+/** A creature starts its turn in a zone, or enters it: the saving throw and the damage (once a round for each creature). */
+function zoneStrike(room: Room, z: Zone, t: Token): void {
+  const round = room.battle.combat.round;
+  if (z.hit[t.id] === round) return;
+  z.hit[t.id] = round;
+  const caster = room.battle.tokens.find((x) => x.id === z.casterId);
+  const secret = !!(caster?.hidden || t.hidden);
+  const rolled = rollDamage(z.parts, undefined, attackRng);
+  let total = rolled.total;
+  let line = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
+  if (z.save) {
+    const bonus = saveBonusOf(room, t, z.save.ability);
+    const d20 = 1 + Math.floor(attackRng() * 20);
+    const ok = d20 + bonus >= z.save.dc;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${z.save.dc}: ${ok ? 'sikeres' : 'sikertelen'}`;
+    total = ok ? (z.save.half ? Math.floor(total / 2) : 0) : total;
+  }
+  if (total > 0) {
+    const h = hurt(t, total);
+    afterHurt(room, t, h, total, false);
+    addLog(room, `${line}, ${total} sebzés`, secret);
+    addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
+  } else addLog(room, line, secret);
+}
+
+/** Every zone the token stands in strikes it (when it starts its turn there). */
+function zonesAtTurnStart(room: Room, t: Token): void {
+  for (const z of [...(room.battle.zones ?? [])]) {
+    const cells = zoneCells(room, z);
+    if (cells?.has(hexKey(t.q, t.r)) && zoneAffects(z, t)) zoneStrike(room, z, t);
+  }
+}
+
+/** A token moved: a zone it was not in before, and is in now, strikes it. */
+function zonesOnEntering(room: Room, t: Token, from: { q: number; r: number }): void {
+  if (!room.battle.combat.active) return;
+  for (const z of [...(room.battle.zones ?? [])]) {
+    const cells = zoneCells(room, z);
+    if (cells && cells.has(hexKey(t.q, t.r)) && !cells.has(hexKey(from.q, from.r)) && zoneAffects(z, t)) zoneStrike(room, z, t);
+  }
+}
+
+/** The caster's turn ends: the zones count one round down (a vanished caster takes them along). */
+function zonesAtTurnEnd(room: Room, t: Token): void {
+  const zones = room.battle.zones;
+  if (!zones?.length) return;
+  for (const z of [...zones]) {
+    if (z.casterId !== t.id) continue;
+    z.rounds -= 1;
+    if (z.rounds <= 0) {
+      addLog(room, `🌀 ${z.name}: a varázslat lejárt.`, t.hidden);
+      if (z.concentration) breakConcentration(room, t, 'a varázslat lejárt');
+      dropZones(room, t.id);
+    }
+  }
 }
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
@@ -426,7 +509,27 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   };
 
-  if (spell.attack) {
+  let newZone: Zone | null = null;
+  if (spell.persistent && area && areaHexes && spell.save && parts.length) {
+    // an area that stays: nobody is hit now; it strikes whoever starts a turn in it, or enters it (see zoneStrike)
+    const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
+    newZone = {
+      id: randomBytes(3).toString('hex'),
+      spellId: spell.id,
+      name: spell.name,
+      casterId: caster.id,
+      area,
+      aim: area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape) ? null : aim,
+      rounds: spell.zoneRounds ?? 10,
+      parts,
+      save: { ability: spell.save.ability, half: spell.save.half, dc },
+      exclude: [...new Set((msg.exclude ?? []).map(String))],
+      concentration: spell.concentration,
+      hit: {},
+    };
+    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
+    summary.push('a terület a pályán marad');
+  } else if (spell.attack) {
     // a spell attack roll against each target's AC (the first with the roller's dice)
     targets.forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
@@ -500,6 +603,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     caster.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
+  if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
   room.rollSeq += 1;
   room.rolls.push({
@@ -811,23 +915,38 @@ export const dnd5e: RulesEngine = {
   },
   // in combat the turn's remaining movement is the budget; each Dash adds the base speed again
   moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((t.speed * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
-  afterMove: warnOpportunity,
+  afterMove(room, t, from) {
+    warnOpportunity(room, t, from);
+    zonesOnEntering(room, t, from);
+  },
   combatStarted(room) {
     clearOpportunities(room);
     for (const t of room.battle.tokens) resetEconomy(t);
   },
   combatEnded(room) {
     clearOpportunities(room);
+    delete room.battle.zones;
     for (const t of room.battle.tokens) resetEconomy(t);
   },
   turnEnded(room, t) {
     clearOpportunities(room, t.id);
+    zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
   },
   turnStarted(room, t) {
     resetEconomy(t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
+    zonesAtTurnStart(room, t);
+  },
+  conditionsChanged(room, t, before) {
+    // the DM took 'concentrating' off by hand: it counts as losing the concentration
+    if (before.includes('concentrating') && !t.conditions.includes('concentrating')) {
+      const spell = t.concentration;
+      delete t.concentration;
+      if (spell) addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját (${spell}): a DM levette.`, t.hidden);
+      dropZones(room, t.id, true);
+    }
   },
   hpChanged(room, t, before) {
     if (before > 0 && t.hp === 0) fallToZero(room, t, 0);

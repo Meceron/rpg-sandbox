@@ -343,6 +343,15 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
               .filter((c) => reach.has(c.key) && !occupied.has(c.key))
               .map((c) => <polygon key={c.key} points={c.points} className="hex reach" pointerEvents="none" />)}
 
+          {(battle.zones ?? []).length > 0 && (
+            <g pointerEvents="none" className="zones">
+              {battle.zones.map((z) => {
+                const keys = new Set(z.cells.map((c) => hexKey(c.q, c.r)));
+                return cells.filter((c) => keys.has(c.key)).map((c) => <polygon key={`${z.id}-${c.key}`} points={c.points} className="hex zone" />);
+              })}
+            </g>
+          )}
+
           {aim && aimCells && !aimOut && (
             <g pointerEvents="none" className={`area-template ${aim.locked ? 'locked' : ''}`}>
               {cells.filter((c) => aimKeys.has(c.key)).map((c) => (

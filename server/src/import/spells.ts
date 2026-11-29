@@ -184,6 +184,11 @@ export function convertSpell(s: J, sources: string[]): SpellDef | null {
   }
   const area = areaOf(s.range, raw);
   if (area) out.area = area;
+  // an area that stays and hurts at the start of a turn / on entering, for a duration measured in rounds or minutes
+  if (area && out.damage && dur.rounds && /(?:starts?|ends?)\s+(?:its|their|his|her)\s+turn\s+(?:there|in the area|within)|enters\s+the\s+area\s+for\s+the\s+first\s+time\s+on\s+a\s+turn|at the start of each of your turns/i.test(text)) {
+    out.persistent = true;
+    out.zoneRounds = Math.min(99, dur.rounds);
+  }
   return out;
 }
 
