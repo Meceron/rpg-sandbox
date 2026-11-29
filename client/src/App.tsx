@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Terrain } from '@rpg/shared';
+import type { BrushShape, Terrain } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
@@ -83,6 +83,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [targetId, setTargetId] = useState<string | null>(null); // the target of an attack
   const [picking, setPicking] = useState(false); // the next click on a token picks the target
   const [brush, setBrush] = useState<Terrain | null>(null);
+  const [brushShape, setBrushShape] = useState<BrushShape>('free');
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
@@ -200,6 +201,8 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             }}
             onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
             paintBrush={isDm ? brush : null}
+            brushShape={brushShape}
+            onToggleDoor={(q, r) => send({ type: 'toggleDoor', q, r })}
             onPaint={(cells) => send({ type: 'paint', cells })}
             imageUrl={battleImageUrl(session, view.battle)}
           />
@@ -211,7 +214,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           {rulesUiFor(view.rulesetId).sidebar.map((Panel, i) => (
             <Panel key={i} view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />
           ))}
-          {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} />}
+          {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />}
           {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
           {isDm && <FogTools view={view} send={send} />}
           <JournalPanel view={view} send={send} />

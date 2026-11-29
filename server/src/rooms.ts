@@ -62,6 +62,9 @@ import {
   type DiceRollEntry,
   formatRoll,
   terrainAt,
+  distance,
+  blocksSight,
+  toggledDoor,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
@@ -421,7 +424,7 @@ export function sightFrom(room: Room, origins: { q: number; r: number }[]): Set<
   const radius = Math.min(40, Math.max(1, Math.floor((b.fog?.visionFt ?? FOG_LIMITS.defaultFt) / feetPerHex(room))));
   const opts = {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
-    opaque: (q: number, r: number) => terrainAt(b.terrain, q, r) === 'wall',
+    opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
   };
   const seen = new Set<string>();
   for (const o of origins) for (const k of visibleFrom(o, radius, opts)) seen.add(k);
@@ -510,6 +513,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         },
       });
       if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
+      for (const c of walk.path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
       discover(room, walk.path); // walking reveals what is seen all along the way, not only at the end
       t.q = msg.q;
       t.r = msg.r;
@@ -560,6 +564,24 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         if (c.terrain === 'floor') delete b.terrain[hexKey(c.q, c.r)];
         else b.terrain[hexKey(c.q, c.r)] = c.terrain;
       }
+      return;
+    }
+
+    case 'toggleDoor': {
+      const here = { q: Math.round(Number(msg.q)), r: Math.round(Number(msg.r)) };
+      if (!inBounds(b.cols, b.rows, here.q, here.r)) throw new UserError('A pályán kívül van.');
+      const now = terrainAt(b.terrain, here.q, here.r);
+      const next = toggledDoor(now);
+      if (!next) throw new UserError('Itt nincs ajtó.');
+      // a player opens what their own hero can reach (standing on it or next to it)
+      const reach = b.tokens.some((t) => t.kind === 'pc' && t.ownerId === actor.playerId && !t.dead && distance({ q: t.q, r: t.r }, here) <= 1);
+      if (actor.role !== 'dm' && !reach) throw new UserError('Túl messze vagy az ajtótól.');
+      b.terrain[hexKey(here.q, here.r)] = next;
+      if (actor.role !== 'dm') {
+        const who = b.tokens.find((t) => t.ownerId === actor.playerId && distance({ q: t.q, r: t.r }, here) <= 1);
+        addLog(room, `🚪 ${who ? publicName(who) : 'Valaki'} ${next === 'opendoor' ? 'kinyitott' : 'becsukott'} egy ajtót.`);
+      }
+      discover(room, heroCells(room)); // a door that opened shows what is behind it
       return;
     }
 

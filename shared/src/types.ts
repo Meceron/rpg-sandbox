@@ -4,14 +4,23 @@ import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
 
-export type Terrain = 'floor' | 'wall' | 'difficult' | 'water';
+export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor';
 
 export const TERRAINS: Record<Terrain, { label: string; cost: number | null; color: string }> = {
   floor: { label: 'Padló', cost: 1, color: '#2b2f3a' },
   difficult: { label: 'Nehéz terep', cost: 2, color: '#5a4a2e' },
   water: { label: 'Víz', cost: 2, color: '#254a6b' },
   wall: { label: 'Fal', cost: null, color: '#0e0f14' },
+  // a closed door can be walked through (it is opened as you pass) but blocks the view; an open one does not
+  door: { label: 'Ajtó (zárt)', cost: 1, color: '#7a5524' },
+  opendoor: { label: 'Ajtó (nyitott)', cost: 1, color: '#3d3524' },
 };
+
+/** Does this terrain block the line of sight (and with it the fog of war)? Walls and closed doors do. */
+export const blocksSight = (t: Terrain): boolean => t === 'wall' || t === 'door';
+
+/** The other state of a door (a closed door opens, an open one closes); null for any other terrain. */
+export const toggledDoor = (t: Terrain): Terrain | null => (t === 'door' ? 'opendoor' : t === 'opendoor' ? 'door' : null);
 
 export type TokenKind = 'pc' | 'npc';
 
@@ -131,7 +140,7 @@ export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrai
 }
 
 /** One character per terrain type for the compact text form of a terrain map (one string per grid row). */
-export const TERRAIN_CHARS: Record<Terrain, string> = { floor: '.', wall: '#', water: '~', difficult: ',' };
+export const TERRAIN_CHARS: Record<Terrain, string> = { floor: '.', wall: '#', water: '~', difficult: ',', door: '+', opendoor: "'" };
 
 /** Text rows -> terrain map. Row i, character j is grid cell (col j, row i); unknown characters and missing cells are floor. */
 export function parseTerrainRows(rows: string[], cols: number, rowCount: number): Record<string, Terrain> {
@@ -256,6 +265,8 @@ export type ClientMsg =
   | { type: 'removeToken'; id: string }
   | { type: 'paint'; cells: { q: number; r: number; terrain: Terrain }[] }
   | { type: 'clearTerrain' }
+  /** Open or close the door on a cell: the DM anywhere, a player when one of their tokens stands on or next to it. */
+  | { type: 'toggleDoor'; q: number; r: number }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
   | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }

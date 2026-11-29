@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BRUSH_SHAPES,
+  type BrushShape,
   type ClientMsg,
   type MonsterDef,
   type RoomView,
@@ -267,11 +269,15 @@ export function DmTools({
   send,
   brush,
   setBrush,
+  brushShape,
+  setBrushShape,
 }: {
   view: RoomView;
   send: Send;
   brush: Terrain | null;
   setBrush: (b: Terrain | null) => void;
+  brushShape: BrushShape;
+  setBrushShape: (s: BrushShape) => void;
 }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'pc' | 'npc'>('npc');
@@ -303,6 +309,19 @@ export function DmTools({
           </button>
         ))}
       </div>
+      {brush !== null && (
+        <>
+          <div className="chips">
+            {(Object.keys(BRUSH_SHAPES) as BrushShape[]).map((s) => (
+              <button key={s} className={`chip ${brushShape === s ? 'on' : ''}`} title={BRUSH_SHAPES[s].hint} onClick={() => setBrushShape(s)}>
+                {BRUSH_SHAPES[s].label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{BRUSH_SHAPES[brushShape].hint}</p>
+        </>
+      )}
+      <p className="muted small">Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik.</p>
       <div className="btn-row">
         <button onClick={() => confirm('Minden terepet töröl a pályáról. Biztos?') && send({ type: 'clearTerrain' })}>Terep törlése</button>
       </div>

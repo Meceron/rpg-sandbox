@@ -8,6 +8,11 @@ import {
   SQRT3,
   TERRAINS,
   areaCells,
+  BRUSH_SHAPES,
+  fillCells,
+  lineCells,
+  rectCells,
+  type BrushShape,
   distance,
   getRuleset,
   hexCorners,
@@ -36,6 +41,10 @@ interface Props {
   onSelect: (id: string | null) => void;
   onMove: (id: string, q: number, r: number) => void;
   paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
+  /** How the brush paints: cell by cell, a line, a rectangle, or a bucket fill. */
+  brushShape?: BrushShape;
+  /** Open / close the door on a cell (right click). */
+  onToggleDoor?: (q: number, r: number) => void;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
@@ -81,7 +90,7 @@ function useCells(cols: number, rows: number) {
 
 /** The terrain: one path per terrain type (a 150 x 150 grid is 4 elements, not 22 500). Clicks are resolved from the pointer position. */
 const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Record<string, Terrain> }) {
-  const parts: Record<Terrain, string[]> = { floor: [], difficult: [], water: [], wall: [] };
+  const parts = Object.fromEntries((Object.keys(TERRAINS) as Terrain[]).map((k) => [k, [] as string[]])) as Record<Terrain, string[]>;
   for (const c of cells) parts[terrain[c.key] ?? 'floor'].push(c.seg);
   return (
     <g pointerEvents="none">
@@ -97,7 +106,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, authToken, onSelect, onMove, paintBrush, onPaint, imageUrl }: Props) {
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, authToken, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onPaint, imageUrl }: Props) {
   const { cols, rows, tokens, combat } = battle;
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
@@ -161,11 +170,35 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     });
   };
 
+  // a line / rectangle being dragged: where it started
+  const anchor = useRef<Hex | null>(null);
+  /** The cells a shape covers from the anchor to `h`, as a pending paint. */
+  const shapePending = (a: Hex, h: Hex): Map<string, Terrain> => {
+    const cells = brushShape === 'line' ? lineCells(a, h, cols, rows) : rectCells(a, h, cols, rows);
+    return new Map(cells.map((c) => [hexKey(c.q, c.r), paintBrush!]));
+  };
+  const commit = (cells: Map<string, Terrain>) => {
+    const list = [...cells].map(([key, terrain]) => {
+      const [q, r] = key.split(',').map(Number);
+      return { q, r, terrain };
+    });
+    for (let i = 0; i < list.length; i += 6000) onPaint(list.slice(i, i + 6000)); // the server takes at most 8000 cells in one message
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     svgRef.current?.setPointerCapture(e.pointerId);
     const painting = paintBrush !== null && e.button === 0;
     drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, moved: false, mode: painting ? 'paint' : 'pan' };
-    if (painting) paintAt(hexFromEvent(e));
+    if (painting) {
+      const h = hexFromEvent(e);
+      if (brushShape === 'free') paintAt(h);
+      else if (brushShape === 'fill') {
+        if (h) setPending(new Map(fillCells(h, cols, rows, (q, r) => terrainAt(terrain, q, r)).map((c) => [hexKey(c.q, c.r), paintBrush!])));
+      } else {
+        anchor.current = h;
+        if (h) setPending(shapePending(h, h));
+      }
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -174,7 +207,8 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     const d = drag.current;
     if (!d) return;
     if (d.mode === 'paint') {
-      paintAt(h);
+      if (brushShape === 'free') paintAt(h);
+      else if ((brushShape === 'line' || brushShape === 'rect') && anchor.current && h) setPending(shapePending(anchor.current, h));
       d.moved = true;
       return;
     }
@@ -194,13 +228,10 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
     drag.current = null;
     if (!d) return;
     if (d.mode === 'paint') {
+      anchor.current = null;
       if (pending.size) {
-        onPaint(
-          [...pending].map(([key, terrain]) => {
-            const [q, r] = key.split(',').map(Number);
-            return { q, r, terrain };
-          }),
-        );
+        commit(pending);
+        if (brushShape !== 'free') window.setTimeout(() => setPending(new Map()), 700); // a shape that changes nothing leaves no terrain update to clear the preview
       }
       return;
     }
@@ -280,7 +311,9 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
         onPointerLeave={() => setHover(null)}
         onContextMenu={(e) => {
           e.preventDefault();
-          if (aim?.locked) lockAim(null); // a right click takes the template back
+          if (aim?.locked) return lockAim(null); // a right click takes the template back
+          const h = hexFromEvent(e);
+          if (h && onToggleDoor && (terrainAt(terrain, h.q, h.r) === 'door' || terrainAt(terrain, h.q, h.r) === 'opendoor')) onToggleDoor(h.q, h.r);
         }}
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>

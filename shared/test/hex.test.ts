@@ -123,7 +123,7 @@ test('terrain rows: parse and print are inverse, unknown characters are floor', 
   assert.equal(Object.keys(t).length, 9); // every non-floor cell
   const messy = parseTerrainRows(['#x?', 'toolongrow######'], 3, 2);
   assert.deepEqual(terrainToRows(messy, 3, 2), ['#..', '...']);
-  assert.deepEqual(Object.values(TERRAIN_CHARS).sort(), ['#', ',', '.', '~']);
+  assert.deepEqual(Object.values(TERRAIN_CHARS).sort(), ['#', "'", '+', ',', '.', '~']);
 });
 
 // ---------- terrain from a picture ----------

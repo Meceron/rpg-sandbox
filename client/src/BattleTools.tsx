@@ -54,6 +54,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [detected, setDetected] = useState('');
+  const [prevRows, setPrevRows] = useState<string[] | null>(null); // the terrain before the last detection, for the undo
 
   if (!maps.length)
     return (
@@ -129,6 +130,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
               setError('');
               try {
                 const rows = await terrainFromPicture(battleImageUrl(session, view.battle)!, view.battle.cols, view.battle.rows);
+                setPrevRows(view.battle.terrainRows);
                 send({ type: 'setTerrainRows', rows });
                 const all = rows.join('');
                 setDetected(`${(all.match(/#/g) ?? []).length} fal, ${(all.match(/~/g) ?? []).length} víz, ${(all.match(/\./g) ?? []).length} járható mező`);
@@ -141,6 +143,18 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
           >
             🪄 Terep felismerése a képről
           </button>
+          {prevRows && (
+            <button
+              title="Visszaállítja a terepet, ami a felismerés előtt volt"
+              onClick={() => {
+                send({ type: 'setTerrainRows', rows: prevRows });
+                setPrevRows(null);
+                setDetected('');
+              }}
+            >
+              ↩ Előző terep
+            </button>
+          )}
           {detected && <span className="muted small">{detected}</span>}
         </div>
       )}

@@ -468,3 +468,9 @@ svg.map.has-bg .hex.t-difficult { fill: rgba(210, 150, 40, 0.34); stroke: rgba(2
 .hex.area-out { fill: #7a7a7a; fill-opacity: .3; stroke: #d33; stroke-opacity: .8; stroke-width: 2; }
 .area-hit { fill: none; stroke: #ff5a1f; stroke-width: 3; stroke-dasharray: 5 3; }
 svg.map.aiming { cursor: crosshair; }
+
+/* doors: a closed door is a bold amber cell, an open one a faint outline */
+svg.map.has-bg .hex.t-door { fill: rgba(150, 95, 30, 0.6); stroke: rgba(255, 205, 120, 0.9); stroke-width: 1.6; }
+svg.map.has-bg .hex.t-opendoor { fill: rgba(90, 200, 120, 0.1); stroke: rgba(255, 205, 120, 0.55); stroke-width: 1.2; }
+.hex.t-door { stroke: #ffcd78; stroke-width: 1.4; }
+.hex.t-opendoor { stroke: rgba(255, 205, 120, 0.55); }

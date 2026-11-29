@@ -27,6 +27,8 @@ export interface DetectOptions {
    * is wall too. Generated and exported maps usually have one, however the parchment is painted.
    */
   exterior: boolean;
+  /** A blue patch smaller than this many cells (a rug, a puddle, a window) is floor, not water. */
+  minWaterCells: number;
 }
 
 export const DEFAULT_DETECT: DetectOptions = {
@@ -37,6 +39,7 @@ export const DEFAULT_DETECT: DetectOptions = {
   cellShare: 0.5,
   minWalkableCells: 20,
   exterior: true,
+  minWaterCells: 6,
 };
 
 function hsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
@@ -183,6 +186,32 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
       line.push(rock / n >= o.cellShare ? TERRAIN_CHARS.wall : water / n >= o.cellShare ? TERRAIN_CHARS.water : TERRAIN_CHARS.floor);
     }
     grid.push(line);
+  }
+
+  // 3b) a blue patch of a few cells is a rug or a puddle: floor
+  {
+    const seenWater = new Set<string>();
+    for (let row = 0; row < rows; row++)
+      for (let col = 0; col < cols; col++) {
+        const start = offsetToAxial(col, row);
+        if (grid[row][col] !== TERRAIN_CHARS.water || seenWater.has(hexKey(start.q, start.r))) continue;
+        const cells = [{ col, row }];
+        const stack = [start];
+        seenWater.add(hexKey(start.q, start.r));
+        while (stack.length) {
+          const cur = stack.pop()!;
+          for (const nb of neighbors(cur)) {
+            const k = hexKey(nb.q, nb.r);
+            const row2 = nb.r;
+            const col2 = nb.q + (nb.r - (nb.r & 1)) / 2;
+            if (seenWater.has(k) || col2 < 0 || col2 >= cols || row2 < 0 || row2 >= rows || grid[row2][col2] !== TERRAIN_CHARS.water) continue;
+            seenWater.add(k);
+            cells.push({ col: col2, row: row2 });
+            stack.push(nb);
+          }
+        }
+        if (cells.length < o.minWaterCells) for (const c of cells) grid[c.row][c.col] = TERRAIN_CHARS.floor;
+      }
   }
 
   // 4) walkable islets that connect to nothing big are noise: make them wall
