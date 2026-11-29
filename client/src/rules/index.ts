@@ -2,8 +2,9 @@
 // specific to the rules (attack, turn actions, spells, death saves ...) comes from the UI registered for the system's engine.
 // A rules module adds its UI by calling registerRulesUi(...) from a file imported in rules/all.ts.
 import type { ComponentType } from 'react';
-import { getRuleset, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type TokenView } from '@rpg/shared';
 import type { Session } from '../api';
+import { BasicSheet, BasicWizard } from './basic';
 
 type Send = (m: ClientMsg) => void;
 
@@ -33,6 +34,23 @@ export interface TokenExtraProps {
   canRoll: boolean;
 }
 
+/** What a character sheet gets: the draft being edited, the lexicon of the system, and the way to change / set the portrait. */
+export interface SheetProps {
+  draft: Character;
+  catalog: Catalog;
+  items: ItemDef[] | null;
+  onChange: (p: Partial<Character>) => void;
+  /** Absent when the viewer may not change the picture. */
+  onPortrait?: (file: string | null) => void;
+}
+
+/** The character creation of a system: it makes the character (via the server) and reports it. The rule system is already chosen. */
+export interface WizardProps {
+  rulesetId: string;
+  onCreated: (c: Character) => void;
+  onCancel: () => void;
+}
+
 export interface RulesUi {
   /** The engine id of the rules module (modules/<folder>/module.json "engine"). */
   engine: string;
@@ -40,6 +58,9 @@ export interface RulesUi {
   sidebar: ComponentType<RulesPanelProps>[];
   /** Blocks inside the token panel, in order (each decides by itself whether it has anything to show). */
   tokenExtras: ComponentType<TokenExtraProps>[];
+  /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
+  CharacterSheet?: ComponentType<SheetProps>;
+  CharacterWizard?: ComponentType<WizardProps>;
 }
 
 const NONE: RulesUi = { engine: 'none', sidebar: [], tokenExtras: [] };
@@ -51,3 +72,7 @@ export function registerRulesUi(ui: RulesUi): void {
 
 /** The UI of the rule system a room (preset) plays by; a system without a UI shows only the common panels. */
 export const rulesUiFor = (rulesetId: string): RulesUi => registry.get(getRuleset(rulesetId).engine) ?? NONE;
+
+/** The sheet / wizard of the system a character was made for (the basic ones when the system has none). */
+export const sheetFor = (rulesetId: string): ComponentType<SheetProps> => rulesUiFor(rulesetId).CharacterSheet ?? BasicSheet;
+export const wizardFor = (rulesetId: string): ComponentType<WizardProps> => rulesUiFor(rulesetId).CharacterWizard ?? BasicWizard;

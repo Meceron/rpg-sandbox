@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PortraitEditor } from './Portrait';
-import { SpellBook } from './Spells';
+import { PortraitEditor } from '../../Portrait';
+import { SpellBook } from '../../Spells';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -14,7 +14,7 @@ import {
   fmtMod,
   levelForXp,
 } from '@rpg/shared';
-import { ItemDetail, ItemPickerModal } from './Items';
+import { ItemDetail, ItemPickerModal } from '../../Items';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 

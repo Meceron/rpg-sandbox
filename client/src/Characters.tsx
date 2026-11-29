@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Catalog, Character, ClientMsg, ItemDef, RoomView } from '@rpg/shared';
 import { api } from './api';
-import { CharacterSheet } from './CharacterSheet';
+import { sheetFor } from './rules';
 import { Avatar, PartyCards } from './Portrait';
 
 type Send = (m: ClientMsg) => void;
@@ -69,6 +69,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
 
   const owner = (c: Character) => view.players.find((p) => p.id === c.ownerId)?.name;
 
+  const Sheet = sheetFor(draft?.rulesetId ?? view.rulesetId); // the sheet of the system the character was made for
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
@@ -128,7 +129,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
               <p className="muted">{view.characters.length ? 'Válassz egy karaktert.' : 'Itt jelennek meg a kalandba hozott karakterek.'}</p>
             ) : (
               <>
-                <CharacterSheet
+                <Sheet
                   draft={draft}
                   catalog={catalog}
                   items={items}

@@ -19,8 +19,8 @@ import {
   pointBuySpent,
   rollAbilityPool,
 } from '@rpg/shared';
-import { api } from './api';
-import { ItemPickerModal } from './Items';
+import { api } from '../../api';
+import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
 const STEPS = ['Szabálykönyv', 'Faj', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
@@ -32,17 +32,8 @@ const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con
  * (standard array, point buy or rolled) -> skills -> equipment -> summary. The result is created in the account
  * and can be refined on the full sheet afterwards.
  */
-export function CharacterWizard({
-  rulesets,
-  onCreated,
-  onCancel,
-}: {
-  rulesets: { id: string; name: string; description: string }[];
-  onCreated: (c: Character) => void;
-  onCancel: () => void;
-}) {
+export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId: string; onCreated: (c: Character) => void; onCancel: () => void }) {
   const [step, setStep] = useState(0);
-  const [rulesetId, setRulesetId] = useState(rulesets[0]?.id ?? 'dnd5e-wow');
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
   const [classId, setClassId] = useState('');
@@ -149,18 +140,6 @@ export function CharacterWizard({
       <div className="wizard-body">
         {step === 0 && (
           <div className="form narrow-form">
-            <label>
-              Szabálykönyv
-              <select value={rulesetId} onChange={(e) => setRulesetId(e.target.value)}>
-                {rulesets.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="muted small">{rulesets.find((r) => r.id === rulesetId)?.description}</p>
-            <p className="muted small">A karakter csak ugyanilyen szabálykönyvű kalandba vihető. A választás később nem módosítható.</p>
             {catalogEmpty && <p className="error small">Ehhez a szabálykönyvhöz még nincs importált faj vagy osztály (lásd README, importer).</p>}
             <label>
               A karakter neve

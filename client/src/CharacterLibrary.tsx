@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Catalog, Character, ItemDef } from '@rpg/shared';
 import { api } from './api';
-import { CharacterSheet } from './CharacterSheet';
-import { CharacterWizard } from './CharacterWizard';
+import { sheetFor, wizardFor } from './rules';
 
 /** The account's character library: create, edit and delete the characters you can bring into adventures. */
 export function CharacterLibraryModal({
@@ -26,6 +25,7 @@ export function CharacterLibraryModal({
   const [busy, setBusy] = useState(false);
 
   const [creating, setCreating] = useState(false); // the creation wizard is open
+  const [newRuleset, setNewRuleset] = useState(rulesets[0]?.id ?? 'dnd5e-wow'); // the rule system of the character being created
 
   const rulesetId = draft?.rulesetId;
   useEffect(() => {
@@ -37,6 +37,8 @@ export function CharacterLibraryModal({
   }, [rulesetId]);
 
   const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? id;
+  const Sheet = sheetFor(draft?.rulesetId ?? newRuleset);
+  const Wizard = wizardFor(newRuleset);
 
   const pick = (c: Character) => {
     if (dirty && !confirm('Mentetlen módosításaid vannak. Eldobod?')) return;
@@ -115,7 +117,23 @@ export function CharacterLibraryModal({
           <div className="char-editor">
             {error && <p className="error">{error}</p>}
             {creating ? (
-              <CharacterWizard rulesets={rulesets} onCreated={created} onCancel={() => setCreating(false)} />
+              <>
+                <div className="form narrow-form">
+                  <label>
+                    Szabálykönyv
+                    <select value={newRuleset} onChange={(e) => setNewRuleset(e.target.value)}>
+                      {rulesets.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="muted small">{rulesets.find((r) => r.id === newRuleset)?.description}</p>
+                  <p className="muted small">A karakter csak ugyanilyen szabálykönyvű kalandba vihető. A választás később nem módosítható.</p>
+                </div>
+                <Wizard key={newRuleset} rulesetId={newRuleset} onCreated={created} onCancel={() => setCreating(false)} />
+              </>
             ) : !draft ? (
               <p className="muted">Válassz egy karaktert, vagy hozz létre újat.</p>
             ) : !catalog ? (
@@ -125,7 +143,7 @@ export function CharacterLibraryModal({
                 <p className="muted small">
                   Szabálykönyv: <b>{rulesetName(draft.rulesetId)}</b> · A karakter élő és közös: amit egy kalandban szerez, az mindenhol megvan neki.
                 </p>
-                <CharacterSheet
+                <Sheet
                   draft={draft}
                   catalog={catalog}
                   items={items}

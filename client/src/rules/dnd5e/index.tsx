@@ -1,5 +1,7 @@
 // The D&D 5e user interface: the attack panel, the turn actions, the spell panel, and the death saves in the token panel.
 import { AttackPanel } from './AttackPanel';
+import { CharacterSheet } from './CharacterSheet';
+import { CharacterWizard } from './CharacterWizard';
 import { DeathSavePanel } from './DeathSavePanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
@@ -14,4 +16,4 @@ const Spells = ({ view, send, token }: RulesPanelProps) => <SpellPanel view={vie
 const Dying = ({ view, send, token, canRoll }: TokenExtraProps) =>
   token.kind === 'pc' && (token.hp === 0 || token.dead) ? <DeathSavePanel view={view} send={send} token={token} canRoll={canRoll} /> : null;
 
-registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Spells], tokenExtras: [Dying] });
+registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Spells], tokenExtras: [Dying], CharacterSheet, CharacterWizard });
