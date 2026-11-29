@@ -44,7 +44,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A bestiary és a tárgyak szerkesztője (CatalogEditor) még 5e statblockot szerkeszt.
 - Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); csak-adat csomag (világ, lexikon) telepítése még nincs.
 - Mindkét preset az Azeroth világban játszik (a régi viselkedés), nincs általános világ.
-- A szoba létrehozásakor a felület még a régi szabálykönyv-választót mutatja (a preset), világot nem lehet külön választani.
+- Világot a szoba létrehozásakor lehet választani, de csak akkor látszik a választó, ha a szabályrendszernek több világa van (most csak az Azeroth van).
 
 ## Legnagyobb hatású következő lépések
 

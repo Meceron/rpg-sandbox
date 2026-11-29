@@ -31,6 +31,7 @@ import {
   type TokenView,
   TERRAINS,
   getRuleset,
+  modules,
   hexKey,
   inBounds,
   initiativeOrder,
@@ -189,13 +190,16 @@ export function newCode(): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
-export function createRoom(code: string, name: string, rulesetId: string, ownerUserId: string | null = null): Room {
+export function createRoom(code: string, name: string, rulesetId: string, ownerUserId: string | null = null, worldId?: string): Room {
+  const preset = getRuleset(rulesetId);
+  // the world of the table: the one asked for when the rule system can play it, else the preset's own
+  const world = worldId && modules.worldsFor(preset.rulesModule).some((w) => w.id === worldId) ? worldId : (preset.world ?? DEFAULT_WORLD);
   return {
     code,
     ownerUserId,
     name: name.trim().slice(0, 60) || 'Új kaland',
     rulesetId: getRuleset(rulesetId).id,
-    worldId: getRuleset(rulesetId).world ?? DEFAULT_WORLD,
+    worldId: world,
     players: {},
     attached: {},
     adventure: emptyAdventure(),

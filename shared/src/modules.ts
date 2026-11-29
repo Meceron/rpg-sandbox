@@ -201,6 +201,11 @@ export class ModuleRegistry {
     return out;
   }
 
+  /** The worlds that can be played with a rule system (a world with no `rules` list plays with any). */
+  worldsFor(rulesModuleId: string): WorldModule[] {
+    return (this.list('world') as WorldModule[]).filter((w) => !w.rules?.length || w.rules.includes(rulesModuleId));
+  }
+
   /** A preset as the thin "ruleset" the engine reads; null when the preset (or its rule system) does not exist. */
   ruleset(presetId: string): Ruleset | null {
     const p = this.get('preset', presetId);

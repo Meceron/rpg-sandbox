@@ -148,7 +148,10 @@ app.post('/api/rooms', (req, res) => {
   if (!user) return;
   let code = newCode();
   while (store.get(code)) code = newCode();
-  const room = createRoom(code, String(req.body?.name ?? ''), String(req.body?.rulesetId ?? DEFAULT_RULESET), user.id);
+  const rulesetId = String(req.body?.rulesetId ?? DEFAULT_RULESET);
+  const worldId = typeof req.body?.worldId === 'string' && req.body.worldId ? req.body.worldId : undefined;
+  if (worldId && !modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === worldId)) return res.status(400).json({ error: 'Ezzel a szabálykönyvvel ez a világ nem játszható.' });
+  const room = createRoom(code, String(req.body?.name ?? ''), rulesetId, user.id, worldId);
   store.put(room);
   res.json({ code: room.code });
 });

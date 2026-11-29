@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getRuleset, type Character } from '@rpg/shared';
+import { getRuleset, modules, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
@@ -24,6 +24,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   // new adventure form
   const [advName, setAdvName] = useState('');
   const [advRuleset, setAdvRuleset] = useState('dnd5e-wow');
+  const [advWorld, setAdvWorld] = useState(''); // '' = the world of the chosen preset
   // invite box
   const [inviteCode, setInviteCode] = useState('');
   const [invite, setInvite] = useState<{ code: string; name: string; rulesetId: string; owner: string | null } | null>(null);
@@ -75,7 +76,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
 
   const createAdventure = () =>
     run(async () => {
-      const r = await api.createRoom(advName, advRuleset);
+      const r = await api.createRoom(advName, advRuleset, advWorld || undefined);
       onOpenRoom(r.code);
     });
 
@@ -118,6 +119,11 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     </li>
   );
 
+  // the worlds the chosen rule system can be played in (the choice shows only when there is one to make)
+  const preset = getRuleset(advRuleset);
+  const worldChoices = modules.worldsFor(preset.rulesModule);
+  const presetWorld = preset.world ?? worldChoices[0]?.id ?? '';
+
   return (
     <div className="landing">
       <div className="home-head">
@@ -154,6 +160,18 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
             </select>
           </label>
           <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
+          {worldChoices.length > 1 && (
+            <label>
+              Világ
+              <select value={advWorld || presetWorld} onChange={(e) => setAdvWorld(e.target.value === presetWorld ? '' : e.target.value)}>
+                {worldChoices.map((w) => (
+                  <option key={w.id} value={w.id} title={w.description}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button className="primary" disabled={busy} onClick={createAdventure}>
             Kaland létrehozása
           </button>
