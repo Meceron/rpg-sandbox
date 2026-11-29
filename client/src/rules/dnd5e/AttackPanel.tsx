@@ -46,6 +46,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [busy, setBusy] = useState(false);
   const [reaction, setReaction] = useState(false); // an attack out of turn: a reaction
   const [note, setNote] = useState('');
+  const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
 
   // the token's own attacks (a bestiary entry's, a character's weapons)
@@ -70,7 +71,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const targets = view.battle.tokens.filter((t) => t.id !== token?.id);
   const target = targets.find((t) => t.id === targetId) ?? null;
   const feet = view.battle.feetPerHex ?? 5;
-  const ft = token && target ? distance({ q: token.q, r: token.r }, { q: target.q, r: target.r }) * feet : null;
+  /** Feet to a token; for an opportunity attack (the reaction box ticked) to the cell the mover left. */
+  const feetTo = (tg: { id: string; q: number; r: number }): number => {
+    const off = reaction ? token?.opportunity?.find((o) => o.id === tg.id) : undefined;
+    return distance({ q: token!.q, r: token!.r }, off ? { q: off.q, r: off.r } : { q: tg.q, r: tg.r }) * feet;
+  };
+  const ft = token && target ? feetTo(target) : null;
 
   const opt: AttackOption | null = useMemo(() => {
     if (attackId !== 'custom') return options.find((o) => o.id === attackId) ?? null;
@@ -83,7 +89,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   // the same rules the server applies: reach or range, then advantage / disadvantage from the conditions
   const rulesOf = (o: AttackOption, tg: typeof target = target) => {
     if (!token || !tg) return null;
-    const ftg = distance({ q: token.q, r: token.r }, { q: tg.q, r: tg.r }) * feet;
+    const ftg = feetTo(tg);
     let melee = false;
     let far = false;
     let problem = '';
@@ -195,9 +201,30 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     }
   };
 
+  // opportunity attacks on offer: somebody left this token's reach and its reaction is free
+  const turnKey = `${view.battle.combat.round}:${view.battle.combat.turnTokenId}`;
+  const offers = inCombat && !token.reactionUsed ? (token.opportunity ?? []).map((o) => ({ o, mover: view.battle.tokens.find((x) => x.id === o.id) })).filter((x): x is { o: typeof x.o; mover: NonNullable<typeof x.mover> } => !!x.mover && !x.mover.dead && !dismissed.includes(`${x.o.id}:${turnKey}`)) : [];
+  const takeOffer = (moverId: string) => {
+    setTargetId(moverId);
+    setReaction(true);
+    const melee = options.find((o) => o.reach !== null && !o.steps && o.id !== 'multi');
+    setAttackId(melee ? melee.id : 'custom');
+  };
+
   return (
     <section className="panel attack-panel">
       <h3>⚔ Támadás</h3>
+      {offers.map(({ o, mover }) => (
+        <div key={o.id} className="opportunity">
+          <span>
+            ⚠ <b>Lehetőségi támadás:</b> {mover.name} elhagyta a hatókörödet.
+          </span>
+          <button className="primary" onClick={() => takeOffer(mover.id)} title="Beállítja a célpontot és a reakciót; a támadást ezután te indítod">
+            ⚔ Támadok
+          </button>
+          <button onClick={() => setDismissed((d) => [...d, `${o.id}:${turnKey}`])}>Nem élek vele</button>
+        </div>
+      ))}
       <label>
         Mivel? <span className="muted small">({token.name})</span>
         <select value={attackId} onChange={(e) => setAttackId(e.target.value)}>

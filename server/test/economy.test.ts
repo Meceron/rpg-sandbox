@@ -199,3 +199,47 @@ test('economy: only in combat; the end of combat clears it', () => {
     done();
   }
 });
+
+test('opportunity attack: leaving the reach puts an offer on the enemy; the reaction attack strikes where the mover stood; one per reaction; the offer ends with the mover\'s turn', () => {
+  const { room, player, pc, ogre, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas (5 ft)
+    startOn(room, pc.id);
+    const here = { q: pc.q, r: pc.r };
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) }); // 4 hexes away: out of the ogre's reach
+    assert.deepEqual(ogre.opportunity, [{ id: pc.id, ...here }], 'the offer remembers the cell Arthas left');
+    // the ogre's reaction attack: Arthas is 20 ft away now, but it is struck at the old cell
+    assert.throws(() => handleMessage(room, dm, sword(ogre.id, pc.id, { custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 } })), /Nem a te köröd|túl messze|Túl messze/i, 'without the reaction flag it is no opportunity attack');
+    const hp = pc.hp;
+    handleMessage(room, dm, sword(ogre.id, pc.id, { reaction: true, custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 }, d20: [15], dmg: [[5, 5]] }));
+    assert.ok(pc.hp < hp, 'it hit');
+    assert.equal(ogre.reactionUsed, true);
+    assert.equal(ogre.opportunity, undefined, 'the offer is taken');
+    // a second one needs a second reaction
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(1, 5) });
+    assert.equal(ogre.opportunity, undefined, 'no reaction left, nothing on offer');
+  } finally {
+    done();
+  }
+});
+
+test('opportunity attack: only melee, an untaken offer ends with the mover\'s turn, Disengage makes none', () => {
+  const { room, player, pc, ogre, done } = setup();
+  try {
+    room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall'); // out of the way
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) });
+    startOn(room, pc.id);
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(3, 5) });
+    assert.equal(ogre.opportunity?.length, 1);
+    handleMessage(room, dm, { type: 'nextTurn' }); // the mover's turn ends: the offer is gone
+    assert.equal(ogre.opportunity, undefined);
+    // Disengage: no offer at all
+    startOn(room, pc.id);
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(4, 5) });
+    handleMessage(room, player, { type: 'turnAction', id: pc.id, kind: 'disengage' });
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(1, 5) });
+    assert.equal(ogre.opportunity, undefined);
+  } finally {
+    done();
+  }
+});

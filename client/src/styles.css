@@ -474,3 +474,7 @@ svg.map.has-bg .hex.t-door { fill: rgba(150, 95, 30, 0.6); stroke: rgba(255, 205
 svg.map.has-bg .hex.t-opendoor { fill: rgba(90, 200, 120, 0.1); stroke: rgba(255, 205, 120, 0.55); stroke-width: 1.2; }
 .hex.t-door { stroke: #ffcd78; stroke-width: 1.4; }
 .hex.t-opendoor { stroke: rgba(255, 205, 120, 0.55); }
+
+/* an opportunity attack on offer in the attack panel */
+.attack-panel .opportunity { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid #d98a2b; border-radius: 6px; background: rgba(217, 138, 43, 0.14); font-size: 13px; }
+.attack-panel .opportunity span { flex: 1 1 100%; }

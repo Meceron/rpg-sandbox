@@ -16,7 +16,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Harc és cselekvés
 
 - A Multiattack és az Extra Attack nincs automatikus folyamatként összekötve: a támadásokat egyenként indítod, a panel csak számolja a maradékot.
-- A lehetőségi támadást (opportunity attack) a játék csak figyelmeztetésként jelzi, nem indítja el.
+- A lehetőségi támadás csak 5 láb hatókörre figyel (a hosszú fegyver 10 láb hatókörét nem veszi figyelembe), és csak közelharci támadás lehet; a Sentinel és a Polearm Master típusú kivételek nincsenek.
 - Az állapotok időzítője kör-számlálós, a „kör vége / kör eleje” finom szabályok nincsenek.
 
 ## Kockák és hitelesség
@@ -55,5 +55,4 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Legnagyobb hatású következő lépések
 
 1. A tartós területek körönkénti sebzése.
-2. A Multiattack / Extra Attack automatikus folyamata.
-3. A lehetőségi támadás tényleges lebonyolítása.
+2. (kész: Multiattack és lehetőségi támadás)

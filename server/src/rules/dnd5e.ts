@@ -104,6 +104,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r)))) throw new UserError('Nem látod a célpontot.');
   }
 
+  // an opportunity attack: the target is struck where it stood when it left the reach
+  const offer = asReaction ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
+  const tgtAt = offer ? { q: offer.q, r: offer.r } : { q: tgt.q, r: tgt.r };
+
   // the attack: one of the token's own, or a hand-typed one
   let opt: AttackOption;
   if (msg.custom) {
@@ -119,7 +123,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   }
 
   // reach: melee within the reach, else the ranged use (disadvantage beyond its normal range)
-  const ft = distance({ q: att.q, r: att.r }, { q: tgt.q, r: tgt.r }) * feetPerHex(room);
+  const ft = distance({ q: att.q, r: att.r }, tgtAt) * feetPerHex(room);
+  if (offer && opt.reach === null) throw new UserError('A lehetőségi támadás közelharci támadás.');
   let melee = false;
   let farShot = false;
   if (opt.reach !== null && ft <= opt.reach) melee = true;
@@ -158,6 +163,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       if (more > 0) att.attacksLeft = more;
     }
   } else if (asReaction) att.reactionUsed = true;
+  if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
+  if (att.opportunity && !att.opportunity.length) delete att.opportunity;
   const res = resolveAttack({ bonus: opt.bonus, ac: tgt.ac, mode, damage: opt.damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
 
   // the damage
@@ -524,6 +531,7 @@ function resetEconomy(t: Token): void {
   delete t.attacksLeft;
   delete t.dodging;
   delete t.disengaged;
+  delete t.opportunity;
 }
 
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
@@ -555,7 +563,18 @@ function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }): 
       distance({ q: e.q, r: e.r }, from) * ft <= 5 &&
       distance({ q: e.q, r: e.r }, { q: t.q, r: t.r }) * ft > 5,
   );
+  for (const e of who) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: from.q, r: from.r }]; // the offer lasts until the mover's turn ends
   if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+}
+
+/** The offers made by (or to) a token's turn are over: a mover's offers when its turn ends, all of them when the combat starts or ends. */
+function clearOpportunities(room: Room, moverId?: string): void {
+  for (const e of room.battle.tokens) {
+    if (!e.opportunity) continue;
+    const rest = moverId ? e.opportunity.filter((o) => o.id !== moverId) : [];
+    if (rest.length) e.opportunity = rest;
+    else delete e.opportunity;
+  }
 }
 
 const TURN_ACTION_TEXT: Record<string, string> = {
@@ -794,12 +813,17 @@ export const dnd5e: RulesEngine = {
   moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((t.speed * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
   afterMove: warnOpportunity,
   combatStarted(room) {
+    clearOpportunities(room);
     for (const t of room.battle.tokens) resetEconomy(t);
   },
   combatEnded(room) {
+    clearOpportunities(room);
     for (const t of room.battle.tokens) resetEconomy(t);
   },
-  turnEnded: tickConditionTimers,
+  turnEnded(room, t) {
+    clearOpportunities(room, t.id);
+    tickConditionTimers(room, t);
+  },
   turnStarted(room, t) {
     resetEconomy(t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
