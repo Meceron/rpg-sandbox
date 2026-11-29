@@ -14,8 +14,8 @@ import {
   type RoomView,
   type TokenView,
 } from '@rpg/shared';
-import type { Session } from './api';
-import { closeTable, showBubble, throwDiceOnTable } from './diceTable';
+import type { Session } from '../../api';
+import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
 
 type Send = (m: ClientMsg) => void;
 

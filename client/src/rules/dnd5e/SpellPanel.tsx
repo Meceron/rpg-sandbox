@@ -15,9 +15,9 @@ import {
   type SpellDef,
   type TokenView,
 } from '@rpg/shared';
-import { closeTable, showBubble, throwDiceOnTable } from './diceTable';
-import { getAim, lockAim, setAim, useAim } from './aimStore';
-import { SpellDetail, SpellPickerModal, levelLabel, useSpells } from './Spells';
+import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
+import { getAim, lockAim, setAim, useAim } from '../../aimStore';
+import { SpellDetail, SpellPickerModal, levelLabel, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
 

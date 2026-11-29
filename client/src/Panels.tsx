@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { showBubble, throwDiceOnTable } from './diceTable';
 import {
   type ClientMsg,
   type MonsterDef,
@@ -12,6 +11,7 @@ import {
 } from '@rpg/shared';
 
 import { StatBlock } from './Bestiary';
+import { rulesUiFor } from './rules';
 
 type Send = (m: ClientMsg) => void;
 
@@ -164,7 +164,7 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         <p className="muted">{token.down ? 'Földön van.' : token.bloodied ? 'Sebesült.' : 'Egészségesnek tűnik.'}</p>
       )}
 
-      {token.kind === 'pc' && hpKnown && (token.hp === 0 || token.dead) && <DeathSavePanel view={view} send={send} token={token} canRoll={isDm || isOwner} />}
+      {hpKnown && rulesUiFor(view.rulesetId).tokenExtras.map((Extra, i) => <Extra key={i} view={view} send={send} token={token} canRoll={isDm || isOwner} />)}
 
       <p className="muted small">
         Sebesség: {token.speed} láb
@@ -405,60 +405,5 @@ export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
         <button className="primary">Dobás</button>
       </form>
     </section>
-  );
-}
-
-/** The death saves of a hero at 0 HP: three marks for each side, the roll on the 3D table, and the state (stable, dead). */
-function DeathSavePanel({ view, send, token, canRoll }: { view: RoomView; send: Send; token: TokenView; canRoll: boolean }) {
-  const [busy, setBusy] = useState(false);
-  const isDm = view.you.role === 'dm';
-  const wins = token.deathSaves?.successes ?? 0;
-  const fails = token.deathSaves?.failures ?? 0;
-  const combat = view.battle.combat;
-  const notYourTurn = !isDm && combat.active && combat.turnTokenId !== token.id;
-  const done = combat.active && token.deathSaveRound === combat.round;
-  const block = token.dead || token.stable ? '' : notYourTurn ? 'Nem a te köröd.' : done ? 'Ebben a körben már dobtál.' : '';
-  const roll = async () => {
-    setBusy(true);
-    try {
-      const { groups } = await throwDiceOnTable([{ sides: 20, qty: 1 }]);
-      const d20 = groups.find((g) => g.sides === 20)?.values[0];
-      send({ type: 'deathSave', id: token.id, ...(d20 ? { d20 } : {}) });
-      showBubble(`Halálmentő: ${token.name}`, `d20 [${d20 ?? '?'}]${d20 !== undefined ? (d20 === 20 ? ' – feláll!' : d20 === 1 ? ' – két kudarc' : d20 >= 10 ? ' – siker' : ' – kudarc') : ''}`, 6000);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className={`death-saves ${token.dead ? 'is-dead' : ''}`}>
-      <b>{token.dead ? '☠ Halott' : token.stable ? '🩹 Stabil (0 HP, eszméletlen)' : '🩸 Haldoklik: halálmentők'}</b>
-      {!token.dead && !token.stable && (
-        <div className="death-marks">
-          <span title="Sikerek">
-            {[0, 1, 2].map((k) => (
-              <span key={k} className={`mark ${k < wins ? 'win' : ''}`}>
-                {k < wins ? '✔' : '○'}
-              </span>
-            ))}
-          </span>
-          <span title="Kudarcok (véres karmolás a tokenen)">
-            {[0, 1, 2].map((k) => (
-              <span key={k} className={`mark ${k < fails ? 'fail' : ''}`}>
-                {k < fails ? '🩸' : '○'}
-              </span>
-            ))}
-          </span>
-        </div>
-      )}
-      <div className="btn-row">
-        {!token.dead && !token.stable && canRoll && (
-          <button className="primary" disabled={busy || !!block} title={block || 'A d20 az asztalra gurul'} onClick={() => void roll()}>
-            {busy ? 'Gurul…' : '🎲 Halálmentő'}
-          </button>
-        )}
-        {isDm && (token.dead || token.stable) && <button onClick={() => send({ type: 'updateToken', id: token.id, patch: { hp: 1 } as never })}>💚 Életre hívás (1 HP)</button>}
-        {block && <span className="muted small">{block}</span>}
-      </div>
-    </div>
   );
 }

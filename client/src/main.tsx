@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerModules } from '@rpg/shared';
+import './rules/all'; // the user interfaces of the rule systems register themselves
 import { App } from './App';
 import { api } from './api';
 import './styles.css';
