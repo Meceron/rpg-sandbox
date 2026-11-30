@@ -1,4 +1,4 @@
-import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, Module, MonsterDef, SpellDef } from '@rpg/shared';
+import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, Module, MonsterDef, PackInfo, PackKind, SpellDef } from '@rpg/shared';
 
 /** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
@@ -146,6 +146,26 @@ export const api = {
     return data as { image: string };
   },
   deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
+  // data packs (world editors): worlds and lexicons from .zip files
+  packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
+  installPack: async (file: File): Promise<PackInfo> => {
+    const res = await fetch('/api/packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as PackInfo;
+  },
+  deletePack: (kind: PackKind, id: string) => call<{ ok: true }>(`/api/packs/${kind}/${enc(id)}`, { method: 'DELETE' }),
+  /** The pack as a zip the browser saves. */
+  downloadPack: async (kind: PackKind, id: string): Promise<void> => {
+    const res = await fetch(`/api/packs/${kind}/${enc(id)}/export`, { headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` } });
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Hiba (${res.status})`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${id}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
   resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 
