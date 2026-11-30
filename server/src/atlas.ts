@@ -8,7 +8,6 @@ import {
   TERRAIN_CHARS,
   atlasChildren,
   atlasWouldLoop,
-  emptyAtlas,
   type Atlas,
   type AtlasBattle,
   type AtlasCrop,
@@ -19,7 +18,7 @@ import {
   type AtlasPinPatch,
   type PinKind,
 } from '@rpg/shared';
-import { JsonStore } from './jsonstore';
+import { openDb, type Db } from './db';
 
 /** Error whose message can be shown to the user, with the HTTP status it maps to. */
 export class AtlasError extends Error {
@@ -79,19 +78,101 @@ export const atlasMapView = (m: AtlasMap): AtlasMapView => {
   return { ...rest, image: file, battle: m.kind === 'battle' ? battle : null };
 };
 
-/** The world whose files live at the old, world-less paths (DATA_DIR/atlas.json, DATA_DIR/atlas/): nothing had to move when worlds became modules. */
+/**
+ * The maps of one world in the database (table atlas_maps, one row per map). Saved debounced, like the JSON file it replaced; a
+ * save writes only the maps that changed (and drops the ones that are gone) in one transaction.
+ */
+class AtlasRows {
+  data: Atlas;
+  private saved = new Map<string, string>(); // map id -> the row as last written (the position is part of it)
+  private timer: NodeJS.Timeout | undefined;
+  private closed = false;
+
+  constructor(
+    private db: Db,
+    private worldId: string,
+  ) {
+    const rows = db.prepare('SELECT id, position, data FROM atlas_maps WHERE world_id = ? ORDER BY position').all(worldId) as { id: string; position: number; data: string }[];
+    this.data = { maps: rows.map((r) => JSON.parse(r.data) as AtlasMap) };
+    for (const r of rows) this.saved.set(r.id, `${r.position}|${r.data}`);
+  }
+
+  save(): void {
+    if (this.timer || this.closed) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      try {
+        this.flush();
+      } catch (e) {
+        console.error(`Atlas save failed (${this.worldId}):`, (e as Error).message);
+      }
+    }, 300);
+    this.timer.unref?.();
+  }
+
+  flush(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (this.closed || !this.db.open) return;
+    const upsert = this.db.prepare('INSERT INTO atlas_maps (world_id, id, position, data) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, id) DO UPDATE SET position = excluded.position, data = excluded.data');
+    const del = this.db.prepare('DELETE FROM atlas_maps WHERE world_id = ? AND id = ?');
+    this.db.transaction(() => {
+      const keep = new Set<string>();
+      this.data.maps.forEach((m, i) => {
+        const json = JSON.stringify(m);
+        keep.add(m.id);
+        if (this.saved.get(m.id) !== `${i}|${json}`) {
+          upsert.run(this.worldId, m.id, i, json);
+          this.saved.set(m.id, `${i}|${json}`);
+        }
+      });
+      for (const id of [...this.saved.keys()]) {
+        if (!keep.has(id)) {
+          del.run(this.worldId, id);
+          this.saved.delete(id);
+        }
+      }
+    })();
+  }
+
+  /** Never write again (the world was removed: a pending save must not bring its rows back). */
+  discard(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.closed = true;
+  }
+}
+
+/** The world whose pictures live at the old, world-less path (DATA_DIR/atlas/): nothing had to move when worlds became modules. */
 export const DEFAULT_WORLD = 'azeroth';
 
-/** The atlas of one world: maps in a tree, kept in DATA_DIR/atlas.json and DATA_DIR/atlas/ (the default world) or DATA_DIR/worlds/<id>/ (every other). */
+/** The atlas of one world: maps in a tree, in the database; the pictures are files in DATA_DIR/atlas/ (the default world) or DATA_DIR/worlds/<id>/atlas/ (every other). */
 export class AtlasStore {
-  private store: JsonStore<Atlas>;
+  private store: AtlasRows;
   readonly imageDir: string;
 
   constructor(dataDir: string, readonly worldId: string = DEFAULT_WORLD) {
     const base = worldId === DEFAULT_WORLD ? dataDir : path.join(dataDir, 'worlds', worldId);
-    this.store = new JsonStore<Atlas>(path.join(base, 'atlas.json'), emptyAtlas);
+    this.store = new AtlasRows(openDb(dataDir), worldId);
     this.imageDir = path.join(base, 'atlas');
     mkdirSync(this.imageDir, { recursive: true });
+  }
+
+  /** Does the database hold maps of this world (a world folder left behind, an install that did not finish)? */
+  static hasData(dataDir: string, worldId: string): boolean {
+    return !!openDb(dataDir).prepare('SELECT 1 FROM atlas_maps WHERE world_id = ? LIMIT 1').get(worldId);
+  }
+
+  /** Delete every map row of a world (the world was removed). */
+  static dropData(dataDir: string, worldId: string): void {
+    openDb(dataDir).prepare('DELETE FROM atlas_maps WHERE world_id = ?').run(worldId);
+  }
+
+  /** The world is gone: no pending or later save may write it again. */
+  discard(): void {
+    this.store.discard();
   }
 
   get maps(): AtlasMap[] {

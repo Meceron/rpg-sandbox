@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ATLAS_LIMITS, atlasNameFromFile } from '@rpg/shared';
+import { closeDb } from '../src/db';
 import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows, sanitizeCrop } from '../src/atlas';
 
 function withStore(fn: (a: AtlasStore, dir: string) => void) {
@@ -11,6 +12,7 @@ function withStore(fn: (a: AtlasStore, dir: string) => void) {
   try {
     fn(new AtlasStore(dir), dir);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 }

@@ -72,7 +72,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Technikai
 
 - A kaland teljes állapota egyetlen JSON-oszlop az `rooms` táblában (a keresésre szolgáló oszlopok mellett): nem lekérdezhető mezőnként, és minden mentés a teljes szobát írja. Minden módosítás teljes pillanatképet küld WebSocketen; nagy pályán (150×150) ez drága lehet.
-- A világkatalógus-szerkesztések, az atlaszok és a szerepek még JSON-fájlok, nem az adatbázisban.
+- Az atlasz (térkép soronként), a világkatalógus-szerkesztések és a szerepek már az adatbázisban vannak; a képek (térképek, portrék, katalógus) még fájlok a `DATA_DIR` alatt, ezért a mentés csak kérésre (`BACKUP_IMAGES=1`) viszi őket.
 - Egy szerverpéldány dolgozik egy adatbázis-fájllal; több példányhoz (skálázás) az állapotot ki kellene venni a memóriából.
 - Az SQLite natív modul miatt a Docker-képek Node 22-n (`node:22-slim`) futnak, a CI is; a fejlesztői gépen a Windowsos előre fordított változat Node 20-szal is működik.
 - Docker alatt Windowson a fájlfigyelés polling-gal megy.
@@ -99,7 +99,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Legnagyobb hatású következő lépések
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
-2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak.)** Következő: az atlasz, a világkatalógus és a szerepek is az adatbázisba, és a kaland állapotának szétbontása táblákra.
+2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek.)** Következő: a kaland állapotának szétbontása táblákra.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** Következő: csomag frissítése (azonos azonosítóval, a kalandok megtartásával) és faj / osztály a lexikonban.
 4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak, aláírt képcímek a tokenek helyett.
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.

@@ -357,7 +357,7 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
   if (modules.list().filter((x) => modules.isPack(x.kind, x.id)).length >= MAX_PACKS) throw new PackError(`Legfeljebb ${MAX_PACKS} csomag telepíthető.`, 409);
   if (m.kind === 'world') {
     if (m.id === DEFAULT_WORLD) throw new PackError(`A(z) ${m.id} azonosító foglalt.`, 409);
-    if (existsSync(worldDir(dataDir, m.id))) throw new PackError(`A(z) ${m.id} világ adatmappája már létezik, ezt nem írom felül.`, 409);
+    if (existsSync(worldDir(dataDir, m.id)) || AtlasStore.hasData(dataDir, m.id)) throw new PackError(`A(z) ${m.id} világ adatai már léteznek, ezeket nem írom felül.`, 409);
   } else {
     const clash = (modules.list('lexicon') as LexiconModule[]).find((l) => l.source.toLowerCase() === m.source.toLowerCase());
     if (clash) throw new PackError(`A(z) "${m.source}" forráskódot már használja a(z) ${clash.id} lexikon.`, 409);
@@ -383,7 +383,10 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
   } catch (e) {
     modules.remove(m.kind, m.id);
     rmSync(dir, { recursive: true, force: true });
-    if (worldMade) rmSync(worldDir(dataDir, m.id), { recursive: true, force: true });
+    if (worldMade) {
+      rmSync(worldDir(dataDir, m.id), { recursive: true, force: true });
+      AtlasStore.dropData(dataDir, m.id);
+    }
     if (e instanceof PackError) throw e;
     if (e instanceof AtlasError) throw new PackError(`atlas.json: ${e.message}`);
     throw e;
@@ -402,7 +405,10 @@ export function loadPacks(dataDir: string): { loaded: string[]; skipped: { folde
       if (!existsSync(manifest)) {
         // the install stopped half way (power loss): nothing of it is usable, and the world folder it started is its own
         rmSync(dir, { recursive: true, force: true });
-        if (/^[a-z0-9][a-z0-9-]{0,40}$/.test(folder) && folder !== DEFAULT_WORLD) rmSync(worldDir(dataDir, folder), { recursive: true, force: true });
+        if (/^[a-z0-9][a-z0-9-]{0,40}$/.test(folder) && folder !== DEFAULT_WORLD) {
+          rmSync(worldDir(dataDir, folder), { recursive: true, force: true });
+          AtlasStore.dropData(dataDir, folder);
+        }
         out.skipped.push({ folder, reason: 'félbemaradt telepítés, törölve' });
         continue;
       }
@@ -442,7 +448,10 @@ export function removePack(dataDir: string, kind: PackKind, id: string, worldInU
   if (kind === 'world' && worldInUse(id)) throw new PackError('Ezt a világot egy kaland használja: előbb azt kell törölni.', 409);
   modules.remove(kind, id);
   rmSync(path.join(packsDir(dataDir), id), { recursive: true, force: true });
-  if (kind === 'world') rmSync(worldDir(dataDir, id), { recursive: true, force: true });
+  if (kind === 'world') {
+    rmSync(worldDir(dataDir, id), { recursive: true, force: true });
+    AtlasStore.dropData(dataDir, id);
+  }
 }
 
 // ---------- exporting ----------

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sanitizeItemDef, sanitizeMonsterDef, type Catalog, type ItemDef, type MonsterDef } from '@rpg/shared';
+import { closeDb } from '../src/db';
 import { WorldCatalog } from '../src/worldcatalog';
 
 const rand = () => 'abc123';
@@ -20,6 +21,7 @@ function withCatalog(fn: (w: WorldCatalog, dir: string) => void) {
   try {
     fn(new WorldCatalog(dir), dir);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 }

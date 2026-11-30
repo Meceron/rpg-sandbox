@@ -1,14 +1,12 @@
-// Backups of the data folder: a dated copy of the JSON documents (rooms, accounts, characters, atlases ...) and, when asked,
-// of the pictures too. The server makes one when it starts (if the newest is older than a day) and then checks every few hours;
+// Backups of the data folder: a dated snapshot of the database (accounts, characters, adventures, atlases, roles ...) and, when
+// asked, of the pictures too. The server makes one when it starts (if the newest is older than a day) and then checks every few hours;
 // `npm run backup -w server` makes one by hand. Restoring is copying a dated folder's content back into DATA_DIR (see the README).
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DB_FILE, openDb } from './db';
 
-/** The documents that are still JSON files (small, vital); the pictures are listed apart. */
-const DOCUMENTS = ['roles.json', 'world-catalog.json', 'atlas.json'];
-/** The data of the time before the database: only copied when there is no database (otherwise they are an old, stale copy). */
-const LEGACY = ['rooms', 'accounts.json', 'characters.json'];
+/** The data of the time before the database (JSON files): only copied when there is no database (otherwise they are an old, stale copy). */
+const LEGACY = ['rooms', 'accounts.json', 'characters.json', 'roles.json', 'world-catalog.json', 'atlas.json'];
 const PICTURES = ['uploads', 'portraits', 'atlas', 'catalog-images'];
 
 export interface BackupOptions {
@@ -55,14 +53,11 @@ export function backupData(dataDir: string, opts: BackupOptions = {}): { dir: st
     copied.push(DB_FILE);
   } else {
     for (const rel of LEGACY) copy(rel);
+    // the atlases of the other worlds (also JSON in those days)
+    const old = path.join(dataDir, 'worlds');
+    if (existsSync(old)) for (const w of readdirSync(old)) if (statSync(path.join(old, w)).isDirectory()) copy(path.join('worlds', w, 'atlas.json'));
   }
-  for (const rel of DOCUMENTS) copy(rel);
-  // the atlases of the other worlds: their documents always, their pictures with the rest
   const worlds = path.join(dataDir, 'worlds');
-  if (existsSync(worlds))
-    for (const w of readdirSync(worlds)) {
-      if (statSync(path.join(worlds, w)).isDirectory()) copy(path.join('worlds', w, 'atlas.json'));
-    }
   if (opts.images) {
     for (const rel of PICTURES) copy(rel);
     if (existsSync(worlds)) for (const w of readdirSync(worlds)) copy(path.join('worlds', w, 'atlas'));

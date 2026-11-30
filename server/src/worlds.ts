@@ -22,6 +22,7 @@ export class Worlds {
 
   /** Drop the opened atlas of a world that was removed (its folder is gone). */
   forget(worldId: string): void {
+    this.stores.get(worldId)?.discard();
     this.stores.delete(worldId);
   }
 

@@ -1,7 +1,6 @@
-import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { sanitizeItemDef, sanitizeMonsterDef, type Catalog, type ItemDef, type MonsterDef } from '@rpg/shared';
-import { JsonStore } from './jsonstore';
+import { openDb, type Db } from './db';
 
 interface Data {
   items: ItemDef[]; // entries made or changed by editors (override imported ones by id)
@@ -18,21 +17,62 @@ export class CatalogError extends Error {
   }
 }
 
+/** The editors' changes in the database (tables catalog_entries and catalog_removed), saved debounced; a save rewrites them as a whole (they are few). */
+class CatalogRows {
+  data: Data;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(private db: Db) {
+    const entries = db.prepare('SELECT kind, data FROM catalog_entries ORDER BY rowid').all() as { kind: string; data: string }[];
+    const removed = db.prepare('SELECT kind, id FROM catalog_removed ORDER BY rowid').all() as { kind: string; id: string }[];
+    this.data = { items: [], monsters: [], removed: { items: [], monsters: [] } };
+    for (const e of entries) if (e.kind === 'items' || e.kind === 'monsters') (this.data[e.kind] as unknown[]).push(JSON.parse(e.data));
+    for (const r of removed) if (r.kind === 'items' || r.kind === 'monsters') this.data.removed[r.kind].push(r.id);
+  }
+
+  save(): void {
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      try {
+        this.flush();
+      } catch (e) {
+        console.error('Catalog save failed:', (e as Error).message);
+      }
+    }, 300);
+    this.timer.unref?.();
+  }
+
+  flush(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (!this.db.open) return;
+    const d = this.data;
+    const put = this.db.prepare('INSERT OR REPLACE INTO catalog_entries (kind, id, data) VALUES (?, ?, ?)');
+    const gone = this.db.prepare('INSERT OR IGNORE INTO catalog_removed (kind, id) VALUES (?, ?)');
+    this.db.transaction(() => {
+      this.db.exec('DELETE FROM catalog_entries; DELETE FROM catalog_removed;');
+      for (const kind of ['items', 'monsters'] as const) {
+        for (const e of d[kind]) put.run(kind, e.id, JSON.stringify(e));
+        for (const id of d.removed[kind]) gone.run(kind, id);
+      }
+    })();
+  }
+}
+
 /**
  * What world editors changed in the rules catalog: new items and monsters, edited versions of imported ones, and
- * removed ones. It lives in DATA_DIR/world-catalog.json, next to (never inside) the imported files, so a re-import of
+ * removed ones. It lives in the database, apart from (never inside) the imported files, so a re-import of
  * the rulebooks does not wipe the editors' work, and "reset" brings the imported original back.
  */
 export class WorldCatalog {
-  private store: JsonStore<Data>;
+  private store: CatalogRows;
   private rand = () => randomBytes(3).toString('hex');
 
   constructor(dataDir: string) {
-    this.store = new JsonStore<Data>(path.join(dataDir, 'world-catalog.json'), () => ({ items: [], monsters: [], removed: { items: [], monsters: [] } }));
-    const d = this.store.data;
-    d.items ??= [];
-    d.monsters ??= [];
-    d.removed ??= { items: [], monsters: [] };
+    this.store = new CatalogRows(openDb(dataDir));
   }
 
   /** The imported catalog with the editors' changes laid over it. */

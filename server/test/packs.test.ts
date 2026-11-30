@@ -8,6 +8,7 @@ import { getRuleset, modules } from '@rpg/shared';
 import '../src/modules';
 import { AtlasStore } from '../src/atlas';
 import { loadCatalog } from '../src/catalog';
+import { closeDb } from '../src/db';
 import { PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from '../src/packs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'hexa-pack-'));
@@ -84,6 +85,7 @@ test('a world pack installs: maps, parents, links, battle terrain and pictures c
     assert.equal(modules.get('world', 'testland'), undefined);
     assert.ok(!existsSync(path.join(dir, 'worlds', 'testland')) && !existsSync(path.join(dir, 'packs', 'testland')));
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -140,6 +142,7 @@ test('a lexicon pack installs: ids and source are the pack\'s own, the importer 
     assert.equal(loadCatalog(dir).monsters.some((m) => m.source === 'TBK'), false);
     assert.equal(getRuleset('dnd5e-wow').sources.includes('TBK'), false);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -238,6 +241,7 @@ test('a pack that fails half way leaves nothing behind', () => {
     installPack(dir, readPack(zip({ 'pack.json': worldManifest('loopland'), 'atlas.json': { maps: [{ key: 'a', name: 'A' }] } })));
     removePack(dir, 'world', 'loopland', () => false);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -254,6 +258,7 @@ test('a pack cannot take the place of a module that exists, nor install twice', 
     assert.throws(() => removePack(dir, 'lexicon', 'wow', () => false), (e: PackError) => e.status === 404);
     removePack(dir, 'world', 'twice', () => false);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -273,6 +278,7 @@ test('an unfinished install is cleaned away at startup, the finished ones load',
     assert.ok(readFileSync(path.join(dir, 'packs', 'keepme', 'module.json'), 'utf8').includes('"keepme"'));
     removePack(dir, 'world', 'keepme', () => false);
   } finally {
+    closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 });

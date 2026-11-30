@@ -1,5 +1,5 @@
-// The database: one SQLite file (DATA_DIR/hexa.db) for the accounts, the characters and the adventures. The rest of the data
-// (the world catalog, the atlases, the roles) are documents that editors change rarely and stay JSON files for now.
+// The database: one SQLite file (DATA_DIR/hexa.db) for the accounts, the characters, the adventures, the atlases of the worlds,
+// what world editors changed in the catalog, and the account roles. Only the pictures stay files (next to the database).
 //
 // SQLite runs inside the server (no second service to run), writes are transactional (a crash never leaves half a save) and the
 // file is one thing to back up. WAL mode lets a backup read while the server writes.
@@ -49,6 +49,32 @@ const MIGRATIONS: string[] = [
   CREATE INDEX rooms_owner ON rooms(owner_user_id);
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  // 2: the atlases (one row per map, so a change rewrites a map, not the whole world), the editors' catalog changes, the roles
+  `
+  CREATE TABLE atlas_maps (
+    world_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (world_id, id)
+  );
+  CREATE TABLE catalog_entries (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (kind, id)
+  );
+  CREATE TABLE catalog_removed (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY (kind, id)
+  );
+  CREATE TABLE roles (
+    role TEXT NOT NULL,
+    username_lower TEXT NOT NULL,
+    PRIMARY KEY (role, username_lower)
+  );
+  `,
 ];
 
 const handles = new Map<string, Db>();
@@ -72,6 +98,7 @@ export function openDb(dataDir: string): Db {
   }
   handles.set(file, db);
   importLegacyJson(db, dataDir);
+  importLegacyDocuments(db, dataDir);
   return db;
 }
 
@@ -128,4 +155,54 @@ function importLegacyJson(db: Db, dataDir: string): void {
     db.prepare("INSERT INTO meta (key, value) VALUES ('json_imported', ?)").run(new Date().toISOString());
   })();
   if (counts.users || counts.characters || counts.rooms) console.log(`[db] a JSON-fájlok átvéve: ${counts.users} fiók, ${counts.sessions} munkamenet, ${counts.characters} karakter, ${counts.rooms} szoba`);
+}
+
+/**
+ * The atlases (atlas.json = the default world, worlds/<id>/atlas.json), the editors' catalog changes (world-catalog.json) and the
+ * roles (roles.json) used to be JSON files. Copied in once, like the first import; the files stay as the backup of that moment.
+ */
+function importLegacyDocuments(db: Db, dataDir: string): void {
+  if (meta(db, 'documents_imported')) return;
+  const read = (rel: string): any => {
+    const f = path.join(dataDir, rel);
+    if (!existsSync(f)) return null;
+    try {
+      return JSON.parse(readFileSync(f, 'utf8'));
+    } catch (e) {
+      console.warn(`[db] ${rel} nem olvasható, kihagyva:`, (e as Error).message);
+      return null;
+    }
+  };
+  const counts = { maps: 0, entries: 0, roles: 0 };
+  db.transaction(() => {
+    const atlas = (world: string, doc: any) => {
+      (doc?.maps ?? []).forEach((m: any, i: number) => {
+        if (!m?.id) return;
+        db.prepare('INSERT OR IGNORE INTO atlas_maps (world_id, id, position, data) VALUES (?, ?, ?, ?)').run(world, String(m.id), i, JSON.stringify(m));
+        counts.maps++;
+      });
+    };
+    atlas('azeroth', read('atlas.json'));
+    const worlds = path.join(dataDir, 'worlds');
+    if (existsSync(worlds)) for (const w of readdirSync(worlds)) atlas(w, read(path.join('worlds', w, 'atlas.json')));
+
+    const wc = read('world-catalog.json');
+    for (const kind of ['items', 'monsters'] as const) {
+      for (const e of wc?.[kind] ?? []) {
+        if (!e?.id) continue;
+        db.prepare('INSERT OR IGNORE INTO catalog_entries (kind, id, data) VALUES (?, ?, ?)').run(kind, String(e.id), JSON.stringify(e));
+        counts.entries++;
+      }
+      for (const id of wc?.removed?.[kind] ?? []) db.prepare('INSERT OR IGNORE INTO catalog_removed (kind, id) VALUES (?, ?)').run(kind, String(id));
+    }
+
+    for (const [role, names] of Object.entries<any>(read('roles.json') ?? {})) {
+      for (const n of Array.isArray(names) ? names : []) {
+        db.prepare('INSERT OR IGNORE INTO roles (role, username_lower) VALUES (?, ?)').run(role, String(n).toLowerCase());
+        counts.roles++;
+      }
+    }
+    db.prepare("INSERT INTO meta (key, value) VALUES ('documents_imported', ?)").run(new Date().toISOString());
+  })();
+  if (counts.maps || counts.entries || counts.roles) console.log(`[db] az atlasz, a katalógus-módosítások és a szerepek átvéve: ${counts.maps} térkép, ${counts.entries} bejegyzés, ${counts.roles} szerep`);
 }

@@ -10,18 +10,15 @@ import { atlasDescendants, atlasPath, atlasWouldLoop } from '@rpg/shared';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'rpg-roles-'));
 
-test('roles: granting and revoking goes through the file, names are case-insensitive', () => {
+test('roles: granting and revoking goes through the database, names are case-insensitive', () => {
   const dir = tmp();
   try {
-    let t = 1000;
-    const roles = new Roles(dir, () => t);
+    const roles = new Roles(dir);
     assert.deepEqual(roles.rolesOf('Atlasz'), []);
     assert.deepEqual(setRole(dir, 'Atlasz', 'worldEditor', true), ['atlasz']);
-    t += 2000; // the file is looked at once a second
     assert.deepEqual(roles.rolesOf('ATLASZ'), ['worldEditor']);
     assert.equal(roles.has('someone', 'worldEditor'), false);
     setRole(dir, 'Atlasz', 'worldEditor', false);
-    t += 2000;
     assert.deepEqual(roles.rolesOf('atlasz'), []);
     assert.deepEqual(listRoles(dir), { worldEditor: [] });
     assert.throws(() => setRole(dir, 'x', 'admin' as never, true), /Ismeretlen szerep/);
@@ -35,13 +32,11 @@ test('roles: an account shows its roles to the client', async () => {
   const dir = tmp();
   try {
     const accounts = new Accounts(dir);
-    let clock = 5000;
-    const roles = new Roles(dir, () => clock);
+    const roles = new Roles(dir);
     accounts.rolesOf = (n) => roles.rolesOf(n);
     const { user } = await accounts.register('Szerkeszto', 'jelszo-12345');
     assert.deepEqual(user.roles, []);
     setRole(dir, 'szerkeszto', 'worldEditor', true);
-    clock += 2000;
     const again = await accounts.login('szerkeszto', 'jelszo-12345');
     assert.deepEqual(again.user.roles, ['worldEditor']);
   } finally {
