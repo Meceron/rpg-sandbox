@@ -1,7 +1,6 @@
 // The core of a room that everything else builds on: the room, the people in it, the rules catalog and the character library
 // it reads, and the small helpers of every handler. The message handling (rooms.ts) and the rule engines (rules/) both import
 // from here, so neither needs the other for these.
-import { randomBytes, randomInt } from 'node:crypto';
 import {
   type WorldState,
   type Adventure,

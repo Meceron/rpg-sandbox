@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import path from 'node:path';
 import { promisify } from 'node:util';
 import { openDb, type Db } from './db';
 

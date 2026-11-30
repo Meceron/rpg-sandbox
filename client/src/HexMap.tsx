@@ -10,7 +10,6 @@ import {
   isDoor,
   areaCells,
   areaBounds,
-  BRUSH_SHAPES,
   fillCells,
   lineCells,
   rectCells,

@@ -218,7 +218,7 @@ test('an archive whose headers understate the size is still bounded by what the 
     }
   }
   assert.equal(patched, 2);
-  let size = -1;
+  let size: number;
   try {
     size = readPack(z).images.get('images/a.png')?.data.length ?? -1;
   } catch (e) {

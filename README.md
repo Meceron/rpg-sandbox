@@ -77,7 +77,7 @@ npm install
 npm run dev
 ```
 
-Tesztek és típusellenőrzés: `npm test`, `npm run typecheck`. Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
+Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:client` (kliens, vitest), `npm run typecheck`, `npm run lint` (ESLint). Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
 
 ## Felépítés
 

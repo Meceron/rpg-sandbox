@@ -7,7 +7,6 @@ import { sanitizeBasicCharacter } from '@rpg/shared';
 import { Accounts } from '../src/accounts';
 import { SqliteBook } from '../src/characters';
 import { DB_FILE, closeDb, openDb } from '../src/db';
-import { createRoom } from '../src/rooms';
 import { Store } from '../src/store';
 
 const count = (db: ReturnType<typeof openDb>, sql: string): number => (db.prepare(sql).get() as { n: number }).n;

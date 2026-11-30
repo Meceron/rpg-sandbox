@@ -91,7 +91,7 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
 });
 
 import { mkdtempSync as mkTmp } from 'node:fs';
-import { AtlasStore, DEFAULT_WORLD } from '../src/atlas';
+import { AtlasStore } from '../src/atlas';
 import { Worlds } from '../src/worlds';
 import { createRoom, setAtlas, worldOf, buildView, type Actor } from '../src/rooms';
 

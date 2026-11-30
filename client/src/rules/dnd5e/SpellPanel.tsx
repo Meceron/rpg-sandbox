@@ -93,6 +93,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     const bounds = areaBounds(parseTerrainRows(view.battle.terrainRows, view.battle.cols, view.battle.rows), view.battle.cols, view.battle.rows);
     const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, bounds).map((h) => `${h.q},${h.r}`));
     return view.battle.tokens.filter((x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- token and locked are read by their coordinates
   }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
 
   const known = useMemo(() => {

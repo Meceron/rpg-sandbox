@@ -78,7 +78,8 @@ class Conn {
       this.error = null;
       this.waiter = () => {
         clearTimeout(timer);
-        this.error ? reject(new Error(`${(msg as { type: string }).type}: ${this.error}`)) : resolve();
+        if (this.error) reject(new Error(`${(msg as { type: string }).type}: ${this.error}`));
+        else resolve();
       };
       this.ws.send(JSON.stringify(msg));
     });

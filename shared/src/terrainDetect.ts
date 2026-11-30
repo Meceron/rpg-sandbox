@@ -148,8 +148,14 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
         stack.push(p);
       }
     };
-    for (let x = 0; x < mw; x++) (take(x, 0), take(x, mh - 1));
-    for (let y = 0; y < mh; y++) (take(0, y), take(mw - 1, y));
+    for (let x = 0; x < mw; x++) {
+      take(x, 0);
+      take(x, mh - 1);
+    }
+    for (let y = 0; y < mh; y++) {
+      take(0, y);
+      take(mw - 1, y);
+    }
     while (stack.length) {
       const p = stack.pop()!;
       const x = p % mw;

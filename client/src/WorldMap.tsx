@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useImageKey } from './imageKey';
 import { PIN_KINDS, mapImageUrl, type ClientMsg, type PinKind, type PinView, type RoomView, type WorldMapView } from '@rpg/shared';
 import type { Session } from './api';
-import { useAsBattleMap } from './BattleTools';
+import { applyAsBattleMap } from './BattleTools';
 import { AtlasImportModal, kindIcon } from './AtlasImport';
 
 type Send = (m: ClientMsg) => void;
@@ -50,6 +50,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
       awaitingNewPin.current = false;
       setPinId(map.pins[map.pins.length - 1].id);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new pin (the length) selects it
   }, [map?.pins.length]);
 
   const doUpload = async (file: File | undefined, params: Record<string, string>) => {
@@ -181,7 +182,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                           <button
                             title="A harci pálya alá teszi ezt a képet (rács, mezőtípusok), hogy a kalandozók a térképen járjanak"
                             disabled={!map.image}
-                            onClick={() => map.image && void useAsBattleMap(send, session, map, 40, view.battle.feetPerHex ?? 5)}
+                            onClick={() => map.image && void applyAsBattleMap(send, session, map, 40, view.battle.feetPerHex ?? 5)}
                           >
                             🎮 Játék ezen a térképen
                           </button>

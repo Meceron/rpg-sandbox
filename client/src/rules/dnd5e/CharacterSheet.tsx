@@ -4,7 +4,6 @@ import { SpellBook } from '../../Spells';
 import {
   ABILITIES,
   ABILITY_NAMES,
-  SKILLS,
   type Ability,
   type Catalog,
   type Character,

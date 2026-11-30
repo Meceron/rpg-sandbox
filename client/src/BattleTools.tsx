@@ -26,7 +26,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
  * Put a map picture under the battle grid: the grid is sized to the picture's proportions (`rows` hex rows, the columns
  * follow from the aspect ratio) and the map's printed scale (feet per hex) is set.
  */
-export async function useAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
+export async function applyAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
   const img = await loadImage(mapImageUrl(session.code, map.id, map.image, getImageKey()));
   const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
@@ -71,7 +71,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
     setBusy(true);
     setError('');
     try {
-      await useAsBattleMap(send, session, map, rows, feet, bg?.opacity ?? 1);
+      await applyAsBattleMap(send, session, map, rows, feet, bg?.opacity ?? 1);
     } catch (e) {
       setError((e as Error).message);
     } finally {

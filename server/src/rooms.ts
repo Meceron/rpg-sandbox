@@ -64,10 +64,9 @@ import {
 import { DEFAULT_WORLD } from './atlas';
 import { NO_RULES, getEngine } from './rules/engine';
 import './rules/dnd5e'; // the D&D 5e engine registers itself
-import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCatalog, setCatalog, getCharacterBook, setCharacterBook, heroCells, openCells, sightFrom, publicName, type Actor, type Player, type Room } from './room-core';
+import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, sightFrom, publicName, type Actor, type Player, type Room } from './room-core';
 export * from './room-core';
 import './modules'; // loads the rule / world / lexicon modules into the registry
-import { type CharacterBook, MemoryBook } from './characters';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
 export const engineFor = (room: { rulesetId: string }) => getEngine(getRuleset(room.rulesetId).engine) ?? NO_RULES;

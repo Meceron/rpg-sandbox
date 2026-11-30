@@ -95,7 +95,7 @@ test('save spell: one damage roll, every target saves; half damage on a success;
     assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[7, 1, 1, 1, 1, 1, 1, 1]] })), /sebzés-kockák/, 'a die cannot show 7 on a d6');
     // the wrong number of dice is no error: the server rolls them itself (8 d6 of 4 = 32)
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1]] }));
-    assert.equal(slow.hp, 16 - 32 < 0 ? 0 : 16 - 32, 'the damage stops at 0: the target is dead');
+    assert.equal(slow.hp, 0, 'the damage (32) is more than the 16 hp: it stops at 0, the target is dead');
     assert.equal(slow.dead, true);
   } finally {
     done();

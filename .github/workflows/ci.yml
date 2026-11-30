@@ -1,4 +1,4 @@
-# CI: type check, tests and the production build on every push and pull request.
+# CI: type check, lint, tests (server, shared, client) and the production build on every push and pull request.
 name: CI
 on:
   push:
@@ -15,7 +15,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
+      - run: npm run test:client
       - run: npm run build
   docker:
     runs-on: ubuntu-latest

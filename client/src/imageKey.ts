@@ -27,7 +27,7 @@ export function useImageKey(): string {
   );
 }
 
-async function refresh(): Promise<void> {
+export async function refreshImageKey(): Promise<void> {
   const token = getAuth()?.token;
   if (!token) return set('');
   const res = await fetch('/api/auth/image-key', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
@@ -48,10 +48,10 @@ export function useImageKeys(active: boolean): boolean {
       return;
     }
     let stopped = false;
-    refresh()
+    refreshImageKey()
       .catch(() => undefined)
       .finally(() => !stopped && setReady(true));
-    const timer = setInterval(() => void refresh().catch(() => undefined), 20 * 60 * 1000); // a key lives at least an hour
+    const timer = setInterval(() => void refreshImageKey().catch(() => undefined), 20 * 60 * 1000); // a key lives at least an hour
     return () => {
       stopped = true;
       clearInterval(timer);
