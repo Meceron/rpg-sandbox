@@ -20,6 +20,11 @@ export class Worlds {
     return s;
   }
 
+  /** Drop the opened atlas of a world that was removed (its folder is gone). */
+  forget(worldId: string): void {
+    this.stores.delete(worldId);
+  }
+
   /** Every atlas opened so far (to save them on shutdown). */
   opened(): AtlasStore[] {
     return [...this.stores.values()];

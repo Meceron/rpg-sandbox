@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, getRuleset, hasRuleset, listRulesets, modules, isMundane, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import { DEFAULT_RULESET, PACK_KINDS, PACK_LIMITS, getRuleset, hasRuleset, listRulesets, modules, isMundane, type PackKind, type ClientMsg, type ServerMsg } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
@@ -17,6 +17,7 @@ import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMa
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
+import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
@@ -28,6 +29,8 @@ const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../client/dist');
 
+const packReport = loadPacks(DATA_DIR); // the worlds and lexicons installed from zip files (before the catalog is read)
+if (packReport.loaded.length) console.log(`Csomagok: ${packReport.loaded.join(', ')}`);
 const store = new Store(DATA_DIR);
 // The rules catalog = what the importer wrote + what world editors changed on top of it (see worldcatalog.ts).
 const worldCatalog = new WorldCatalog(DATA_DIR);
@@ -573,6 +576,80 @@ function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string |
   res.sendFile(path.join(atlas.imageDir, file));
 }
 
+// ---------- data packs: worlds and lexicons from .zip files (world editors) ----------
+
+const packLimit = limit(new RateLimiter(6, 6 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors)
+let packBusy = false; // one install at a time (reading a pack is synchronous work)
+const editorOnly: express.RequestHandler = (req, res, next) => {
+  if (requireEditor(req, res)) next();
+};
+const reloadCatalog = () => {
+  importedCatalog = loadCatalog(DATA_DIR);
+  rebuildCatalog();
+};
+function packCall(res: express.Response, fn: () => unknown): void {
+  try {
+    res.json(fn());
+  } catch (e) {
+    if (e instanceof PackError) res.status(e.status).json({ error: e.message });
+    else {
+      console.error('pack error', e);
+      res.status(500).json({ error: 'Szerverhiba.' });
+    }
+  }
+}
+const packKind = (v: string): PackKind | null => (PACK_KINDS.includes(v as PackKind) ? (v as PackKind) : null);
+
+app.get('/api/packs', editorOnly, (_req, res) => res.json({ packs: listPacks(DATA_DIR), limits: PACK_LIMITS, max: MAX_PACKS }));
+
+// the raw body is the zip file
+app.post('/api/packs', editorOnly, packLimit, express.raw({ type: () => true, limit: PACK_LIMITS.zipBytes }), (req, res) => {
+  const user = requireEditor(req, res);
+  if (!user) return;
+  if (packBusy) return res.status(429).json({ error: 'Egy másik csomag telepítése még tart, próbáld újra egy perc múlva.' });
+  packBusy = true;
+  packCall(res, () => {
+    try {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
+      const info = installPack(DATA_DIR, readPack(body), user.username);
+      if (info.kind === 'lexicon') reloadCatalog();
+      console.log(`Csomag telepítve: ${info.kind}:${info.id} (${user.username})`);
+      return info;
+    } finally {
+      packBusy = false;
+    }
+  });
+});
+
+app.delete('/api/packs/:kind/:id', editorOnly, (req, res) => {
+  const kind = packKind(req.params.kind);
+  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
+  packCall(res, () => {
+    removePack(DATA_DIR, kind, req.params.id, (worldId) => store.all().some((r) => worldOf(r) === worldId));
+    if (kind === 'world') worlds.forget(req.params.id);
+    else reloadCatalog();
+    return { ok: true };
+  });
+});
+
+app.get('/api/packs/:kind/:id/export', editorOnly, (req, res) => {
+  const kind = packKind(req.params.kind);
+  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
+  try {
+    const zip = exportPack(DATA_DIR, kind, req.params.id, (id) => worlds.atlas(id));
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id.replace(/[^a-z0-9-]/g, '')}.zip"`);
+    res.send(zip);
+  } catch (e) {
+    if (e instanceof PackError) res.status(e.status).json({ error: e.message });
+    else {
+      console.error('pack export error', e);
+      res.status(500).json({ error: 'Szerverhiba.' });
+    }
+  }
+});
+
 // ---------- items and bestiary, edited by world editors ----------
 
 type EditableKind = 'items' | 'monsters';
@@ -688,7 +765,7 @@ if (existsSync(CLIENT_DIST)) {
 
 // JSON errors (e.g. an upload above the size limit) instead of Express' HTML page.
 app.use((err: Error & { status?: number; type?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'A fájl túl nagy (legfeljebb 8 MB).' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: `A fájl túl nagy (legfeljebb ${Math.max(1, Math.round(((err as { limit?: number }).limit ?? 8 * 1048576) / 1048576))} MB).` });
   console.error(err);
   res.status(err.status ?? 500).json({ error: 'Szerverhiba.' });
 });
