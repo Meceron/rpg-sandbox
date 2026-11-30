@@ -83,15 +83,24 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A szabály-motor és a szabály-UI már cserélhető (`RulesEngine`, `registerRulesUi`, karakterlap- és varázsló-slot, `rollInitiative`-horog), de a közös típusok még 5e alakúak: a `Token` típusban vannak a halálmentők, akció-pontok, varázshelyek és a lehetőségi támadás mezői, a `Character` 5e mezői (képesség, osztály, faj, szint) és a `MonsterDef` / `ItemDef` is. Más rendszer a `token.ext` / `character.ext` zsákot használja, vagy ezeket a mezőket hagyja alapértéken.
 - A `dicepool` demó rendszernek nincs lexikona (nincs bestiary, tárgy): a tokeneket kézzel kell a pályára tenni, a számaikat a DM a panelen állítja.
 - A bestiary és a tárgyak szerkesztője (CatalogEditor) még 5e statblockot szerkeszt.
-- Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); csak-adat csomag (világ, lexikon) telepítése még nincs.
+- Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); a csak-adat csomag (világ, lexikon) telepíthető zipből, lásd a következő részt.
 - Mindkét preset az Azeroth világban játszik (a régi viselkedés), nincs általános világ.
 - Világot a szoba létrehozásakor lehet választani, de csak akkor látszik a választó, ha a szabályrendszernek több világa van (most csak az Azeroth van).
+
+## Adatcsomagok (.zip)
+
+- Csomag csak **világ** vagy **lexikon** lehet; szabályrendszer (kód) nem. A lexikon csak szörnyet, tárgyat és varázslatot hozhat (faj, osztály nem), a bejegyzésekhez kép nem tartozik (a katalógus-képek takarítása a csomagot nem ismerné).
+- A telepítés **nem frissít**: ugyanazzal az azonosítóval másodszor nem megy. A világ eltávolítása előtt az azt használó kalandokat törölni kell, így egy világ új verziójára cserélése a kalandok elvesztésével jár; verziókezelés vagy migráció nincs.
+- A világ és a lexikon **eltávolítása végleges** (a térképek és képek törlődnek). Lexikon eltávolításakor a pályára már letett tokenek megmaradnak, de a katalógusban már nem keresheti őket senki.
+- A zip olvasása és a képek ellenőrzése szinkron: egy nagy (több száz MB kicsomagolt) csomag néhány másodpercre leköti a szervert. Csak a `worldEditor` szerep telepíthet, 6 telepítés / 10 perc / szerkesztő.
+- A csomagnak nincs aláírása vagy származás-ellenőrzése: a szerver a formátumot és a méreteket védi, azt nem, hogy a tartalom jó és jogtiszta. A képek és a szövegek a játékosok elé kerülnek.
+- A kivitel az Azeroth világot is csomagolja, a harmadik fél képeivel együtt: a jogot a kivivő ellenőrzi.
 
 ## Legnagyobb hatású következő lépések
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
 2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak.)** Következő: az atlasz, a világkatalógus és a szerepek is az adatbázisba, és a kaland állapotának szétbontása táblákra.
-3. **Világok és lexikonok betöltése .zip / csomagból**: csak-adat csomag (manifest, adat, képek), amit a `validateModule` ellenőriz; kód sosem jöhet benne.
+3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** Következő: csomag frissítése (azonos azonosítóval, a kalandok megtartásával) és faj / osztály a lexikonban.
 4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak, aláírt képcímek a tokenek helyett.
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
 6. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.

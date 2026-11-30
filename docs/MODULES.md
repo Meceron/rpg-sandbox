@@ -2,7 +2,7 @@
 
 A keret (fiókok, szobák, hexa-térkép, köd, atlasz, napló, 3D kocka) nem ismer játékrendszert és világot: azok **modulok**, mind egy mappa a `modules/` alatt, benne egy `module.json` manifest. A szerver indulásnál betölti őket (`server/src/modules.ts`), a kliens a `GET /api/modules` válaszából ismeri meg ugyanezeket.
 
-Egy modul csak a repóból jöhet: kódot a `DATA_DIR`-be tölteni szándékosan nem lehet (biztonság). A csak-adat csomagok (világ, lexikon) telepítése később jöhet ugyanezzel a manifesttel.
+Egy modul csak a repóból jöhet: kódot a `DATA_DIR`-be tölteni szándékosan nem lehet (biztonság). A csak-adat csomagok (világ, lexikon) viszont telepíthetők `.zip` fájlból a világszerkesztőben: [PACKS.md](PACKS.md).
 
 A mintapélda egy teljes, működő rendszer: `modules/rules-dicepool` (motor + UI), `modules/preset-dicepool`, `modules/world-sandbox`.
 

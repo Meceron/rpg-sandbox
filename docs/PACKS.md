@@ -1,0 +1,103 @@
+# Adatcsomagok (.zip): világok és lexikonok telepítése
+
+A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **📦 Csomagok** fülén (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` szerepű fiók teheti.
+
+Egy csomag **csak adat**: JSON és képek. Kód soha: szabályrendszert (motor, UI) nem lehet csomagból telepíteni, az a repó `modules/` mappájába való ([MODULES.md](MODULES.md)). A szerver semmit nem futtat a csomagból; minden mezőt ugyanazon a tisztításon vezet át, amin a szerkesztők űrlapjai, minden képet a bájtjai alapján ellenőriz, és újra, saját névvel tárol.
+
+## Fájlok a zipben
+
+| fájl | mikor | tartalom |
+|---|---|---|
+| `pack.json` | mindig | a leíró (lásd lent) |
+| `atlas.json` | világ | a térképek fája |
+| `images/<név>.png` / `.jpg` / `.gif` / `.webp` | világ | az atlasz képei (egy mappa, almappa nincs) |
+| `catalog.json` | lexikon | szörnyek, tárgyak, varázslatok |
+
+Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`, abszolút út, visszaper, almappa, `.svg`, `.ts`/`.js`, ...). A `__MACOSX/`, `.DS_Store`, `Thumbs.db` és a mappa-bejegyzések figyelmen kívül maradnak.
+
+### `pack.json`
+
+```json
+{
+  "format": 1,
+  "kind": "world",
+  "id": "shadowlands",
+  "name": "Árnyékföldek",
+  "description": "Egy sötét vidék.",
+  "version": "1.0",
+  "author": "Teszt Elek",
+  "license": "CC BY 4.0",
+  "rules": ["dnd5e"]
+}
+```
+
+- `format`: most `1`.
+- `kind`: `world` vagy `lexicon` (a `rules` és a `preset` nem lehet).
+- `id`: kisbetű, szám, kötőjel; nem egyezhet meg létező modul azonosítójával, és az `azeroth` foglalt.
+- `rules`: mely szabályrendszerekkel játszható / melyikhez készült (üres = bármelyik).
+- lexikonnál `source` is kell: a bejegyzések forráskódja (pl. `"SHD"`), egyedi kell legyen (kis-nagybetűt nem számítva), `builtin` nem lehet. Az `import` mező (importer-eszköz neve) és a `provides` mező figyelmen kívül marad: a lexikon azt „adja”, ami a `catalog.json`-ban van.
+
+### `atlas.json` (világ)
+
+```json
+{
+  "maps": [
+    { "key": "videk", "name": "A vidék", "parentKey": null, "kind": "free", "image": "videk.png",
+      "description": "…", "crop": { "x": 0, "y": 0, "w": 0.5, "h": 0.5 },
+      "pins": [ { "x": 0.3, "y": 0.4, "kind": "place", "title": "Város", "note": "…", "link": "varos" } ] },
+    { "key": "varos", "name": "A város", "parentKey": "videk", "kind": "free", "image": "varos.png", "pins": [] },
+    { "key": "pince", "name": "Pince", "parentKey": "varos", "kind": "battle",
+      "battle": { "cols": 8, "rows": 6, "feetPerHex": 5, "terrain": ["########", "#......#", "…"], "entrance": { "x": 0.2, "y": 0.8 } } }
+  ]
+}
+```
+
+- `key`: a térkép neve a csomagon belül (1-40 betű, szám, `-`, `_`), egyedi. A `parentKey` és a pinek `link` mezője erre mutat; a sorrend nem számít (a gyerek állhat a szülő előtt). A telepítéskor a kulcsok új azonosítókat kapnak.
+- `kind`: `free` (nagy kép, hexa nélkül) vagy `battle` (hexa rács, `battle` blokkal: terep-sorok a `# . ~ , + '` jelekkel, bejárat).
+- `image`: az `images/` mappabeli fájlnév. Ugyanazt a képet több térkép is használhatja (egyszer tárolódik).
+- Korlátok: 300 térkép, 100 pin térképenként; a többi érték ugyanúgy szűkül, mint a szerkesztőben (a terep a rács méretére vágódik, a nem ismert terep-jel padló lesz, a pin 0..1 közé kerül).
+
+### `catalog.json` (lexikon)
+
+```json
+{
+  "monsters": [ { "name": "Árnyék-goblin", "size": "S", "type": "humanoid", "cr": "1/4", "ac": 15, "hp": 7, "speed": 30,
+                  "abilities": { "str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8 },
+                  "actions": [ { "name": "Scimitar", "text": "Melee Weapon Attack: +4 to hit, reach 5 ft. Hit: 5 (1d6 + 2) slashing damage." } ] } ],
+  "items":    [ { "name": "Árnyékkard", "category": "weapon", "damage": "1d8 slashing", "rarity": "rare", "text": "…" } ],
+  "spells":   [ { "name": "Árnyéklöket", "level": 1, "school": "V", "damage": [ { "dice": "2d6", "flat": 0, "type": "necrotic" } ],
+                  "save": { "ability": "dex", "half": true }, "area": { "shape": "sphere", "size": 10 }, "text": "…" } ]
+}
+```
+
+A mezők ugyanazok, mint a bestiary és a tárgy-szerkesztőben (`MonsterDef`, `ItemDef`, `SpellDef`). Minden bejegyzésnek kell `name`. A bejegyzés `id`-ja és `source`-a **nem** átvett: az azonosító `pk-<csomag>-<név>`, a forráskód a `pack.json`-é, így egy csomag semmit nem tud felülírni a meglévő könyvekből. Legfeljebb 2000 bejegyzés fajtánként. Faj és osztály, valamint bejegyzés-kép csomagban még nincs.
+
+A telepített lexikont minden olyan preset felkínálja, amelynek szabályrendszeréhez a `rules` lista illik; külön preset nem kell hozzá.
+
+## Korlátok és ellenőrzés (telepítéskor)
+
+| mit | korlát |
+|---|---|
+| a zip | 64 MB |
+| fájlok száma | 2000 |
+| egy fájl kicsomagolva | 16 MB (kép: 8 MB és legfeljebb 12000 px oldal, 50 megapixel) |
+| minden együtt kicsomagolva | 200 MB |
+| telepített csomagok | 50 |
+
+A szerver a zip **kicsomagolása előtt** dönt (a fejléc szerinti méret és a név alapján), és utána a tényleges méretet is ellenőrzi, mert a fejléc csak állítás. A telepítés mindent vagy semmit: hiba esetén minden visszavonódik, a félbemaradt telepítést (áramszünet) a szerver induláskor takarítja. Egyszerre egy telepítés fut, szerkesztőnként 6 telepítés / 10 perc.
+
+## Eltávolítás és kivitel
+
+- **Eltávolítás** (🗑): a repó moduljai nem távolíthatók el. Olyan világ sem, amelyben kaland játszik (előbb azt kell törölni); a világ térképei és képei végleg törlődnek, nincs visszavonás. Lexikon eltávolításakor a bejegyzések eltűnnek a katalógusból; a pályára már letett tokenek megmaradnak.
+- **Kivitel** (⬇): a telepített csomag, és bármelyik világ (az Azeroth is) csomagként letölthető, ugyanebben a formátumban; a kivitt csomag újra telepíthető. A repó lexikonjai nem vihetők ki (azok az importerből jönnek). A térképek képei harmadik fél művei lehetnek: megosztás előtt ellenőrizd a jogot.
+
+## Hol él az adat
+
+```
+DATA_DIR/packs/<id>/module.json   a leíró (utoljára íródik: nélküle a telepítés félbemaradt)
+DATA_DIR/packs/<id>/meta.json     ki telepítette, mikor, számok
+DATA_DIR/packs/<id>/catalog.json  lexikon-csomag: a megtisztított bejegyzések
+DATA_DIR/worlds/<id>/             világ-csomag: atlas.json és atlas/ (mint bármely világé)
+```
+
+A kód: `server/src/packs.ts` (olvasás, telepítés, eltávolítás, kivitel), `shared/src/packs.ts` (formátum, korlátok), a katalógushoz fűzés a `server/src/catalog.ts`-ben, a felület a `client/src/PacksTab.tsx`. A csomag-olvasás és a rosszindulatú zipek tesztjei: `server/test/packs.test.ts`; egy futó szerver kézi füstpróbája: `node server/test/packs-http.mjs <port> <adatmappa>`.
