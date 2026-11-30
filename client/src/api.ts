@@ -169,6 +169,6 @@ export const api = {
   resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 
-/** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the token is in the query). */
-export const atlasEditorImageUrl = (mapId: string, image: string): string =>
-  `/api/atlas/maps/${enc(mapId)}/image?v=${enc(image)}&t=${enc(getAuth()?.token ?? '')}&world=${enc(editorWorld)}`;
+/** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the image key is in the query). */
+export const atlasEditorImageUrl = (mapId: string, image: string, key: string): string =>
+  `/api/atlas/maps/${enc(mapId)}/image?v=${enc(image)}&k=${enc(key)}&world=${enc(editorWorld)}`;

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { openDb, type Db } from './db';
@@ -36,6 +36,9 @@ const SESSION_MS = 30 * 24 * 3600 * 1000;
 const USERNAME = /^[\p{L}\p{N}_.-]{3,24}$/u;
 const MAX_FAILS = 8;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
+
+/** Image keys are valid for one to two hours: a key is issued for the current hour and expires at the end of the next one. */
+const HOUR_MS = 3600 * 1000;
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -141,6 +144,45 @@ export class Accounts {
       this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(user.passwordHash, userId);
       this.db.prepare('DELETE FROM sessions WHERE user_id = ? AND hash != ?').run(userId, keep);
     })();
+  }
+
+  /** The server's secret for signing image keys (made once, kept in the database). */
+  private imageSecret(): string {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'image_secret'").get() as { value: string } | undefined;
+    if (row) return row.value;
+    const secret = randomBytes(32).toString('hex');
+    this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('image_secret', ?)").run(secret);
+    return (this.db.prepare("SELECT value FROM meta WHERE key = 'image_secret'").get() as { value: string }).value;
+  }
+
+  private signImageKey(sid: string, exp: number): string {
+    return createHmac('sha256', this.imageSecret()).update(`${sid}.${exp}`).digest('hex').slice(0, 32);
+  }
+
+  /**
+   * A signed, expiring key for the pictures (an <img> cannot send a header, so the key goes in the address). It is not the session
+   * token: it opens nothing but pictures, it ends with the session (logout, expiry) and it lapses by itself within two hours. The
+   * same key is returned during one hour, so the addresses (and the browser's cache) stay the same for that long.
+   */
+  imageKey(token: string): { key: string; expiresAt: number } | null {
+    if (!this.authenticate(token)) return null;
+    const sid = sha256(token).slice(0, 16);
+    const expiresAt = (Math.floor(this.now() / HOUR_MS) + 2) * HOUR_MS;
+    return { key: `${sid}.${expiresAt}.${this.signImageKey(sid, expiresAt)}`, expiresAt };
+  }
+
+  /** The user an image key belongs to; null when it is forged, expired or its session is gone. */
+  authenticateImageKey(key: unknown): PublicUser | null {
+    if (typeof key !== 'string') return null;
+    const m = /^([a-f0-9]{16})\.(\d{10,15})\.([a-f0-9]{32})$/.exec(key);
+    if (!m) return null;
+    const exp = Number(m[2]);
+    if (exp <= this.now()) return null;
+    const want = Buffer.from(this.signImageKey(m[1], exp));
+    const got = Buffer.from(m[3]);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+    const s = this.db.prepare("SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash LIKE ? || '%'").get(m[1]) as { userId: string; expiresAt: number } | undefined;
+    return s && s.expiresAt >= this.now() ? this.getUser(s.userId) : null;
   }
 
   authenticate(token: string): PublicUser | null {

@@ -150,8 +150,9 @@ export interface AtlasRoomView {
   maps: AtlasMapBrief[];
 }
 
-export const atlasImageUrl = (code: string, mapId: string, image: string, token: string): string =>
-  `/api/rooms/${encodeURIComponent(code)}/atlas/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&t=${encodeURIComponent(token)}`;
+/** `key` is the image key the server issues (POST /api/auth/image-key), never the session token. */
+export const atlasImageUrl = (code: string, mapId: string, image: string, key: string): string =>
+  `/api/rooms/${encodeURIComponent(code)}/atlas/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&k=${encodeURIComponent(key)}`;
 
 /** A map name from an image file name: "eastern_kingdoms-01.PNG" -> "eastern kingdoms 01". */
 export function atlasNameFromFile(fileName: string): string {

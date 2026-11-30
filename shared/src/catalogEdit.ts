@@ -38,8 +38,8 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, '')
     .slice(0, 30);
 
-/** URL of an item / monster picture (an <img> cannot send headers, so the session token is in the query). */
-export const catalogImageUrl = (file: string, token: string): string => `/api/catalog-images/${encodeURIComponent(file)}?t=${encodeURIComponent(token)}`;
+/** URL of an item / monster picture (an <img> cannot send headers, so the image key is in the query). */
+export const catalogImageUrl = (file: string, key: string): string => `/api/catalog-images/${encodeURIComponent(file)}?k=${encodeURIComponent(key)}`;
 
 /** Entries made by editors get an id with this prefix, so they never clash with imported ones. */
 export const newEntryId = (name: string, rand: () => string): string => `wx-${slug(name) || 'uj'}-${rand()}`;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useImageKey } from './imageKey';
 import { PIN_KINDS, mapImageUrl, type ClientMsg, type PinKind, type PinView, type RoomView, type WorldMapView } from '@rpg/shared';
 import type { Session } from './api';
 import { useAsBattleMap } from './BattleTools';
@@ -18,6 +19,7 @@ async function upload(session: Session, file: File, params: Record<string, strin
 
 export function WorldMapModal({ view, send, session, onClose }: { view: RoomView; send: Send; session: Session; onClose: () => void }) {
   const isDm = view.you.role === 'dm';
+  const imageKey = useImageKey();
   const world = view.world;
   const [mapId, setMapId] = useState<string | null>(world.focusMapId ?? world.maps[0]?.id ?? null);
   const [pinId, setPinId] = useState<string | null>(null);
@@ -206,7 +208,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 <div className="world-viewer">
                   {map.image ? (
                     <div ref={wrapRef} className={`world-wrap ${isDm && pinMode ? 'pinning' : ''}`} style={{ width: `${zoom * 100}%` }} onClick={onImageClick}>
-                      <img src={mapImageUrl(session.code, map.id, map.image, session.token)} alt={map.name} draggable={false} />
+                      <img src={mapImageUrl(session.code, map.id, map.image, imageKey)} alt={map.name} draggable={false} />
                       {map.pins.map((p) => {
                         const pos = drag?.id === p.id ? drag : p;
                         return (

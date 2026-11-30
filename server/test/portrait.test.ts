@@ -17,7 +17,7 @@ test('sanitizeCharacter: the portrait comes from the stored character, never fro
   const base = { id: 'x1', ownerId: 'u1', rulesetId: 'dnd5e-wow' };
   assert.equal(sanitizeCharacter({ name: 'A', portrait: '0123456789abcdef.png' }, cat, base, () => 'e').portrait, undefined, 'a sheet save cannot set a picture');
   assert.equal(sanitizeCharacter({ name: 'A', portrait: 'evil.png' }, cat, { ...base, portrait: '0123456789abcdef.png' }, () => 'e').portrait, '0123456789abcdef.png', 'and cannot change the stored one');
-  assert.equal(portraitUrl('a b.png', 't&k'), '/api/portraits/a%20b.png?t=t%26k');
+  assert.equal(portraitUrl('a b.png', 't&k'), '/api/portraits/a%20b.png?k=t%26k');
 });
 
 test('portraits: the token takes the character\'s picture, the whole party sees the public card', () => {

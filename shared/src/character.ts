@@ -156,7 +156,7 @@ export function cleanExt(v: unknown): Record<string, unknown> | undefined {
 }
 
 /** Where a portrait is served (the token goes in the query: <img> cannot send headers). */
-export const portraitUrl = (file: string, token: string): string => `/api/portraits/${encodeURIComponent(file)}?t=${encodeURIComponent(token)}`;
+export const portraitUrl = (file: string, key: string): string => `/api/portraits/${encodeURIComponent(file)}?k=${encodeURIComponent(key)}`;
 
 export const XP_THRESHOLDS = [
   0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,

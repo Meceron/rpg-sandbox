@@ -113,6 +113,14 @@ app.post('/api/auth/password', async (req, res) => {
   }
 });
 
+// A signed, expiring key for the pictures: an <img> cannot send the Authorization header, and the session token must never sit in
+// an address (history, logs, a copied link). The key opens pictures only (see imageUser) and ends with the session.
+app.post('/api/auth/image-key', (req, res) => {
+  const k = accounts.imageKey(bearerToken(req));
+  if (!k) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  res.json(k);
+});
+
 app.get('/api/auth/me', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
   if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
@@ -262,9 +270,9 @@ app.delete('/api/characters/:id/portrait', (req, res) => {
   res.json({ ok: true });
 });
 
-// Pictures are for logged-in users (the file names are random; the token may come as ?t= because <img> cannot send headers).
+// Pictures are for logged-in users (the file names are random; the image key may come as ?k= because <img> cannot send headers).
 app.get('/api/portraits/:file', (req, res) => {
-  if (!accounts.authenticate(tokenOf(req))) return res.status(401).end();
+  if (!imageUser(req)) return res.status(401).end();
   if (!isSafeImageName(req.params.file)) return res.status(404).end();
   const full = path.join(portraitsDir(DATA_DIR), req.params.file);
   if (!existsSync(full)) return res.status(404).end();
@@ -379,8 +387,13 @@ app.post('/api/rooms/:code/join', lookupLimit, (req, res) => {
 
 // ---------- world map images ----------
 
-const tokenOf = (req: express.Request): string =>
-  (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (typeof req.query.t === 'string' ? req.query.t : '');
+/** The session token, from the Authorization header only: it is never accepted in an address. */
+const tokenOf = (req: express.Request): string => bearerToken(req);
+
+/** Who asks for a picture: the session (a header, for fetch) or an image key (?k=, for <img>); the key opens nothing but pictures. */
+function imageUser(req: express.Request) {
+  return accounts.authenticate(bearerToken(req)) ?? accounts.authenticateImageKey(req.query.k);
+}
 
 // Upload (DM only): the body is the raw image. ?name= names a new map, ?mapId= replaces the image of an existing one.
 app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
@@ -415,10 +428,10 @@ app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMA
   }
 });
 
-// Image download: <img> tags cannot send headers, so the token may also come as ?t=. Players only get shared maps.
+// Image download: <img> tags cannot send headers, so the image key may come as ?k=. Players only get shared maps.
 app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
-  const actor = room ? authenticate(room, tokenOf(req)) : null;
+  const actor = room ? actorFor(room, imageUser(req)?.id ?? null) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
   const file = map && room ? mapFileOf(room, map) : null;
   if (!room || !actor || !map || !file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
@@ -433,7 +446,7 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
 // An atlas map's picture inside an adventure: the DM sees any, players only where the party is or has been.
 app.get('/api/rooms/:code/atlas/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
-  const actor = room ? authenticate(room, tokenOf(req)) : null;
+  const actor = room ? actorFor(room, imageUser(req)?.id ?? null) : null;
   if (!room || !actor || !canSeeAtlasImage(room, req.params.mapId, actor.role)) return res.status(404).end();
   sendAtlasImage(res, worlds.atlas(worldOf(room)), atlasImageFile(room, req.params.mapId));
 });
@@ -465,9 +478,9 @@ function worldOfRequest(req: express.Request): AtlasStore | null {
   return worlds.has(id) ? worlds.atlas(id) : null;
 }
 
-/** The logged-in world editor, or a 401/403 answer. The token may also come as ?t= (images). */
-function requireEditor(req: express.Request, res: express.Response) {
-  const user = accounts.authenticate(tokenOf(req));
+/** The logged-in world editor, or a 401/403 answer. `image`: a picture route, where an image key (?k=) is enough. */
+function requireEditor(req: express.Request, res: express.Response, image = false) {
+  const user = image ? imageUser(req) : accounts.authenticate(tokenOf(req));
   if (!user) {
     res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
     return null;
@@ -494,8 +507,8 @@ function atlasCall(res: express.Response, fn: () => unknown): void {
 
 // every atlas route works on one world: ?world=<id> (default: azeroth)
 /** The atlas of the requested world for an editor call, or the answer that says why not (nothing is returned then). */
-function editorAtlas(req: express.Request, res: express.Response): AtlasStore | null {
-  if (!requireEditor(req, res)) return null;
+function editorAtlas(req: express.Request, res: express.Response, image = false): AtlasStore | null {
+  if (!requireEditor(req, res, image)) return null;
   const atlas = worldOfRequest(req);
   if (!atlas) res.status(404).json({ error: 'Nincs ilyen világ.' });
   return atlas;
@@ -561,7 +574,7 @@ app.post('/api/atlas/maps/:id/image', express.raw({ type: () => true, limit: MAX
 });
 
 app.get('/api/atlas/maps/:id/image', (req, res) => {
-  const atlas = editorAtlas(req, res);
+  const atlas = editorAtlas(req, res, true);
   if (atlas) sendAtlasImage(res, atlas, atlas.get(req.params.id)?.file);
 });
 
@@ -748,7 +761,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
 
 // Item / monster pictures: any logged-in user (the file names are random and only appear in the catalog entries one may see).
 app.get('/api/catalog-images/:file', (req, res) => {
-  if (!accounts.authenticate(tokenOf(req))) return res.status(401).end();
+  if (!imageUser(req)) return res.status(401).end();
   const file = req.params.file;
   if (!isSafeImageName(file)) return res.status(404).end();
   res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');

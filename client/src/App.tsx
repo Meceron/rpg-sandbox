@@ -17,6 +17,7 @@ import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { rulesUiFor } from './rules';
 import { useRoom } from './useRoom';
+import { useImageKey, useImageKeys } from './imageKey';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
 
@@ -30,6 +31,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const keysReady = useImageKeys(!!auth); // the first image key arrives before any screen that shows pictures
   const loggedOut = () => setAuthState(null);
   const open = (c: string) => {
     location.hash = c;
@@ -41,6 +43,7 @@ export function App() {
   };
 
   if (!auth) return <AuthScreen onAuth={setAuthState} note={code ? `Meghívót kaptál a(z) ${code} kalandhoz: jelentkezz be, vagy hozz létre egy fiókot, és csatlakozol.` : undefined} />;
+  if (!keysReady) return <div className="landing muted">Betöltés…</div>;
   if (code) return <RoomGate key={code + auth.token} code={code} auth={auth} onLeave={leave} onLoggedOut={loggedOut} />;
   return <Home auth={auth} onOpenRoom={open} onLoggedOut={loggedOut} />;
 }
@@ -79,6 +82,7 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
 
 function RoomScreen({ session, username, onLeave, onLogout }: { session: Session; username: string; onLeave: () => void; onLogout: () => void }) {
   const { view, status, error, send } = useRoom(session);
+  const imageKey = useImageKey(); // pictures are asked for with a signed, expiring key, never the session token
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null); // the target of an attack
   const [picking, setPicking] = useState(false); // the next click on a token picks the target
@@ -192,7 +196,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             playerId={view.you.playerId}
             selectedId={selectedId}
             targetId={targetId}
-            authToken={session.token}
+            imageKey={imageKey}
             onSelect={(id) => {
               if (picking && id) {
                 setTargetId(id);

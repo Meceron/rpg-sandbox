@@ -32,7 +32,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Biztonság
 
 - A sebesség-korlátok memóriában élnek (újraindításkor nullázódnak) és egy szerverpéldányra érvényesek.
-- A WebSocket már egyszer használatos jegyet kap az URL-ben, de a képek (`?t=`) még a munkamenet-tokent viszik az URL-ben (a `<img>` nem küldhet fejlécet); aláírt, lejáró képcímek a következő lépés.
+- A WebSocket egyszer használatos jegyet, a képek aláírt, lejáró **képkulcsot** (`?k=`) kapnak az URL-ben: a munkamenet-token sehol nincs a címekben. A képkulcs azonban egy-két órán át bárkinek megnyitja az **összes** képet, amit a gazdája látni jogosult (a kulcs nem egy képre szól): egy kiszivárgott cím addig használható, kijelentkezésig vagy lejáratig. A képek fájlnevei véletlenek, de nem jogosultság-ellenőrzöttek minden útvonalon (portré és katalógus-kép: bármely bejelentkezett felhasználónak).
 - Egy valódi, de szokatlan fejlécű kép (pl. nem szabványos JPEG) „olvashatatlan méret” hibával elutasítódhat.
 - A szobakód egyben a meghívó: aki ismeri, bejelentkezve csatlakozhat (korlátozott próbálkozással).
 
@@ -101,6 +101,6 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
 2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek.)** Következő: a kaland állapotának szétbontása táblákra.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** Következő: csomag frissítése (azonos azonosítóval, a kalandok megtartásával) és faj / osztály a lexikonban.
-4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak, aláírt képcímek a tokenek helyett.
+4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak. (Kész: aláírt képkulcsok a tokenek helyett.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
 6. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.

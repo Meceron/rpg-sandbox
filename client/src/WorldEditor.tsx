@@ -27,6 +27,7 @@ import { NumInput } from './Panels';
 import { loadImage, terrainFromPicture } from './BattleTools';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
+import { useImageKey } from './imageKey';
 
 type Tab = 'maps' | 'items' | 'monsters' | 'packs';
 
@@ -358,6 +359,7 @@ function MapEditor({
 
 /** The map picture with its pins: click empty space (in add mode) to place one, drag a pin to move it. */
 function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: AtlasMapView[]; run: (fn: () => Promise<unknown>) => Promise<void>; onReload: () => Promise<unknown> | void }) {
+  const imageKey = useImageKey();
   const [adding, setAdding] = useState(false);
   const [pinId, setPinId] = useState<string | null>(null);
   const [pins, setPins] = useState<AtlasPin[]>(map.pins);
@@ -408,7 +410,7 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
           if (id) void save(id, fraction(e));
         }}
       >
-        <img src={atlasEditorImageUrl(map.id, map.image!)} alt={map.name} draggable={false} />
+        <img src={atlasEditorImageUrl(map.id, map.image!, imageKey)} alt={map.name} draggable={false} />
         {map.crop && <span className="crop-frame" style={{ left: `${map.crop.x * 100}%`, top: `${map.crop.y * 100}%`, width: `${map.crop.w * 100}%`, height: `${map.crop.h * 100}%` }} />}
         {pins.map((p) => (
           <span
@@ -485,7 +487,8 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
 function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; battle: AtlasBattle; run: (fn: () => Promise<unknown>) => Promise<void>; onChanged: (m: AtlasMapView) => void }) {
   const [brush, setBrush] = useState<Terrain | null>('wall');
   const [note, setNote] = useState('');
-  const url = atlasEditorImageUrl(map.id, map.image!);
+  const imageKey = useImageKey();
+  const url = atlasEditorImageUrl(map.id, map.image!, imageKey);
   const save = (b: Partial<AtlasBattle>) => run(async () => onChanged(await api.updateAtlasMap(map.id, { battle: b })));
 
   const entranceCell = useMemo(() => fractionToCell(battle.cols, battle.rows, battle.entrance.x, battle.entrance.y), [battle.cols, battle.rows, battle.entrance.x, battle.entrance.y]);

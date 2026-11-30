@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useImageKey } from './imageKey';
 import { PIN_KINDS, atlasImageUrl, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 
@@ -65,6 +66,7 @@ export function LocationBar({ view, send }: { view: RoomView; send: Send }) {
 /** A free adventuring map: the big picture with its pins and the party marker (no hex grid, no fog). */
 export function FreeMap({ view, send, session }: { view: RoomView; send: Send; session: Session }) {
   const isDm = view.you.role === 'dm';
+  const imageKey = useImageKey();
   const loc = view.atlas.location!;
   const [pinId, setPinId] = useState<string | null>(null);
   const [ratio, setRatio] = useState(1.5); // natural width / height of the picture (needed to size a cropped view)
@@ -93,7 +95,7 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
 
   const markerPos = local(shown ?? { x: 0.5, y: 0.5 }) ?? { left: '50%', top: '50%' };
   const aspect = (ratio * c.w) / c.h;
-  const imgUrl = loc.image ? atlasImageUrl(session.code, loc.id, loc.image, session.token) : null;
+  const imgUrl = loc.image ? atlasImageUrl(session.code, loc.id, loc.image, imageKey) : null;
 
   return (
     <div className="free-map">

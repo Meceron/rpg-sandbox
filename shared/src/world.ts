@@ -77,5 +77,5 @@ export interface WorldView {
 
 export type PinPatch = Partial<Pick<Pin, 'x' | 'y' | 'kind' | 'title' | 'note' | 'publicNote' | 'revealed' | 'sceneId'>>;
 
-export const mapImageUrl = (code: string, mapId: string, image: string, token: string): string =>
-  `/api/rooms/${encodeURIComponent(code)}/maps/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&t=${encodeURIComponent(token)}`;
+export const mapImageUrl = (code: string, mapId: string, image: string, key: string): string =>
+  `/api/rooms/${encodeURIComponent(code)}/maps/${encodeURIComponent(mapId)}/image?v=${encodeURIComponent(image)}&k=${encodeURIComponent(key)}`;

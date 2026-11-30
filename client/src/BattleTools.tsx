@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getImageKey } from './imageKey';
 import { GRID_LIMITS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
@@ -9,7 +10,7 @@ type Send = (m: ClientMsg) => void;
 export function battleImageUrl(session: Session, battle: BattleView): string | null {
   const bg = battle.background;
   if (!bg || !battle.backgroundImage) return null;
-  return bg.atlas ? atlasImageUrl(session.code, bg.mapId, battle.backgroundImage, session.token) : mapImageUrl(session.code, bg.mapId, battle.backgroundImage, session.token);
+  return bg.atlas ? atlasImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey()) : mapImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey());
 }
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
@@ -27,7 +28,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
  */
 export async function useAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
-  const img = await loadImage(mapImageUrl(session.code, map.id, map.image, session.token));
+  const img = await loadImage(mapImageUrl(session.code, map.id, map.image, getImageKey()));
   const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
   send({ type: 'setBattleBackground', mapId: map.id, rows: g.rows, cols: g.cols, feetPerHex: feet, opacity });
 }

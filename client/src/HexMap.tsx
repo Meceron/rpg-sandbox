@@ -37,7 +37,7 @@ interface Props {
   /** The target of an attack (drawn with a red ring). */
   targetId?: string | null;
   /** The login token: the pictures of the tokens are served to logged-in users (the token goes into the picture's URL). */
-  authToken?: string;
+  imageKey?: string;
   onSelect: (id: string | null) => void;
   onMove: (id: string, q: number, r: number) => void;
   paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
@@ -106,7 +106,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, authToken, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onPaint, imageUrl }: Props) {
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, imageKey, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onPaint, imageUrl }: Props) {
   const { cols, rows, tokens, combat } = battle;
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
@@ -379,7 +379,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
               t={t}
               selected={t.id === selectedId}
               target={t.id === targetId}
-              authToken={authToken}
+              imageKey={imageKey}
               combat={combat.active}
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
@@ -430,7 +430,7 @@ function TokenGlyph({
   t,
   selected,
   target,
-  authToken,
+  imageKey,
   turn,
   combat,
   conditions,
@@ -438,7 +438,7 @@ function TokenGlyph({
   t: TokenView;
   selected: boolean;
   target: boolean;
-  authToken?: string;
+  imageKey?: string;
   turn: boolean;
   combat: boolean;
   conditions: { id: string; short: string; name: string; icon: string }[];
@@ -457,16 +457,16 @@ function TokenGlyph({
       {selected && <circle r={R + 3} className="ring-sel" />}
       {target && <circle r={R + 8} className="ring-target" />}
       <circle r={R} fill={t.color} className={`body ${t.kind}`} />
-      {t.portrait && authToken && (
+      {t.portrait && imageKey && (
         <>
           <clipPath id={`face-${t.id}`}>
             <circle r={R - 1} />
           </clipPath>
-          <image className="face" href={portraitUrl(t.portrait, authToken)} x={-R} y={-R} width={R * 2} height={R * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#face-${t.id})`} />
+          <image className="face" href={portraitUrl(t.portrait, imageKey)} x={-R} y={-R} width={R * 2} height={R * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#face-${t.id})`} />
           <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
         </>
       )}
-      {!(t.portrait && authToken) && (
+      {!(t.portrait && imageKey) && (
         <text className="tok-initials" dy=".35em" textAnchor="middle">
           {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
         </text>
@@ -497,7 +497,7 @@ function TokenGlyph({
         </g>
       )}
       {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
-      {t.portrait && authToken && (
+      {t.portrait && imageKey && (
         <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
           {t.name}
         </text>
