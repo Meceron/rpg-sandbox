@@ -1,4 +1,4 @@
-# CI: type check, lint, tests (server, shared, client) and the production build on every push and pull request.
+# CI: type check, lint, formatting, tests (server, shared, client) and the production build on every push and pull request.
 name: CI
 on:
   push:
@@ -16,6 +16,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
       - run: npm run test:client
       - run: npm run build

@@ -1,0 +1,3 @@
+# A tisztán formázást végző commitok: a git blame ezeket átugorhatja (git config blame.ignoreRevsFile .git-blame-ignore-revs)
+# Prettier
+bbacd05b7ec432d65f994e29f51d980e18b8c209

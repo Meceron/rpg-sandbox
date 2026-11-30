@@ -39,7 +39,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - A biztonsági mentés ugyanabban a Docker-kötetben van, mint az adat: a kötet elvesztése ellen nem véd, a `backups/` mappát máshová is ki kell másolni.
 - A szerver futás közben TypeScriptet fordít (`tsx`), ezért az indulás lassabb és a képben a `typescript`-eszköz is bent van; teljes build csak akkor lesz, ha a modulok motorjai is lefordítva szállnak.
-- Van ESLint (`npm run lint`, hibák nélkül; a figyelmeztetések egy része szándékos), de **formázó** (Prettier) nincs: a kódstílus kézi. A CI a típusellenőrzést, a lintet, a szerver- és megosztott tesztet (`npm test`) és a kliens-tesztet (`npm run test:client`) futtatja. A kliens-tesztek csak a böngésző nélküli logikát fedik (kérés-segéd, képkulcs, szabály-UI regiszter); komponens- és böngészős (e2e) teszt nincs.
+- Van ESLint (`npm run lint`, hibák nélkül; a figyelmeztetések egy része szándékos), és **Prettier** (`npm run format`, a CI `format:check`-je a nem formázott kódot elutasítja; a Markdown-fájlok kizártak, azok kézi tördelésűek). A CI a típusellenőrzést, a lintet, a formázás-ellenőrzést, a szerver- és megosztott tesztet (`npm test`) és a kliens-tesztet (`npm run test:client`) futtatja. A kliens-tesztek csak a böngésző nélküli logikát fedik (kérés-segéd, képkulcs, szabály-UI regiszter); komponens- és böngészős (e2e) teszt nincs.
 
 ## Kockák és hitelesség
 
