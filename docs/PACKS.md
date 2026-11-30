@@ -10,8 +10,8 @@ Egy csomag **csak adat**: JSON és képek. Kód soha: szabályrendszert (motor, 
 |---|---|---|
 | `pack.json` | mindig | a leíró (lásd lent) |
 | `atlas.json` | világ | a térképek fája |
-| `images/<név>.png` / `.jpg` / `.gif` / `.webp` | világ | az atlasz képei (egy mappa, almappa nincs) |
-| `catalog.json` | lexikon | szörnyek, tárgyak, varázslatok |
+| `catalog.json` | lexikon | fajok, osztályok, szörnyek, tárgyak, varázslatok |
+| `images/<név>.png` / `.jpg` / `.gif` / `.webp` | világ vagy lexikon | az atlasz képei (világ), a szörnyek és tárgyak képei (lexikon) |
 
 Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`, abszolút út, visszaper, almappa, `.svg`, `.ts`/`.js`, ...). A `__MACOSX/`, `.DS_Store`, `Thumbs.db` és a mappa-bejegyzések figyelmen kívül maradnak.
 
@@ -62,7 +62,12 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 
 ```json
 {
-  "monsters": [ { "name": "Árnyék-goblin", "size": "S", "type": "humanoid", "cr": "1/4", "ac": 15, "hp": 7, "speed": 30,
+  "races":    [ { "name": "Árnyékelf", "speed": 35, "size": "M", "abilityBonus": { "dex": 2, "cha": 1 },
+                  "traits": [ { "name": "Sötétlátás", "text": "60 láb." } ] } ],
+  "classes":  [ { "name": "Árnyékvadász", "hitDie": 10, "saves": ["dex", "wis"], "skillCount": 2, "skillOptions": ["stealth", "perception"],
+                  "spellcasting": "wis", "caster": "half",
+                  "features": [ { "name": "Vadászjegy", "level": 1, "text": "…" } ] } ],
+  "monsters": [ { "name": "Árnyék-goblin", "image": "goblin.png", "size": "S", "type": "humanoid", "cr": "1/4", "ac": 15, "hp": 7, "speed": 30,
                   "abilities": { "str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8 },
                   "actions": [ { "name": "Scimitar", "text": "Melee Weapon Attack: +4 to hit, reach 5 ft. Hit: 5 (1d6 + 2) slashing damage." } ] } ],
   "items":    [ { "name": "Árnyékkard", "category": "weapon", "damage": "1d8 slashing", "rarity": "rare", "text": "…" } ],
@@ -71,7 +76,11 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 }
 ```
 
-A mezők ugyanazok, mint a bestiary és a tárgy-szerkesztőben (`MonsterDef`, `ItemDef`, `SpellDef`). Minden bejegyzésnek kell `name`. A bejegyzés `id`-ja és `source`-a **nem** átvett: az azonosító `pk-<csomag>-<név>`, a forráskód a `pack.json`-é, így egy csomag semmit nem tud felülírni a meglévő könyvekből. Legfeljebb 2000 bejegyzés fajtánként. Faj és osztály, valamint bejegyzés-kép csomagban még nincs.
+A mezők ugyanazok, mint a bestiary és a tárgy-szerkesztőben (`MonsterDef`, `ItemDef`, `SpellDef`) és a karakterlap katalógusában (`RaceDef`, `ClassDef`). Minden bejegyzésnek kell `name`. A bejegyzés `id`-ja és `source`-a **nem** átvett: az azonosító `pk-<csomag>-<név>`, a forráskód a `pack.json`-é, így egy csomag semmit nem tud felülírni a meglévő könyvekből. Legfeljebb 2000 bejegyzés fajtánként.
+
+- **Faj** (`races`): `speed`, `size`, `abilityBonus` (képességenként -5 és 5 között, a nulla elhagyódik), `traits` (név és szöveg).
+- **Osztály** (`classes`): `hitDie` (4-20), `saves` (képesség-azonosítók), `skillCount`, `skillOptions` (ismert képzettség-azonosítók: `stealth`, `perception` ...; üres = bármelyik), `spellcasting` (a varázslóképesség) és hozzá a **`caster`**: `full` / `half` / `pact`, hogyan kapja a helyeit a szint szerint; enélkül a csomag osztályának azonosítójából (`pk-<csomag>-<név>`) a rendszer teljes varázslónak gondolná, ezért a félvarázslót (Paladin-szerű) és a paktumost itt kell megmondani. A `features` (név, szint 1-20, szöveg) a karakterlapon szövegként jelenik meg a szint szerint, **gépi hatásuk nincs** (nem módosítanak életerőt, védelmet, támadást).
+- **Kép** (szörnyön és tárgyon): az `image` mező az `images/` mappa egy fájlneve. A kép legfeljebb **2 MB** (a térképé 8 MB), és ugyanúgy a bájtjai alapján ellenőrzött és új néven tárolt, mint a többi. Faj- és osztály-képet a katalógus nem ismer.
 
 A telepített lexikont minden olyan preset felkínálja, amelynek szabályrendszeréhez a `rules` lista illik; külön preset nem kell hozzá.
 

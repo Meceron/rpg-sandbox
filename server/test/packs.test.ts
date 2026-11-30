@@ -106,7 +106,7 @@ test('a lexicon pack installs: ids and source are the pack\'s own, the importer 
   const dir = tmp();
   try {
     const info = installPack(dir, readPack(zip(lexFiles())), 'editor');
-    assert.deepEqual(info.counts, { monsters: 2, items: 1, spells: 1 });
+    assert.deepEqual(info.counts, { races: 0, classes: 0, monsters: 2, items: 1, spells: 1 });
     const lex = modules.get('lexicon', 'testbook')!;
     assert.deepEqual(lex.provides, ['monsters', 'items', 'spells'], 'what the book provides comes from the content, not the manifest');
     assert.equal(lex.import, undefined);

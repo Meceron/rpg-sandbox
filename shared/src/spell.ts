@@ -91,8 +91,9 @@ const PACT: [number, number][] = [[1, 1], [2, 1], [2, 2], [2, 2], [2, 3], [2, 3]
 export type CasterKind = 'full' | 'half' | 'pact' | 'none';
 
 /** How a class casts: the full casters, the half casters, the warlock's pact magic, or not at all. */
-export function casterKind(classId: string, spellcasting: Ability | undefined): CasterKind {
+export function casterKind(classId: string, spellcasting: Ability | undefined, declared?: Exclude<CasterKind, 'none'>): CasterKind {
   if (!spellcasting) return 'none';
+  if (declared) return declared; // a class that says how it casts (a data pack's) is believed
   if (['paladin', 'ranger', 'hunter', 'death-knight', 'deathknight', 'demon-hunter', 'demonhunter'].includes(classId)) return 'half';
   if (classId === 'warlock') return 'pact';
   return 'full';

@@ -166,7 +166,7 @@ test('a lexicon update replaces the entries, entries that keep their name keep t
     assert.deepEqual(ids(), ['pk-upbook-goblin', 'pk-upbook-ork']);
 
     const info = updatePack(dir, readPack(zip(lex([{ name: 'Goblin', hp: 9 }, { name: 'Troll', hp: 40 }], { version: '2' }))), ctx(dir));
-    assert.deepEqual(info.counts, { monsters: 2, items: 1, spells: 0 });
+    assert.deepEqual(info.counts, { races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
     const cat = loadCatalog(dir);
     assert.deepEqual(ids(cat), ['pk-upbook-goblin', 'pk-upbook-troll']);
     assert.equal(cat.monsters.find((m) => m.id === 'pk-upbook-goblin')!.hp, 9, 'the Goblin has the new values under the same id');

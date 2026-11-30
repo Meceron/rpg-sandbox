@@ -22,21 +22,25 @@ import {
   PACK_LIMITS,
   PIN_KINDS,
   modules,
+  sanitizeClassDef,
   sanitizeItemDef,
   sanitizeMonsterDef,
+  sanitizeRaceDef,
   sanitizeSpellDef,
   validateModule,
+  type ClassDef,
   type ItemDef,
   type LexiconKind,
   type LexiconModule,
   type MonsterDef,
   type PackInfo,
   type PackKind,
+  type RaceDef,
   type SpellDef,
   type WorldModule,
 } from '@rpg/shared';
 import { AtlasError, AtlasStore, DEFAULT_WORLD } from './atlas';
-import { MAX_IMAGE_BYTES, detectImage, imageProblem, pruneUploads } from './images';
+import { MAX_IMAGE_BYTES, catalogImagesDir, detectImage, imageProblem, isSafeImageName, pruneUploads } from './images';
 import { readZip } from './zipread';
 
 export class PackError extends Error {
@@ -69,10 +73,15 @@ interface PackMap {
 }
 
 interface CleanCatalog {
+  races: RaceDef[];
+  classes: ClassDef[];
   monsters: MonsterDef[];
   items: ItemDef[];
   spells: SpellDef[];
 }
+
+/** The pictures of a catalog entry (an item or a monster) are limited tighter than a map: they are icons and portraits. */
+const ENTRY_IMAGE_BYTES = 2 * 1024 * 1024;
 
 export interface ParsedPack {
   manifest: WorldModule | LexiconModule;
@@ -82,8 +91,10 @@ export interface ParsedPack {
   maps: PackMap[];
   /** The pictures the maps use, checked, by the name they have in the zip. */
   images: Map<string, { data: Buffer; ext: string }>;
-  /** Lexicon packs: the cleaned entries. */
+  /** Lexicon packs: the cleaned entries (an entry's `image` is still the name in the zip, see installPack). */
   catalog: CleanCatalog;
+  /** Lexicon packs: the pictures of the entries, checked, by their name in the zip. */
+  catalogImages: Map<string, { data: Buffer; ext: string }>;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -117,7 +128,7 @@ export function readPack(zip: Uint8Array): ParsedPack {
   const kind = raw.kind as PackKind;
   if (!PACK_KINDS.includes(kind)) throw new PackError('A csomag fajtája "world" vagy "lexicon" lehet. Szabályrendszer nem telepíthető csomagból (abban kód van), azt a modules mappába kell tenni.');
   const allowed = kind === 'world' ? ['pack.json', 'atlas.json'] : ['pack.json', 'catalog.json'];
-  for (const name of Object.keys(files)) if (!allowed.includes(name) && !(kind === 'world' && IMAGE_ENTRY.test(name))) throw new PackError(`Egy ${kind === 'world' ? 'világ' : 'lexikon'}-csomagban ez a fájl nem lehet: ${name.slice(0, 80)}`);
+  for (const name of Object.keys(files)) if (!allowed.includes(name) && !IMAGE_ENTRY.test(name)) throw new PackError(`Egy ${kind === 'world' ? 'világ' : 'lexikon'}-csomagban ez a fájl nem lehet: ${name.slice(0, 80)}`);
 
   let manifest: WorldModule | LexiconModule;
   try {
@@ -135,7 +146,8 @@ export function readPack(zip: Uint8Array): ParsedPack {
     ...(text(raw.license, 120) ? { license: text(raw.license, 120) } : {}),
     maps: [],
     images: new Map(),
-    catalog: { monsters: [], items: [], spells: [] },
+    catalog: { races: [], classes: [], monsters: [], items: [], spells: [] },
+    catalogImages: new Map(),
   };
 
   if (manifest.kind === 'world') {
@@ -144,9 +156,9 @@ export function readPack(zip: Uint8Array): ParsedPack {
   } else {
     const cat = parseJson(files, 'catalog.json');
     if (cat === undefined) throw new PackError('Hiányzik a catalog.json: a lexikon-csomagnak legalább egy bejegyzés kell.');
-    out.catalog = cleanCatalog(manifest, cat);
-    const provides = (['monsters', 'items', 'spells'] as const).filter((k) => out.catalog[k].length > 0);
-    if (!provides.length) throw new PackError('A catalog.json üres: nincs benne szörny, tárgy vagy varázslat.');
+    out.catalog = cleanCatalog(manifest, cat, files, out.catalogImages);
+    const provides = (['races', 'classes', 'monsters', 'items', 'spells'] as const).filter((k) => out.catalog[k].length > 0);
+    if (!provides.length) throw new PackError('A catalog.json üres: nincs benne faj, osztály, szörny, tárgy vagy varázslat.');
     manifest = { ...manifest, provides: provides as LexiconKind[] };
     out.manifest = manifest;
   }
@@ -213,7 +225,7 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
   return maps;
 }
 
-function cleanCatalog(manifest: LexiconModule, raw: unknown): CleanCatalog {
+function cleanCatalog(manifest: LexiconModule, raw: unknown, files: Record<string, Uint8Array>, images: ParsedPack['catalogImages']): CleanCatalog {
   if (!isObj(raw)) throw new PackError('A catalog.json nem objektum.');
   if (/^builtin$/i.test(manifest.source)) throw new PackError('A "builtin" forráskód foglalt.');
   const prefix = `pk-${manifest.id}-`;
@@ -237,14 +249,43 @@ function cleanCatalog(manifest: LexiconModule, raw: unknown): CleanCatalog {
     return e;
   };
   const noRand = () => '';
+  /** The picture an entry names: it must be in the zip and be a picture; returns the zip name, or nothing. */
+  const pictureOf = (e: unknown, where: string): { image?: string } => {
+    const name = isObj(e) ? e.image : undefined;
+    if (name === undefined || name === null || name === '') return {};
+    const entry = typeof name === 'string' ? `images/${name}` : '';
+    if (!IMAGE_ENTRY.test(entry) || !files[entry]) throw new PackError(`${where}: a(z) "${String(name).slice(0, 80)}" kép nincs az images mappában.`);
+    if (!images.has(entry)) {
+      const data = Buffer.from(files[entry]);
+      const img = detectImage(data);
+      if (!img) throw new PackError(`${entry}: csak PNG, JPG, GIF vagy WebP kép lehet.`);
+      if (data.length > ENTRY_IMAGE_BYTES) throw new PackError(`${entry}: a bejegyzés-kép túl nagy (legfeljebb ${ENTRY_IMAGE_BYTES / 1024 / 1024} MB).`);
+      const bad = imageProblem(data, img);
+      if (bad) throw new PackError(`${entry}: ${bad}`);
+      images.set(entry, { data, ext: img.ext });
+    }
+    return { image: entry };
+  };
   return {
+    races: entries('races').map((e, i) => {
+      named(e, 'races', i);
+      const r = sanitizeRaceDef(e, idFor(String((e as { name: string }).name)), manifest.source);
+      if (!r) throw new PackError(`catalog.json races[${i}]: a faj nem értelmezhető.`);
+      return r;
+    }),
+    classes: entries('classes').map((e, i) => {
+      named(e, 'classes', i);
+      const c = sanitizeClassDef(e, idFor(String((e as { name: string }).name)), manifest.source);
+      if (!c) throw new PackError(`catalog.json classes[${i}]: az osztály nem értelmezhető.`);
+      return c;
+    }),
     monsters: entries('monsters').map((e, i) => {
       const m = sanitizeMonsterDef(named(e, 'monsters', i) as Partial<MonsterDef>, null, noRand);
-      return { ...m, id: idFor(m.name), source: manifest.source };
+      return { ...m, id: idFor(m.name), source: manifest.source, ...pictureOf(e, `catalog.json monsters[${i}]`) };
     }),
     items: entries('items').map((e, i) => {
       const m = sanitizeItemDef(named(e, 'items', i) as Partial<ItemDef>, null, noRand);
-      return { ...m, id: idFor(m.name), source: manifest.source };
+      return { ...m, id: idFor(m.name), source: manifest.source, ...pictureOf(e, `catalog.json items[${i}]`) };
     }),
     spells: entries('spells').map((e, i) => {
       named(e, 'spells', i);
@@ -369,6 +410,37 @@ function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse
 }
 
 /**
+ * The catalog of a lexicon pack with its pictures stored: every picture is written once into the folder of the catalog pictures under a
+ * name the server makes, and the entries point to those names. `written` lists the files (to delete when the install fails).
+ */
+function storeCatalogImages(dataDir: string, pack: ParsedPack, written: string[]): CleanCatalog {
+  const dir = catalogImagesDir(dataDir);
+  const stored = new Map<string, string>();
+  const swap = <T extends { image?: string }>(e: T): T => {
+    if (!e.image) return e;
+    let file = stored.get(e.image);
+    if (!file) {
+      const img = pack.catalogImages.get(e.image)!;
+      file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+      writeFileSync(path.join(dir, file), img.data);
+      written.push(file);
+      stored.set(e.image, file);
+    }
+    return { ...e, image: file };
+  };
+  return { ...pack.catalog, monsters: pack.catalog.monsters.map(swap), items: pack.catalog.items.map(swap) };
+}
+
+const countsOf = (c: CleanCatalog): Record<string, number> => ({ races: c.races.length, classes: c.classes.length, monsters: c.monsters.length, items: c.items.length, spells: c.spells.length });
+
+/** The picture files the installed lexicon packs use (so the sweep of the catalog pictures does not delete them). */
+export function packImages(dataDir: string): Set<string> {
+  const out = new Set<string>();
+  for (const c of packCatalogs(dataDir)) for (const e of [...(c.monsters ?? []), ...(c.items ?? [])]) if (e.image) out.add(e.image);
+  return out;
+}
+
+/**
  * Install a checked pack: files first, the module registered last. Any failure removes what this call made.
  * `by` is the installer's name, kept in the pack list.
  */
@@ -387,6 +459,7 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
 
   const dir = path.join(packsDir(dataDir), m.id);
   let worldMade = false;
+  const writtenImages: string[] = [];
   try {
     mkdirSync(dir, { recursive: true });
     let counts: Record<string, number>;
@@ -394,8 +467,9 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
       worldMade = true;
       counts = syncWorld(new AtlasStore(dataDir, m.id), pack, []);
     } else {
-      writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(pack.catalog));
-      counts = { monsters: pack.catalog.monsters.length, items: pack.catalog.items.length, spells: pack.catalog.spells.length };
+      const catalog = storeCatalogImages(dataDir, pack, writtenImages);
+      writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(catalog));
+      counts = countsOf(catalog);
     }
     const meta: Meta = { installedAt: Date.now(), ...(by ? { installedBy: by } : {}), ...(pack.author ? { author: pack.author } : {}), ...(pack.license ? { license: pack.license } : {}), counts };
     writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
@@ -405,6 +479,7 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
   } catch (e) {
     modules.remove(m.kind, m.id);
     rmSync(dir, { recursive: true, force: true });
+    for (const f of writtenImages) rmSync(path.join(catalogImagesDir(dataDir), f), { force: true });
     if (worldMade) {
       rmSync(worldDir(dataDir, m.id), { recursive: true, force: true });
       AtlasStore.dropData(dataDir, m.id);
@@ -437,8 +512,9 @@ export function updatePack(dataDir: string, pack: ParsedPack, ctx: { atlasOf: (w
     let counts: Record<string, number>;
     if (atlas) counts = syncWorld(atlas, pack, written, (mapId) => ctx.mapInUse(m.id, mapId));
     else {
-      writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(pack.catalog));
-      counts = { monsters: pack.catalog.monsters.length, items: pack.catalog.items.length, spells: pack.catalog.spells.length };
+      const catalog = storeCatalogImages(dataDir, pack, written);
+      writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(catalog));
+      counts = countsOf(catalog);
     }
     const meta: Meta = { ...oldMeta, updatedAt: Date.now(), ...(ctx.by ? { updatedBy: ctx.by } : {}), ...(pack.author ? { author: pack.author } : {}), ...(pack.license ? { license: pack.license } : {}), counts };
     writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
@@ -456,6 +532,7 @@ export function updatePack(dataDir: string, pack: ParsedPack, ctx: { atlasOf: (w
     writeFileSync(path.join(dir, 'module.json'), oldFiles.module);
     writeFileSync(path.join(dir, 'meta.json'), oldFiles.meta);
     if (oldFiles.catalog !== null) writeFileSync(path.join(dir, 'catalog.json'), oldFiles.catalog);
+    if (!atlas) for (const f of written) rmSync(path.join(catalogImagesDir(dataDir), f), { force: true });
     modules.registerPack(old);
     if (e instanceof PackError) throw e;
     if (e instanceof AtlasError) throw new PackError(`atlas.json: ${e.message}`);
@@ -575,16 +652,24 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     zip['atlas.json'] = strToU8(JSON.stringify({ maps }));
   } else {
     if (!modules.isPack('lexicon', id)) throw new PackError('Csak telepített lexikon-csomagot lehet kivinni (a repó könyvei az importerből jönnek).', 400);
-    zip['catalog.json'] = new Uint8Array(readFileSync(path.join(packsDir(dataDir), id, 'catalog.json')));
+    const catalog = JSON.parse(readFileSync(path.join(packsDir(dataDir), id, 'catalog.json'), 'utf8')) as CleanCatalog;
+    for (const e of [...(catalog.monsters ?? []), ...(catalog.items ?? [])]) {
+      if (!e.image) continue;
+      const from = path.join(catalogImagesDir(dataDir), e.image);
+      if (isSafeImageName(e.image) && existsSync(from)) {
+        if (!(`images/${e.image}` in zip)) zip[`images/${e.image}`] = [new Uint8Array(readFileSync(from)), { level: 0 }];
+      } else delete e.image; // a picture that is gone is no picture
+    }
+    zip['catalog.json'] = strToU8(JSON.stringify(catalog));
   }
   return Buffer.from(zipSync(zip));
 }
 
 /** The cleaned catalogs of the installed lexicon packs (loadCatalog merges them next to the imported books). */
-export function packCatalogs(dataDir: string): Partial<{ monsters: MonsterDef[]; items: ItemDef[]; spells: SpellDef[] }>[] {
+export function packCatalogs(dataDir: string): Partial<CleanCatalog>[] {
   const root = packsDir(dataDir);
   if (!existsSync(root)) return [];
-  const out: Partial<{ monsters: MonsterDef[]; items: ItemDef[]; spells: SpellDef[] }>[] = [];
+  const out: Partial<CleanCatalog>[] = [];
   for (const folder of readdirSync(root).sort()) {
     if (!modules.isPack('lexicon', folder)) continue; // only what loadPacks / installPack registered
     try {

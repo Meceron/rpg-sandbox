@@ -89,7 +89,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Adatcsomagok (.zip)
 
-- Csomag csak **világ** vagy **lexikon** lehet; szabályrendszer (kód) nem. A lexikon csak szörnyet, tárgyat és varázslatot hozhat (faj, osztály nem), a bejegyzésekhez kép nem tartozik (a katalógus-képek takarítása a csomagot nem ismerné).
+- Csomag csak **világ** vagy **lexikon** lehet; szabályrendszer (kód) nem. A lexikon fajt, osztályt, szörnyet, tárgyat és varázslatot hozhat; a szörnyhöz és a tárgyhoz kép is tartozhat (legfeljebb 2 MB), a fajhoz és az osztályhoz nem. Az **osztály jellemzői csak szövegek**: nincs gépi hatásuk (életerő, védelem, támadás, jellemző-használat), és a varázshelyek ütemét az osztály `caster` mezője adja (full / half / pact), saját táblázatot csomag nem hozhat. A csomag osztályának varázslólistája nincs: a karakter bármelyik, a szabálykönyvhöz tartozó varázslatot felveheti.
 - A **frissítés** a térképeket és pineket a csomag kulcsa szerint párosítja: ha egy kulcs megváltozik vagy kimarad, az a térkép/pin új (vagy törölt) lesz, és a kalandokban a rá mutató hivatkozás elveszik; ha egy használt térkép kimarad, a frissítés meg sem történik. A verziókat a szerver nem hasonlítja össze, régebbi fájllal is „frissíthető”, és visszagörgetés a sikeres frissítés után nincs (előtte a mentés az egyetlen védelem). A `source` nem változhat. A repó világait (pl. Azeroth) csomaggal nem lehet frissíteni.
 - A világ és a lexikon **eltávolítása végleges** (a térképek és képek törlődnek). Lexikon eltávolításakor a pályára már letett tokenek megmaradnak, de a katalógusban már nem keresheti őket senki.
 - A zip olvasása és a képek ellenőrzése szinkron: egy nagy (több száz MB kicsomagolt) csomag néhány másodpercre leköti a szervert. Csak a `worldEditor` szerep telepíthet, 6 telepítés / 10 perc / szerkesztő.
@@ -105,7 +105,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
 2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek, a kaland állapota részekre bontva.)** Következő: a részek (tokenek, napló) soronkénti táblákba bontása, ha lekérdezés vagy statisztika kell hozzájuk.
-3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** A csomag frissítése is kész. Következő: faj / osztály a lexikonban.
+3. **(Kész: világok és lexikonok telepítése és frissítése .zip csomagból, fajjal, osztállyal és képpel; lásd `docs/PACKS.md`.)**
 4. (Kész: kaland kivitele és betöltése, beolvasztása meglévőbe, kilépés és eltávolítás, aláírt képkulcsok.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
 6. (Kész: reteszelt ajtó, a sablonok és zónák megállnak a falon.) Kulcsos ajtó és zárfeltörés; ESLint és kliens-tesztek.

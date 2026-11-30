@@ -34,7 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { MonsterDef } from './monster';
-import { casterKind, spellSlotsFor, type SpellDef } from './spell';
+import { casterKind, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -67,6 +67,8 @@ export interface ClassDef {
   skillCount: number;
   skillOptions: string[]; // skill ids; empty = any
   spellcasting?: Ability;
+  /** How the class casts, when it is not the usual guess from its id (a class of a data pack has its own id): full, half or pact magic. */
+  caster?: Exclude<CasterKind, 'none'>;
   features: ClassFeature[];
 }
 
@@ -271,7 +273,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     initiative: mods.dex,
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,
-    spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting), level),
+    spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
     features,
   };
 }

@@ -3,7 +3,7 @@ import { PACK_LIMITS, modules, registerModules, type PackInfo, type PackKind } f
 import { api } from './api';
 
 const KIND_LABEL: Record<PackKind, string> = { world: '🌍 Világ', lexicon: '📚 Lexikon' };
-const COUNT_LABEL: Record<string, string> = { maps: 'térkép', pins: 'pin', monsters: 'szörny', items: 'tárgy', spells: 'varázslat' };
+const COUNT_LABEL: Record<string, string> = { maps: 'térkép', pins: 'pin', races: 'faj', classes: 'osztály', monsters: 'szörny', items: 'tárgy', spells: 'varázslat' };
 
 /** The "📦 Csomagok" tab of the world editor: worlds and lexicons installed from .zip files (data only, never code). */
 export function PacksTab({ onChanged }: { onChanged: () => void }) {

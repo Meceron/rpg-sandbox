@@ -1,5 +1,5 @@
 // Validation for items and monsters written by world editors: whatever comes over the wire becomes a well-formed entry.
-import { ABILITIES, modifier, type Trait } from './character';
+import { ABILITIES, SKILLS, modifier, type Ability, type ClassDef, type RaceDef, type Trait } from './character';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
 import { SIZE_NAMES, crToNumber, type MonsterDef } from './monster';
 import { listRulesets } from './rulesets';
@@ -121,5 +121,48 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
   const passive = optNum(input.passive, 0, 40);
   if (passive !== undefined) out.passive = passive;
   if (base?.image) out.image = base.image;
+  return out;
+}
+
+/** A race from outside (a data pack) cleaned into a well-formed RaceDef; id and source are set by the caller. Null when it is not a race. */
+export function sanitizeRaceDef(input: unknown, id: string, source: string): RaceDef | null {
+  const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
+  const abilityBonus: RaceDef['abilityBonus'] = {};
+  for (const a of ABILITIES) {
+    const n = int(i.abilityBonus?.[a], -5, 5, 0);
+    if (n) abilityBonus[a] = n;
+  }
+  const out: RaceDef = { id, name: str(i.name, 60), source, speed: int(i.speed, 0, 120, 30), abilityBonus, traits: traits(i.traits) };
+  if (typeof i.size === 'string' && i.size.trim()) out.size = str(i.size, 20);
+  return out;
+}
+
+/** A class from outside (a data pack) cleaned into a well-formed ClassDef; id and source are set by the caller. Null when it is not a class. */
+export function sanitizeClassDef(input: unknown, id: string, source: string): ClassDef | null {
+  const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
+  const abilityList = (v: unknown): Ability[] => (Array.isArray(v) ? [...new Set(v.filter((a): a is Ability => (ABILITIES as readonly string[]).includes(a as string)))] : []);
+  const skillIds = new Set(SKILLS.map((s) => s.id));
+  const out: ClassDef = {
+    id,
+    name: str(i.name, 60),
+    source,
+    hitDie: int(i.hitDie, 4, 20, 8),
+    saves: abilityList(i.saves).slice(0, 6),
+    skillCount: int(i.skillCount, 0, 10, 2),
+    skillOptions: Array.isArray(i.skillOptions) ? [...new Set(i.skillOptions.filter((s: unknown): s is string => typeof s === 'string' && skillIds.has(s)))] : [],
+    features: (Array.isArray(i.features) ? i.features : [])
+      .map((f: any) => ({ name: str(f?.name, 80), text: str(f?.text, 3000), level: int(f?.level, 1, 20, 1) }))
+      .filter((f: { name: string }) => f.name)
+      .slice(0, 200)
+      .map((f: { name: string; text: string; level: number }) => (f.text ? f : { name: f.name, level: f.level }))
+      .sort((a: { level: number }, b: { level: number }) => a.level - b.level),
+  };
+  const casting = abilityList([i.spellcasting])[0];
+  if (casting) {
+    out.spellcasting = casting;
+    if (i.caster === 'full' || i.caster === 'half' || i.caster === 'pact') out.caster = i.caster;
+  }
   return out;
 }

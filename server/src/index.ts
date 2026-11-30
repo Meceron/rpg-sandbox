@@ -18,7 +18,7 @@ import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
-import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
+import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
@@ -35,6 +35,8 @@ if (packReport.loaded.length) console.log(`Csomagok: ${packReport.loaded.join(',
 const store = new Store(DATA_DIR);
 // The rules catalog = what the importer wrote + what world editors changed on top of it (see worldcatalog.ts).
 const worldCatalog = new WorldCatalog(DATA_DIR);
+/** The catalog pictures something still uses: the editors' own entries and the entries of the installed lexicon packs. */
+const usedCatalogPictures = (): Set<string> => new Set([...worldCatalog.usedImages(), ...packImages(DATA_DIR)]);
 let importedCatalog = loadCatalog(DATA_DIR);
 const rebuildCatalog = () => setCatalog(worldCatalog.apply(importedCatalog));
 rebuildCatalog();
@@ -740,6 +742,7 @@ const editorOnly: express.RequestHandler = (req, res, next) => {
 const reloadCatalog = () => {
   importedCatalog = loadCatalog(DATA_DIR);
   rebuildCatalog();
+  pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures()); // the pictures of a removed or replaced lexicon go
 };
 function packCall(res: express.Response, fn: () => unknown): void {
   try {
@@ -878,7 +881,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     catalogCall(res, () => {
       if (!current(req.params.id)) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
       worldCatalog.remove(kind, req.params.id, new Set(importedCatalog[kind].map((e) => e.id)));
-      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
       rebuildCatalog();
       return { ok: true };
     });
@@ -898,7 +901,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     writeFileSync(path.join(catalogImagesDir(DATA_DIR), file), body);
     catalogCall(res, () => {
       worldCatalog.setImage(kind, entry, file);
-      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
       rebuildCatalog();
       return { id: entry.id, image: file };
     });
@@ -910,7 +913,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
       const entry = current(req.params.id);
       if (!entry) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
       worldCatalog.setImage(kind, entry, null);
-      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
       rebuildCatalog();
       return { ok: true };
     });
@@ -921,7 +924,7 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     if (!requireEditor(req, res)) return;
     catalogCall(res, () => {
       if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
-      pruneUploads(catalogImagesDir(DATA_DIR), worldCatalog.usedImages());
+      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
       rebuildCatalog();
       return { ok: true, restored: imported(req.params.id) };
     });
