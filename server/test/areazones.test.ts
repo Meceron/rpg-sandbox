@@ -272,3 +272,23 @@ test('zones: a removed caster takes the zone along; a caster without initiative 
     b.done();
   }
 });
+
+test('a wall between the caster and a hero keeps a persistent area (and the damage) off the hero', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    // a wall column between the caster (col 5) and the hero (col 6): the hero stands right behind it, 1 col away
+    const pap = offsetToAxial(5, 5);
+    const wallCells = [] as { q: number; r: number; terrain: 'wall' }[];
+    for (let row = 0; row < 20; row++) wallCells.push({ ...offsetToAxial(6, row), terrain: 'wall' });
+    // move the hero one column further so the wall does not sit on it
+    handleMessage(room, dm, { type: 'moveToken', id: near.id, ...offsetToAxial(7, 5) });
+    handleMessage(room, dm, { type: 'paint', cells: wallCells });
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true });
+    const cells = buildView(room, dm, new Set()).battle.zones[0].cells;
+    assert.ok(cells.length > 0 && cells.every((c) => !wallCells.some((w) => w.q === c.q && w.r === c.r)), 'no wall cell is covered');
+    assert.ok(!cells.some((c) => c.q === near.q && c.r === near.r), 'the hero behind the wall is outside the aura');
+    assert.ok(cells.some((c) => c.q === pap.q - 1 || c.r !== pap.r), 'while the open side of the caster is covered');
+  } finally {
+    done();
+  }
+});

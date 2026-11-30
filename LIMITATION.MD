@@ -6,7 +6,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - A varázslatok osztálylistája nincs szűrve: a játékos bármelyik felvett varázslatot kasztolhatja, a katalógus nem ellenőrzi, hogy az osztálya tudja-e.
 - A hex-rácson a kocka és a kúp közelítés (a kúp félszöge ~27°, a kocka hexa-korongként közelít). A ferde vonal kissé szaggatott lehet.
-- A falak és a fedezék nem állítják meg a sablont, a hatásterület nem néz látóvonalat. A sablonban álló rejtett vagy ködben lévő lényt is eltalálja (ez szándékos).
+- A **fal és a zárt ajtó megállítja a sablont** (és a zónát): egy mező csak akkor kerül a hatásterületbe, ha az eredet-pontból (a kasztoló vagy a kijelölt pont) hozzá húzott egyenes nem megy át falon vagy zárt ajtón; a fal mezője sosem, a zárt ajtó mezője igen. Ez az általános szabály egyenes vonalú kiterjedése: a **Fireball** és a többi, kanyarban is terjedő gömb a falsarkon **nem** kanyarodik át (az 5e szerint igen). A **fedezék** (félfal, bútor) nem áll meg, és az ellenfél nem kap mentő-bónuszt a fedezéktől. A sablonban álló rejtett vagy ködben lévő lényt is eltalálja (ez szándékos).
 - A Magic Missile egy lövés, nem három külön dart.
 - A koncentrációs mentő automatikus (DC 10 vagy a sebzés fele), nem kérdezi meg a játékost.
 - A mellékhatásokat (lökés, terep-hatás) nem kezeli, csak a sebzést, a gyógyítást, az állapotot és a koncentrációt.
@@ -20,7 +20,6 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - Belépéskor csak az sebződik, aki a **saját körében maga mozog** be a zónába (a DM húzása vagy a kasztoló mozgása nem számít); ha a kasztoló mozgása viszi az aurát valaki fölé, az a kör elején kapja meg.
 - A körök csak harcban telnek (a kasztoló körének végén, kezdeményezés nélküli kasztolónál körönként egyszer); harcon kívül a zóna a koncentráció elvesztéséig marad. A 10 perces varázslat 99 körre vágott. A törölt kasztoló zónája a következő kör elején eltűnik.
 - A zónát a kasztoló a koncentráció feladásával szünteti meg (külön gomb nincs); a hosszabb vagy kör nélküli, pontra tett területek (falak, ködök hatásai) nem zónák.
-- A zóna nem néz falat és látóvonalat (mint a többi sablon).
 
 ## Harc és cselekvés
 
@@ -103,4 +102,4 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** Következő: csomag frissítése (azonos azonosítóval, a kalandok megtartásával) és faj / osztály a lexikonban.
 4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak. (Kész: aláírt képkulcsok a tokenek helyett.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
-6. (Kész: reteszelt ajtó.) Kulcsos ajtó és zárfeltörés; a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.
+6. (Kész: reteszelt ajtó, a sablonok és zónák megállnak a falon.) Kulcsos ajtó és zárfeltörés; ESLint és kliens-tesztek.

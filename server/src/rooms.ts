@@ -54,6 +54,7 @@ import {
   formatRoll,
   terrainAt,
   areaCells,
+  areaBounds,
   distance,
   toggledDoor,
   lockToggled,
@@ -1348,7 +1349,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       // a player sees an area only where they can see its caster (a follow-the-caster aura would give the unseen enemy away)
       if (!caster || (!dm && (caster.hidden || !tokens.some((x) => x.id === caster.id)))) return [];
       const at = { q: caster.q, r: caster.r };
-      return [{ id: z.id, name: z.name, cells: areaCells(z.area, at, z.aim ?? at, feetPerHex(room), { cols: b.cols, rows: b.rows }) }];
+      return [{ id: z.id, name: z.name, cells: areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows)) }];
     }),
     tokens,
     combat: {

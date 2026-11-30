@@ -19,6 +19,7 @@ import {
   spellDamage,
   spellHealDice,
   areaCells,
+  areaBounds,
   describeArea,
   type Ability,
   TURN_STATES,
@@ -249,7 +250,7 @@ function zoneCells(room: Room, z: Zone): Set<string> | null {
   if (!caster) return null;
   const at = { q: caster.q, r: caster.r };
   const b = room.battle;
-  return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), { cols: b.cols, rows: b.rows }).map((h) => hexKey(h.q, h.r)));
+  return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows)).map((h) => hexKey(h.q, h.r)));
 }
 
 const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !z.exclude.includes(t.id) && (t.id !== z.casterId || z.area.origin === 'point');
@@ -466,7 +467,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const d = distance(from, aim) * feet;
       if (reachFt !== null && d > reachFt) throw new UserError(`A célpont túl messze van (${d} láb, a hatótáv ${reachFt}).`);
     } else if (!['sphere', 'emanation', 'cylinder'].includes(area.shape) && aim.q === from.q && aim.r === from.r) throw new UserError('Jelöld ki, merre irányítod (' + describeArea(area) + ').');
-    areaHexes = areaCells(area, from, aim, feet, { cols: b.cols, rows: b.rows });
+    areaHexes = areaCells(area, from, aim, feet, areaBounds(b.terrain, b.cols, b.rows));
     const covered = new Set(areaHexes.map((h) => hexKey(h.q, h.r)));
     const spared = new Set((msg.exclude ?? []).map(String));
     // everyone in the area is hit, hidden or not, seen or not; the dead are not

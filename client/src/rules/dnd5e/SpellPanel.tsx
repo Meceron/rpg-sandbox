@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   areaCells,
+  areaBounds,
+  parseTerrainRows,
   attackModifiers,
   combineMode,
   describeArea,
@@ -88,9 +90,10 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const feetPer = view.battle.feetPerHex ?? 5;
   const inTemplate = useMemo(() => {
     if (!token || !area || !locked) return [];
-    const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, { cols: view.battle.cols, rows: view.battle.rows }).map((h) => `${h.q},${h.r}`));
+    const bounds = areaBounds(parseTerrainRows(view.battle.terrainRows, view.battle.cols, view.battle.rows), view.battle.cols, view.battle.rows);
+    const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, bounds).map((h) => `${h.q},${h.r}`));
     return view.battle.tokens.filter((x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point'));
-  }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows]);
+  }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
 
   const known = useMemo(() => {
     const ids = new Set(sheet?.spells ?? []);

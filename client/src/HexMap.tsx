@@ -9,6 +9,7 @@ import {
   TERRAINS,
   isDoor,
   areaCells,
+  areaBounds,
   BRUSH_SHAPES,
   fillCells,
   lineCells,
@@ -291,9 +292,9 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
   const aimOut = !!(aim && aimAt && !aimInRange(aimAt));
   const aimCells = useMemo(() => {
     if (!aim || !aimCaster || !aimAt) return null;
-    return areaCells(aim.area, { q: aimCaster.q, r: aimCaster.r }, aimAt, feet, { cols, rows });
+    return areaCells(aim.area, { q: aimCaster.q, r: aimCaster.r }, aimAt, feet, areaBounds(terrain, cols, rows));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aim?.area, aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r, feet, cols, rows]);
+  }, [aim?.area, aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r, feet, cols, rows, terrain]);
   const aimKeys = useMemo(() => new Set((aimCells ?? []).map((h) => hexKey(h.q, h.r))), [aimCells]);
 
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
