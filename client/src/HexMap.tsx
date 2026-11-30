@@ -47,6 +47,8 @@ interface Props {
   /** Open / close the door on a cell (right click). */
   /** Right click on a door: open / close it; with Shift the DM locks / unlocks it. */
   onToggleDoor?: (q: number, r: number, lock: boolean) => void;
+  /** Right click on a locked door that has a lock (a player), or Alt + right click on any door (the DM): the lock dialog. */
+  onDoorMenu?: (q: number, r: number) => void;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
@@ -108,7 +110,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, imageKey, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onPaint, imageUrl }: Props) {
+export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, imageKey, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onDoorMenu, onPaint, imageUrl }: Props) {
   const { cols, rows, tokens, combat } = battle;
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
@@ -315,7 +317,10 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
           e.preventDefault();
           if (aim?.locked) return lockAim(null); // a right click takes the template back
           const h = hexFromEvent(e);
-          if (h && onToggleDoor && isDoor(terrainAt(terrain, h.q, h.r))) onToggleDoor(h.q, h.r, e.shiftKey);
+          if (!h || !isDoor(terrainAt(terrain, h.q, h.r))) return;
+          const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];
+          if (onDoorMenu && ((isDm && e.altKey) || (!isDm && lockedWithLock))) onDoorMenu(h.q, h.r);
+          else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);
         }}
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>

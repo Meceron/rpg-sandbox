@@ -9,6 +9,7 @@ import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { BattleBackgroundTools, FogTools, battleImageUrl } from './BattleTools';
 import { PartyPanel } from './Party';
+import { DoorDialog } from './DoorDialog';
 import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
@@ -91,6 +92,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
   const [seenFocus, setSeenFocus] = useState<string | null>(null);
@@ -206,6 +208,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
             paintBrush={isDm ? brush : null}
             brushShape={brushShape}
+            onDoorMenu={(q, r) => setDoorCell({ q, r })}
             onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
             onPaint={(cells) => send({ type: 'paint', cells })}
             imageUrl={battleImageUrl(session, view.battle)}
@@ -229,6 +232,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
+      {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
       <DiceTray view={view} send={send} />
       <DiceToasts view={view} />

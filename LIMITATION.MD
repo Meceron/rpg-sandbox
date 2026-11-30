@@ -65,7 +65,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - Minden **📋 Mentés jelenetként** kattintás új jelenetet hoz létre (ugyanabból a pályából többet is), a meglévőt a jelenet „Felülírás a mostanival” gombja frissíti.
 - Az elmentett pálya az ellenfeleket tele életerővel, kezdeményezés és állapotok nélkül menti; a hősök állapota nem része.
-- Az **ajtó** egy mezős; van nyitott, zárt és **reteszelt** állapota (a reteszelőt csak a DM oldja, Shift + jobb klikk), de **kulcsos** nincs: a hős nem „nyitja ki” egy tárggyal vagy dobással, a DM húzza el a reteszt. Az állapota a terep része, így a mentett jelenetben is megmarad.
+- Az **ajtó** egy mezős; van nyitott, zárt és **reteszelt** állapota. A reteszelt ajtót a DM **zárral** is elláthatja (nehézség, opcionális kulcs): a hős kulccsal, feltöréssel vagy betöréssel nyithatja, a DM sima jobb kattintása is. A zár **csak az élő pályán** van: a jelenetbe mentett pálya, a világcsomag és a kaland-fájl a reteszelt ajtót (`L`) megőrzi, de a zárát (nehézség, kulcs) **nem**, ott minden reteszelt ajtó újra csak DM-nyitású retesz. A zár próbái egyszerűek: korlátlanul ismételhetők (nincs elromló zártörő eszköz, nincs „csak egyszer próbálhatod”), a feltöréshez nem kell tolvajszerszám, a Zsebmetszés-képzettség adja a bónuszt, és a betörés nem sebez és nem hívja fel az őrséget (a DM kezeli). A hős kulcsa a karakterlap tárgy-nevével azonosít (nem a katalógus-azonosítóval): elgépelt név nem nyit. Az ajtó állapota a terep része, így a mentett jelenetben is megmarad.
 - A **terepfelismerés** csak a pergamen-narancsot és a kép szélét elérő sima (fehér, fekete, átlátszó) hátteret tekinti falnak: a belső falakat és az ajtókat kézzel kell megrajzolni (vonal-, téglalap- és kitöltés-ecset). A 6 mezőnél kisebb kék folt padló, tehát egy valódi kis tó is padló lesz; a felismerés után az „↩ Előző terep” gomb visszaállítja a régit.
 - Az ecset-kitöltés a nagy területet 6000 mezős csomagokban küldi (a szerver legfeljebb 8000-et fogad egy festésben).
 
@@ -108,4 +108,4 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 3. **(Kész: világok és lexikonok telepítése és frissítése .zip csomagból, fajjal, osztállyal és képpel; lásd `docs/PACKS.md`.)**
 4. (Kész: kaland kivitele és betöltése, beolvasztása meglévőbe, kilépés és eltávolítás, aláírt képkulcsok.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
-6. (Kész: reteszelt ajtó, a sablonok és zónák megállnak a falon.) Kulcsos ajtó és zárfeltörés; ESLint és kliens-tesztek.
+6. (Kész: reteszelt ajtó, zár és kulcs, a sablonok és zónák megállnak a falon.) ESLint és kliens-tesztek is vannak már.

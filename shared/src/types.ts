@@ -120,6 +120,14 @@ export interface BattleState {
   fog?: FogState;
   /** Areas of spells that stay on the map (Spirit Guardians, Moonbeam ...). */
   zones?: Zone[];
+  /** The locks of the locked doors ("q,r" -> lock); a locked door with no entry is bolted (only the DM opens it). */
+  locks?: Record<string, DoorLock>;
+}
+
+/** A lock on a door: how hard it is to pick, and the name of the key that opens it (an item of the hero's character), if there is one. */
+export interface DoorLock {
+  dc: number;
+  key?: string;
 }
 
 /** A spell area that stays: it hurts whoever starts a turn in it (or enters it) until it runs out, or its caster loses concentration. */
@@ -173,7 +181,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks'> {
+  /** The locked doors that have a lock (the DM also sees the difficulty and the key; a player only that there is a lock). */
+  locks: Record<string, { dc?: number; key?: string }>;
   /** The spell areas on the map, as the cells they cover now. */
   zones: ZoneView[];
   /** The terrain as text rows (see TERRAIN_CHARS): 22 KB for a 150 x 150 grid instead of a 170 KB object. Parse with parseTerrainRows. */
@@ -316,6 +326,10 @@ export type ClientMsg =
   /** Open or close the door on a cell: the DM anywhere, a player when one of their tokens stands on or next to it. */
   /** Open / close a door. `lock` (DM only): lock it, or unlock a locked one, instead. */
   | { type: 'toggleDoor'; q: number; r: number; lock?: boolean }
+  /** DM: put a lock (difficulty, optional key name) on a door, or take it off (null: the door stays bolted). */
+  | { type: 'setDoorLock'; q: number; r: number; lock: { dc: number; key?: string } | null }
+  /** Open a lock: with the key, by picking it (Sleight of Hand) or by breaking it (Athletics). A player's hero must stand next to the door; the DM names the token. */
+  | { type: 'openLock'; q: number; r: number; method: 'key' | 'pick' | 'force'; tokenId?: string }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
   | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }

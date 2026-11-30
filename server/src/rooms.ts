@@ -66,6 +66,7 @@ import { NO_RULES, getEngine } from './rules/engine';
 import './rules/dnd5e'; // the D&D 5e engine registers itself
 import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, sightFrom, publicName, type Actor, type Player, type Room } from './room-core';
 export * from './room-core';
+import { openLock, setDoorLock, tidyLocks } from './locks';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -522,8 +523,18 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         if (c.terrain === 'floor') delete b.terrain[hexKey(c.q, c.r)];
         else b.terrain[hexKey(c.q, c.r)] = c.terrain;
       }
+      tidyLocks(b);
       return;
     }
+
+    case 'setDoorLock':
+      ensureDm(actor);
+      setDoorLock(room, msg);
+      return;
+
+    case 'openLock':
+      openLock(room, actor, msg);
+      return;
 
     case 'toggleDoor': {
       const here = { q: Math.round(Number(msg.q)), r: Math.round(Number(msg.r)) };
@@ -537,6 +548,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const reach = b.tokens.some((t) => t.kind === 'pc' && t.ownerId === actor.playerId && !t.dead && distance({ q: t.q, r: t.r }, here) <= 1);
       if (actor.role !== 'dm' && !reach) throw new UserError('Túl messze vagy az ajtótól.');
       b.terrain[hexKey(here.q, here.r)] = next;
+      if (next !== 'lockeddoor') tidyLocks(b); // the lock goes with the lock-state
       if (actor.role !== 'dm') {
         const who = b.tokens.find((t) => t.ownerId === actor.playerId && distance({ q: t.q, r: t.r }, here) <= 1);
         addLog(room, `🚪 ${who ? publicName(who) : 'Valaki'} ${next === 'opendoor' ? 'kinyitott' : 'becsukott'} egy ajtót.`);
@@ -550,6 +562,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     case 'clearTerrain':
       ensureDm(actor);
       b.terrain = {};
+      tidyLocks(b);
       return;
 
     case 'resizeGrid': {
@@ -577,6 +590,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!Array.isArray(msg.rows) || msg.rows.length > MAX_ROWS || msg.rows.some((l) => typeof l !== 'string' || l.length > MAX_COLS))
         throw new UserError('Érvénytelen terep.');
       b.terrain = parseTerrainRows(msg.rows, b.cols, b.rows);
+      tidyLocks(b);
       return;
     }
 
@@ -1404,6 +1418,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     ...battleRest,
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
+    locks: Object.fromEntries(Object.entries(b.locks ?? {}).filter(([k]) => known[k] === 'lockeddoor').map(([k, l]) => [k, dm ? l : {}])),
     fog: foggy
       ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')) } // a missing cell = never seen
       : null,
