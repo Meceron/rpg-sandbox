@@ -80,6 +80,17 @@ let atlasOf: (worldId: string) => AtlasMap[] = () => [];
 export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
 const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
 const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
+/** Does anything in this adventure refer to this map of the world's atlas (its location, a linked map, the battle background, a scene)? */
+export function roomUsesAtlasMap(room: Room, mapId: string): boolean {
+  return (
+    room.atlas.locationId === mapId ||
+    room.atlas.visited.includes(mapId) ||
+    room.world.maps.some((m) => m.atlasId === mapId) ||
+    (!!room.battle.background?.atlas && room.battle.background.mapId === mapId) ||
+    room.adventure.scenes.some((s) => s.atlasMapId === mapId || (!!s.battle?.atlas && s.battle.mapId === mapId))
+  );
+}
+
 /** Does the world atlas of this adventure have a map with this id? */
 export const atlasHasMap = (room: Room, id: string | null | undefined): boolean => !!atlasMapById(room, id);
 

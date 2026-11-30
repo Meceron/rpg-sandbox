@@ -166,6 +166,13 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as PackInfo;
   },
+  /** Replace an installed pack with a newer version (the same kind and id). */
+  updatePack: async (kind: PackKind, id: string, file: File): Promise<PackInfo> => {
+    const res = await fetch(`/api/packs/${kind}/${enc(id)}`, { method: 'PUT', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as PackInfo;
+  },
   deletePack: (kind: PackKind, id: string) => call<{ ok: true }>(`/api/packs/${kind}/${enc(id)}`, { method: 'DELETE' }),
   /** The pack as a zip the browser saves. */
   downloadPack: (kind: PackKind, id: string): Promise<void> => download(`/api/packs/${kind}/${enc(id)}/export`, `${id}.zip`),

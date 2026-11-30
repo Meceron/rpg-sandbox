@@ -20,6 +20,8 @@ export interface AtlasPin {
   note: string; // shown to everybody who sees the map
   /** The map this pin leads to (a region, a town, a dungeon). */
   linkMapId: string | null;
+  /** A pin of a data pack: its key in the pack, so a newer version of the pack finds it again (see docs/PACKS.md). */
+  packKey?: string;
 }
 
 /** How a battle map is played: grid, scale, the walkable layout and where the party enters. */
@@ -54,6 +56,8 @@ export interface AtlasMap {
   crop?: AtlasCrop | null;
   /** Only for battle maps. */
   battle: AtlasBattle | null;
+  /** A map of a data pack: its key in the pack, so a newer version of the pack updates this very map (ids that adventures refer to stay). */
+  packKey?: string;
 }
 
 export interface Atlas {

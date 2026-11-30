@@ -44,6 +44,13 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
       return `Telepítve: ${p.name} (${summary(p)}).`;
     });
 
+  const update = (p: PackInfo, file: File) =>
+    run(async () => {
+      const u = await api.updatePack(p.kind, p.id, file);
+      await refresh();
+      return `Frissítve: ${u.name} (${summary(u)}).`;
+    });
+
   const remove = (p: PackInfo) => {
     const what = p.kind === 'world' ? 'A világ térképei és képei is törlődnek.' : 'A bejegyzései eltűnnek a katalógusból (a pályára már letett tokenek maradnak).';
     if (!confirm(`Eltávolítod a(z) „${p.name}” csomagot? ${what} Ezt nem lehet visszavonni.`)) return;
@@ -95,9 +102,24 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
                   {p.author ? ` · ${p.author}` : ''}
                   {p.license ? ` · ${p.license}` : ''}
                   {p.installedBy ? ` · telepítette: ${p.installedBy}` : ''}
+                  {p.updatedAt ? ` · frissítve: ${new Date(p.updatedAt).toLocaleDateString('hu-HU')}` : ''}
                 </span>
                 {p.description && <span className="small" style={{ display: 'block' }}>{p.description}</span>}
               </span>
+              <label className="btn" title="Egy újabb verzió betöltése ugyanezzel a kulccsal: a világ térképei és a kalandok megmaradnak">
+                ⬆ Frissítés
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  hidden
+                  disabled={busy}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void update(p, f);
+                  }}
+                />
+              </label>
               <button disabled={busy} onClick={() => run(() => api.downloadPack(p.kind, p.id))} title="Letöltés .zip fájlként">⬇ Kivitel</button>
               <button disabled={busy} className="danger" onClick={() => remove(p)}>🗑 Eltávolít</button>
             </li>

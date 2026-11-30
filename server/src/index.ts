@@ -13,12 +13,12 @@ import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, leaveRoom, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, leaveRoom, newCode, roomUsesAtlasMap, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, readAdventureFile } from './adventure-io';
-import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from './packs';
+import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
@@ -698,6 +698,34 @@ app.post('/api/packs', editorOnly, packLimit, express.raw({ type: () => true, li
       const info = installPack(DATA_DIR, readPack(body), user.username);
       if (info.kind === 'lexicon') reloadCatalog();
       console.log(`Csomag telepítve: ${info.kind}:${info.id} (${user.username})`);
+      return info;
+    } finally {
+      packBusy = false;
+    }
+  });
+});
+
+// a newer version of an installed pack: the body is the zip, its pack.json must name the same kind and id
+app.put('/api/packs/:kind/:id', editorOnly, packLimit, express.raw({ type: () => true, limit: PACK_LIMITS.zipBytes }), (req, res) => {
+  const user = requireEditor(req, res);
+  if (!user) return;
+  const kind = packKind(req.params.kind);
+  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
+  if (packBusy) return res.status(429).json({ error: 'Egy másik csomag telepítése még tart, próbáld újra egy perc múlva.' });
+  packBusy = true;
+  packCall(res, () => {
+    try {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
+      const pack = readPack(body);
+      if (pack.manifest.kind !== kind || pack.manifest.id !== req.params.id) throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
+      const info = updatePack(DATA_DIR, pack, {
+        atlasOf: (id) => worlds.atlas(id),
+        mapInUse: (worldId, mapId) => store.all().some((r) => worldOf(r) === worldId && roomUsesAtlasMap(r, mapId)),
+        by: user.username,
+      });
+      if (info.kind === 'lexicon') reloadCatalog();
+      console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
       return info;
     } finally {
       packBusy = false;

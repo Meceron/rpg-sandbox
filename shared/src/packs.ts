@@ -38,6 +38,8 @@ export interface PackInfo {
   rules: string[];
   installedAt: number;
   installedBy?: string;
+  /** The last update of the pack (absent = never updated). */
+  updatedAt?: number;
   /** maps / pins / monsters / items / spells */
   counts: Record<string, number>;
 }

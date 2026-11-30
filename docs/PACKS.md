@@ -54,6 +54,7 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 
 - `key`: a térkép neve a csomagon belül (1-40 betű, szám, `-`, `_`), egyedi. A `parentKey` és a pinek `link` mezője erre mutat; a sorrend nem számít (a gyerek állhat a szülő előtt). A telepítéskor a kulcsok új azonosítókat kapnak.
 - `kind`: `free` (nagy kép, hexa nélkül) vagy `battle` (hexa rács, `battle` blokkal: terep-sorok a `# . ~ , + ' L` jelekkel: fal, padló, víz, nehéz terep, zárt, nyitott, reteszelt ajtó, bejárat).
+- A **pinek** `key` mezője (opcionális, ugyanaz a forma) azonosítja a pint a térképén belül, hogy egy újabb verzió megtalálja; ha nincs, a pin a listabeli helye (`pin-1`, `pin-2`, ...). Két pinnek egy térképen nem lehet azonos a kulcsa.
 - `image`: az `images/` mappabeli fájlnév. Ugyanazt a képet több térkép is használhatja (egyszer tárolódik).
 - Korlátok: 300 térkép, 100 pin térképenként; a többi érték ugyanúgy szűkül, mint a szerkesztőben (a terep a rács méretére vágódik, a nem ismert terep-jel padló lesz, a pin 0..1 közé kerül).
 
@@ -86,10 +87,19 @@ A telepített lexikont minden olyan preset felkínálja, amelynek szabályrendsz
 
 A szerver a zip **kicsomagolása előtt** dönt (a fejléc szerinti méret és a név alapján), és utána a tényleges méretet is ellenőrzi, mert a fejléc csak állítás. A telepítés mindent vagy semmit: hiba esetén minden visszavonódik, a félbemaradt telepítést (áramszünet) a szerver induláskor takarítja. Egyszerre egy telepítés fut, szerkesztőnként 6 telepítés / 10 perc.
 
+## Frissítés
+
+A telepített csomag mellett a **⬆ Frissítés** gombbal (vagy `PUT /api/packs/<world|lexicon>/<id>`) egy **újabb verzió** tölthető be ugyanazzal a fajtával és azonosítóval; más csomag fájlja 409-et kap.
+
+- **Világ:** a térképeket és a pineket a **kulcsuk** párosítja a meglévőkhöz (a telepítéskor kapott `packKey`), így a megmaradó térképek és pinek **azonosítója nem változik**, vagyis a kalandok, amelyek hivatkoznak rájuk (helyszín, jelenet-pálya, atlasz-ablak, rejtett pinek), mennek tovább. Ami megváltozott (név, leírás, szülő, kép, pályarajz, pin-adatok), átíródik; az új kulcsú térkép és pin létrejön; ami a fájlból kimaradt, törlődik. Egy térkép, amelynek a fájlban nincs képe, **megtartja a régit**. A régi, már nem használt képfájlok törlődnek.
+- **Védelem:** ha az új verzió elhagyna egy olyan térképet, amelyre bármelyik kaland hivatkozik, a frissítés **hibát ad, és semmi sem változik** (a lista megnevezi a térképeket). Hibás fájlnál (pl. szülő-hurok) minden visszaáll az előző állapotra, a közben írt képekkel együtt.
+- **Lexikon:** a bejegyzések teljes cseréje; a megtartott nevű bejegyzés azonosítója (`pk-<csomag>-<név>`) **ugyanaz marad**, az értékei az újak. A `source` **nem változhat** (a meglévő bejegyzések gazdátlanok lennének). Ha egy bejegyzés kimarad, a pályán lévő tokenje megmarad, de egy jelenet, ami a bestiaryból hivatkozik rá, „hiányzik a bestiaryból” hibát ad.
+- A repó moduljait és a nem telepített azonosítókat a frissítés nem érinti (404). A verziószámot (`version`) a lista mutatja; a szerver nem hasonlítja össze (egy régebbi fájllal is lehet „frissíteni”).
+
 ## Eltávolítás és kivitel
 
 - **Eltávolítás** (🗑): a repó moduljai nem távolíthatók el. Olyan világ sem, amelyben kaland játszik (előbb azt kell törölni); a világ térképei és képei végleg törlődnek, nincs visszavonás. Lexikon eltávolításakor a bejegyzések eltűnnek a katalógusból; a pályára már letett tokenek megmaradnak.
-- **Kivitel** (⬇): a telepített csomag, és bármelyik világ (az Azeroth is) csomagként letölthető, ugyanebben a formátumban; a kivitt csomag újra telepíthető. A repó lexikonjai nem vihetők ki (azok az importerből jönnek). A térképek képei harmadik fél művei lehetnek: megosztás előtt ellenőrizd a jogot.
+- **Kivitel** (⬇): a telepített csomag, és bármelyik világ (az Azeroth is) csomagként letölthető, ugyanebben a formátumban; a kivitt csomag újra telepíthető, és az eredeti világ frissítésére is jó (a kivitel a telepítéskori kulcsokat írja ki). A repó lexikonjai nem vihetők ki (azok az importerből jönnek). A térképek képei harmadik fél művei lehetnek: megosztás előtt ellenőrizd a jogot.
 
 ## Hol él az adat
 
@@ -100,4 +110,4 @@ DATA_DIR/packs/<id>/catalog.json  lexikon-csomag: a megtisztított bejegyzések
 DATA_DIR/worlds/<id>/             világ-csomag: atlas.json és atlas/ (mint bármely világé)
 ```
 
-A kód: `server/src/packs.ts` (olvasás, telepítés, eltávolítás, kivitel), `shared/src/packs.ts` (formátum, korlátok), a katalógushoz fűzés a `server/src/catalog.ts`-ben, a felület a `client/src/PacksTab.tsx`. A csomag-olvasás és a rosszindulatú zipek tesztjei: `server/test/packs.test.ts`; egy futó szerver kézi füstpróbája: `node server/test/packs-http.mjs <port> <adatmappa>`.
+A kód: `server/src/packs.ts` (olvasás, telepítés, frissítés, eltávolítás, kivitel), `shared/src/packs.ts` (formátum, korlátok), a katalógushoz fűzés a `server/src/catalog.ts`-ben, a felület a `client/src/PacksTab.tsx`. A csomag-olvasás és a rosszindulatú zipek tesztjei: `server/test/packs.test.ts` és `server/test/packupdate.test.ts`; egy futó szerver kézi füstpróbája: `node server/test/packs-http.mjs <port> <adatmappa>`.

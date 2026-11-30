@@ -43,6 +43,8 @@ button:hover:not(:disabled) { border-color: var(--gold); }
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--primary); border-color: var(--gold); }
 button.danger { border-color: var(--danger-line); color: var(--danger-text); }
+label.btn { display: inline-block; flex-direction: row; margin: 0; font-size: inherit; color: inherit; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+label.btn:hover { border-color: var(--gold); }
 button.dmg { color: var(--danger-text); }
 button.heal { color: #9ad89a; }
 input, select {

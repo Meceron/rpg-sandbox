@@ -160,6 +160,29 @@ export class AtlasStore {
     mkdirSync(this.imageDir, { recursive: true });
   }
 
+  /** Remember the key a data pack gave this map (an update of the pack finds the map by it). */
+  setPackKey(id: string, key: string): void {
+    this.must(id).packKey = key;
+    this.store.save();
+  }
+
+  setPinPackKey(mapId: string, pinId: string, key: string): void {
+    const pin = this.must(mapId).pins.find((p) => p.id === pinId);
+    if (!pin) throw new AtlasError('Nincs ilyen pin.', 404);
+    pin.packKey = key;
+    this.store.save();
+  }
+
+  /** A copy of every map, to put back with restore() when a bigger change fails half way. */
+  snapshot(): AtlasMap[] {
+    return JSON.parse(JSON.stringify(this.maps));
+  }
+
+  restore(maps: AtlasMap[]): void {
+    this.store.data.maps = maps;
+    this.store.save();
+  }
+
   /** Does the database hold maps of this world (a world folder left behind, an install that did not finish)? */
   static hasData(dataDir: string, worldId: string): boolean {
     return !!openDb(dataDir).prepare('SELECT 1 FROM atlas_maps WHERE world_id = ? LIMIT 1').get(worldId);

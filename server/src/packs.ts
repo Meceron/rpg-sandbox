@@ -17,6 +17,7 @@ import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import {
   ATLAS_LIMITS,
   PACK_FORMAT,
+  atlasPath,
   PACK_KINDS,
   PACK_LIMITS,
   PIN_KINDS,
@@ -35,7 +36,7 @@ import {
   type WorldModule,
 } from '@rpg/shared';
 import { AtlasError, AtlasStore, DEFAULT_WORLD } from './atlas';
-import { MAX_IMAGE_BYTES, detectImage, imageProblem } from './images';
+import { MAX_IMAGE_BYTES, detectImage, imageProblem, pruneUploads } from './images';
 import { readZip } from './zipread';
 
 export class PackError extends Error {
@@ -64,7 +65,7 @@ interface PackMap {
   image: string | null;
   crop: unknown;
   battle: unknown;
-  pins: { x: unknown; y: unknown; kind: unknown; title: unknown; note: unknown; link: string | null }[];
+  pins: { key: string; x: unknown; y: unknown; kind: unknown; title: unknown; note: unknown; link: string | null }[];
 }
 
 interface CleanCatalog {
@@ -192,11 +193,19 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
       battle: m.battle,
       pins: pins.map((p, j) => {
         if (!isObj(p)) throw new PackError(`${where} pins[${j}]: nem objektum.`);
-        return { x: p.x, y: p.y, kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place', title: p.title, note: p.note, link: typeof p.link === 'string' && p.link ? p.link : null };
+        // a pin's key lets a newer version of the pack find it again; without one it is its place in the list
+        const key = p.key === undefined ? `pin-${j + 1}` : p.key;
+        if (typeof key !== 'string' || !KEY.test(key)) throw new PackError(`${where} pins[${j}]: a "key" 1-40 betű, szám, kötőjel vagy aláhúzás.`);
+        return { key, x: p.x, y: p.y, kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place', title: p.title, note: p.note, link: typeof p.link === 'string' && p.link ? p.link : null };
       }),
     });
   });
   for (const m of maps) {
+    const pinKeys = new Set<string>();
+    for (const p of m.pins) {
+      if (pinKeys.has(p.key)) throw new PackError(`A(z) "${m.key}" térkép két pinjének is ez a kulcsa: ${p.key}`);
+      pinKeys.add(p.key);
+    }
     if (m.parentKey && !keys.has(m.parentKey)) throw new PackError(`A(z) "${m.key}" térkép szülője (${m.parentKey}) nincs a csomagban.`);
     if (m.parentKey === m.key) throw new PackError(`A(z) "${m.key}" térkép a saját szülője.`);
     for (const p of m.pins) if (p.link && !keys.has(p.link)) throw new PackError(`A(z) "${m.key}" térkép egyik pinje a nem létező "${p.link}" térképre mutat.`);
@@ -254,6 +263,8 @@ const worldDir = (dataDir: string, id: string) => path.join(dataDir, 'worlds', i
 interface Meta {
   installedAt: number;
   installedBy?: string;
+  updatedAt?: number;
+  updatedBy?: string;
   author?: string;
   license?: string;
   counts: Record<string, number>;
@@ -272,24 +283,45 @@ function infoOf(m: WorldModule | LexiconModule, meta: Meta): PackInfo {
     rules: m.rules ?? [],
     installedAt: meta.installedAt,
     ...(meta.installedBy ? { installedBy: meta.installedBy } : {}),
+    ...(meta.updatedAt ? { updatedAt: meta.updatedAt } : {}),
     counts: meta.counts,
   };
 }
 
-/** Build the atlas of a world pack in a fresh world folder. Returns the counts. */
-function buildWorld(dataDir: string, pack: ParsedPack): Record<string, number> {
-  const id = pack.manifest.id;
-  const atlas = new AtlasStore(dataDir, id);
-  const ids = new Map<string, string>();
+/**
+ * Bring the atlas of a world to the contents of a pack: the maps are matched by the key the pack gave them (AtlasMap.packKey), so a
+ * newer version of a pack changes the maps that exist (their ids, which adventures refer to, stay), adds the new ones and removes the
+ * ones the pack dropped. On a fresh atlas everything is new, which is the install. `inUse` (updates only) tells whether an adventure
+ * refers to a map: such a map cannot be dropped. Pictures are written as the server's own files; `written` lists them (to delete on failure).
+ */
+function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse?: (mapId: string) => boolean): Record<string, number> {
+  const existing = new Map(atlas.maps.filter((m) => m.packKey).map((m) => [m.packKey!, m]));
+  if (inUse) {
+    if (atlas.maps.some((m) => !m.packKey)) throw new PackError('Ezt a világot nem lehet frissíteni: a térképei a telepítéskor nem kaptak kulcsot. Töröld és telepítsd újra.', 409);
+    const keys = new Set(pack.maps.map((m) => m.key));
+    const busy = atlas.maps.filter((m) => !keys.has(m.packKey!) && inUse(m.id));
+    if (busy.length) throw new PackError(`Az új verzió elhagyna olyan térképeket, amelyeket egy kaland használ: ${busy.map((m) => m.name).join(', ')}. Tedd bele őket a csomagba, vagy töröld előbb azt a kalandot.`, 409);
+  }
+  const ids = new Map<string, string>(); // key -> map id
   const stored = new Map<string, string>(); // zip image -> stored file name
-  for (const m of pack.maps) ids.set(m.key, atlas.create({ name: m.name, kind: m.kind }).id);
-  let pins = 0;
+
+  // 1. every map of the pack exists (an existing one keeps its id; a changed kind is applied)
   for (const m of pack.maps) {
-    const mapId = ids.get(m.key)!;
-    atlas.update(mapId, {
+    let map = existing.get(m.key);
+    if (!map) {
+      map = atlas.create({ name: m.name, kind: m.kind });
+      atlas.setPackKey(map.id, m.key);
+    } else if (map.kind !== m.kind) atlas.update(map.id, { kind: m.kind });
+    ids.set(m.key, map.id);
+  }
+  // 2. the parents: first everything to the top, then the final place (a swap of two maps is no loop in the end)
+  for (const id of ids.values()) atlas.update(id, { parentId: null });
+  for (const m of pack.maps) {
+    atlas.update(ids.get(m.key)!, {
+      name: m.name,
       description: m.description,
       parentId: m.parentKey ? ids.get(m.parentKey)! : null,
-      ...(m.crop !== undefined && m.crop !== null ? { crop: m.crop as never } : {}),
+      crop: (m.crop ?? null) as never,
       ...(m.kind === 'battle' && isObj(m.battle) ? { battle: m.battle as never } : {}),
     });
     if (m.image) {
@@ -298,19 +330,40 @@ function buildWorld(dataDir: string, pack: ParsedPack): Record<string, number> {
         const img = pack.images.get(m.image)!;
         file = `${randomBytes(8).toString('hex')}.${img.ext}`;
         writeFileSync(path.join(atlas.imageDir, file), img.data);
+        written.push(file);
         stored.set(m.image, file);
       }
-      atlas.setImage(mapId, file);
+      atlas.setImage(ids.get(m.key)!, file); // a map the pack gives no picture keeps the one it has
     }
+  }
+  // 3. the pins (matched by key within a map), then their links, which need every map to exist
+  let pins = 0;
+  for (const m of pack.maps) {
+    const mapId = ids.get(m.key)!;
+    const have = new Map(atlas.get(mapId)!.pins.filter((p) => p.packKey).map((p) => [p.packKey!, p]));
+    for (const p of m.pins) {
+      let pin = have.get(p.key);
+      if (!pin) {
+        pin = atlas.addPin(mapId, { x: p.x, y: p.y, kind: p.kind });
+        atlas.setPinPackKey(mapId, pin.id, p.key);
+      }
+      atlas.updatePin(mapId, pin.id, { x: p.x as number, y: p.y as number, kind: p.kind as never, title: p.title as string, note: p.note as string });
+      pins++;
+    }
+    const keep = new Set(m.pins.map((p) => p.key));
+    for (const pin of [...atlas.get(mapId)!.pins]) if (!pin.packKey || !keep.has(pin.packKey)) atlas.deletePin(mapId, pin.id);
   }
   for (const m of pack.maps) {
     const mapId = ids.get(m.key)!;
     for (const p of m.pins) {
-      const pin = atlas.addPin(mapId, { x: p.x, y: p.y, kind: p.kind });
-      atlas.updatePin(mapId, pin.id, { title: p.title as string, note: p.note as string, linkMapId: p.link && p.link !== m.key ? ids.get(p.link)! : null });
-      pins++;
+      const pin = atlas.get(mapId)!.pins.find((x) => x.packKey === p.key)!;
+      atlas.updatePin(mapId, pin.id, { linkMapId: p.link && p.link !== m.key ? ids.get(p.link)! : null });
     }
   }
+  // 4. the maps the pack dropped, the deepest first (a map with children cannot go before them)
+  const keys = new Set(pack.maps.map((m) => m.key));
+  const depth = (id: string) => atlasPath(atlas, id).length;
+  for (const m of atlas.maps.filter((x) => !keys.has(x.packKey ?? '')).sort((a, b) => depth(b.id) - depth(a.id))) atlas.remove(m.id);
   atlas.flush();
   return { maps: pack.maps.length, pins };
 }
@@ -339,7 +392,7 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
     let counts: Record<string, number>;
     if (m.kind === 'world') {
       worldMade = true;
-      counts = buildWorld(dataDir, pack);
+      counts = syncWorld(new AtlasStore(dataDir, m.id), pack, []);
     } else {
       writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(pack.catalog));
       counts = { monsters: pack.catalog.monsters.length, items: pack.catalog.items.length, spells: pack.catalog.spells.length };
@@ -356,6 +409,54 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
       rmSync(worldDir(dataDir, m.id), { recursive: true, force: true });
       AtlasStore.dropData(dataDir, m.id);
     }
+    if (e instanceof PackError) throw e;
+    if (e instanceof AtlasError) throw new PackError(`atlas.json: ${e.message}`);
+    throw e;
+  }
+}
+
+/**
+ * Update an installed pack with a newer version of it (the same kind and id). A world keeps the ids of its maps and pins (matched by
+ * the keys of the pack), so the adventures that play in it go on; a lexicon is replaced as a whole (the entry ids come from the names,
+ * so an entry that keeps its name keeps its id). Everything or nothing: on a failure the old version is back.
+ * `mapInUse` tells whether an adventure refers to a map of the world (such a map cannot be dropped).
+ */
+export function updatePack(dataDir: string, pack: ParsedPack, ctx: { atlasOf: (worldId: string) => AtlasStore; mapInUse: (worldId: string, mapId: string) => boolean; by?: string }): PackInfo {
+  const m = pack.manifest;
+  const old = modules.get(m.kind, m.id) as WorldModule | LexiconModule | undefined;
+  if (!old || !modules.isPack(m.kind, m.id)) throw new PackError(`Nincs telepített ${m.kind === 'world' ? 'világ' : 'lexikon'}-csomag ezzel az azonosítóval: ${m.id}. A repó moduljait nem lehet csomaggal frissíteni.`, 404);
+  if (old.kind === 'lexicon' && m.kind === 'lexicon' && old.source.toLowerCase() !== m.source.toLowerCase()) throw new PackError(`A forráskód nem változhat (${old.source} → ${m.source}): a meglévő bejegyzések gazdátlanok lennének.`, 409);
+
+  const dir = path.join(packsDir(dataDir), m.id);
+  const oldMeta = readMeta(dataDir, m.id);
+  const oldFiles = { module: readFileSync(path.join(dir, 'module.json'), 'utf8'), meta: JSON.stringify(oldMeta), catalog: m.kind === 'lexicon' && existsSync(path.join(dir, 'catalog.json')) ? readFileSync(path.join(dir, 'catalog.json'), 'utf8') : null };
+  const atlas = m.kind === 'world' ? ctx.atlasOf(m.id) : null;
+  const snapshot = atlas?.snapshot();
+  const written: string[] = [];
+  try {
+    let counts: Record<string, number>;
+    if (atlas) counts = syncWorld(atlas, pack, written, (mapId) => ctx.mapInUse(m.id, mapId));
+    else {
+      writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(pack.catalog));
+      counts = { monsters: pack.catalog.monsters.length, items: pack.catalog.items.length, spells: pack.catalog.spells.length };
+    }
+    const meta: Meta = { ...oldMeta, updatedAt: Date.now(), ...(ctx.by ? { updatedBy: ctx.by } : {}), ...(pack.author ? { author: pack.author } : {}), ...(pack.license ? { license: pack.license } : {}), counts };
+    writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
+    writeFileSync(path.join(dir, 'module.json'), JSON.stringify(m));
+    modules.registerPack(m);
+    // the pictures the old version had and the new one replaced are garbage now
+    if (atlas) pruneUploads(atlas.imageDir, atlas.usedFiles());
+    return infoOf(m, meta);
+  } catch (e) {
+    if (atlas && snapshot) {
+      atlas.restore(snapshot);
+      atlas.flush();
+      for (const f of written) rmSync(path.join(atlas.imageDir, f), { force: true });
+    }
+    writeFileSync(path.join(dir, 'module.json'), oldFiles.module);
+    writeFileSync(path.join(dir, 'meta.json'), oldFiles.meta);
+    if (oldFiles.catalog !== null) writeFileSync(path.join(dir, 'catalog.json'), oldFiles.catalog);
+    modules.registerPack(old);
     if (e instanceof PackError) throw e;
     if (e instanceof AtlasError) throw new PackError(`atlas.json: ${e.message}`);
     throw e;
@@ -447,6 +548,7 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     const atlas = atlasOf(id);
     atlas.flush();
     let bytes = 0;
+    const keyOf = (mapId: string) => atlas.get(mapId)?.packKey ?? mapId; // the key the pack gave a map, else its id
     const maps = atlas.maps.map((m) => {
       let image: string | undefined;
       if (m.file && /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/.test(m.file) && existsSync(path.join(atlas.imageDir, m.file))) {
@@ -459,15 +561,15 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
         }
       }
       return {
-        key: m.id,
+        key: keyOf(m.id),
         name: m.name,
-        parentKey: m.parentId,
+        parentKey: m.parentId ? keyOf(m.parentId) : null,
         kind: m.kind,
         description: m.description,
         ...(image ? { image } : {}),
         ...(m.crop ? { crop: m.crop } : {}),
         ...(m.kind === 'battle' && m.battle ? { battle: m.battle } : {}),
-        pins: m.pins.map((p) => ({ x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(p.linkMapId ? { link: p.linkMapId } : {}) })),
+        pins: m.pins.map((p) => ({ key: p.packKey ?? p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(p.linkMapId ? { link: keyOf(p.linkMapId) } : {}) })),
       };
     });
     zip['atlas.json'] = strToU8(JSON.stringify({ maps }));
