@@ -1,9 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BUILTIN_CATALOG, mergeCatalogs, type Catalog } from '@rpg/shared';
+import { packCatalogs } from './packs';
 
 /**
- * Every DATA_DIR/catalog/*.json (written by the importer; later files override earlier ones by id).
+ * Every DATA_DIR/catalog/*.json (written by the importer; later files override earlier ones by id), then the installed lexicon packs.
  * The small built-in catalog is only a fallback for when nothing has been imported yet.
  */
 export function loadCatalog(dataDir: string): Catalog {
@@ -18,7 +19,8 @@ export function loadCatalog(dataDir: string): Catalog {
       }
     }
   }
-  const merged = mergeCatalogs(...(imported.length ? imported : [BUILTIN_CATALOG]));
+  // the lexicon packs installed from zip files come after the imported books (their ids carry the pack's prefix, so nothing is overridden)
+  const merged = mergeCatalogs(...(imported.length ? imported : [BUILTIN_CATALOG]), ...packCatalogs(dataDir));
   console.log(`Catalog: ${merged.races.length} races, ${merged.classes.length} classes`);
   return merged;
 }

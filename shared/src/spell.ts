@@ -145,3 +145,64 @@ export function spellHealDice(spell: SpellDef, slot: number): string | null {
   if (!spell.heal) return null;
   return spell.higherDice && slot > spell.level ? add(spell.heal.dice, spell.higherDice, slot - spell.level) : spell.heal.dice;
 }
+
+// ---------- a spell that came over the wire (a data pack) ----------
+
+const sstr = (v: unknown, max: number, fb = ''): string => (typeof v === 'string' ? v.trim().slice(0, max) || fb : fb);
+const sint = (v: unknown, min: number, max: number, fb: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fb;
+};
+const ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+const AREA_SHAPES = ['sphere', 'cone', 'line', 'cube', 'cylinder', 'emanation'];
+
+/** A spell entry from outside cleaned into a well-formed SpellDef (the source and the id are set by the caller); null when it is not a spell at all. */
+export function sanitizeSpellDef(input: unknown, id: string, source: string): SpellDef | null {
+  const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
+  const castingTime: CastingTime = ['action', 'bonus', 'reaction', 'longer'].includes(i.castingTime) ? i.castingTime : 'action';
+  const out: SpellDef = {
+    id,
+    name: sstr(i.name, 60),
+    source,
+    level: sint(i.level, 0, 9, 0),
+    school: sstr(i.school, 1).toUpperCase() in SPELL_SCHOOLS ? sstr(i.school, 1).toUpperCase() : 'V',
+    castingTime,
+    castingText: sstr(i.castingText, 120, '1 akció'),
+    range: sstr(i.range, 80, '–'),
+    components: sstr(i.components, 300, '–'),
+    duration: sstr(i.duration, 80, 'Azonnali'),
+    concentration: !!i.concentration,
+    ritual: !!i.ritual,
+    text: sstr(i.text, 2500),
+  };
+  if (typeof i.higher === 'string' && i.higher.trim()) out.higher = sstr(i.higher, 800);
+  if (i.attack === 'melee' || i.attack === 'ranged') out.attack = i.attack;
+  if (i.save && ABILITY_IDS.includes(i.save.ability)) out.save = { ability: i.save.ability, half: !!i.save.half };
+  if (Array.isArray(i.damage)) {
+    const parts: DamagePart[] = [];
+    for (const p of i.damage.slice(0, 4)) {
+      if (p && (p.dice === '' || (typeof p.dice === 'string' && parseDice(p.dice)))) parts.push({ dice: String(p.dice).toLowerCase(), flat: sint(p.flat, -50, 50, 0), type: sstr(p.type, 20) });
+    }
+    if (parts.length) out.damage = parts;
+  }
+  if (i.heal && typeof i.heal.dice === 'string' && parseDice(i.heal.dice)) out.heal = { dice: i.heal.dice.toLowerCase(), addMod: !!i.heal.addMod };
+  if (typeof i.higherDice === 'string' && parseDice(i.higherDice)) out.higherDice = i.higherDice.toLowerCase();
+  if (i.cantripDice && typeof i.cantripDice === 'object') {
+    const t: Record<number, string> = {};
+    for (const [lv, d] of Object.entries(i.cantripDice)) if ([1, 5, 11, 17].includes(Number(lv)) && typeof d === 'string' && parseDice(d)) t[Number(lv)] = d.toLowerCase();
+    if (Object.keys(t).length) out.cantripDice = t;
+  }
+  if (Array.isArray(i.conditions)) out.conditions = i.conditions.filter((c: unknown): c is string => typeof c === 'string' && /^[a-z-]{2,20}$/.test(c)).slice(0, 6);
+  if (out.conditions && !out.conditions.length) delete out.conditions;
+  if (i.conditionRounds !== undefined) out.conditionRounds = sint(i.conditionRounds, 1, 99, 10);
+  if (i.area && AREA_SHAPES.includes(i.area.shape) && Number(i.area.size) > 0) {
+    out.area = { shape: i.area.shape, size: sint(i.area.size, 1, 1000, 5), origin: i.area.origin === 'self' ? 'self' : 'point', ...(i.area.width ? { width: sint(i.area.width, 1, 100, 5) } : {}) };
+  }
+  if (i.persistent && out.area) {
+    out.persistent = true;
+    out.zoneRounds = sint(i.zoneRounds, 1, 99, 10);
+  }
+  if (Array.isArray(i.classes)) out.classes = i.classes.filter((c: unknown): c is string => typeof c === 'string').map((c: string) => c.slice(0, 30)).slice(0, 20);
+  return out;
+}

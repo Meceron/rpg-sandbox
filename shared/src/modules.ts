@@ -168,12 +168,31 @@ export interface Ruleset {
 export class ModuleRegistry {
   private byKind: Record<ModuleKind, Map<string, Module>> = { rules: new Map(), world: new Map(), lexicon: new Map(), preset: new Map() };
 
+  /** Installed data packs (as opposed to the modules of the repository): "kind:id". They can be removed again. */
+  private packs = new Set<string>();
+
   register(m: Module): void {
     this.byKind[m.kind].set(m.id, m);
   }
 
+  /** Register a module that came from an installed data pack. */
+  registerPack(m: Module): void {
+    this.register(m);
+    this.packs.add(`${m.kind}:${m.id}`);
+  }
+
+  isPack(kind: ModuleKind, id: string): boolean {
+    return this.packs.has(`${kind}:${id}`);
+  }
+
+  remove(kind: ModuleKind, id: string): boolean {
+    this.packs.delete(`${kind}:${id}`);
+    return this.byKind[kind].delete(id);
+  }
+
   clear(): void {
     for (const k of Object.keys(this.byKind) as ModuleKind[]) this.byKind[k].clear();
+    this.packs.clear();
   }
 
   get<K extends ModuleKind>(kind: K, id: string): Extract<Module, { kind: K }> | undefined {
@@ -211,9 +230,11 @@ export class ModuleRegistry {
     const p = this.get('preset', presetId);
     const rules = p ? this.get('rules', p.rules) : undefined;
     if (!p || !rules) return null;
+    // the lexicons the preset names, then the installed lexicon packs written for its rule system (a pack needs no preset of its own)
+    const refs: LexiconRef[] = [...p.lexicons, ...(this.list('lexicon') as LexiconModule[]).filter((l) => this.isPack('lexicon', l.id) && (!l.rules?.length || l.rules.includes(p.rules)) && !p.lexicons.some((r) => r.id === l.id)).map((l) => ({ id: l.id }))];
     const books = (kinds: LexiconKind[]) => {
       const out: string[] = [];
-      for (const ref of p.lexicons) {
+      for (const ref of refs) {
         const lex = this.get('lexicon', ref.id);
         const offered = lex ? lex.provides.filter((k) => !ref.only || ref.only.includes(k)) : [];
         if (lex && kinds.some((k) => offered.includes(k)) && !out.includes(lex.source)) out.push(lex.source);
@@ -233,7 +254,7 @@ export class ModuleRegistry {
       rulesModule: rules.id,
       engine: rules.engine,
       world: p.world,
-      lexicons: p.lexicons.map((l) => l.id),
+      lexicons: refs.map((l) => l.id),
     };
   }
 }

@@ -18,3 +18,4 @@ export * from './atlas';
 export * from './catalogEdit';
 export * from './area';
 export * from './brush';
+export * from './packs';
