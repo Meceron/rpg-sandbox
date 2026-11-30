@@ -27,7 +27,7 @@ export interface AtlasBattle {
   cols: number;
   rows: number;
   feetPerHex: number;
-  /** Terrain rows (see TERRAIN_CHARS): '.' floor, '#' wall, '~' water, ',' difficult, '+' closed door, "'" open door. */
+  /** Terrain rows (see TERRAIN_CHARS): '.' floor, '#' wall, '~' water, ',' difficult, '+' closed door, "'" open door, 'L' locked door. */
   terrain: string[];
   /** Where the party arrives: fractions of the picture's width / height. */
   entrance: { x: number; y: number };

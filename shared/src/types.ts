@@ -6,7 +6,7 @@ import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
 import type { SpellArea } from './spell';
 
-export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor';
+export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
 export const TERRAINS: Record<Terrain, { label: string; cost: number | null; color: string }> = {
   floor: { label: 'Padló', cost: 1, color: '#2b2f3a' },
@@ -16,13 +16,20 @@ export const TERRAINS: Record<Terrain, { label: string; cost: number | null; col
   // a closed door can be walked through (it is opened as you pass) but blocks the view; an open one does not
   door: { label: 'Ajtó (zárt)', cost: 1, color: '#7a5524' },
   opendoor: { label: 'Ajtó (nyitott)', cost: 1, color: '#3d3524' },
+  // a locked door cannot be walked through or opened by a player; only the DM unlocks it
+  lockeddoor: { label: 'Ajtó (zárt, reteszelt)', cost: null, color: '#5b2a1a' },
 };
 
-/** Does this terrain block the line of sight (and with it the fog of war)? Walls and closed doors do. */
-export const blocksSight = (t: Terrain): boolean => t === 'wall' || t === 'door';
+/** Does this terrain block the line of sight (and with it the fog of war)? Walls and closed doors (locked ones too) do. */
+export const blocksSight = (t: Terrain): boolean => t === 'wall' || t === 'door' || t === 'lockeddoor';
 
-/** The other state of a door (a closed door opens, an open one closes); null for any other terrain. */
+/** The other state of a door (a closed door opens, an open one closes); null for any other terrain, and for a locked door (see lockedDoorToggle). */
 export const toggledDoor = (t: Terrain): Terrain | null => (t === 'door' ? 'opendoor' : t === 'opendoor' ? 'door' : null);
+
+export const isDoor = (t: Terrain): boolean => t === 'door' || t === 'opendoor' || t === 'lockeddoor';
+
+/** The DM's lock switch: a door (open or closed) becomes locked, a locked one becomes an ordinary closed door; null for any other terrain. */
+export const lockToggled = (t: Terrain): Terrain | null => (t === 'lockeddoor' ? 'door' : t === 'door' || t === 'opendoor' ? 'lockeddoor' : null);
 
 export type TokenKind = 'pc' | 'npc';
 
@@ -179,7 +186,7 @@ export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrai
 }
 
 /** One character per terrain type for the compact text form of a terrain map (one string per grid row). */
-export const TERRAIN_CHARS: Record<Terrain, string> = { floor: '.', wall: '#', water: '~', difficult: ',', door: '+', opendoor: "'" };
+export const TERRAIN_CHARS: Record<Terrain, string> = { floor: '.', wall: '#', water: '~', difficult: ',', door: '+', opendoor: "'", lockeddoor: 'L' };
 
 /** Text rows -> terrain map. Row i, character j is grid cell (col j, row i); unknown characters and missing cells are floor. */
 export function parseTerrainRows(rows: string[], cols: number, rowCount: number): Record<string, Terrain> {
@@ -305,7 +312,8 @@ export type ClientMsg =
   | { type: 'paint'; cells: { q: number; r: number; terrain: Terrain }[] }
   | { type: 'clearTerrain' }
   /** Open or close the door on a cell: the DM anywhere, a player when one of their tokens stands on or next to it. */
-  | { type: 'toggleDoor'; q: number; r: number }
+  /** Open / close a door. `lock` (DM only): lock it, or unlock a locked one, instead. */
+  | { type: 'toggleDoor'; q: number; r: number; lock?: boolean }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
   | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }

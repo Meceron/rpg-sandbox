@@ -65,7 +65,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - Minden **📋 Mentés jelenetként** kattintás új jelenetet hoz létre (ugyanabból a pályából többet is), a meglévőt a jelenet „Felülírás a mostanival” gombja frissíti.
 - Az elmentett pálya az ellenfeleket tele életerővel, kezdeményezés és állapotok nélkül menti; a hősök állapota nem része.
-- Az **ajtó** egy mezős; nincs zárt (reteszelt) vagy kulcsos állapot, nyitni jobb kattintással lehet. Az állapota a terep része, így a mentett jelenetben is megmarad.
+- Az **ajtó** egy mezős; van nyitott, zárt és **reteszelt** állapota (a reteszelőt csak a DM oldja, Shift + jobb klikk), de **kulcsos** nincs: a hős nem „nyitja ki” egy tárggyal vagy dobással, a DM húzza el a reteszt. Az állapota a terep része, így a mentett jelenetben is megmarad.
 - A **terepfelismerés** csak a pergamen-narancsot és a kép szélét elérő sima (fehér, fekete, átlátszó) hátteret tekinti falnak: a belső falakat és az ajtókat kézzel kell megrajzolni (vonal-, téglalap- és kitöltés-ecset). A 6 mezőnél kisebb kék folt padló, tehát egy valódi kis tó is padló lesz; a felismerés után az „↩ Előző terep” gomb visszaállítja a régit.
 - Az ecset-kitöltés a nagy területet 6000 mezős csomagokban küldi (a szerver legfeljebb 8000-et fogad egy festésben).
 
@@ -103,4 +103,4 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** Következő: csomag frissítése (azonos azonosítóval, a kalandok megtartásával) és faj / osztály a lexikonban.
 4. Kaland mentése és áthelyezése (export / import), a kilépés egy kalandból a játékosnak. (Kész: aláírt képkulcsok a tokenek helyett.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
-6. Zárt és kulcsos ajtók, a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.
+6. (Kész: reteszelt ajtó.) Kulcsos ajtó és zárfeltörés; a zónák és sablonok falakon való megállítása; ESLint és kliens-tesztek.

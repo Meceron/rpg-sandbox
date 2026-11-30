@@ -56,6 +56,8 @@ import {
   areaCells,
   distance,
   toggledDoor,
+  lockToggled,
+  isDoor,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
@@ -388,6 +390,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const blocked = engineFor(room).moveBlock(room, t);
       if (blocked) throw new UserError(blocked);
       if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
+      if (terrainAt(b.terrain, msg.q, msg.r) === 'lockeddoor') throw new UserError('Az ajtó zárva van.');
       if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
@@ -461,8 +464,10 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const here = { q: Math.round(Number(msg.q)), r: Math.round(Number(msg.r)) };
       if (!inBounds(b.cols, b.rows, here.q, here.r)) throw new UserError('A pályán kívül van.');
       const now = terrainAt(b.terrain, here.q, here.r);
-      const next = toggledDoor(now);
-      if (!next) throw new UserError('Itt nincs ajtó.');
+      if (!isDoor(now)) throw new UserError('Itt nincs ajtó.');
+      // the DM locks and unlocks (a plain click of the DM on a locked door unlocks it); a player cannot touch a locked door
+      const next = msg.lock ? (actor.role === 'dm' ? lockToggled(now) : null) : now === 'lockeddoor' ? (actor.role === 'dm' ? 'door' : null) : toggledDoor(now);
+      if (!next) throw new UserError(msg.lock ? 'Csak a DM zárhat és nyithat reteszt.' : 'Az ajtó zárva van.');
       // a player opens what their own hero can reach (standing on it or next to it)
       const reach = b.tokens.some((t) => t.kind === 'pc' && t.ownerId === actor.playerId && !t.dead && distance({ q: t.q, r: t.r }, here) <= 1);
       if (actor.role !== 'dm' && !reach) throw new UserError('Túl messze vagy az ajtótól.');
@@ -470,6 +475,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role !== 'dm') {
         const who = b.tokens.find((t) => t.ownerId === actor.playerId && distance({ q: t.q, r: t.r }, here) <= 1);
         addLog(room, `🚪 ${who ? publicName(who) : 'Valaki'} ${next === 'opendoor' ? 'kinyitott' : 'becsukott'} egy ajtót.`);
+      } else if (next === 'lockeddoor' || now === 'lockeddoor') {
+        addLog(room, `🔒 Egy ajtó ${next === 'lockeddoor' ? 'bezárult' : 'kinyílt (a retesz elhúzva)'}.`, true);
       }
       discover(room, heroCells(room)); // a door that opened shows what is behind it
       return;

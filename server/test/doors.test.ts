@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axialToOffset, hexKey, offsetToAxial } from '@rpg/shared';
+import { axialToOffset, blocksSight, hexKey, offsetToAxial, terrainToRows } from '@rpg/shared';
 import { addMap, addPlayer, buildView, createRoom, handleMessage, UserError, type Actor, type Room } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -72,4 +72,40 @@ test('doors can be painted like any terrain and travel in the text rows', () => 
   const view = buildView(room, dm, new Set());
   const o = axialToOffset(at(5).q, at(5).r);
   assert.equal(view.battle.terrainRows[o.row][o.col], '+');
+});
+
+test('a locked door: nobody walks through it, a player cannot open it, only the DM locks and unlocks', () => {
+  const { room, player, hero, gnoll, at, sees } = corridor();
+  const cell = hexKey(at(5).q, at(5).r);
+  handleMessage(room, dm, { type: 'toggleDoor', ...at(5), lock: true });
+  assert.equal(room.battle.terrain[cell], 'lockeddoor');
+  assert.match(room.log.at(-1)!.text, /bezárult/);
+  assert.equal(room.log.at(-1)!.dmOnly, true, 'the players are not told');
+  assert.equal(sees(gnoll), false, 'a locked door blocks the view like a closed one');
+
+  handleMessage(room, dm, { type: 'moveToken', id: hero.id, ...at(4) });
+  assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: hero.id, ...at(6) }), UserError, 'no path through it');
+  assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: hero.id, ...at(5) }), /zárva/, 'nor onto it');
+  assert.throws(() => handleMessage(room, player, { type: 'toggleDoor', ...at(5) }), /zárva/, 'a player cannot open it');
+  assert.throws(() => handleMessage(room, player, { type: 'toggleDoor', ...at(5), lock: true }), /Csak a DM/, 'nor lock or unlock it');
+  assert.equal(room.battle.terrain[cell], 'lockeddoor');
+
+  handleMessage(room, dm, { type: 'toggleDoor', ...at(5) }); // a plain click of the DM draws the bolt
+  assert.equal(room.battle.terrain[cell], 'door', 'unlocked: an ordinary closed door');
+  handleMessage(room, player, { type: 'moveToken', id: hero.id, ...at(6) });
+  assert.equal(room.battle.terrain[cell], 'opendoor', 'and now it opens as the hero passes');
+
+  handleMessage(room, dm, { type: 'toggleDoor', ...at(5), lock: true }); // an open door can be locked too
+  assert.equal(room.battle.terrain[cell], 'lockeddoor');
+  handleMessage(room, dm, { type: 'toggleDoor', ...at(5), lock: true });
+  assert.equal(room.battle.terrain[cell], 'door');
+  assert.throws(() => handleMessage(room, dm, { type: 'toggleDoor', ...at(3), lock: true }), /nincs ajtó/);
+});
+
+test('a locked door is painted and saved like any terrain', () => {
+  const { room, at } = corridor();
+  handleMessage(room, dm, { type: 'paint', cells: [{ ...at(8), terrain: 'lockeddoor' }] });
+  assert.equal(room.battle.terrain[hexKey(at(8).q, at(8).r)], 'lockeddoor');
+  assert.ok(terrainToRows(room.battle.terrain, room.battle.cols, room.battle.rows).some((row) => row.includes('L')));
+  assert.equal(blocksSight('lockeddoor'), true);
 });

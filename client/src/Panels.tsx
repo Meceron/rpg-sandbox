@@ -321,7 +321,7 @@ export function DmTools({
           <p className="muted small">{BRUSH_SHAPES[brushShape].hint}</p>
         </>
       )}
-      <p className="muted small">Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik.</p>
+      <p className="muted small">Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik. A reteszelt ajtón nem lehet átmenni és a játékos nem nyithatja: a DM Shift + jobb klikkel zárja és oldja a reteszt (sima jobb klikk is kinyitja).</p>
       <div className="btn-row">
         <button onClick={() => confirm('Minden terepet töröl a pályáról. Biztos?') && send({ type: 'clearTerrain' })}>Terep törlése</button>
       </div>

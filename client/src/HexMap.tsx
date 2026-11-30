@@ -7,6 +7,7 @@ import {
   type TokenView,
   SQRT3,
   TERRAINS,
+  isDoor,
   areaCells,
   BRUSH_SHAPES,
   fillCells,
@@ -44,7 +45,8 @@ interface Props {
   /** How the brush paints: cell by cell, a line, a rectangle, or a bucket fill. */
   brushShape?: BrushShape;
   /** Open / close the door on a cell (right click). */
-  onToggleDoor?: (q: number, r: number) => void;
+  /** Right click on a door: open / close it; with Shift the DM locks / unlocks it. */
+  onToggleDoor?: (q: number, r: number, lock: boolean) => void;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
@@ -313,7 +315,7 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
           e.preventDefault();
           if (aim?.locked) return lockAim(null); // a right click takes the template back
           const h = hexFromEvent(e);
-          if (h && onToggleDoor && (terrainAt(terrain, h.q, h.r) === 'door' || terrainAt(terrain, h.q, h.r) === 'opendoor')) onToggleDoor(h.q, h.r);
+          if (h && onToggleDoor && isDoor(terrainAt(terrain, h.q, h.r))) onToggleDoor(h.q, h.r, e.shiftKey);
         }}
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
