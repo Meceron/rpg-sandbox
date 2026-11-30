@@ -87,6 +87,18 @@ let editorWorld = 'azeroth';
 export const setEditorWorld = (id: string): void => void (editorWorld = id);
 const atlasPath = (p: string): string => `${p}?world=${encodeURIComponent(editorWorld)}`;
 
+/** Fetch a file with the session token (a link could not send it) and hand it to the browser as a download. */
+async function download(url: string, filename: string): Promise<void> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` } });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Hiba (${res.status})`);
+  const href = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
 export const api = {
   // account
   register: (username: string, password: string) => call<AuthState>('/api/auth/register', { body: { username, password }, auth: false }),
@@ -156,16 +168,18 @@ export const api = {
   },
   deletePack: (kind: PackKind, id: string) => call<{ ok: true }>(`/api/packs/${kind}/${enc(id)}`, { method: 'DELETE' }),
   /** The pack as a zip the browser saves. */
-  downloadPack: async (kind: PackKind, id: string): Promise<void> => {
-    const res = await fetch(`/api/packs/${kind}/${enc(id)}/export`, { headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` } });
-    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Hiba (${res.status})`);
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${id}.zip`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadPack: (kind: PackKind, id: string): Promise<void> => download(`/api/packs/${kind}/${enc(id)}/export`, `${id}.zip`),
+
+  // taking an adventure along: the DM saves it as a zip, anybody can load such a file as a new adventure; a player can leave
+  exportRoom: (code: string): Promise<void> => download(`/api/rooms/${enc(code)}/export`, `kaland-${code}.zip`),
+  importRoom: async (file: File): Promise<{ code: string; name: string; notes: string[] }> => {
+    const res = await fetch('/api/rooms/import', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Unauthorized((data as { error?: string }).error ?? 'A munkamenet lejárt.');
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as { code: string; name: string; notes: string[] };
   },
+  leaveRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/leave`, { body: {} }),
   resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 

@@ -30,6 +30,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const [invite, setInvite] = useState<{ code: string; name: string; rulesetId: string; owner: string | null } | null>(null);
   const [legacy, setLegacy] = useState(legacyDmRooms());
   const [busy, setBusy] = useState(false);
+  const [imported, setImported] = useState<{ code: string; name: string; notes: string[] } | null>(null);
 
   const handle = useCallback(
     (e: unknown) => {
@@ -109,6 +110,31 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     }
   };
 
+  const leave = async (r: RoomSummary) => {
+    if (!confirm(`Kilépsz a(z) „${r.name}” (${r.code}) kalandból?
+A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradnak a fiókodban, és a meghívó kulccsal bármikor visszatérhetsz.`)) return;
+    try {
+      await api.leaveRoom(r.code);
+      setRooms((list) => (list ? list.filter((x) => x.code !== r.code) : list));
+    } catch (e) {
+      handle(e);
+    }
+  };
+
+  const importFile = async (file: File) => {
+    setBusy(true);
+    setError('');
+    setImported(null);
+    try {
+      setImported(await api.importRoom(file));
+      refresh();
+    } catch (e) {
+      handle(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const roomRow = (r: RoomSummary) => (
     <li key={r.code} className="init-row" onClick={() => onOpenRoom(r.code)}>
       <b className="grow ellipsis">{r.name}</b>
@@ -125,6 +151,28 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
           }}
         >
           🔗
+        </button>
+      )}
+      {r.role === 'dm' && (
+        <button
+          title="Kaland kivitele fájlba (.zip): a jelenetek, térképek, képek, pinek és az útinapló; a játékosok és a pálya nem"
+          onClick={(e) => {
+            e.stopPropagation();
+            api.exportRoom(r.code).catch(handle);
+          }}
+        >
+          ⬇
+        </button>
+      )}
+      {r.role === 'player' && (
+        <button
+          title="Kilépés a kalandból"
+          onClick={(e) => {
+            e.stopPropagation();
+            void leave(r);
+          }}
+        >
+          🚪
         </button>
       )}
       {r.role === 'dm' && (
@@ -198,6 +246,31 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
           <button className="primary" disabled={busy} onClick={createAdventure}>
             Kaland létrehozása
           </button>
+          <h4>Kaland betöltése fájlból</h4>
+          <p className="muted small">Egy kivitt kaland (.zip) új kalandként töltődik be, te leszel a DM-je. A játékosok és a pálya nem jönnek át.</p>
+          <input
+            type="file"
+            accept=".zip,application/zip"
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void importFile(f);
+            }}
+          />
+          {imported && (
+            <div className="invite-card">
+              <b>✅ Betöltve: {imported.name}</b>
+              {imported.notes.map((n, i) => (
+                <span key={i} className="muted small">
+                  ⚠ {n}
+                </span>
+              ))}
+              <button className="primary" onClick={() => onOpenRoom(imported.code)}>
+                Megnyitás
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="panel">

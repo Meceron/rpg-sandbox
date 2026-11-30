@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import {
   ATLAS_LIMITS,
   PACK_FORMAT,
@@ -36,6 +36,7 @@ import {
 } from '@rpg/shared';
 import { AtlasError, AtlasStore, DEFAULT_WORLD } from './atlas';
 import { MAX_IMAGE_BYTES, detectImage, imageProblem } from './images';
+import { readZip } from './zipread';
 
 export class PackError extends Error {
   constructor(
@@ -52,7 +53,6 @@ export const MAX_PACKS = 50;
 // ---------- reading the zip ----------
 
 const IMAGE_ENTRY = /^images\/([A-Za-z0-9][A-Za-z0-9._ -]{0,80}\.(?:png|jpe?g|gif|webp))$/i;
-const JUNK_ENTRY = /^(__MACOSX\/|.*(^|\/)\.DS_Store$|.*(^|\/)Thumbs\.db$)/;
 const KEY = /^[A-Za-z0-9_-]{1,40}$/;
 
 interface PackMap {
@@ -108,38 +108,7 @@ function parseJson(files: Record<string, Uint8Array>, name: string): unknown {
 
 /** Open and check a pack. Throws a PackError (whose message can be shown) for anything wrong; touches no disk. */
 export function readPack(zip: Uint8Array): ParsedPack {
-  if (zip.length > PACK_LIMITS.zipBytes) throw new PackError(`A csomag túl nagy (legfeljebb ${PACK_LIMITS.zipBytes / 1024 / 1024} MB lehet).`, 413);
-  if (zip.length < 22 || zip[0] !== 0x50 || zip[1] !== 0x4b) throw new PackError('Ez nem zip fájl.');
-
-  let files: Record<string, Uint8Array>;
-  let count = 0;
-  let total = 0;
-  const seen = new Set<string>();
-  try {
-    files = unzipSync(zip, {
-      // runs for every entry BEFORE it is inflated: anything refused here is never unpacked
-      filter(f) {
-        if (++count > PACK_LIMITS.entries) throw new PackError(`Túl sok fájl a csomagban (legfeljebb ${PACK_LIMITS.entries}).`);
-        if (f.name.endsWith('/') || JUNK_ENTRY.test(f.name)) return false; // folders and the clutter operating systems add
-        if (seen.has(f.name)) throw new PackError(`Kétszer szereplő fájl a csomagban: ${f.name.slice(0, 80)}`);
-        seen.add(f.name);
-        if (!['pack.json', 'atlas.json', 'catalog.json'].includes(f.name) && !IMAGE_ENTRY.test(f.name)) throw new PackError(`A csomagban nem engedélyezett fájl van: ${f.name.slice(0, 80)}`);
-        if (f.originalSize > PACK_LIMITS.fileBytes) throw new PackError(`A(z) ${f.name.slice(0, 80)} túl nagy (legfeljebb ${PACK_LIMITS.fileBytes / 1024 / 1024} MB lehet).`);
-        total += f.originalSize;
-        if (total > PACK_LIMITS.totalBytes) throw new PackError(`A kicsomagolt csomag túl nagy (legfeljebb ${PACK_LIMITS.totalBytes / 1024 / 1024} MB lehet).`);
-        return true;
-      },
-    });
-  } catch (e) {
-    if (e instanceof PackError) throw e;
-    throw new PackError('A zip fájl sérült vagy nem olvasható.');
-  }
-  // the sizes in a zip header are only a claim: what really came out is what counts
-  let real = 0;
-  for (const [name, data] of Object.entries(files)) {
-    real += data.length;
-    if (data.length > PACK_LIMITS.fileBytes || real > PACK_LIMITS.totalBytes) throw new PackError(`A(z) ${name.slice(0, 80)} a jelzettnél jóval nagyobb: a csomag nem fogadható el.`);
-  }
+  const files = readZip(zip, PACK_LIMITS, (name) => ['pack.json', 'atlas.json', 'catalog.json'].includes(name) || IMAGE_ENTRY.test(name), 'csomag', (m, s) => new PackError(m, s));
 
   const raw = parseJson(files, 'pack.json');
   if (!isObj(raw)) throw new PackError('Hiányzik a pack.json (a csomag leírója).');

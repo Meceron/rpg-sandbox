@@ -80,6 +80,8 @@ let atlasOf: (worldId: string) => AtlasMap[] = () => [];
 export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
 const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
 const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
+/** Does the world atlas of this adventure have a map with this id? */
+export const atlasHasMap = (room: Room, id: string | null | undefined): boolean => !!atlasMapById(room, id);
 
 /** Ids of every character that is part of this adventure. */
 export const attachedIds = (room: Room): Set<string> => new Set(Object.values(room.attached).flat());
@@ -91,6 +93,26 @@ export function refreshCharacterTokens(room: Room, c: Character): void {
     syncTokenFromCharacter(room, t, c);
     t.ownerId = c.ownerId;
   }
+}
+
+/**
+ * A player leaves an adventure: their characters are taken out, their tokens leave the map, they are no member any more (the invite
+ * key admits them again). The DM cannot leave their own adventure (they delete it).
+ */
+export function leaveRoom(room: Room, userId: string): void {
+  if (room.ownerUserId === userId) throw new UserError('A kaland gazdája nem léphet ki: töröld a kalandot.');
+  const player = room.players[userId];
+  if (!player) throw new UserError('Nem vagy tagja ennek a kalandnak.');
+  for (const id of [...(room.attached[userId] ?? [])]) removeCharacterFromRoom(room, id);
+  const turn = room.battle.combat.turnTokenId;
+  const mine = room.battle.tokens.filter((t) => t.ownerId === userId);
+  if (mine.length) {
+    room.battle.tokens = room.battle.tokens.filter((t) => t.ownerId !== userId);
+    if (turn && mine.some((t) => t.id === turn)) advanceTurn(room, turn);
+  }
+  delete room.players[userId];
+  delete room.attached[userId];
+  addLog(room, `🚪 ${player.name} kilépett a kalandból.`);
 }
 
 /** Take a character out of an adventure (it leaves the map too). Returns whether it was part of it. */
@@ -956,7 +978,7 @@ function findMap(room: Room, id: unknown): WorldMap {
 }
 
 /** Called by the upload route: a new map entry that owns an already stored image file. */
-export function addMap(room: Room, name: string, file: string): WorldMap {
+export function addMap(room: Room, name: string, file: string | null): WorldMap {
   if (room.world.maps.length >= WORLD_LIMITS.maps) throw new UserError('Legfeljebb 12 térkép lehet egy szobában.');
   const map: WorldMap = { id: newId(4), name: cleanStr(name, 60, 'Új térkép'), file, shared: false, pins: [] };
   room.world.maps.push(map);

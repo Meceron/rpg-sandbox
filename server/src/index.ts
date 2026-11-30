@@ -13,10 +13,11 @@ import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, leaveRoom, newCode, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
+import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { Tickets } from './tickets';
@@ -330,6 +331,75 @@ app.delete('/api/rooms/:code', (req, res) => {
     c.ws.close(4001, 'deleted');
   }
   conns.delete(room.code);
+  res.json({ ok: true });
+});
+
+// Taking an adventure along (see adventure-io.ts): the DM downloads it as a .zip, anybody logged in can import such a file as a NEW
+// adventure they run (also on another server).
+app.get('/api/rooms/:code/export', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const room = store.get(req.params.code);
+  if (!room) return res.status(404).json({ error: 'Nincs ilyen kaland.' });
+  if (room.ownerUserId !== user.id) return res.status(403).json({ error: 'Csak a kaland gazdája (a DM) viheti ki.' });
+  try {
+    const zip = exportAdventure(room, DATA_DIR);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="kaland-${room.code}.zip"`);
+    res.send(zip);
+  } catch (e) {
+    if (e instanceof AdventureFileError) return res.status(e.status).json({ error: e.message });
+    console.error('export failed', e);
+    res.status(500).json({ error: 'A kivitel nem sikerült.' });
+  }
+});
+
+let importBusy = false; // reading a file is synchronous work: one at a time
+app.post('/api/rooms/import', express.raw({ type: () => true, limit: ADVENTURE_FILE_LIMITS.zipBytes }), (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  if (!roomLimiter.take(user.id)) return res.status(429).json({ error: 'Túl sok új kaland egy órán belül, várj egy kicsit.' });
+  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER) return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
+  if (importBusy) return res.status(429).json({ error: 'Egy másik kaland átvétele még tart, próbáld újra egy perc múlva.' });
+  importBusy = true;
+  let code = newCode();
+  while (store.get(code)) code = newCode();
+  try {
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) throw new AdventureFileError('Üres fájl.');
+    const { room, notes } = importAdventure(readAdventureFile(body), code, user.id, DATA_DIR);
+    store.put(room);
+    console.log(`Kaland átvéve: ${room.code} (${user.username})`);
+    res.json({ code: room.code, name: room.name, notes });
+  } catch (e) {
+    rmSync(path.join(DATA_DIR, 'uploads', code), { recursive: true, force: true });
+    if (e instanceof AdventureFileError) return res.status(e.status).json({ error: e.message });
+    console.error('import failed', e);
+    res.status(500).json({ error: 'Az átvétel nem sikerült.' });
+  } finally {
+    importBusy = false;
+  }
+});
+
+// A player leaves an adventure (the invite key lets them back in); the DM cannot, they delete it.
+app.post('/api/rooms/:code/leave', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const room = store.get(req.params.code);
+  if (!room) return res.status(404).json({ error: 'Nincs ilyen kaland.' });
+  try {
+    leaveRoom(room, user.id);
+  } catch (e) {
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+  store.touch(room);
+  for (const c of [...(conns.get(room.code) ?? [])]) {
+    if (c.actor.playerId !== user.id) continue;
+    send(c.ws, { type: 'error', message: 'Kiléptél a kalandból.' });
+    c.ws.close(4002, 'left');
+  }
+  broadcast(room);
   res.json({ ok: true });
 });
 
