@@ -13,6 +13,7 @@ import {
   emptyScene,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
+import { api } from './api';
 import { AtlasImportModal, atlasTree, kindIcon } from './AtlasImport';
 import { ItemDetail, ItemPickerModal } from './Items';
 
@@ -73,6 +74,22 @@ export function JournalPanel({ view, send }: { view: RoomView; send: Send }) {
 // ---------- adventure editor (DM) ----------
 
 export function AdventureModal({ view, send, monsters, items, onClose }: { view: RoomView; send: Send; monsters: MonsterDef[] | null; items: ItemDef[] | null; onClose: () => void }) {
+  const [managing, setManaging] = useState(false);
+  const [dmMsg, setDmMsg] = useState('');
+  const [dmError, setDmError] = useState('');
+  /** A DM's housekeeping call (remove a player, add a file): the table updates through the room's own state message. */
+  const manage = async (fn: () => Promise<unknown>) => {
+    setManaging(true);
+    setDmError('');
+    setDmMsg('');
+    try {
+      await fn();
+    } catch (e) {
+      setDmError((e as Error).message);
+    } finally {
+      setManaging(false);
+    }
+  };
   const server = view.adventure!;
   const [draft, setDraft] = useState<Adventure>(() => structuredClone(server));
   const [dirty, setDirty] = useState(false);
@@ -262,6 +279,62 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                   </button>
                   <span className="muted small">Csak a megosztott szöveg kerül a játékosok elé.</span>
                 </div>
+
+                <h4>Játékosok</h4>
+                {!view.players.length && <p className="muted small">Még nem csatlakozott senki.</p>}
+                <ul className="list">
+                  {view.players.map((p) => (
+                    <li key={p.id} className="init-row">
+                      <span className="grow">
+                        {p.name} <span className="muted small">{p.online ? '● online' : '○ nincs itt'}</span>
+                      </span>
+                      <button
+                        className="danger"
+                        title="Eltávolítás a kalandból: a karakterei és tokenjei lekerülnek a pályáról, és a meghívó kulccsal nem térhet vissza, amíg vissza nem engeded"
+                        onClick={() => {
+                          if (!confirm(`Eltávolítod ${p.name}-t a kalandból?\nA karakterei és a tokenjei lekerülnek a pályáról (a karakterek megmaradnak a fiókjában), és a meghívó kulccsal nem térhet vissza, amíg vissza nem engeded.`)) return;
+                          manage(() => api.kickPlayer(view.code, p.id));
+                        }}
+                      >
+                        🚫 Eltávolít
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {view.banned.length > 0 && (
+                  <>
+                    <h4>Eltávolítottak</h4>
+                    <ul className="list">
+                      {view.banned.map((b) => (
+                        <li key={b.id} className="init-row">
+                          <span className="grow">{b.name}</span>
+                          <button onClick={() => manage(() => api.unbanPlayer(view.code, b.id))}>Visszaenged</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
+                <h4>Kaland fájlból beolvasztása</h4>
+                <p className="muted small">Egy kivitt kaland (.zip) jelenetei, térképei és útinaplója hozzáadódnak ehhez a kalandhoz; semmi meglévő nem változik vagy törlődik. A fájlnak ugyanehhez a szabálykönyvhöz kell készülnie.</p>
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  disabled={dirty || managing}
+                  title={needSave ?? undefined}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void manage(async () => {
+                      const r = await api.mergeRoom(view.code, f);
+                      setDmMsg(`Beolvasztva: ${r.added.scenes} jelenet, ${r.added.maps} térkép, ${r.added.journal} naplóbejegyzés.${r.notes.length ? ' ⚠ ' + r.notes.join(' ') : ''}`);
+                    });
+                  }}
+                />
+                {dirty && <p className="muted small">Előbb mentsd a kalandot.</p>}
+                {managing && <p className="muted small">Dolgozom…</p>}
+                {dmMsg && <p className="small">{dmMsg}</p>}
+                {dmError && <p className="error small">{dmError}</p>}
               </>
             ) : (
               <>

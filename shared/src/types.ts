@@ -277,6 +277,8 @@ export interface RoomView {
   rulesetId: string;
   you: { role: 'dm' | 'player'; playerId: string | null; name: string };
   players: PlayerInfo[];
+  /** DM only (empty for players): the accounts the DM removed from this adventure. */
+  banned: { id: string; name: string }[];
   battle: BattleView;
   log: LogEntry[];
   /** The latest throws of the 3D dice (the DM sees all, players the public ones and their own secret ones). */

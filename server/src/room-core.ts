@@ -37,6 +37,8 @@ export interface Room {
   dmToken?: string; // only rooms made before accounts have one: it proves ownership when a legacy DM claims the room
   ownerUserId?: string | null; // the account that runs (DMs) this adventure
   players: Record<string, Player>;
+  /** Accounts the DM removed: the invite key does not admit them again until the DM lets them back. */
+  banned?: { id: string; name: string }[];
   /** playerId -> ids of the account characters that player brought into this adventure. */
   attached: Record<string, string[]>;
   adventure: Adventure;

@@ -186,6 +186,15 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { code: string; name: string; notes: string[] };
   },
+  // the DM: remove a player (the invite key no longer admits them) / let one back / add an adventure file to this adventure
+  kickPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/kick`, { body: { userId } }),
+  unbanPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/unban`, { body: { userId } }),
+  mergeRoom: async (code: string, file: File): Promise<{ notes: string[]; added: { scenes: number; maps: number; journal: number } }> => {
+    const res = await fetch(`/api/rooms/${enc(code)}/import`, { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as { notes: string[]; added: { scenes: number; maps: number; journal: number } };
+  },
   leaveRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/leave`, { body: {} }),
   resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };

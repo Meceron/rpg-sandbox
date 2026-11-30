@@ -114,6 +114,39 @@ export function leaveRoom(room: Room, userId: string): void {
   if (room.ownerUserId === userId) throw new UserError('A kaland gazdája nem léphet ki: töröld a kalandot.');
   const player = room.players[userId];
   if (!player) throw new UserError('Nem vagy tagja ennek a kalandnak.');
+  dropPlayer(room, userId);
+  addLog(room, `🚪 ${player.name} kilépett a kalandból.`);
+}
+
+/** The most accounts a DM can keep removed from one adventure. */
+export const MAX_BANNED = 50;
+
+/**
+ * The DM removes a player: like leaving, but the invite key does not admit the account again (the ban list) until the DM lets them
+ * back. Returns the player's name.
+ */
+export function kickPlayer(room: Room, userId: string): string {
+  const player = room.players[userId];
+  if (!player) throw new UserError('Ez a játékos nincs a kalandban.');
+  const banned = (room.banned ??= []);
+  if (banned.length >= MAX_BANNED) throw new UserError(`Legfeljebb ${MAX_BANNED} kitiltott lehet; engedj vissza valakit.`);
+  dropPlayer(room, userId);
+  banned.push({ id: userId, name: player.name });
+  addLog(room, `🚫 ${player.name}-t eltávolította a DM a kalandból.`);
+  return player.name;
+}
+
+/** The DM lets a removed account back: the invite key admits it again. */
+export function unbanPlayer(room: Room, userId: string): void {
+  const before = room.banned?.length ?? 0;
+  room.banned = (room.banned ?? []).filter((b) => b.id !== userId);
+  if (room.banned.length === before) throw new UserError('Ez a fiók nincs a kitiltottak között.');
+}
+
+export const isBanned = (room: Room, userId: string): boolean => !!room.banned?.some((b) => b.id === userId);
+
+/** A player's characters and tokens leave the table and they stop being a member (the common part of leaving and being removed). */
+function dropPlayer(room: Room, userId: string): void {
   for (const id of [...(room.attached[userId] ?? [])]) removeCharacterFromRoom(room, id);
   const turn = room.battle.combat.turnTokenId;
   const mine = room.battle.tokens.filter((t) => t.ownerId === userId);
@@ -123,7 +156,6 @@ export function leaveRoom(room: Room, userId: string): void {
   }
   delete room.players[userId];
   delete room.attached[userId];
-  addLog(room, `🚪 ${player.name} kilépett a kalandból.`);
 }
 
 /** Take a character out of an adventure (it leaves the map too). Returns whether it was part of it. */
@@ -1399,6 +1431,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
     },
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
+    banned: dm ? (room.banned ?? []) : [],
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
     rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),

@@ -13,11 +13,11 @@ import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, leaveRoom, newCode, roomUsesAtlasMap, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import { type Actor, type Room, UserError, actorFor, addLog, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, isBanned, kickPlayer, leaveRoom, newCode, unbanPlayer, roomUsesAtlasMap, setCatalog, setMapImage, usedMapFiles } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
-import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, readAdventureFile } from './adventure-io';
+import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { Tickets } from './tickets';
@@ -403,6 +403,76 @@ app.post('/api/rooms/:code/leave', (req, res) => {
   res.json({ ok: true });
 });
 
+// Add an adventure file to an adventure that exists (the DM): the scenes, maps and journal are appended, nothing is replaced.
+app.post('/api/rooms/:code/import', express.raw({ type: () => true, limit: ADVENTURE_FILE_LIMITS.zipBytes }), (req, res) => {
+  const room = dmRoom(req, res);
+  if (!room) return;
+  if (importBusy) return res.status(429).json({ error: 'Egy másik kaland átvétele még tart, próbáld újra egy perc múlva.' });
+  importBusy = true;
+  let tempCode = newCode();
+  while (store.get(tempCode)) tempCode = newCode();
+  try {
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) throw new AdventureFileError('Üres fájl.');
+    const result = mergeAdventure(room, readAdventureFile(body), DATA_DIR, tempCode);
+    addLog(room, `📥 Beolvasztva egy kaland-fájlból: ${result.added.scenes} jelenet, ${result.added.maps} térkép, ${result.added.journal} naplóbejegyzés.`, true);
+    store.touch(room);
+    broadcast(room);
+    res.json(result);
+  } catch (e) {
+    rmSync(path.join(DATA_DIR, 'uploads', tempCode), { recursive: true, force: true });
+    if (e instanceof AdventureFileError) return res.status(e.status).json({ error: e.message });
+    console.error('merge failed', e);
+    res.status(500).json({ error: 'A beolvasztás nem sikerült.' });
+  } finally {
+    importBusy = false;
+  }
+});
+
+// The DM removes a player (they cannot come back with the invite key) or lets a removed one back.
+const dmRoom = (req: express.Request, res: express.Response) => {
+  const user = requireUser(req, res);
+  if (!user) return null;
+  const room = store.get(req.params.code);
+  if (!room) return void res.status(404).json({ error: 'Nincs ilyen kaland.' });
+  if (room.ownerUserId !== user.id) return void res.status(403).json({ error: 'Ezt csak a kaland gazdája (a DM) teheti.' });
+  return room;
+};
+
+app.post('/api/rooms/:code/kick', (req, res) => {
+  const room = dmRoom(req, res);
+  if (!room) return;
+  const target = String(req.body?.userId ?? '');
+  try {
+    kickPlayer(room, target);
+  } catch (e) {
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+  store.touch(room);
+  for (const c of [...(conns.get(room.code) ?? [])]) {
+    if (c.actor.playerId !== target) continue;
+    send(c.ws, { type: 'error', message: 'A DM eltávolított a kalandból.' });
+    c.ws.close(4003, 'kicked');
+  }
+  broadcast(room);
+  res.json({ ok: true });
+});
+
+app.post('/api/rooms/:code/unban', (req, res) => {
+  const room = dmRoom(req, res);
+  if (!room) return;
+  try {
+    unbanPlayer(room, String(req.body?.userId ?? ''));
+  } catch (e) {
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+  store.touch(room);
+  broadcast(room);
+  res.json({ ok: true });
+});
+
 // A legacy room (made before accounts) is taken over by whoever proves they hold its secret DM token.
 app.post('/api/rooms/:code/claim', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
@@ -445,6 +515,7 @@ app.post('/api/rooms/:code/join', lookupLimit, (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
   if (room.ownerUserId === user.id) return res.json({ role: 'dm' });
+  if (isBanned(room, user.id)) return res.status(403).json({ error: 'A DM eltávolított ebből a kalandból, ezért nem csatlakozhatsz újra.' });
   if (!room.players[user.id] && Object.keys(room.players).length >= 12) return res.status(400).json({ error: 'A kaland megtelt.' });
   const fresh = !room.players[user.id];
   addPlayer(room, user.username, user.id);

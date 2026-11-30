@@ -57,8 +57,8 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Kalandok
 
-- A **kaland törlése végleges**: nincs kuka és nincs visszavonás, csak a gazda törölhet; a gazda nem léphet ki, a játékos kiléphet (🚪), de a kilépés azonnali és nem kér a DM-től jóváhagyást, a DM pedig nem tud játékost eltávolítani (nincs kirúgás).
-- A **kivitel** (⬇) csak a DM munkáját viszi: a játékosok, a karakterek, a pályán álló tokenek, a harc, a napló és a kockák nem; a világ-atlaszhoz kötött térképek és elmentett pályák csak akkor élnek tovább, ha a célszerveren ugyanaz a világ megvan **ugyanazokkal a térkép-azonosítókkal** (az azonos szerveren, vagy egy olyan szerveren, ahol a világ ugyanabból az adatból jön; egy csomagból újonnan telepített világ azonosítói mások, ott ezek kimaradnak). A betöltés mindig **új** kalandot csinál: meglévőbe nem olvasztható, és nincs frissítés. A kaland-fájl nincs aláírva; formátuma: `adventure.json` és `images/` (`server/src/adventure-io.ts`).
+- A **kaland törlése végleges**: nincs kuka és nincs visszavonás, csak a gazda törölhet; a gazda nem léphet ki. A játékos kiléphet (🚪) és a DM eltávolíthatja (🚫, a meghívó kulccsal nem tér vissza, amíg a DM vissza nem engedi): a kitiltás **fiókhoz** kötött (egy új fiókkal vissza lehet jönni), legfeljebb 50 kitiltott lehet, és a kitiltott nem kap értesítést a kitiltás okáról. A kilépés azonnali, nem kér jóváhagyást a DM-től.
+- A **kivitel** (⬇) csak a DM munkáját viszi: a játékosok, a karakterek, a pályán álló tokenek, a harc, a napló és a kockák nem; a világ-atlaszhoz kötött térképek és elmentett pályák csak akkor élnek tovább, ha a célszerveren ugyanaz a világ megvan **ugyanazokkal a térkép-azonosítókkal** (az azonos szerveren, vagy egy olyan szerveren, ahol a világ ugyanabból az adatból jön; egy csomagból újonnan telepített világ azonosítói mások, ott ezek kimaradnak). A betöltés **új** kalandot csinál; meglévőbe a DM a Kaland ablak „Kaland fájlból beolvasztása” mezőjével olvaszthatja be: a jelenetek, térképek és naplóbejegyzések **hozzáadódnak** (új azonosítókkal, a meglévő semmi nem változik), de a már meglévő jelenetek **nem frissülnek** a fájlból (két verzió egymás mellett lesz), a cím és az előzmény csak ott töltődik be, ahol a kalandnak még nincs, és a fájlnak ugyanahhoz a szabálykönyvhöz kell készülnie. Ha a térképek, jelenetek vagy naplóbejegyzések száma meghaladná a korlátot (12, 60, 200), semmi nem kerül be. A kaland-fájl nincs aláírva; formátuma: `adventure.json` és `images/` (`server/src/adventure-io.ts`).
 - A betöltés szinkron munka: egy nagy fájl (legfeljebb 100 MB tömörítve) néhány másodpercre leköti a szerverét; egyszerre egy betöltés fut, és az új kalandok óránkénti korlátja (10) ide is érvényes.
 
 ## Jelenetek és térképek
@@ -96,11 +96,16 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A csomagnak nincs aláírása vagy származás-ellenőrzése: a szerver a formátumot és a méreteket védi, azt nem, hogy a tartalom jó és jogtiszta. A képek és a szövegek a játékosok elé kerülnek.
 - A kivitel az Azeroth világot is csomagolja, a harmadik fél képeivel együtt: a jogot a kivivő ellenőrzi.
 
+## Nem tervezett (szándékosan nincs a tervben)
+
+- **Fedezék és kanyarban terjedő sablon:** a félfal, a bútor és a fedezék-bónusz nem lesz, és a Fireball-szerű gömb sem fog falsarkon átkanyarodni (lásd „Varázslatok és területek”); a falak megállítják a sablont, ez marad.
+- **Biztonsági mentés a Docker-kötetből kivéve:** a mentés ugyanabban a kötetben marad, mint az adat (lásd „Üzemeltetés”); a `backups/` mappát az üzemeltető másolja máshová. Ez csak hosztoláskor lesz kérdés, addig nem foglalkozunk vele.
+
 ## Legnagyobb hatású következő lépések
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
 2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek.)** Következő: a kaland állapotának szétbontása táblákra.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** A csomag frissítése is kész. Következő: faj / osztály a lexikonban.
-4. (Kész: kaland kivitele és betöltése, kilépés a kalandból, aláírt képkulcsok.) Következő: játékos eltávolítása a DM által, kaland beolvasztása meglévőbe.
+4. (Kész: kaland kivitele és betöltése, beolvasztása meglévőbe, kilépés és eltávolítás, aláírt képkulcsok.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.
 6. (Kész: reteszelt ajtó, a sablonok és zónák megállnak a falon.) Kulcsos ajtó és zárfeltörés; ESLint és kliens-tesztek.

@@ -8,12 +8,12 @@
 // Importing is replaying the file as the DM's own commands on a new, empty adventure, so every value goes through the same cleaning
 // as when the DM types it (sanitizeAdventure, the pin limits ...). Pictures are checked by their bytes and stored again.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import { ADVENTURE_LIMITS, PIN_KINDS, WORLD_LIMITS, getRuleset, hasRuleset, modules, type Adventure } from '@rpg/shared';
 import { MAX_IMAGE_BYTES, detectImage, imageProblem, isSafeImageName, uploadsDir } from './images';
-import { type Actor, type Room, UserError, addMap, atlasHasMap, createRoom, handleMessage } from './rooms';
+import { type Actor, type Room, UserError, addMap, atlasHasMap, createRoom, handleMessage, newId } from './rooms';
 import { readZip, type ZipLimits } from './zipread';
 
 export const ADVENTURE_FORMAT = 1;
@@ -156,12 +156,12 @@ const DM: Actor = { role: 'dm', playerId: null };
  * it into the store) and what could not be taken over. Pictures are written under the new room's uploads folder; on any failure
  * they are removed again.
  */
-export function importAdventure(parsed: ParsedAdventure, code: string, ownerUserId: string, dataDir: string): { room: Room; notes: string[] } {
+export function importAdventure(parsed: ParsedAdventure, code: string, ownerUserId: string, dataDir: string, forceWorld?: string): { room: Room; notes: string[] } {
   if (!hasRuleset(parsed.rulesetId)) throw new AdventureFileError(`A kaland szabálykönyve (${parsed.rulesetId}) nincs telepítve ezen a szerveren.`, 409);
   const notes: string[] = [];
   const preset = getRuleset(parsed.rulesetId);
-  let worldId: string | undefined;
-  if (parsed.worldId) {
+  let worldId: string | undefined = forceWorld;
+  if (parsed.worldId && !forceWorld) {
     if (modules.worldsFor(preset.rulesModule).some((w) => w.id === parsed.worldId)) worldId = parsed.worldId;
     else notes.push(`A(z) ${parsed.worldId} világ nincs a szerveren (vagy ezzel a szabálykönyvvel nem játszható): a szabálykönyv alapvilága lett. A hozzá kötött térkép-hivatkozások kimaradtak.`);
   }
@@ -254,5 +254,62 @@ export function importAdventure(parsed: ParsedAdventure, code: string, ownerUser
     for (const f of written) rmSync(path.join(uploadsDir(dataDir, room.code), f), { force: true });
     if (e instanceof UserError) throw new AdventureFileError(`A kaland nem vehető át: ${e.message}`);
     throw e;
+  }
+}
+
+// ---------- merging into an existing adventure ----------
+
+/**
+ * Add the content of an adventure file to an EXISTING adventure (its DM runs it): the scenes and the journal entries are appended, the
+ * maps are added (an atlas map the adventure already has is not doubled), the title and the backstory are filled in only where the
+ * adventure has none. Nothing that exists is changed or removed, and every id of what comes in is new. The file is first replayed
+ * into a throw-away adventure (so it is cleaned exactly like an import), then moved over; if anything does not fit (the limits of
+ * maps, scenes, journal) nothing is added. The file must be written for the same rule system.
+ */
+export function mergeAdventure(target: Room, parsed: ParsedAdventure, dataDir: string, tempCode: string): { notes: string[]; added: { scenes: number; maps: number; journal: number } } {
+  if (parsed.rulesetId !== target.rulesetId) throw new AdventureFileError(`A fájl kalandja másik szabálykönyvhöz készült (${parsed.rulesetId}), ez a kaland: ${target.rulesetId}.`, 409);
+  const targetWorld = target.worldId ?? undefined;
+  const { room: temp, notes } = importAdventure(parsed, tempCode, target.ownerUserId ?? '', dataDir, targetWorld);
+  const tempDir = path.join(dataDir, 'uploads', tempCode);
+  try {
+    if (parsed.worldId && parsed.worldId !== target.worldId) notes.push(`A fájl világa (${parsed.worldId}) más, mint ennek a kalandnak: az atlasz-hivatkozások ennek a kalandnak a világához képest értelmeződtek.`);
+    const dupAtlas = (m: { atlasId?: string | null }) => !!m.atlasId && target.world.maps.some((x) => x.atlasId === m.atlasId);
+    const newMaps = temp.world.maps.filter((m) => !dupAtlas(m));
+    if (target.world.maps.length + newMaps.length > WORLD_LIMITS.maps) throw new AdventureFileError(`Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy kalandban (itt ${target.world.maps.length} van, a fájlból ${newMaps.length} jönne).`, 409);
+    if (target.adventure.scenes.length + temp.adventure.scenes.length > ADVENTURE_LIMITS.scenes) throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet egy kalandban.`, 409);
+    if (target.journal.length + temp.journal.length > ADVENTURE_LIMITS.journal) throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.journal} útinapló-bejegyzés lehet.`, 409);
+
+    // maps: the pictures move to this adventure's folder, every map gets a new id
+    const mapIds = new Map<string, string>();
+    const destDir = uploadsDir(dataDir, target.code);
+    for (const m of temp.world.maps) {
+      if (dupAtlas(m)) {
+        mapIds.set(m.id, target.world.maps.find((x) => x.atlasId === m.atlasId)!.id);
+        continue;
+      }
+      const id = newId(4);
+      mapIds.set(m.id, id);
+      if (m.file && existsSync(path.join(tempDir, m.file))) renameSync(path.join(tempDir, m.file), path.join(destDir, m.file));
+    }
+    const sceneIds = new Map<string, string>(temp.adventure.scenes.map((s) => [s.id, newId(4)]));
+    for (const m of newMaps) {
+      target.world.maps.push({ ...m, id: mapIds.get(m.id)!, pins: m.pins.map((p) => ({ ...p, id: newId(4), sceneId: p.sceneId ? (sceneIds.get(p.sceneId) ?? null) : null })), shared: m.shared });
+    }
+    for (const s of temp.adventure.scenes) {
+      target.adventure.scenes.push({
+        ...s,
+        id: sceneIds.get(s.id)!,
+        hints: s.hints.map((h) => ({ ...h, id: newId(4) })),
+        loot: s.loot.map((l) => ({ ...l, id: newId(4) })),
+        ...(s.battle && !s.battle.atlas ? { battle: { ...s.battle, mapId: mapIds.get(s.battle.mapId) ?? s.battle.mapId } } : {}),
+      });
+    }
+    for (const e of temp.journal) target.journal.push({ ...e, id: newId(4) });
+    if (!target.adventure.title && temp.adventure.title) target.adventure.title = temp.adventure.title;
+    if (!target.adventure.backstory && temp.adventure.backstory) target.adventure.backstory = temp.adventure.backstory;
+    const added = { scenes: temp.adventure.scenes.length, maps: newMaps.length, journal: temp.journal.length };
+    return { notes, added };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
   }
 }
