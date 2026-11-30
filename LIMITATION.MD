@@ -71,7 +71,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Technikai
 
-- A kaland teljes állapota egyetlen JSON-oszlop az `rooms` táblában (a keresésre szolgáló oszlopok mellett): nem lekérdezhető mezőnként, és minden mentés a teljes szobát írja. Minden módosítás teljes pillanatképet küld WebSocketen; nagy pályán (150×150) ez drága lehet.
+- A kaland állapota **nyolc részre** bontva van az adatbázisban (`room_parts`: törzs, kaland, világ, rács, terep, köd, tokenek, napló), és egy mentés csak azt írja, ami megváltozott; a részek azonban még **JSON-szövegek**, nem külön táblák soronként: a tokenek, a jelenetek vagy a napló sorai SQL-lel nem kérdezhetők (a `json_extract` igen). A tokenek mozgatása a tokenek, a köd és a napló részt írja (a naplóé akár 8 KB), a terepet nem. Minden módosítás teljes pillanatképet küld WebSocketen; nagy pályán (150×150) ez drága lehet.
 - Az atlasz (térkép soronként), a világkatalógus-szerkesztések és a szerepek már az adatbázisban vannak; a képek (térképek, portrék, katalógus) még fájlok a `DATA_DIR` alatt, ezért a mentés csak kérésre (`BACKUP_IMAGES=1`) viszi őket.
 - Egy szerverpéldány dolgozik egy adatbázis-fájllal; több példányhoz (skálázás) az állapotot ki kellene venni a memóriából.
 - Az SQLite natív modul miatt a Docker-képek Node 22-n (`node:22-slim`) futnak, a CI is; a fejlesztői gépen a Windowsos előre fordított változat Node 20-szal is működik.
@@ -104,7 +104,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 ## Legnagyobb hatású következő lépések
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
-2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek.)** Következő: a kaland állapotának szétbontása táblákra.
+2. **(Kész: SQLite a fiókoknak, karaktereknek, kalandoknak, atlaszoknak, katalógus-módosításoknak és szerepeknek, a kaland állapota részekre bontva.)** Következő: a részek (tokenek, napló) soronkénti táblákba bontása, ha lekérdezés vagy statisztika kell hozzájuk.
 3. **(Kész: világok és lexikonok telepítése .zip csomagból, lásd `docs/PACKS.md`.)** A csomag frissítése is kész. Következő: faj / osztály a lexikonban.
 4. (Kész: kaland kivitele és betöltése, beolvasztása meglévőbe, kilépés és eltávolítás, aláírt képkulcsok.)
 5. A közös típusok (`Token`, `MonsterDef`) általánosítása, hogy egy új rendszer (Shadowrun, Trench Crusade) ne az 5e mezőin át dolgozzon; érdemes az adatbázis-sémával együtt tervezni.

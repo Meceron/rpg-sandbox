@@ -1,4 +1,4 @@
-// The database: one SQLite file (DATA_DIR/hexa.db) for the accounts, the characters, the adventures, the atlases of the worlds,
+// The database: one SQLite file (DATA_DIR/hexa.db) for the accounts, the characters, the adventures (in parts, see roomparts.ts), the atlases of the worlds,
 // what world editors changed in the catalog, and the account roles. Only the pictures stay files (next to the database).
 //
 // SQLite runs inside the server (no second service to run), writes are transactional (a crash never leaves half a save) and the
@@ -6,13 +6,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { ROOM_PARTS, type RoomPart } from './roomparts';
 
 export type Db = Database.Database;
 
 export const DB_FILE = 'hexa.db';
 
 /** Schema versions, applied in order; the number reached is kept in PRAGMA user_version. Never edit a released step: add one. */
-const MIGRATIONS: string[] = [
+/** A step is SQL, or a function when the data has to be reshaped in code (it runs in the same transaction). */
+const MIGRATIONS: (string | ((db: Db) => void))[] = [
   `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -75,7 +77,46 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (role, username_lower)
   );
   `,
+  // 3: an adventure is a handful of parts (room_parts), not one document; the old rooms.data is cut up and emptied
+  (db) => {
+    db.exec(`
+    CREATE TABLE room_parts (
+      code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+      part TEXT NOT NULL,
+      data TEXT NOT NULL,
+      PRIMARY KEY (code, part)
+    );
+    `);
+    const put = db.prepare('INSERT OR REPLACE INTO room_parts (code, part, data) VALUES (?, ?, ?)');
+    for (const row of db.prepare("SELECT code, data FROM rooms WHERE data != ''").all() as { code: string; data: string }[]) {
+      try {
+        const parts = splitJson(JSON.parse(row.data));
+        for (const p of ROOM_PARTS) put.run(row.code, p, parts[p]);
+        db.prepare("UPDATE rooms SET data = '' WHERE code = ?").run(row.code);
+      } catch (e) {
+        // a row that cannot be cut up stays as it is: the store still reads such a row whole
+        console.warn(`[db] a(z) ${row.code} szoba nem bontható részekre, egyben marad:`, (e as Error).message);
+      }
+    }
+  },
 ];
+
+/** Cut a room document (as loaded from JSON) into the text of its parts. Old rooms may lack some fields: those become empty parts. */
+function splitJson(room: any): Record<RoomPart, string> {
+  if (!room?.code) throw new Error('nincs kódja');
+  const { adventure, journal, world, battle = {}, log, rolls, ...core } = room;
+  const { terrain, fog, tokens, combat, zones, ...grid } = battle;
+  return {
+    core: JSON.stringify(core),
+    adventure: JSON.stringify({ adventure, journal }),
+    world: JSON.stringify(world),
+    grid: JSON.stringify(grid),
+    terrain: JSON.stringify(terrain ?? {}),
+    fog: JSON.stringify(fog ?? null),
+    tokens: JSON.stringify({ tokens: tokens ?? [], combat, zones: zones ?? null }),
+    log: JSON.stringify({ log: log ?? [], rolls }),
+  };
+}
 
 const handles = new Map<string, Db>();
 
@@ -92,7 +133,9 @@ export function openDb(dataDir: string): Db {
   const version = db.pragma('user_version', { simple: true }) as number;
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
+      const step = MIGRATIONS[v];
+      if (typeof step === 'string') db.exec(step);
+      else step(db);
       db.pragma(`user_version = ${v + 1}`);
     })();
   }

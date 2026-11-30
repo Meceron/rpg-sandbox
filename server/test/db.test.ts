@@ -21,13 +21,13 @@ test('the schema is created and versioned; opening again changes nothing and ret
   try {
     const db = openDb(dir);
     assert.ok(existsSync(path.join(dir, DB_FILE)));
-    assert.equal(db.pragma('user_version', { simple: true }), 2);
+    assert.equal(db.pragma('user_version', { simple: true }), 3);
     assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
-    assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')), ['atlas_maps', 'catalog_entries', 'catalog_removed', 'characters', 'meta', 'roles', 'rooms', 'sessions', 'users']);
+    assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')), ['atlas_maps', 'catalog_entries', 'catalog_removed', 'characters', 'meta', 'roles', 'room_parts', 'rooms', 'sessions', 'users']);
     assert.equal(openDb(dir), db, 'one connection per data folder');
     closeDb(dir);
-    assert.equal(openDb(dir).pragma('user_version', { simple: true }), 2, 'a reopened database is not migrated again');
+    assert.equal(openDb(dir).pragma('user_version', { simple: true }), 3, 'a reopened database is not migrated again');
   } finally {
     done(dir);
   }
