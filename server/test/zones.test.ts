@@ -44,8 +44,12 @@ test('zones: the deadmines pin is in Westfall', () => {
 test('continents: crops are inside the world map', () => {
   for (const c of Object.values(CONTINENTS)) {
     assert.ok(c.crop.x >= 0 && c.crop.y >= 0 && c.crop.x + c.crop.w <= 1 && c.crop.y + c.crop.h <= 1);
-    for (const z of ZONES) if (z.continent && CONTINENTS[z.continent] === c) {
-      assert.ok(z.at.x >= c.crop.x && z.at.x <= c.crop.x + c.crop.w && z.at.y >= c.crop.y && z.at.y <= c.crop.y + c.crop.h, `${z.name} lies inside its continent's view`);
-    }
+    for (const z of ZONES)
+      if (z.continent && CONTINENTS[z.continent] === c) {
+        assert.ok(
+          z.at.x >= c.crop.x && z.at.x <= c.crop.x + c.crop.w && z.at.y >= c.crop.y && z.at.y <= c.crop.y + c.crop.h,
+          `${z.name} lies inside its continent's view`,
+        );
+      }
   }
 });

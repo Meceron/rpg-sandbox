@@ -92,7 +92,11 @@ class AtlasRows {
     private db: Db,
     private worldId: string,
   ) {
-    const rows = db.prepare('SELECT id, position, data FROM atlas_maps WHERE world_id = ? ORDER BY position').all(worldId) as { id: string; position: number; data: string }[];
+    const rows = db.prepare('SELECT id, position, data FROM atlas_maps WHERE world_id = ? ORDER BY position').all(worldId) as {
+      id: string;
+      position: number;
+      data: string;
+    }[];
     this.data = { maps: rows.map((r) => JSON.parse(r.data) as AtlasMap) };
     for (const r of rows) this.saved.set(r.id, `${r.position}|${r.data}`);
   }
@@ -116,7 +120,9 @@ class AtlasRows {
       this.timer = undefined;
     }
     if (this.closed || !this.db.open) return;
-    const upsert = this.db.prepare('INSERT INTO atlas_maps (world_id, id, position, data) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, id) DO UPDATE SET position = excluded.position, data = excluded.data');
+    const upsert = this.db.prepare(
+      'INSERT INTO atlas_maps (world_id, id, position, data) VALUES (?, ?, ?, ?) ON CONFLICT(world_id, id) DO UPDATE SET position = excluded.position, data = excluded.data',
+    );
     const del = this.db.prepare('DELETE FROM atlas_maps WHERE world_id = ? AND id = ?');
     this.db.transaction(() => {
       const keep = new Set<string>();
@@ -153,7 +159,10 @@ export class AtlasStore {
   private store: AtlasRows;
   readonly imageDir: string;
 
-  constructor(dataDir: string, readonly worldId: string = DEFAULT_WORLD) {
+  constructor(
+    dataDir: string,
+    readonly worldId: string = DEFAULT_WORLD,
+  ) {
     const base = worldId === DEFAULT_WORLD ? dataDir : path.join(dataDir, 'worlds', worldId);
     this.store = new AtlasRows(openDb(dataDir), worldId);
     this.imageDir = path.join(base, 'atlas');

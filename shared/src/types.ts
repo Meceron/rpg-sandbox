@@ -310,10 +310,7 @@ export interface RoomView {
 export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 'ready' | 'action' | 'bonus' | 'reaction' | 'refund';
 
 export type TokenPatch = Partial<
-  Pick<
-    Token,
-    'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'
-  >
+  Pick<Token, 'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'>
 >;
 
 export type ClientMsg =
@@ -361,7 +358,21 @@ export type ClientMsg =
    * `d20` and `dmg` are what the 3D dice showed (the server rolls whatever is missing: the saves of the targets always). The DM may cast for any token
    * (`free`: without a slot; `attackBonus` / `saveDc` for a token that has no sheet).
    */
-  | { type: 'cast'; casterId: string; spellId: string; slot?: number; targetIds?: string[]; aim?: { q: number; r: number }; exclude?: string[]; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][]; free?: boolean; attackBonus?: number; saveDc?: number }
+  | {
+      type: 'cast';
+      casterId: string;
+      spellId: string;
+      slot?: number;
+      targetIds?: string[];
+      aim?: { q: number; r: number };
+      exclude?: string[];
+      mode?: 'adv' | 'dis';
+      d20?: number[];
+      dmg?: number[][];
+      free?: boolean;
+      attackBonus?: number;
+      saveDc?: number;
+    }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }
   /** The open channel of a rule system: its own actions without a new message type in the core. */
@@ -372,7 +383,17 @@ export type ClientMsg =
    * (`attackId`, see the token's attack list) or a hand-typed one. `d20` and `dmg` are what the 3D dice showed (the server rolls
    * whatever is missing); `mode` is an advantage / disadvantage the roller adds on top of the conditions.
    */
-  | { type: 'attack'; attackerId: string; targetId: string; reaction?: boolean; attackId?: string; custom?: { name?: string; bonus: number; damage: string; type?: string; rangeFt?: number }; mode?: 'adv' | 'dis'; d20?: number[]; dmg?: number[][] }
+  | {
+      type: 'attack';
+      attackerId: string;
+      targetId: string;
+      reaction?: boolean;
+      attackId?: string;
+      custom?: { name?: string; bonus: number; damage: string; type?: string; rangeFt?: number };
+      mode?: 'adv' | 'dis';
+      d20?: number[];
+      dmg?: number[][];
+    }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */
@@ -411,17 +432,11 @@ export type ClientMsg =
 export type ServerMsg = { type: 'state'; view: RoomView } | { type: 'error'; message: string };
 
 /** Initiative order: highest first; ties broken by bonus, then name. Only tokens with an initiative value take part. */
-export function initiativeOrder<T extends { id: string; name: string; initiative: number | null; initBonus: number }>(
-  tokens: T[],
-): T[] {
+export function initiativeOrder<T extends { id: string; name: string; initiative: number | null; initBonus: number }>(tokens: T[]): T[] {
   return tokens
     .filter((t) => t.initiative !== null)
     .sort(
-      (a, b) =>
-        (b.initiative as number) - (a.initiative as number) ||
-        b.initBonus - a.initBonus ||
-        a.name.localeCompare(b.name) ||
-        a.id.localeCompare(b.id),
+      (a, b) => (b.initiative as number) - (a.initiative as number) || b.initBonus - a.initBonus || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
     );
 }
 

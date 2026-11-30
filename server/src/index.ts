@@ -5,7 +5,19 @@ import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { DEFAULT_RULESET, PACK_KINDS, PACK_LIMITS, getRuleset, hasRuleset, listRulesets, modules, isMundane, type PackKind, type ClientMsg, type ServerMsg } from '@rpg/shared';
+import {
+  DEFAULT_RULESET,
+  PACK_KINDS,
+  PACK_LIMITS,
+  getRuleset,
+  hasRuleset,
+  listRulesets,
+  modules,
+  isMundane,
+  type PackKind,
+  type ClientMsg,
+  type ServerMsg,
+} from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
@@ -13,7 +25,42 @@ import { Worlds } from './worlds';
 import { Roles } from './roles';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
-import { type Actor, type Room, UserError, actorFor, addLog, addMap, addPlayer, canSeeMapImage, canSeeAtlasImage, mapFileOf, worldOf, attackOptionsForActor, atlasImageFile, setAtlas, attachedIds, catalogOf, newId, refreshCharacterTokens, removeCharacterFromRoom, setCharacterBook, buildView, createRoom, engineFor, getCatalog, handleMessage, isBanned, kickPlayer, leaveRoom, newCode, unbanPlayer, roomUsesAtlasMap, setCatalog, setMapImage, usedMapFiles } from './rooms';
+import {
+  type Actor,
+  type Room,
+  UserError,
+  actorFor,
+  addLog,
+  addMap,
+  addPlayer,
+  canSeeMapImage,
+  canSeeAtlasImage,
+  mapFileOf,
+  worldOf,
+  attackOptionsForActor,
+  atlasImageFile,
+  setAtlas,
+  attachedIds,
+  catalogOf,
+  newId,
+  refreshCharacterTokens,
+  removeCharacterFromRoom,
+  setCharacterBook,
+  buildView,
+  createRoom,
+  engineFor,
+  getCatalog,
+  handleMessage,
+  isBanned,
+  kickPlayer,
+  leaveRoom,
+  newCode,
+  unbanPlayer,
+  roomUsesAtlasMap,
+  setCatalog,
+  setMapImage,
+  usedMapFiles,
+} from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
@@ -139,9 +186,7 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }
 app.get('/api/modules', (_req, res) => res.json(modules.list()));
 // the books (lexicons) with how many entries of each kind they hold now
 app.get('/api/lexicons', (_req, res) => res.json(lexiconStatus(modules, getCatalog())));
-app.get('/api/rulesets', (_req, res) =>
-  res.json(listRulesets().map((r) => ({ id: r.id, name: r.name, description: r.description }))),
-);
+app.get('/api/rulesets', (_req, res) => res.json(listRulesets().map((r) => ({ id: r.id, name: r.name, description: r.description }))));
 
 // Races/classes for the character sheet; the (large) bestiary is served separately.
 // ?ruleset= limits it to that rulebook's races and classes (default: the default ruleset).
@@ -179,12 +224,14 @@ app.post('/api/rooms', (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
   if (!roomLimiter.take(user.id)) return res.status(429).json({ error: 'Túl sok új kaland egy órán belül, várj egy kicsit.' });
-  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER) return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
+  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER)
+    return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
   let code = newCode();
   while (store.get(code)) code = newCode();
   const rulesetId = String(req.body?.rulesetId ?? DEFAULT_RULESET);
   const worldId = typeof req.body?.worldId === 'string' && req.body.worldId ? req.body.worldId : undefined;
-  if (worldId && !modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === worldId)) return res.status(400).json({ error: 'Ezzel a szabálykönyvvel ez a világ nem játszható.' });
+  if (worldId && !modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === worldId))
+    return res.status(400).json({ error: 'Ezzel a szabálykönyvvel ez a világ nem játszható.' });
   const room = createRoom(code, String(req.body?.name ?? ''), rulesetId, user.id, worldId);
   store.put(room);
   res.json({ code: room.code });
@@ -233,7 +280,12 @@ app.put('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const saved = engineFor(existing).sanitizeCharacter(req.body?.character ?? {}, { id: existing.id, ownerId: user.id, rulesetId: existing.rulesetId, portrait: existing.portrait });
+  const saved = engineFor(existing).sanitizeCharacter(req.body?.character ?? {}, {
+    id: existing.id,
+    ownerId: user.id,
+    rulesetId: existing.rulesetId,
+    portrait: existing.portrait,
+  });
   characterBook.put(saved);
   propagateCharacter(saved.id);
   res.json(saved);
@@ -251,7 +303,10 @@ app.post('/api/characters/:id/portrait', express.raw({ type: () => true, limit: 
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
+  {
+    const bad = imageProblem(body, img);
+    if (bad) return res.status(400).json({ error: bad });
+  }
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
   writeFileSync(path.join(portraitsDir(DATA_DIR), file), body);
   const old = existing.portrait;
@@ -361,7 +416,8 @@ app.post('/api/rooms/import', express.raw({ type: () => true, limit: ADVENTURE_F
   const user = requireUser(req, res);
   if (!user) return;
   if (!roomLimiter.take(user.id)) return res.status(429).json({ error: 'Túl sok új kaland egy órán belül, várj egy kicsit.' });
-  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER) return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
+  if (store.all().filter((r) => r.ownerUserId === user.id).length >= MAX_ROOMS_PER_USER)
+    return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
   if (importBusy) return res.status(429).json({ error: 'Egy másik kaland átvétele még tart, próbáld újra egy perc múlva.' });
   importBusy = true;
   let code = newCode();
@@ -417,7 +473,11 @@ app.post('/api/rooms/:code/import', express.raw({ type: () => true, limit: ADVEN
     const body = req.body as Buffer;
     if (!Buffer.isBuffer(body) || !body.length) throw new AdventureFileError('Üres fájl.');
     const result = mergeAdventure(room, readAdventureFile(body), DATA_DIR, tempCode);
-    addLog(room, `📥 Beolvasztva egy kaland-fájlból: ${result.added.scenes} jelenet, ${result.added.maps} térkép, ${result.added.journal} naplóbejegyzés.`, true);
+    addLog(
+      room,
+      `📥 Beolvasztva egy kaland-fájlból: ${result.added.scenes} jelenet, ${result.added.maps} térkép, ${result.added.journal} naplóbejegyzés.`,
+      true,
+    );
     store.touch(room);
     broadcast(room);
     res.json(result);
@@ -546,7 +606,10 @@ app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMA
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
+  {
+    const bad = imageProblem(body, img);
+    if (bad) return res.status(400).json({ error: bad });
+  }
   try {
     const dir = uploadsDir(DATA_DIR, room.code);
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
@@ -705,7 +768,10 @@ app.post('/api/atlas/maps/:id/image', express.raw({ type: () => true, limit: MAX
   if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
   const img = detectImage(body);
   if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
+  {
+    const bad = imageProblem(body, img);
+    if (bad) return res.status(400).json({ error: bad });
+  }
   if (!atlas.get(req.params.id)) return res.status(404).json({ error: 'Nincs ilyen térkép.' });
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
   writeFileSync(path.join(atlas.imageDir, file), body);
@@ -792,7 +858,8 @@ app.put('/api/packs/:kind/:id', editorOnly, packLimit, express.raw({ type: () =>
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
       const pack = readPack(body);
-      if (pack.manifest.kind !== kind || pack.manifest.id !== req.params.id) throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
+      if (pack.manifest.kind !== kind || pack.manifest.id !== req.params.id)
+        throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
       const info = updatePack(DATA_DIR, pack, {
         atlasOf: (id) => worlds.atlas(id),
         mapInUse: (worldId, mapId) => store.all().some((r) => worldOf(r) === worldId && roomUsesAtlasMap(r, mapId)),
@@ -894,7 +961,10 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
     if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
     const img = detectImage(body);
     if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  { const bad = imageProblem(body, img); if (bad) return res.status(400).json({ error: bad }); }
+    {
+      const bad = imageProblem(body, img);
+      if (bad) return res.status(400).json({ error: bad });
+    }
     const entry = current(req.params.id);
     if (!entry) return res.status(404).json({ error: `Nincs ilyen ${KIND_NAME[kind]}.` });
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
@@ -950,7 +1020,10 @@ if (existsSync(CLIENT_DIST)) {
 
 // JSON errors (e.g. an upload above the size limit) instead of Express' HTML page.
 app.use((err: Error & { status?: number; type?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: `A fájl túl nagy (legfeljebb ${Math.max(1, Math.round(((err as { limit?: number }).limit ?? 8 * 1048576) / 1048576))} MB).` });
+  if (err.type === 'entity.too.large')
+    return res
+      .status(413)
+      .json({ error: `A fájl túl nagy (legfeljebb ${Math.max(1, Math.round(((err as { limit?: number }).limit ?? 8 * 1048576) / 1048576))} MB).` });
   console.error(err);
   res.status(err.status ?? 500).json({ error: 'Szerverhiba.' });
 });

@@ -22,17 +22,44 @@ const put = (dir: string, rel: string, v: unknown) => {
 test('the JSON documents of the old data folder are copied into the database once', () => {
   const dir = tmp();
   try {
-    const map = (id: string, name: string, parentId: string | null = null) => ({ id, name, parentId, kind: 'free', description: '', file: null, pins: [], battle: null });
+    const map = (id: string, name: string, parentId: string | null = null) => ({
+      id,
+      name,
+      parentId,
+      kind: 'free',
+      description: '',
+      file: null,
+      pins: [],
+      battle: null,
+    });
     put(dir, 'atlas.json', { maps: [map('a1', 'Azeroth'), map('a2', 'Kalimdor', 'a1')] });
     put(dir, 'worlds/sandbox/atlas.json', { maps: [map('s1', 'Homokozó')] });
-    put(dir, 'world-catalog.json', { items: [{ id: 'wx-kard-1', name: 'Kard' }], monsters: [{ id: 'wx-orc-1', name: 'Ork' }], removed: { items: ['xphb-dagger'], monsters: [] } });
+    put(dir, 'world-catalog.json', {
+      items: [{ id: 'wx-kard-1', name: 'Kard' }],
+      monsters: [{ id: 'wx-orc-1', name: 'Ork' }],
+      removed: { items: ['xphb-dagger'], monsters: [] },
+    });
     put(dir, 'roles.json', { worldEditor: ['Atlasz', 'masik'] });
 
-    assert.deepEqual(new AtlasStore(dir).maps.map((m) => m.name), ['Azeroth', 'Kalimdor'], 'the default world, in its old order');
-    assert.deepEqual(new AtlasStore(dir, 'sandbox').maps.map((m) => m.name), ['Homokozó']);
+    assert.deepEqual(
+      new AtlasStore(dir).maps.map((m) => m.name),
+      ['Azeroth', 'Kalimdor'],
+      'the default world, in its old order',
+    );
+    assert.deepEqual(
+      new AtlasStore(dir, 'sandbox').maps.map((m) => m.name),
+      ['Homokozó'],
+    );
     const wc = new WorldCatalog(dir).apply({ races: [], classes: [], spells: [], monsters: [], items: [{ id: 'xphb-dagger', name: 'Dagger' } as never] });
-    assert.deepEqual(wc.items.map((i) => i.id), ['wx-kard-1'], 'the editor\'s item is there, the removed one is hidden');
-    assert.deepEqual(wc.monsters.map((m) => m.id), ['wx-orc-1']);
+    assert.deepEqual(
+      wc.items.map((i) => i.id),
+      ['wx-kard-1'],
+      "the editor's item is there, the removed one is hidden",
+    );
+    assert.deepEqual(
+      wc.monsters.map((m) => m.id),
+      ['wx-orc-1'],
+    );
     assert.deepEqual(listRoles(dir), { worldEditor: ['atlasz', 'masik'] });
     assert.equal(new Roles(dir).has('ATLASZ', 'worldEditor'), true);
 
@@ -63,12 +90,21 @@ test('an atlas writes only what changed and forgets what was deleted; worlds sta
     const before = db.prepare('SELECT data FROM atlas_maps WHERE id = ?').get(one.id);
     a.update(two.id, { description: 'Új leírás' });
     a.flush();
-    assert.equal((db.prepare('SELECT data FROM atlas_maps WHERE id = ?').get(one.id) as { data: string }).data, (before as { data: string }).data, 'the untouched map was not rewritten');
+    assert.equal(
+      (db.prepare('SELECT data FROM atlas_maps WHERE id = ?').get(one.id) as { data: string }).data,
+      (before as { data: string }).data,
+      'the untouched map was not rewritten',
+    );
     assert.match((db.prepare('SELECT data FROM atlas_maps WHERE id = ?').get(two.id) as { data: string }).data, /Új leírás/);
 
     a.remove(two.id);
     a.flush();
-    assert.deepEqual(rows().map((r: any) => `${r.w}:${r.id}`).sort(), [`azeroth:${one.id}`, `masvilag:${other.maps[0].id}`].sort());
+    assert.deepEqual(
+      rows()
+        .map((r: any) => `${r.w}:${r.id}`)
+        .sort(),
+      [`azeroth:${one.id}`, `masvilag:${other.maps[0].id}`].sort(),
+    );
 
     // a removed world: nothing may bring its rows back, not even a save that was already waiting
     other.update(other.maps[0].id, { name: 'Még egyszer' }); // schedules a debounced save
@@ -82,7 +118,7 @@ test('an atlas writes only what changed and forgets what was deleted; worlds sta
   }
 });
 
-test('the editors\' catalog changes survive a restart, in their order', () => {
+test("the editors' catalog changes survive a restart, in their order", () => {
   const dir = tmp();
   try {
     const w = new WorldCatalog(dir);
@@ -93,7 +129,10 @@ test('the editors\' catalog changes survive a restart, in their order', () => {
     closeDb(dir);
     const again = new WorldCatalog(dir);
     const view = again.apply({ races: [], classes: [], spells: [], monsters: [], items: [{ id: 'xphb-torch', name: 'Torch' } as never] });
-    assert.deepEqual(view.items.map((i) => i.id), [first.id, second.id]);
+    assert.deepEqual(
+      view.items.map((i) => i.id),
+      [first.id, second.id],
+    );
   } finally {
     done(dir);
   }
@@ -108,7 +147,8 @@ test('a backup of a database holds the atlases and roles inside it, not as stale
     put(dir, 'worlds/sandbox/atlas.json', { maps: [] });
     setRole(dir, 'valaki', 'worldEditor', true);
     const r = backupData(dir, { now: new Date('2026-11-30T10:00:00Z') });
-    for (const rel of ['atlas.json', 'roles.json', 'world-catalog.json', 'worlds/sandbox/atlas.json']) assert.ok(!existsSync(path.join(r.dir, rel)), `${rel} is not copied next to a database`);
+    for (const rel of ['atlas.json', 'roles.json', 'world-catalog.json', 'worlds/sandbox/atlas.json'])
+      assert.ok(!existsSync(path.join(r.dir, rel)), `${rel} is not copied next to a database`);
     closeDb(dir);
     const Database = (await import('better-sqlite3')).default;
     const copy = new Database(path.join(r.dir, 'hexa.db'), { readonly: true });

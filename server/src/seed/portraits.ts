@@ -98,7 +98,12 @@ function emblem(cv: Canvas, cls: string, c: RGB): void {
         11,
         c,
       );
-      for (let i = 0; i < 3; i++) cv.polyline(Array.from({ length: 9 }, (_, k) => [C - 60 + k * 15, C + 62 + Math.sin(k * 1.1 + i) * 5 - i * 7] as [number, number]), 4, mix(c, [90, 150, 190], 0.5));
+      for (let i = 0; i < 3; i++)
+        cv.polyline(
+          Array.from({ length: 9 }, (_, k) => [C - 60 + k * 15, C + 62 + Math.sin(k * 1.1 + i) * 5 - i * 7] as [number, number]),
+          4,
+          mix(c, [90, 150, 190], 0.5),
+        );
       break;
     default: // a diamond
       cv.polyline(
@@ -142,7 +147,10 @@ export function portraitFor(name: string, raceId: string, classId: string): Buff
     cv.ellipse(C + Math.cos(a) * (C - 8), C + Math.sin(a) * (C - 8), 3.2, 3.2, shade(GOLD, 0.9));
   }
   emblem(cv, classId, PALE);
-  return cv.noise(6, seed & 0xff).vignette(0.25).toPng();
+  return cv
+    .noise(6, seed & 0xff)
+    .vignette(0.25)
+    .toPng();
 }
 
 // ---------- uploading ----------
@@ -162,7 +170,11 @@ export async function seedPortraits(base: string, token: string, log: (s: string
   let n = 0;
   for (const c of (await res.json()) as Hero[]) {
     if (c.portrait && !force) continue;
-    const up = await fetch(`${base}/api/characters/${encodeURIComponent(c.id)}/portrait`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: portraitFor(c.name, c.raceId, c.classId) });
+    const up = await fetch(`${base}/api/characters/${encodeURIComponent(c.id)}/portrait`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: portraitFor(c.name, c.raceId, c.classId),
+    });
     if (!up.ok) throw new Error(`${c.name}: a kép feltöltése nem sikerült (HTTP ${up.status})`);
     n++;
     log(`  karakterkép: ${c.name}`);

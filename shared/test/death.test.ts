@@ -29,13 +29,17 @@ test('rollDeathSave: three successes make the hero stable, three failures kill',
 
 test('damageAtZero: a failure per hit (two for a crit), massive damage kills at once; a stable hero starts over', () => {
   assert.deepEqual(damageAtZero(noDeathSaves(), 3, 20, false), { saves: { successes: 0, failures: 1 }, dead: false });
-  assert.deepEqual(damageAtZero({ successes: 2, failures: 1 }, 3, 20, true), { saves: { successes: 0, failures: 3 }, dead: true }, 'a crit is two failures; the successes are lost');
+  assert.deepEqual(
+    damageAtZero({ successes: 2, failures: 1 }, 3, 20, true),
+    { saves: { successes: 0, failures: 3 }, dead: true },
+    'a crit is two failures; the successes are lost',
+  );
   assert.deepEqual(damageAtZero(noDeathSaves(), 20, 20, false).dead, true, 'damage of at least the maximum HP');
   assert.equal(massiveDamage(19, 20), false);
   assert.equal(massiveDamage(20, 20), true);
 });
 
-test('tickConditions: timed conditions count down on the token\'s turn and end at 0; the others stay', () => {
+test("tickConditions: timed conditions count down on the token's turn and end at 0; the others stay", () => {
   let t = tickConditions({ stunned: 2, poisoned: 1 }, ['stunned', 'poisoned', 'prone']);
   assert.deepEqual(t, { turns: { stunned: 1 }, conditions: ['stunned', 'prone'], expired: ['poisoned'] });
   t = tickConditions(t.turns, t.conditions);
@@ -45,6 +49,15 @@ test('tickConditions: timed conditions count down on the token\'s turn and end a
 });
 
 test('cleanConditionTurns: only for conditions the token has, whole turns 1..99', () => {
-  assert.deepEqual(cleanConditionTurns({ stunned: 3, poisoned: 2.4, prone: 0, blinded: 5, charmed: 'x', paralyzed: 500 }, ['stunned', 'poisoned', 'prone', 'paralyzed', 'charmed']), { stunned: 3, poisoned: 2, paralyzed: 99 });
+  assert.deepEqual(
+    cleanConditionTurns({ stunned: 3, poisoned: 2.4, prone: 0, blinded: 5, charmed: 'x', paralyzed: 500 }, [
+      'stunned',
+      'poisoned',
+      'prone',
+      'paralyzed',
+      'charmed',
+    ]),
+    { stunned: 3, poisoned: 2, paralyzed: 99 },
+  );
   assert.deepEqual(cleanConditionTurns(null, ['stunned']), {});
 });

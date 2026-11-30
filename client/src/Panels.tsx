@@ -20,7 +20,19 @@ type Send = (m: ClientMsg) => void;
 // ---------- small inputs ----------
 
 /** Number input that commits on Enter/blur (so typing "12" does not send "1" then "12"). */
-export function NumInput({ value, onCommit, min, max, width = 56 }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; width?: number }) {
+export function NumInput({
+  value,
+  onCommit,
+  min,
+  max,
+  width = 56,
+}: {
+  value: number;
+  onCommit: (n: number) => void;
+  min?: number;
+  max?: number;
+  width?: number;
+}) {
   const [text, setText] = useState(String(value));
   useEffect(() => {
     setText(String(value));
@@ -47,7 +59,17 @@ export function NumInput({ value, onCommit, min, max, width = 56 }: { value: num
 
 // ---------- Initiative ----------
 
-export function InitiativePanel({ view, send, selectedId, onSelect }: { view: RoomView; send: Send; selectedId: string | null; onSelect: (id: string) => void }) {
+export function InitiativePanel({
+  view,
+  send,
+  selectedId,
+  onSelect,
+}: {
+  view: RoomView;
+  send: Send;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
   const isDm = view.you.role === 'dm';
   const { combat, tokens } = view.battle;
   const order = initiativeOrder([...tokens]);
@@ -56,7 +78,11 @@ export function InitiativePanel({ view, send, selectedId, onSelect }: { view: Ro
   const canEdit = (t: TokenView) => isDm || t.ownerId === view.you.playerId;
 
   const row = (t: TokenView) => (
-    <li key={t.id} className={`init-row ${combat.turnTokenId === t.id ? 'turn' : ''} ${selectedId === t.id ? 'sel' : ''} ${t.hidden ? 'dim' : ''}`} onClick={() => onSelect(t.id)}>
+    <li
+      key={t.id}
+      className={`init-row ${combat.turnTokenId === t.id ? 'turn' : ''} ${selectedId === t.id ? 'sel' : ''} ${t.hidden ? 'dim' : ''}`}
+      onClick={() => onSelect(t.id)}
+    >
       <span className="dot" style={{ background: t.color }} />
       {canEdit(t) ? (
         <span onClick={(e) => e.stopPropagation()}>
@@ -81,11 +107,17 @@ export function InitiativePanel({ view, send, selectedId, onSelect }: { view: Ro
           <>
             <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Dobás (hiányzóknak)</button>
             {!combat.active ? (
-              <button className="primary" onClick={() => send({ type: 'startCombat' })}>⚔ Harc indítása</button>
+              <button className="primary" onClick={() => send({ type: 'startCombat' })}>
+                ⚔ Harc indítása
+              </button>
             ) : (
               <>
-                <button className="primary" onClick={() => send({ type: 'nextTurn' })}>Következő ▶</button>
-                <button className="danger" onClick={() => confirm('Befejezed a harcot?') && send({ type: 'endCombat' })}>Vége</button>
+                <button className="primary" onClick={() => send({ type: 'nextTurn' })}>
+                  Következő ▶
+                </button>
+                <button className="danger" onClick={() => confirm('Befejezed a harcot?') && send({ type: 'endCombat' })}>
+                  Vége
+                </button>
               </>
             )}
           </>
@@ -130,7 +162,11 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
       return;
     }
     const n = Math.round(Number(condTurns));
-    send({ type: 'updateToken', id: token.id, patch: { conditions: [...token.conditions, id], conditionTurns: { ...(token.conditionTurns ?? {}), ...(n >= 1 ? { [id]: n } : {}) } } as never });
+    send({
+      type: 'updateToken',
+      id: token.id,
+      patch: { conditions: [...token.conditions, id], conditionTurns: { ...(token.conditionTurns ?? {}), ...(n >= 1 ? { [id]: n } : {}) } } as never,
+    });
   };
   const players = view.players;
   const used = Math.min(token.movementUsed, 999) * ruleset.hexFeet;
@@ -202,7 +238,11 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
       {isDm && token.monsterId && monsters && (
         <details className="dm-edit" open>
           <summary>Statblokk</summary>
-          {monsters.find((m) => m.id === token.monsterId) ? <StatBlock m={monsters.find((m) => m.id === token.monsterId)!} /> : <p className="muted small">A szörny nincs a katalógusban.</p>}
+          {monsters.find((m) => m.id === token.monsterId) ? (
+            <StatBlock m={monsters.find((m) => m.id === token.monsterId)!} />
+          ) : (
+            <p className="muted small">A szörny nincs a katalógusban.</p>
+          )}
         </details>
       )}
 
@@ -321,7 +361,12 @@ export function DmTools({
           <p className="muted small">{BRUSH_SHAPES[brushShape].hint}</p>
         </>
       )}
-      <p className="muted small">Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik. A reteszelt ajtón nem lehet átmenni és a játékos nem nyithatja: a DM Shift + jobb klikkel zárja és oldja a reteszt (sima jobb klikk is kinyitja). **Alt + jobb klikk** egy ajtón a zár-ablakot nyitja: nehézséget és kulcsot állíthatsz; a játékos a zárral ellátott ajtón a jobb klikkel kapja ugyanezt (kulcs, feltörés, betörés).</p>
+      <p className="muted small">
+        Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik. A
+        reteszelt ajtón nem lehet átmenni és a játékos nem nyithatja: a DM Shift + jobb klikkel zárja és oldja a reteszt (sima jobb klikk is kinyitja). **Alt +
+        jobb klikk** egy ajtón a zár-ablakot nyitja: nehézséget és kulcsot állíthatsz; a játékos a zárral ellátott ajtón a jobb klikkel kapja ugyanezt (kulcs,
+        feltörés, betörés).
+      </p>
       <div className="btn-row">
         <button onClick={() => confirm('Minden terepet töröl a pályáról. Biztos?') && send({ type: 'clearTerrain' })}>Terep törlése</button>
       </div>

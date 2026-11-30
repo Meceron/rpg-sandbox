@@ -58,7 +58,12 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
           </label>
           <label>
             Jelszó
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            />
           </label>
           {mode === 'register' && (
             <>
@@ -66,7 +71,10 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
                 Jelszó újra
                 <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
               </label>
-              <p className="muted small">Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. E-mail nincs, ezért elfelejtett jelszót a szerver üzemeltetője tud visszaállítani.</p>
+              <p className="muted small">
+                Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. E-mail nincs, ezért elfelejtett jelszót a
+                szerver üzemeltetője tud visszaállítani.
+              </p>
             </>
           )}
           {error && <p className="error">{error}</p>}

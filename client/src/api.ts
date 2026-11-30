@@ -1,4 +1,17 @@
-import type { AtlasMapPatch, AtlasMapView, AtlasPin, AtlasPinPatch, Catalog, Character, ItemDef, Module, MonsterDef, PackInfo, PackKind, SpellDef } from '@rpg/shared';
+import type {
+  AtlasMapPatch,
+  AtlasMapView,
+  AtlasPin,
+  AtlasPinPatch,
+  Catalog,
+  Character,
+  ItemDef,
+  Module,
+  MonsterDef,
+  PackInfo,
+  PackKind,
+  SpellDef,
+} from '@rpg/shared';
 
 /** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
@@ -116,7 +129,8 @@ export const api = {
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
   wsTicket: (code: string) => call<{ ticket: string }>(`/api/rooms/${enc(code)}/ws-ticket`, { body: {} }),
   deleteRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}`, { method: 'DELETE' }),
-  createRoom: (name: string, rulesetId: string, worldId?: string) => call<{ code: string }>('/api/rooms', { body: { name, rulesetId, ...(worldId ? { worldId } : {}) } }),
+  createRoom: (name: string, rulesetId: string, worldId?: string) =>
+    call<{ code: string }>('/api/rooms', { body: { name, rulesetId, ...(worldId ? { worldId } : {}) } }),
   roomInfo: (code: string) => call<{ code: string; name: string; rulesetId: string; owner: string | null }>(`/api/rooms/${enc(code)}`),
   join: (code: string) => call<{ role: 'dm' | 'player' }>(`/api/rooms/${enc(code)}/join`, { body: {} }),
   claim: (code: string, dmToken: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/claim`, { body: { dmToken } }),
@@ -139,10 +153,15 @@ export const api = {
   updateAtlasMap: (id: string, patch: AtlasMapPatch) => call<AtlasMapView>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'PUT', body: patch }),
   deleteAtlasMap: (id: string) => call<{ ok: true }>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'DELETE' }),
   addAtlasPin: (mapId: string, body: { x: number; y: number; kind?: string }) => call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins`), { body }),
-  updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) => call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`), { method: 'PUT', body: patch }),
+  updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) =>
+    call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`), { method: 'PUT', body: patch }),
   deleteAtlasPin: (mapId: string, pinId: string) => call<{ ok: true }>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins/${enc(pinId)}`), { method: 'DELETE' }),
   uploadAtlasImage: async (mapId: string, file: File): Promise<{ file: string }> => {
-    const res = await fetch(atlasPath(`/api/atlas/maps/${enc(mapId)}/image`), { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const res = await fetch(atlasPath(`/api/atlas/maps/${enc(mapId)}/image`), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` },
+      body: file,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { file: string };
@@ -152,7 +171,11 @@ export const api = {
     call<T>(id ? `/api/world/${kind}/${enc(id)}` : `/api/world/${kind}`, { method: id ? 'PUT' : 'POST', body: { entry } }),
   deleteWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
   uploadWorldImage: async (kind: 'items' | 'monsters', id: string, file: File): Promise<{ image: string }> => {
-    const res = await fetch(`/api/world/${kind}/${enc(id)}/image`, { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const res = await fetch(`/api/world/${kind}/${enc(id)}/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` },
+      body: file,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { image: string };

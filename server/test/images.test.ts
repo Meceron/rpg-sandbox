@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { detectImage, isSafeImageName, pruneUploads, uploadsDir } from '../src/images';
 
-const pad = (head: number[] | string, total = 32) => Buffer.concat([Buffer.isBuffer(head) ? head : typeof head === 'string' ? Buffer.from(head, 'latin1') : Buffer.from(head), Buffer.alloc(total)]);
+const pad = (head: number[] | string, total = 32) =>
+  Buffer.concat([Buffer.isBuffer(head) ? head : typeof head === 'string' ? Buffer.from(head, 'latin1') : Buffer.from(head), Buffer.alloc(total)]);
 
 test('detectImage recognizes png/jpeg/gif/webp by magic bytes', () => {
   assert.equal(detectImage(pad([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))?.ext, 'png');

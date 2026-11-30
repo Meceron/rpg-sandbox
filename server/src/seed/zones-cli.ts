@@ -31,7 +31,11 @@ let token = '';
 async function call<T = any>(url: string, method = 'GET', body?: unknown, raw?: { data: Buffer; mime: string }): Promise<T> {
   const res = await fetch(BASE + url, {
     method,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(raw ? { 'Content-Type': raw.mime } : {}) },
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(raw ? { 'Content-Type': raw.mime } : {}),
+    },
     body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -39,7 +43,11 @@ async function call<T = any>(url: string, method = 'GET', body?: unknown, raw?: 
   return data;
 }
 
-const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: USER, password: PASSWORD }) });
+const login = await fetch(`${BASE}/api/auth/login`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ username: USER, password: PASSWORD }),
+});
 if (!login.ok) {
   console.error(`A belépés nem sikerült (${USER}). Futtasd előbb a demó adatokat (seed:demo), vagy add meg az EDITOR_USER / EDITOR_PASSWORD értéket.`);
   process.exit(1);
@@ -55,7 +63,10 @@ try {
 
 const upload = async (id: string, file: string) => {
   const p = fileFor(file)!;
-  await call(`/api/atlas/maps/${id}/image`, 'POST', undefined, { data: readFileSync(p), mime: MIME[path.extname(p).toLowerCase()] ?? 'application/octet-stream' });
+  await call(`/api/atlas/maps/${id}/image`, 'POST', undefined, {
+    data: readFileSync(p),
+    mime: MIME[path.extname(p).toLowerCase()] ?? 'application/octet-stream',
+  });
 };
 
 /** Find a map by name (or alias) under a parent, else create it. */
@@ -78,7 +89,11 @@ async function setPins(map: AtlasMapView, pins: (ZonePin & { to?: string })[], l
     // a dungeon pin leads to the battle map of the same name below this zone (see dungeons.ts), when that exists
     const dungeon = p.to || p.kind !== 'dungeon' ? null : DUNGEONS.find((d) => d.parent === map.name && d.pin?.test(p.title));
     const target = p.to ? link(p.to) : dungeon ? (maps.find((m) => m.kind === 'battle' && m.name === dungeon.name && m.parentId === map.id)?.id ?? null) : null;
-    await call(`/api/atlas/maps/${map.id}/pins/${pin.id}`, 'PUT', { title: p.title || (p.to ? (ZONE_BY_KEY.get(p.to)?.name ?? '') : ''), note: p.note ?? '', linkMapId: target });
+    await call(`/api/atlas/maps/${map.id}/pins/${pin.id}`, 'PUT', {
+      title: p.title || (p.to ? (ZONE_BY_KEY.get(p.to)?.name ?? '') : ''),
+      note: p.note ?? '',
+      linkMapId: target,
+    });
   }
 }
 
@@ -110,7 +125,17 @@ const deadmines = maps.find((m) => m.kind === 'battle' && /Halottb|Deadmines/i.t
 const link = (key: string) => (key === 'deadmines' ? (deadmines?.id ?? null) : (zoneMaps.get(key)?.id ?? null));
 
 // ---- pins last: they point to maps that now all exist
-await setPins(azeroth, (Object.keys(CONTINENTS) as (keyof typeof CONTINENTS)[]).map((k) => ({ ...CONTINENTS[k].at, kind: 'place' as const, title: CONTINENTS[k].name, note: CONTINENTS[k].note, to: `continent:${k}` })), (key) => continentMaps[key.slice(10) as keyof typeof CONTINENTS]?.id ?? null);
+await setPins(
+  azeroth,
+  (Object.keys(CONTINENTS) as (keyof typeof CONTINENTS)[]).map((k) => ({
+    ...CONTINENTS[k].at,
+    kind: 'place' as const,
+    title: CONTINENTS[k].name,
+    note: CONTINENTS[k].note,
+    to: `continent:${k}`,
+  })),
+  (key) => continentMaps[key.slice(10) as keyof typeof CONTINENTS]?.id ?? null,
+);
 for (const [key, c] of Object.entries(CONTINENTS) as [keyof typeof CONTINENTS, (typeof CONTINENTS)[keyof typeof CONTINENTS]][]) {
   const pins: ZonePin[] = ZONES.filter((z) => z.continent === key && zoneMaps.has(z.key)).map((z) => ({ ...z.at, kind: 'place', title: z.name, to: z.key }));
   await setPins(continentMaps[key], pins, link);

@@ -6,7 +6,17 @@ import { parseTerrainRows, terrainAt, type ClientMsg, type RoomView } from '@rpg
  * off; a player (right click on a locked door that has a lock) opens it with the key, by picking it or by breaking it. The result comes
  * back in the log.
  */
-export function DoorDialog({ view, send, cell, onClose }: { view: RoomView; send: (m: ClientMsg) => void; cell: { q: number; r: number }; onClose: () => void }) {
+export function DoorDialog({
+  view,
+  send,
+  cell,
+  onClose,
+}: {
+  view: RoomView;
+  send: (m: ClientMsg) => void;
+  cell: { q: number; r: number };
+  onClose: () => void;
+}) {
   const isDm = view.you.role === 'dm';
   const b = view.battle;
   const terrain = terrainAt(parseTerrainRows(b.terrainRows, b.cols, b.rows), cell.q, cell.r);
@@ -30,7 +40,11 @@ export function DoorDialog({ view, send, cell, onClose }: { view: RoomView; send
           {isDm ? (
             <>
               <p className="muted small">
-                {terrain === 'lockeddoor' ? (lock ? `Zárral zárva (nehézség ${lock.dc}${lock.key ? `, kulcs: ${lock.key}` : ', kulcs nincs'}).` : 'Reteszelve: csak te nyithatod (Shift + jobb klikk). A hősök nem tudják feltörni.') : 'Nincs zárva.'}
+                {terrain === 'lockeddoor'
+                  ? lock
+                    ? `Zárral zárva (nehézség ${lock.dc}${lock.key ? `, kulcs: ${lock.key}` : ', kulcs nincs'}).`
+                    : 'Reteszelve: csak te nyithatod (Shift + jobb klikk). A hősök nem tudják feltörni.'
+                  : 'Nincs zárva.'}
               </p>
               <label>
                 Nehézség (DC, 5–30)
@@ -42,7 +56,10 @@ export function DoorDialog({ view, send, cell, onClose }: { view: RoomView; send
                 <span className="muted small">A hős a karakterlapja felszerelés-listájában ilyen nevű tárgyat kell hordjon.</span>
               </label>
               <div className="btn-row">
-                <button className="primary" onClick={() => act({ type: 'setDoorLock', q: cell.q, r: cell.r, lock: { dc, ...(key.trim() ? { key: key.trim() } : {}) } })}>
+                <button
+                  className="primary"
+                  onClick={() => act({ type: 'setDoorLock', q: cell.q, r: cell.r, lock: { dc, ...(key.trim() ? { key: key.trim() } : {}) } })}
+                >
                   🔒 {lock ? 'Zár módosítása' : 'Zár ráhelyezése'}
                 </button>
                 {lock && <button onClick={() => act({ type: 'setDoorLock', q: cell.q, r: cell.r, lock: null })}>Zár levétele (retesz marad)</button>}

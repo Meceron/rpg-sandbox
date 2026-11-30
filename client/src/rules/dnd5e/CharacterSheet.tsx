@@ -43,7 +43,19 @@ export function Num({ value, onChange, min, max, width = 56 }: { value: number; 
 }
 
 /** The editable character sheet (shared by the account's character library and the in-adventure sheet). */
-export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: { draft: Character; catalog: Catalog; items: ItemDef[] | null; onChange: (p: Partial<Character>) => void; onPortrait?: (file: string | null) => void }) {
+export function CharacterSheet({
+  draft,
+  catalog,
+  items,
+  onChange,
+  onPortrait,
+}: {
+  draft: Character;
+  catalog: Catalog;
+  items: ItemDef[] | null;
+  onChange: (p: Partial<Character>) => void;
+  onPortrait?: (file: string | null) => void;
+}) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
   const d = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
@@ -217,7 +229,12 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
           <div key={e.id} className="equip-row">
             <input className="grow" value={e.name} onChange={(ev) => setEquip(e.id, { name: ev.target.value })} />
             <Num width={44} value={e.qty} min={0} onChange={(n) => setEquip(e.id, { qty: n })} />
-            <select value={e.kind} onChange={(ev) => setEquip(e.id, { kind: ev.target.value as EquipmentItem['kind'], ac: ev.target.value === 'shield' ? 2 : ev.target.value === 'armor' ? 11 : 0 })}>
+            <select
+              value={e.kind}
+              onChange={(ev) =>
+                setEquip(e.id, { kind: ev.target.value as EquipmentItem['kind'], ac: ev.target.value === 'shield' ? 2 : ev.target.value === 'armor' ? 11 : 0 })
+              }
+            >
               <option value="item">Tárgy</option>
               <option value="armor">Páncél</option>
               <option value="shield">Pajzs</option>
@@ -229,7 +246,11 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
               </>
             )}
             {e.kind === 'armor' && (
-              <select value={e.dexCap === null ? '' : String(e.dexCap)} onChange={(ev) => setEquip(e.id, { dexCap: ev.target.value === '' ? null : Number(ev.target.value) })} title="Ügyesség korlát">
+              <select
+                value={e.dexCap === null ? '' : String(e.dexCap)}
+                onChange={(ev) => setEquip(e.id, { dexCap: ev.target.value === '' ? null : Number(ev.target.value) })}
+                title="Ügyesség korlát"
+              >
                 <option value="">Ügy: korlátlan</option>
                 <option value="2">Ügy: max +2</option>
                 <option value="0">Ügy: nincs</option>
@@ -258,7 +279,10 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
         <button
           onClick={() =>
             patch({
-              equipment: [...draft.equipment, { id: Math.random().toString(36).slice(2, 8), name: 'Új tárgy', qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null }],
+              equipment: [
+                ...draft.equipment,
+                { id: Math.random().toString(36).slice(2, 8), name: 'Új tárgy', qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null },
+              ],
             })
           }
         >
@@ -272,7 +296,11 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
         <ul className="features">
           {d.features.map((f, i) => (
             <li key={i}>
-              <b>{f.name}</b> <span className="muted small">{f.source}{f.level ? ` · ${f.level}. szint` : ''}</span>
+              <b>{f.name}</b>{' '}
+              <span className="muted small">
+                {f.source}
+                {f.level ? ` · ${f.level}. szint` : ''}
+              </span>
               {f.text && <div className="small">{f.text}</div>}
             </li>
           ))}
@@ -290,7 +318,19 @@ export function CharacterSheet({ draft, catalog, items, onChange, onPortrait }: 
           onClose={() => setPickerOpen(false)}
           onPick={(i) =>
             patch({
-              equipment: [...draft.equipment, { id: Math.random().toString(36).slice(2, 8), name: i.name, qty: 1, kind: i.kind, equipped: false, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id }],
+              equipment: [
+                ...draft.equipment,
+                {
+                  id: Math.random().toString(36).slice(2, 8),
+                  name: i.name,
+                  qty: 1,
+                  kind: i.kind,
+                  equipped: false,
+                  ac: i.ac ?? 0,
+                  dexCap: i.dexCap,
+                  itemId: i.id,
+                },
+              ],
             })
           }
         />

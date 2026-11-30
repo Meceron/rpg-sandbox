@@ -54,7 +54,10 @@ test('atlas helpers: path, descendants and loops', () => {
     { id: 'ek', parentId: 'az' },
   ];
   const atlas = { maps };
-  assert.deepEqual(atlasPath(atlas, 'dm').map((m) => m.id), ['az', 'ka', 'ba', 'dm']);
+  assert.deepEqual(
+    atlasPath(atlas, 'dm').map((m) => m.id),
+    ['az', 'ka', 'ba', 'dm'],
+  );
   assert.deepEqual(atlasPath(atlas, 'nope'), []);
   assert.deepEqual(atlasDescendants(atlas, 'ka').sort(), ['ba', 'dm']);
   assert.equal(atlasWouldLoop(atlas, 'ka', 'dm'), true, 'a map cannot move under its own descendant');

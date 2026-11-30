@@ -41,7 +41,11 @@ export function stripTags(s: string): string {
 export function flattenEntries(node: J, depth = 0): string {
   if (node == null) return '';
   if (typeof node === 'string') return stripTags(node);
-  if (Array.isArray(node)) return node.map((n) => flattenEntries(n, depth)).filter(Boolean).join('\n');
+  if (Array.isArray(node))
+    return node
+      .map((n) => flattenEntries(n, depth))
+      .filter(Boolean)
+      .join('\n');
   switch (node.type) {
     case 'list':
       return (node.items ?? []).map((it: J) => `• ${flattenEntries(it, depth + 1).replace(/\n/g, ' ')}`).join('\n');
@@ -306,8 +310,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
     const firstAc = Array.isArray(m.ac) ? m.ac[0] : m.ac;
     const speedObj = typeof m.speed === 'number' ? { walk: m.speed } : (m.speed ?? {});
     const abilities = { str: m.str, dex: m.dex, con: m.con, int: m.int, wis: m.wis, cha: m.cha } as Record<Ability, number>;
-    const initiative =
-      typeof m.initiative === 'number' ? m.initiative : modifier(m.dex) + (m.initiative?.proficiency ?? 0) * crProficiency(crNum);
+    const initiative = typeof m.initiative === 'number' ? m.initiative : modifier(m.dex) + (m.initiative?.proficiency ?? 0) * crProficiency(crNum);
     out.push({
       id: makeId(raw.name, raw.source, opts),
       name: raw.name,
@@ -349,32 +352,84 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
 // ---------- items ----------
 
 const PROPERTY_NAMES: Record<string, string> = {
-  F: 'Finesse', L: 'Light', H: 'Heavy', R: 'Reach', T: 'Thrown', V: 'Versatile', '2H': 'Two-Handed', A: 'Ammunition',
-  LD: 'Loading', S: 'Special', RLD: 'Reload', BF: 'Burst Fire', AF: 'Ammunition',
+  F: 'Finesse',
+  L: 'Light',
+  H: 'Heavy',
+  R: 'Reach',
+  T: 'Thrown',
+  V: 'Versatile',
+  '2H': 'Two-Handed',
+  A: 'Ammunition',
+  LD: 'Loading',
+  S: 'Special',
+  RLD: 'Reload',
+  BF: 'Burst Fire',
+  AF: 'Ammunition',
 };
 const DAMAGE_TYPES: Record<string, string> = {
-  A: 'acid', B: 'bludgeoning', C: 'cold', F: 'fire', O: 'force', L: 'lightning', N: 'necrotic', P: 'piercing',
-  I: 'poison', Y: 'psychic', R: 'radiant', S: 'slashing', T: 'thunder',
+  A: 'acid',
+  B: 'bludgeoning',
+  C: 'cold',
+  F: 'fire',
+  O: 'force',
+  L: 'lightning',
+  N: 'necrotic',
+  P: 'piercing',
+  I: 'poison',
+  Y: 'psychic',
+  R: 'radiant',
+  S: 'slashing',
+  T: 'thunder',
 };
 
 /** 5etools item type code -> our category. */
 function itemCategory(code: string, full: J): ItemCategory {
   switch (code) {
-    case 'M': case 'R': return 'weapon';
-    case 'LA': case 'MA': case 'HA': return 'armor';
-    case 'S': return 'shield';
-    case 'A': case 'AF': return 'ammo';
-    case 'G': case 'FD': case 'EXP': case 'TG': case 'SCF': return 'gear';
-    case 'AT': case 'T': case 'GS': case 'INS': return 'tool';
-    case 'P': return 'potion';
-    case 'SC': return 'scroll';
-    case 'RG': return 'ring';
-    case 'RD': return 'rod';
-    case 'WD': return 'wand';
-    case 'ST': return 'staff';
-    case 'MNT': return 'mount';
-    case 'VEH': case 'SHP': case 'AIR': case 'SPC': case 'INS_VEH': return 'vehicle';
-    default: return full.wondrous ? 'wondrous' : 'other';
+    case 'M':
+    case 'R':
+      return 'weapon';
+    case 'LA':
+    case 'MA':
+    case 'HA':
+      return 'armor';
+    case 'S':
+      return 'shield';
+    case 'A':
+    case 'AF':
+      return 'ammo';
+    case 'G':
+    case 'FD':
+    case 'EXP':
+    case 'TG':
+    case 'SCF':
+      return 'gear';
+    case 'AT':
+    case 'T':
+    case 'GS':
+    case 'INS':
+      return 'tool';
+    case 'P':
+      return 'potion';
+    case 'SC':
+      return 'scroll';
+    case 'RG':
+      return 'ring';
+    case 'RD':
+      return 'rod';
+    case 'WD':
+      return 'wand';
+    case 'ST':
+      return 'staff';
+    case 'MNT':
+      return 'mount';
+    case 'VEH':
+    case 'SHP':
+    case 'AIR':
+    case 'SPC':
+    case 'INS_VEH':
+      return 'vehicle';
+    default:
+      return full.wondrous ? 'wondrous' : 'other';
   }
 }
 
@@ -417,7 +472,12 @@ export function convertItems(raw: { items: J; base: J }, sources: string[], repo
       const name = PROPERTY_NAMES[c] ?? c;
       return c === 'V' && full.dmg2 ? `${name} (${full.dmg2})` : name;
     });
-    const bonuses = [full.bonusWeapon && `${full.bonusWeapon} fegyver`, full.bonusAc && `${full.bonusAc} AC`, full.bonusSavingThrow && `${full.bonusSavingThrow} mentő`, full.bonusSpellAttack && `${full.bonusSpellAttack} varázstámadás`].filter(Boolean);
+    const bonuses = [
+      full.bonusWeapon && `${full.bonusWeapon} fegyver`,
+      full.bonusAc && `${full.bonusAc} AC`,
+      full.bonusSavingThrow && `${full.bonusSavingThrow} mentő`,
+      full.bonusSpellAttack && `${full.bonusSpellAttack} varázstámadás`,
+    ].filter(Boolean);
 
     out.push({
       id,

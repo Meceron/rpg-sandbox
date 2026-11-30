@@ -27,7 +27,12 @@ const EDITOR = 'Atlasz_Szerkeszto';
 const DATA_DIR = process.env.DATA_DIR ?? '/data';
 const enc = encodeURIComponent;
 
-async function http<T = any>(url: string, token: string | null, body?: unknown, method = body !== undefined ? 'POST' : 'GET'): Promise<{ status: number; data: T }> {
+async function http<T = any>(
+  url: string,
+  token: string | null,
+  body?: unknown,
+  method = body !== undefined ? 'POST' : 'GET',
+): Promise<{ status: number; data: T }> {
   const res = await fetch(BASE + url, {
     method,
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -163,7 +168,15 @@ function arenaCells() {
     put(0, row, 'wall');
     put(cols - 1, row, 'wall');
   }
-  for (const [c, r] of [[6, 3], [13, 3], [6, 10], [13, 10], [9, 6], [10, 7]]) put(c, r, 'wall'); // pillars
+  for (const [c, r] of [
+    [6, 3],
+    [13, 3],
+    [6, 10],
+    [13, 10],
+    [9, 6],
+    [10, 7],
+  ])
+    put(c, r, 'wall'); // pillars
   for (let col = 14; col <= 17; col++) for (let row = 8; row <= 11; row++) put(col, row, 'water'); // the flooded corner
   for (let col = 3; col <= 6; col++) for (let row = 5; row <= 8; row++) put(col, row, 'difficult'); // rubble
   return cells;
@@ -246,7 +259,8 @@ async function main() {
     log(`  karakter kész: ${spec.name} (${spec.owner})`);
   }
   // the spell books of the casters (names -> catalog ids; a hero that has spells already keeps them)
-  const spellList = ((await (await fetch(`${BASE}/api/spells?ruleset=${RULESET}`)).json().catch(() => [])) as { id: string; name: string; source: string }[]) ?? [];
+  const spellList =
+    ((await (await fetch(`${BASE}/api/spells?ruleset=${RULESET}`)).json().catch(() => [])) as { id: string; name: string; source: string }[]) ?? [];
   for (const spec of PARTY.filter((c) => c.spells?.length)) {
     const ids = (spec.spells ?? []).flatMap((n) => {
       const s = spellList.find((x) => x.name === n && x.source === 'WoW') ?? spellList.find((x) => x.name === n);
@@ -355,10 +369,19 @@ async function main() {
   if (deadmines) {
     // an atlas battle map (the party travelled there) is left alone: the adventure's own copy is only for a fresh adventure
     if (UPDATE || (dm.view.battle.background?.mapId !== deadmines.id && !dm.view.battle.background?.atlas)) {
-      await dm.send({ type: 'setBattleBackground', mapId: deadmines.id, cols: DEADMINES_GRID.cols, rows: DEADMINES_GRID.rows, feetPerHex: DEADMINES_GRID.feetPerHex, opacity: 1 });
+      await dm.send({
+        type: 'setBattleBackground',
+        mapId: deadmines.id,
+        cols: DEADMINES_GRID.cols,
+        rows: DEADMINES_GRID.rows,
+        feetPerHex: DEADMINES_GRID.feetPerHex,
+        opacity: 1,
+      });
       await dm.send({ type: 'setTerrainRows', rows: DEADMINES_TERRAIN });
       await dm.send({ type: 'gatherParty', ...DEADMINES_ENTRANCE });
-      log(`  harci térkép: a Halottbánya hivatalos térképe, ${DEADMINES_GRID.cols}x${DEADMINES_GRID.rows} hex, ${DEADMINES_GRID.feetPerHex} láb / mező, a csapat a bejáratnál`);
+      log(
+        `  harci térkép: a Halottbánya hivatalos térképe, ${DEADMINES_GRID.cols}x${DEADMINES_GRID.rows} hex, ${DEADMINES_GRID.feetPerHex} láb / mező, a csapat a bejáratnál`,
+      );
     }
   } else if (!dm.view.battle.terrainRows.some((l: string) => /[^.]/.test(l))) {
     await dm.send({ type: 'paint', cells: arenaCells() });

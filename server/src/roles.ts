@@ -38,5 +38,7 @@ export function setRole(dataDir: string, username: string, role: Role, on: boole
 /** The granted names per role (for the CLI's list command). */
 export function listRoles(dataDir: string): Record<Role, string[]> {
   const db = openDb(dataDir);
-  return Object.fromEntries(ROLES.map((r) => [r, (db.prepare('SELECT username_lower AS n FROM roles WHERE role = ? ORDER BY n').all(r) as { n: string }[]).map((x) => x.n)])) as Record<Role, string[]>;
+  return Object.fromEntries(
+    ROLES.map((r) => [r, (db.prepare('SELECT username_lower AS n FROM roles WHERE role = ? ORDER BY n').all(r) as { n: string }[]).map((x) => x.n)]),
+  ) as Record<Role, string[]>;
 }

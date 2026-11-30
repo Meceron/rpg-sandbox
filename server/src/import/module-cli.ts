@@ -24,7 +24,10 @@ if (!steps.length) {
 let failed = 0;
 for (const s of steps) {
   console.log(`\n=== ${s.lexicon}: ${s.tool} ${s.args.join(' ')} ===`);
-  const r = spawnSync(process.execPath, ['--import', 'tsx', path.join(dir, s.script), ...s.args, ...(refresh ? ['--refresh'] : [])], { stdio: 'inherit', env: process.env });
+  const r = spawnSync(process.execPath, ['--import', 'tsx', path.join(dir, s.script), ...s.args, ...(refresh ? ['--refresh'] : [])], {
+    stdio: 'inherit',
+    env: process.env,
+  });
   if (r.status !== 0) {
     failed++;
     console.log(`  ✗ ${s.lexicon}: az import hibával állt le (${r.status})`);

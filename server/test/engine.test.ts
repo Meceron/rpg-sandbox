@@ -12,7 +12,8 @@ function withToySystem(engine: RulesEngine | null, fn: (presetId: string) => voi
   for (const m of [
     { kind: 'rules', id: 'toy', name: 'Toy', engine: 'toy', hexFeet: 2, initiativeDie: 6, conditions: [] },
     { kind: 'preset', id: 'toy-table', name: 'Toy', rules: 'toy', world: null, lexicons: [] },
-  ]) modules.register(validateModule(m));
+  ])
+    modules.register(validateModule(m));
   if (engine) registerEngine(engine);
   try {
     fn('toy-table');
@@ -68,8 +69,14 @@ test('an engine of another system: its own messages, the "rule" channel, movemen
     const room = createRoom('ENG002', 'Teszt', preset, 'u-dm');
     const p = addPlayer(room, 'Játékos', 'u-p');
     const player: Actor = { role: 'player', playerId: p.id };
-    handleMessage(room, dm, { type: 'addToken', token: { name: 'Béna', kind: 'pc', ownerId: p.id, hp: 5, maxHp: 5, ac: 10, speed: 6, ...offsetToAxial(2, 2) } });
-    handleMessage(room, dm, { type: 'addToken', token: { name: 'Fürge', kind: 'pc', ownerId: p.id, hp: 5, maxHp: 5, ac: 10, speed: 6, ...offsetToAxial(2, 4) } });
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name: 'Béna', kind: 'pc', ownerId: p.id, hp: 5, maxHp: 5, ac: 10, speed: 6, ...offsetToAxial(2, 2) },
+    });
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name: 'Fürge', kind: 'pc', ownerId: p.id, hp: 5, maxHp: 5, ac: 10, speed: 6, ...offsetToAxial(2, 4) },
+    });
     const bena = room.battle.tokens.find((t) => t.name === 'Béna')!;
     const furge = room.battle.tokens.find((t) => t.name === 'Fürge')!;
     assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: bena.id, ...offsetToAxial(3, 2) }), /A béna nem mozog/);
@@ -90,7 +97,10 @@ test('an engine of another system: its own messages, the "rule" channel, movemen
       assert.throws(() => handleMessage(room, player, { type: 'moveToken', id: furge.id, ...offsetToAxial(5, 4) }), /Nincs elég mozgásod/);
     }
     handleMessage(room, dm, { type: 'nextTurn' });
-    assert.ok(calls.some((c) => c.startsWith('end ')), 'turnEnded ran for the token whose turn ended');
+    assert.ok(
+      calls.some((c) => c.startsWith('end ')),
+      'turnEnded ran for the token whose turn ended',
+    );
     handleMessage(room, dm, { type: 'endCombat' });
     assert.ok(calls.includes('combat end'));
     // the view carries the system's own token fields
@@ -114,7 +124,11 @@ test('a rules module ships its own engine file: it is imported and registered; a
     writeFileSync(path.join(dir, folder, 'engine.ts'), engine);
   };
   const rules = (id: string, engine: string) => ({ kind: 'rules', id, name: id, engine, hexFeet: 1, initiativeDie: 6, conditions: [] });
-  put('rules-good', rules('good', 'shipped'), `import { NO_RULES } from '${engineSrc}';\nexport default { ...NO_RULES, id: 'shipped', actions: { hi: () => undefined } };`);
+  put(
+    'rules-good',
+    rules('good', 'shipped'),
+    `import { NO_RULES } from '${engineSrc}';\nexport default { ...NO_RULES, id: 'shipped', actions: { hi: () => undefined } };`,
+  );
   put('rules-wrong-id', rules('wrong', 'one'), `import { NO_RULES } from '${engineSrc}';\nexport default { ...NO_RULES, id: 'another' };`);
   put('rules-no-engine', rules('bad', 'x'), 'export default 42;');
   const r = await loadModuleEngines(dir);
@@ -124,14 +138,20 @@ test('a rules module ships its own engine file: it is imported and registered; a
   assert.ok(getEngine('shipped')?.actions?.hi);
 });
 
-test('characters go through the engine of their system: 5e keeps its fields, another system keeps its data in ext; initiative can be the system\'s own', () => {
-  const five = engineFor({ rulesetId: 'dnd5e-wow' }).sanitizeCharacter({ name: 'Hős', level: 3, abilities: { str: 16 }, ext: { x: 1 } }, { id: 'c1', ownerId: 'u', rulesetId: 'dnd5e-wow' });
+test("characters go through the engine of their system: 5e keeps its fields, another system keeps its data in ext; initiative can be the system's own", () => {
+  const five = engineFor({ rulesetId: 'dnd5e-wow' }).sanitizeCharacter(
+    { name: 'Hős', level: 3, abilities: { str: 16 }, ext: { x: 1 } },
+    { id: 'c1', ownerId: 'u', rulesetId: 'dnd5e-wow' },
+  );
   assert.equal(five.level, 3);
   assert.equal(five.abilities.str, 16);
   assert.equal(five.ext, undefined, '5e has no use for the bag');
   const toy: RulesEngine = { ...NO_RULES, id: 'toy', rollInitiative: (_room, t) => ({ value: 7, text: `pool ${t.name}` }) };
   withToySystem(toy, (preset) => {
-    const other = engineFor({ rulesetId: preset }).sanitizeCharacter({ name: 'Runner', ext: { nuyen: 5 }, level: 20 }, { id: 'c2', ownerId: 'u', rulesetId: preset });
+    const other = engineFor({ rulesetId: preset }).sanitizeCharacter(
+      { name: 'Runner', ext: { nuyen: 5 }, level: 20 },
+      { id: 'c2', ownerId: 'u', rulesetId: preset },
+    );
     assert.deepEqual(other.ext, { nuyen: 5 });
     assert.equal(other.level, 1);
     const room = createRoom('ENG003', 'Teszt', preset, 'u-dm');

@@ -1,7 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axialToOffset, distance, fractionToCell, mergeCatalogs, offsetToAxial, parseTerrainRows, sanitizeCharacter, terrainToRows, type Adventure, type AtlasMap, type Character } from '@rpg/shared';
-import { actorFor, addMap, addPlayer, buildView, atlasImageFile, canSeeAtlasImage, canSeeMapImage, setAtlas, setMapImage, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import {
+  axialToOffset,
+  distance,
+  fractionToCell,
+  mergeCatalogs,
+  offsetToAxial,
+  parseTerrainRows,
+  sanitizeCharacter,
+  terrainToRows,
+  type Adventure,
+  type AtlasMap,
+  type Character,
+} from '@rpg/shared';
+import {
+  actorFor,
+  addMap,
+  addPlayer,
+  buildView,
+  atlasImageFile,
+  canSeeAtlasImage,
+  canSeeMapImage,
+  setAtlas,
+  setMapImage,
+  catalogOf,
+  createRoom,
+  getCatalog,
+  getCharacterBook,
+  handleMessage,
+  setCatalog,
+  UserError,
+  type Actor,
+  type Room,
+} from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -82,7 +113,10 @@ test('players only see non-hidden tokens and no NPC stats', () => {
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Orc', kind: 'npc', hp: 30, ac: 13 } });
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Ambusher', kind: 'npc', hidden: true } });
   const view = buildView(room, { role: 'player', playerId: p.id }, new Set());
-  assert.deepEqual(view.battle.tokens.map((t) => t.name), ['Arthas', 'Orc']);
+  assert.deepEqual(
+    view.battle.tokens.map((t) => t.name),
+    ['Arthas', 'Orc'],
+  );
   const orc = view.battle.tokens[1];
   assert.equal(orc.hp, undefined);
   assert.equal(orc.ac, undefined);
@@ -144,7 +178,13 @@ test('characters: spawn adopts the starter token and syncs stats', () => {
   const { room, p, player, pc } = setup();
   const other = join(room, 'Thrall');
   const otherActor: Actor = { role: 'player', playerId: other.id };
-  const sheet = makeCharacter(p.id, { name: 'Arthas', raceId: 'human', classId: 'fighter', level: 1, abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 } });
+  const sheet = makeCharacter(p.id, {
+    name: 'Arthas',
+    raceId: 'human',
+    classId: 'fighter',
+    level: 1,
+    abilities: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 },
+  });
 
   assert.throws(() => handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id }), /nincs a kalandban/); // not brought yet
   bring(room, player, sheet);
@@ -160,7 +200,13 @@ test('characters: spawn adopts the starter token and syncs stats', () => {
 
 test('characters: edits sync to the token and are shared with the account; detach removes the token', () => {
   const { room, p, player, pc } = setup();
-  const sheet = makeCharacter(p.id, { name: 'Jaina', classId: 'wizard', raceId: 'elf', level: 1, abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 } });
+  const sheet = makeCharacter(p.id, {
+    name: 'Jaina',
+    classId: 'wizard',
+    raceId: 'elf',
+    level: 1,
+    abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 },
+  });
   bring(room, player, sheet);
   handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
   const maxAtL1 = pc.maxHp;
@@ -197,8 +243,16 @@ test('characters: players only receive their own brought sheets, the DM all of t
   bring(room, player, makeCharacter(p.id, { name: 'Mine' }));
   makeCharacter(p.id, { name: 'Not brought' });
   bring(room, otherActor, makeCharacter(other.id, { name: 'Theirs' }));
-  assert.deepEqual(buildView(room, player, new Set()).characters.map((c) => c.name), ['Mine']);
-  assert.deepEqual(buildView(room, dm, new Set()).characters.map((c) => c.name).sort(), ['Mine', 'Theirs']);
+  assert.deepEqual(
+    buildView(room, player, new Set()).characters.map((c) => c.name),
+    ['Mine'],
+  );
+  assert.deepEqual(
+    buildView(room, dm, new Set())
+      .characters.map((c) => c.name)
+      .sort(),
+    ['Mine', 'Theirs'],
+  );
   assert.equal(buildView(room, otherActor, new Set()).characters[0].name, 'Theirs');
 });
 
@@ -220,10 +274,33 @@ test('characters: removing a character from an adventure while it holds the turn
 // ---------- bestiary ----------
 
 const GOBLIN = {
-  id: 'goblin', name: 'Goblin', source: 'WoW', size: 'S', type: 'humanoid', cr: '1/4', crNum: 0.25, ac: 15, hp: 7, hpFormula: '2d6',
-  speed: 30, speedText: '30 ft.', abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 }, initBonus: 2,
-  saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
-  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+  id: 'goblin',
+  name: 'Goblin',
+  source: 'WoW',
+  size: 'S',
+  type: 'humanoid',
+  cr: '1/4',
+  crNum: 0.25,
+  ac: 15,
+  hp: 7,
+  hpFormula: '2d6',
+  speed: 30,
+  speedText: '30 ft.',
+  abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 },
+  initBonus: 2,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  actions: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
 };
 
 test('bestiary: DM spawns numbered monster tokens with stats from the entry', () => {
@@ -238,8 +315,14 @@ test('bestiary: DM spawns numbered monster tokens with stats from the entry', ()
 
     handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'goblin', count: 2, hidden: true });
     const goblins = room.battle.tokens.filter((t) => t.monsterId === 'goblin');
-    assert.deepEqual(goblins.map((t) => t.name), ['Goblin 1', 'Goblin 2', 'Goblin 3']); // earlier lone token renumbered
-    assert.deepEqual(goblins.map((t) => t.hidden), [false, true, true]);
+    assert.deepEqual(
+      goblins.map((t) => t.name),
+      ['Goblin 1', 'Goblin 2', 'Goblin 3'],
+    ); // earlier lone token renumbered
+    assert.deepEqual(
+      goblins.map((t) => t.hidden),
+      [false, true, true],
+    );
     assert.equal(new Set(goblins.map((t) => `${t.q},${t.r}`)).size, 3, 'no stacking');
 
     assert.throws(() => handleMessage(room, player, { type: 'spawnMonster', monsterId: 'goblin' }), UserError);
@@ -275,7 +358,10 @@ const adventure = (): Adventure => ({
   currentSceneId: 's1',
   scenes: [
     {
-      id: 's1', title: 'Az erdő széle', story: 'DM jegyzet', readAloud: 'Sűrű köd van.',
+      id: 's1',
+      title: 'Az erdő széle',
+      story: 'DM jegyzet',
+      readAloud: 'Sűrű köd van.',
       hints: [{ id: 'h1', text: 'A kapitány nem mond igazat', revealed: false }],
       encounters: [{ monsterId: 'goblin', count: 2, hidden: true }],
       loot: [{ id: 'l1', name: 'Láncing', qty: 1, kind: 'armor', ac: 16, dexCap: 2, note: '', awardedTo: null }],
@@ -295,7 +381,10 @@ test('adventure: only the DM edits and sees it; journal entries are for everybod
   assert.equal(buildView(room, dm, new Set()).adventure!.scenes[0].title, 'Az erdő széle');
 
   handleMessage(room, dm, { type: 'shareJournal', title: 'Előtörténet', text: 'Régen…' });
-  assert.deepEqual(buildView(room, { role: 'player', playerId: p.id }, new Set()).journal.map((j) => j.title), ['Előtörténet']);
+  assert.deepEqual(
+    buildView(room, { role: 'player', playerId: p.id }, new Set()).journal.map((j) => j.title),
+    ['Előtörténet'],
+  );
   assert.throws(() => handleMessage(room, player, { type: 'shareJournal', title: 'x', text: 'y' }), UserError);
 });
 
@@ -319,11 +408,20 @@ test('adventure: scene encounter spawns all its monsters', () => {
     assert.throws(() => handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 'nope' }), /jelenet/);
     handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
     const gobs = room.battle.tokens.filter((t) => t.monsterId === 'goblin');
-    assert.deepEqual(gobs.map((t) => [t.name, t.hidden]), [['Goblin 1', true], ['Goblin 2', true]]);
+    assert.deepEqual(
+      gobs.map((t) => [t.name, t.hidden]),
+      [
+        ['Goblin 1', true],
+        ['Goblin 2', true],
+      ],
+    );
 
     // a scene that references a monster missing from the bestiary fails before spawning anything
     const bad = adventure();
-    bad.scenes[0].encounters = [{ monsterId: 'goblin', count: 1, hidden: false }, { monsterId: 'lich-king', count: 1, hidden: false }];
+    bad.scenes[0].encounters = [
+      { monsterId: 'goblin', count: 1, hidden: false },
+      { monsterId: 'lich-king', count: 1, hidden: false },
+    ];
     handleMessage(room, dm, { type: 'saveAdventure', adventure: bad as never });
     const before = room.battle.tokens.length;
     assert.throws(() => handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' }), /lich-king/);
@@ -372,7 +470,12 @@ test('world: players never see unshared maps, unrevealed pins or DM-only pin fie
   handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.25, y: 0.75, kind: 'castle' });
   handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.5, y: 0.5 });
   const [open, hidden] = map.pins;
-  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: open.id, patch: { title: 'Stormwind', note: 'TITOK: a király áruló', publicNote: 'A nagy város', revealed: true } });
+  handleMessage(room, dm, {
+    type: 'updatePin',
+    mapId: map.id,
+    pinId: open.id,
+    patch: { title: 'Stormwind', note: 'TITOK: a király áruló', publicNote: 'A nagy város', revealed: true },
+  });
   handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: hidden.id, patch: { title: 'Rejtett barlang', note: 'kincs' } });
 
   const playerView = () => buildView(room, { role: 'player', playerId: p.id }, new Set()).world;
@@ -380,7 +483,11 @@ test('world: players never see unshared maps, unrevealed pins or DM-only pin fie
 
   handleMessage(room, dm, { type: 'updateMap', id: map.id, patch: { shared: true } });
   const seen = playerView().maps[0];
-  assert.deepEqual(seen.pins.map((x) => x.title), ['Stormwind'], 'unrevealed pin is not sent');
+  assert.deepEqual(
+    seen.pins.map((x) => x.title),
+    ['Stormwind'],
+    'unrevealed pin is not sent',
+  );
   assert.deepEqual(Object.keys(seen.pins[0]).sort(), ['id', 'kind', 'publicNote', 'title', 'x', 'y']);
   const raw = JSON.stringify(playerView());
   assert.equal(raw.includes('TITOK'), false);
@@ -395,7 +502,8 @@ test('world: players never see unshared maps, unrevealed pins or DM-only pin fie
     { type: 'updateMap', id: map.id, patch: { shared: false } },
     { type: 'deleteMap', id: map.id },
     { type: 'focusMap', mapId: map.id },
-  ] as const) assert.throws(() => handleMessage(room, player, msg), UserError);
+  ] as const)
+    assert.throws(() => handleMessage(room, player, msg), UserError);
 });
 
 test('world: pin edits are validated (clamp, kind, scene link, limits)', () => {
@@ -452,7 +560,10 @@ test('items: itemId travels from loot to the character equipment and survives sa
   const stored = () => getCharacterBook().get(sheet.id)!;
   assert.equal(stored().equipment[0].itemId, 'longsword-xphb');
   // a later save of the sheet keeps the link; junk itemIds are dropped
-  handleMessage(room, player, { type: 'saveCharacter', character: { ...stored(), equipment: [...stored().equipment, { id: 'x', name: 'Y', qty: 1, kind: 'item', itemId: 42 }] } as never });
+  handleMessage(room, player, {
+    type: 'saveCharacter',
+    character: { ...stored(), equipment: [...stored().equipment, { id: 'x', name: 'Y', qty: 1, kind: 'item', itemId: 42 }] } as never,
+  });
   const eq = stored().equipment;
   assert.equal(eq[0].itemId, 'longsword-xphb');
   assert.equal(eq[1].itemId, undefined);
@@ -510,8 +621,7 @@ test('rulebooks: a character cannot use a race from another rulebook', () => {
 
 // ---------- battle map on a picture ----------
 
-const wallColumn = (col: number, rows: number) =>
-  Array.from({ length: rows }, (_, row) => ({ ...offsetToAxial(col, row), terrain: 'wall' as const }));
+const wallColumn = (col: number, rows: number) => Array.from({ length: rows }, (_, row) => ({ ...offsetToAxial(col, row), terrain: 'wall' as const }));
 
 test('picture battle map: only the DM sets it, it needs an image, and it fits the grid and scale', () => {
   const { room, player, pc } = setup();
@@ -670,7 +780,10 @@ test('fog: players see only what is in sight; enemies outside it are not even se
   assert.ok(!names.includes('Far'), 'the far enemy is hidden');
   assert.equal(fogChar(at(2)), '2', 'in sight now');
   assert.equal(fogChar(at(8)), '0', 'never seen');
-  assert.ok(buildView(room, dm, new Set()).battle.tokens.some((t) => t.name === 'Far'), 'the DM sees everything');
+  assert.ok(
+    buildView(room, dm, new Set()).battle.tokens.some((t) => t.name === 'Far'),
+    'the DM sees everything',
+  );
 });
 
 test('fog: a wall blocks the view, and walls themselves are never revealed', () => {
@@ -708,10 +821,12 @@ test('fog: undiscovered terrain is not sent; reveal all / forget all; a resized 
   const farWall = at(15);
   const key = `${farWall.q},${farWall.r}`;
   handleMessage(room, dm, { type: 'paint', cells: [{ ...farWall, terrain: 'wall' }] });
-  const wallIn = (v: { battle: { terrainRows: string[]; cols: number; rows: number } }) => parseTerrainRows(v.battle.terrainRows, v.battle.cols, v.battle.rows)[key];
+  const wallIn = (v: { battle: { terrainRows: string[]; cols: number; rows: number } }) =>
+    parseTerrainRows(v.battle.terrainRows, v.battle.cols, v.battle.rows)[key];
   assert.equal(wallIn(playerView()), undefined, 'an unexplored wall is not leaked');
   assert.equal(wallIn(buildView(room, dm, new Set())), 'wall');
-  const count = (rows: string[], ch: string) => (ch === '0' ? 20 * 14 - rows.join('').length + rows.join('').split('0').length - 1 : rows.join('').split(ch).length - 1);
+  const count = (rows: string[], ch: string) =>
+    ch === '0' ? 20 * 14 - rows.join('').length + rows.join('').split('0').length - 1 : rows.join('').split(ch).length - 1;
   handleMessage(room, dm, { type: 'setFog', reveal: 'all' });
   assert.equal(count(playerView().battle.fog!.rows, '0'), 1, 'everything but the one wall is discovered');
   handleMessage(room, dm, { type: 'setFog', reveal: 'none' });
@@ -726,11 +841,47 @@ test('fog: undiscovered terrain is not sent; reveal all / forget all; a resized 
 function fakeAtlas(): AtlasMap[] {
   const rows = (n: number) => Array.from({ length: n }, (_, r) => (r === 0 || r === n - 1 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#'));
   return [
-    { id: 'az', name: 'Azeroth', parentId: null, kind: 'free', description: '', file: 'az.png', battle: null, pins: [{ id: 'p1', x: 0.5, y: 0.5, kind: 'dungeon', title: 'Halottbánya', note: 'Egy bánya.', linkMapId: 'dm' }] },
+    {
+      id: 'az',
+      name: 'Azeroth',
+      parentId: null,
+      kind: 'free',
+      description: '',
+      file: 'az.png',
+      battle: null,
+      pins: [{ id: 'p1', x: 0.5, y: 0.5, kind: 'dungeon', title: 'Halottbánya', note: 'Egy bánya.', linkMapId: 'dm' }],
+    },
     { id: 'ka', name: 'Kalimdor', parentId: 'az', kind: 'free', description: '', file: 'ka.png', battle: null, pins: [] },
-    { id: 'dm', name: 'Halottbánya', parentId: 'ka', kind: 'battle', description: '', file: 'dm.png', pins: [], battle: { cols: 30, rows: 20, feetPerHex: 10, terrain: rows(20), entrance: { x: 0.2, y: 0.5 } } },
-    { id: 'wc', name: 'Üvöltő barlang', parentId: 'ka', kind: 'battle', description: '', file: 'wc.png', pins: [], battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: rows(20), entrance: { x: 0.8, y: 0.5 } } },
-    { id: 'nofile', name: 'Képtelen', parentId: 'ka', kind: 'battle', description: '', file: null, pins: [], battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } } },
+    {
+      id: 'dm',
+      name: 'Halottbánya',
+      parentId: 'ka',
+      kind: 'battle',
+      description: '',
+      file: 'dm.png',
+      pins: [],
+      battle: { cols: 30, rows: 20, feetPerHex: 10, terrain: rows(20), entrance: { x: 0.2, y: 0.5 } },
+    },
+    {
+      id: 'wc',
+      name: 'Üvöltő barlang',
+      parentId: 'ka',
+      kind: 'battle',
+      description: '',
+      file: 'wc.png',
+      pins: [],
+      battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: rows(20), entrance: { x: 0.8, y: 0.5 } },
+    },
+    {
+      id: 'nofile',
+      name: 'Képtelen',
+      parentId: 'ka',
+      kind: 'battle',
+      description: '',
+      file: null,
+      pins: [],
+      battle: { cols: 30, rows: 20, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } },
+    },
   ];
 }
 
@@ -750,10 +901,16 @@ test('atlas travel: only the DM travels; the way there becomes known; players on
   handleMessage(room, dm, { type: 'travel', mapId: 'ka' });
   const pv = playerView().atlas;
   assert.equal(pv.location?.name, 'Kalimdor');
-  assert.deepEqual(pv.path.map((m) => m.id), ['az', 'ka']);
+  assert.deepEqual(
+    pv.path.map((m) => m.id),
+    ['az', 'ka'],
+  );
   assert.deepEqual(pv.maps.map((m) => m.id).sort(), ['az', 'ka'], 'the maps on the way are known, others are not');
   assert.equal(dmView().atlas.maps.length, 5, 'the DM sees the whole atlas');
-  assert.ok(room.log.some((l) => l.text.includes('Kalimdor')), 'arrival is announced');
+  assert.ok(
+    room.log.some((l) => l.text.includes('Kalimdor')),
+    'arrival is announced',
+  );
   handleMessage(room, dm, { type: 'travel', mapId: null });
   assert.equal(playerView().atlas.location, null);
 });
@@ -794,7 +951,10 @@ test('atlas travel: coming back to the same dungeon resumes it; "fresh" starts i
   assert.ok(explored > 10, 'the party explored something');
   handleMessage(room, dm, { type: 'travel', mapId: 'ka' }); // out to the surface and back
   handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
-  assert.ok(room.battle.tokens.some((t) => t.name === 'Goblin'), 'the enemies are still there');
+  assert.ok(
+    room.battle.tokens.some((t) => t.name === 'Goblin'),
+    'the enemies are still there',
+  );
   assert.equal(room.battle.fog!.explored.join('').split('1').length - 1 >= explored, true, 'what was discovered is kept');
   assert.deepEqual([pc.q, pc.r], [offsetToAxial(15, 10).q, offsetToAxial(15, 10).r], 'and so is the position');
   handleMessage(room, dm, { type: 'travel', mapId: 'dm', fresh: true });
@@ -820,7 +980,7 @@ test('adventure: a scene linked to a global map keeps the link (unknown maps are
 
     assert.equal(room.battle.background?.atlas, undefined, 'the party is not in the dungeon yet');
     handleMessage(room, dm, { type: 'spawnEncounter', sceneId: 's1' });
-    assert.deepEqual([room.battle.background?.mapId, room.atlas.locationId], ['dm', 'dm'], 'the encounter took the party to the scene\'s map first');
+    assert.deepEqual([room.battle.background?.mapId, room.atlas.locationId], ['dm', 'dm'], "the encounter took the party to the scene's map first");
     assert.equal(room.battle.cols, 30);
     assert.equal(room.battle.tokens.filter((t) => t.monsterId === 'goblin').length, 2, 'and the enemies stayed (they were spawned after the trip)');
     assert.ok(distance(fractionToCell(30, 20, 0.2, 0.5), pc) <= 2);
@@ -838,7 +998,11 @@ test('adventure: the pins of a linked map come along, read-only; the DM can only
   const adv = adventure();
   adv.scenes[0].atlasMapId = 'az';
   handleMessage(room, dm, { type: 'saveAdventure', adventure: adv as never });
-  assert.deepEqual(dmView().atlas.scenePins?.az.map((p) => [p.id, p.title, p.hidden]), [['p1', 'Halottbánya', undefined]], 'the pins of the scene\'s map are in the DM view');
+  assert.deepEqual(
+    dmView().atlas.scenePins?.az.map((p) => [p.id, p.title, p.hidden]),
+    [['p1', 'Halottbánya', undefined]],
+    "the pins of the scene's map are in the DM view",
+  );
   assert.equal(playerView().atlas.scenePins, undefined, 'players do not get the scene list');
 
   handleMessage(room, dm, { type: 'travel', mapId: 'az' });
@@ -868,11 +1032,18 @@ test('world map window: an atlas map is imported with its pins, read-only; the p
 
   const az = dmView().world.maps.find((m) => m.atlasId === 'az')!;
   assert.deepEqual([az.name, az.image, az.shared, az.atlasKind], ['Azeroth', 'az.png', false, 'free'], 'name and picture come from the atlas');
-  assert.deepEqual(az.pins.map((p) => [p.title, p.publicNote, p.revealed]), [['Halottbánya', 'Egy bánya.', true]], 'the pins come along, visible');
+  assert.deepEqual(
+    az.pins.map((p) => [p.title, p.publicNote, p.revealed]),
+    [['Halottbánya', 'Egy bánya.', true]],
+    'the pins come along, visible',
+  );
   assert.equal(playerView().world.maps.length, 0, 'not shared yet: the players see nothing');
   handleMessage(room, dm, { type: 'updateMap', id: az.id, patch: { shared: true } });
   const pv = playerView().world.maps[0];
-  assert.deepEqual(pv.pins.map((p) => p.title), ['Halottbánya']);
+  assert.deepEqual(
+    pv.pins.map((p) => p.title),
+    ['Halottbánya'],
+  );
   assert.equal('note' in pv.pins[0], false, 'no DM fields for the players');
 
   // read-only: no adding, moving, editing or deleting the atlas pins, no new picture
@@ -946,8 +1117,15 @@ test('3D dice: a throw is checked, logged and announced; secret throws are for t
   const otherActor: Actor = { role: 'player', playerId: other.id };
 
   handleMessage(room, player, { type: 'diceRoll', purpose: 'Lopakodás', dice: [{ sides: 20, values: [17] }], mod: 5 });
-  assert.deepEqual(view(dm).rolls.map((r) => [r.id, r.who, r.purpose, r.total, r.secret]), [[1, room.players[player.playerId!].name, 'Lopakodás', 22, false]], 'the DM is told, with the purpose and the result');
-  assert.ok(room.log.some((l) => l.text.includes('Lopakodás') && l.text.includes('→ 22')), 'and it is in the log');
+  assert.deepEqual(
+    view(dm).rolls.map((r) => [r.id, r.who, r.purpose, r.total, r.secret]),
+    [[1, room.players[player.playerId!].name, 'Lopakodás', 22, false]],
+    'the DM is told, with the purpose and the result',
+  );
+  assert.ok(
+    room.log.some((l) => l.text.includes('Lopakodás') && l.text.includes('→ 22')),
+    'and it is in the log',
+  );
   assert.equal(view(otherActor).rolls.length, 1, 'public throws are seen by the table');
 
   handleMessage(room, player, { type: 'diceRoll', purpose: 'Titok', dice: [{ sides: 6, values: [2, 5] }], mod: 0, secret: true });

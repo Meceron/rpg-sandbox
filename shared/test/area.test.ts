@@ -13,7 +13,7 @@ test('sphere: a 20 ft radius at 5 ft per hex is a disc of radius 4 around the ai
   assert.ok(keys(cells).has(hexKey(14, 10)));
 });
 
-test('emanation: around the caster, without the caster\'s own cell', () => {
+test("emanation: around the caster, without the caster's own cell", () => {
   const cells = areaCells({ shape: 'emanation', size: 15, origin: 'self' }, C, C, 5);
   assert.equal(cells.length, 36); // radius 3 disc = 37 - 1
   assert.ok(!keys(cells).has(hexKey(C.q, C.r)));
@@ -31,7 +31,10 @@ test('cone: opens away from the caster, in the aimed direction only, and stays w
   const cells = areaCells(area, C, east, 5);
   assert.ok(cells.length >= 6 && cells.length <= 12, `cells ${cells.length}`);
   assert.ok(!keys(cells).has(hexKey(C.q, C.r)));
-  assert.ok(cells.every((h) => h.q + h.r / 2 > C.q + C.r / 2), 'only the east side');
+  assert.ok(
+    cells.every((h) => h.q + h.r / 2 > C.q + C.r / 2),
+    'only the east side',
+  );
   assert.ok(cells.every((h) => distance(h, C) <= 3));
   assert.ok(keys(cells).has(hexKey(13, 10)), 'the tip along the axis');
   // the opposite aim covers the opposite side
@@ -110,7 +113,11 @@ test('walls: a cone and a line from the caster stop at the wall; a wall behind t
     const plain = keys(areaCells(area, C, { q: 16, r: 10 }, 5, { cols: 30, rows: 30 }));
     const stopped = keys(areaCells(area, C, { q: 16, r: 10 }, 5, bounds(t)));
     assert.ok(plain.has(hexKey(14, 10)));
-    assert.deepEqual([...stopped].filter((k) => Number(k.split(',')[0]) >= 12), [], `${area.shape} does not pass the wall`);
+    assert.deepEqual(
+      [...stopped].filter((k) => Number(k.split(',')[0]) >= 12),
+      [],
+      `${area.shape} does not pass the wall`,
+    );
     assert.ok(stopped.has(hexKey(11, 10)), `${area.shape} covers the cell in front of the wall`);
   }
   // the other way: the caster stands next to the wall and aims away from it: unchanged

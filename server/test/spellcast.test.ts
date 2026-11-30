@@ -1,37 +1,152 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type SpellDef } from '@rpg/shared';
-import { addPlayer, buildView, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+import {
+  addPlayer,
+  buildView,
+  catalogOf,
+  createRoom,
+  getCatalog,
+  getCharacterBook,
+  handleMessage,
+  setAttackRng,
+  setCatalog,
+  type Actor,
+  type Room,
+} from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;
 
-const spell = (p: Partial<SpellDef> & { id: string; name: string }): SpellDef => ({ source: 'XPHB', level: 1, school: 'V', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V, S', duration: 'Azonnali', concentration: false, ritual: false, text: '', ...p });
+const spell = (p: Partial<SpellDef> & { id: string; name: string }): SpellDef => ({
+  source: 'XPHB',
+  level: 1,
+  school: 'V',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '60 láb',
+  components: 'V, S',
+  duration: 'Azonnali',
+  concentration: false,
+  ritual: false,
+  text: '',
+  ...p,
+});
 
-const FIREBALL = spell({ id: 'fireball', name: 'Fireball', level: 3, range: '150 láb', save: { ability: 'dex', half: true }, damage: [{ dice: '8d6', flat: 0, type: 'fire' }], higherDice: '1d6' });
-const FIRE_BOLT = spell({ id: 'fire-bolt', name: 'Fire Bolt', level: 0, range: '120 láb', attack: 'ranged', damage: [{ dice: '1d10', flat: 0, type: 'fire' }] });
+const FIREBALL = spell({
+  id: 'fireball',
+  name: 'Fireball',
+  level: 3,
+  range: '150 láb',
+  save: { ability: 'dex', half: true },
+  damage: [{ dice: '8d6', flat: 0, type: 'fire' }],
+  higherDice: '1d6',
+});
+const FIRE_BOLT = spell({
+  id: 'fire-bolt',
+  name: 'Fire Bolt',
+  level: 0,
+  range: '120 láb',
+  attack: 'ranged',
+  damage: [{ dice: '1d10', flat: 0, type: 'fire' }],
+});
 const CURE = spell({ id: 'cure-wounds', name: 'Cure Wounds', range: 'Érintés', heal: { dice: '2d8', addMod: true }, higherDice: '2d8' });
-const HOLD = spell({ id: 'hold-person', name: 'Hold Person', level: 2, concentration: true, duration: 'Koncentráció, 1 perc', save: { ability: 'wis', half: false }, conditions: ['paralyzed'], conditionRounds: 10 });
+const HOLD = spell({
+  id: 'hold-person',
+  name: 'Hold Person',
+  level: 2,
+  concentration: true,
+  duration: 'Koncentráció, 1 perc',
+  save: { ability: 'wis', half: false },
+  conditions: ['paralyzed'],
+  conditionRounds: 10,
+});
 const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb' });
 const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
-const AREA_CONE = spell({ id: 'area-cone', name: 'Burning Hands', range: 'Önmaga (15 láb kúp)', save: { ability: 'dex', half: true }, damage: [{ dice: '3d6', flat: 0, type: 'fire' }], area: { shape: 'cone', size: 15, origin: 'self' } });
-const AREA_AURA = spell({ id: 'area-aura', name: 'Spirit Guardians', level: 3, range: 'Önmaga (15 láb)', save: { ability: 'wis', half: true }, damage: [{ dice: '3d8', flat: 0, type: 'radiant' }], area: { shape: 'emanation', size: 15, origin: 'self' } });
-const AREA_LINE = spell({ id: 'area-line', name: 'Lightning Bolt', level: 3, range: 'Önmaga (100 láb vonal)', save: { ability: 'dex', half: true }, damage: [{ dice: '8d6', flat: 0, type: 'lightning' }], area: { shape: 'line', size: 100, width: 5, origin: 'self' } });
+const AREA_CONE = spell({
+  id: 'area-cone',
+  name: 'Burning Hands',
+  range: 'Önmaga (15 láb kúp)',
+  save: { ability: 'dex', half: true },
+  damage: [{ dice: '3d6', flat: 0, type: 'fire' }],
+  area: { shape: 'cone', size: 15, origin: 'self' },
+});
+const AREA_AURA = spell({
+  id: 'area-aura',
+  name: 'Spirit Guardians',
+  level: 3,
+  range: 'Önmaga (15 láb)',
+  save: { ability: 'wis', half: true },
+  damage: [{ dice: '3d8', flat: 0, type: 'radiant' }],
+  area: { shape: 'emanation', size: 15, origin: 'self' },
+});
+const AREA_LINE = spell({
+  id: 'area-line',
+  name: 'Lightning Bolt',
+  level: 3,
+  range: 'Önmaga (100 láb vonal)',
+  save: { ability: 'dex', half: true },
+  damage: [{ dice: '8d6', flat: 0, type: 'lightning' }],
+  area: { shape: 'line', size: 100, width: 5, origin: 'self' },
+});
 
 const monster = (id: string, dex: number, wis = 10) => ({
-  id, name: id, source: 'WoW', size: 'M', type: 'humanoid', cr: '1', crNum: 1, ac: 12, hp: 40, speed: 30, speedText: '30 ft.',
-  abilities: { str: 10, dex, con: 10, int: 10, wis, cha: 10 }, initBonus: 0, saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
-  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+  id,
+  name: id,
+  source: 'WoW',
+  size: 'M',
+  type: 'humanoid',
+  cr: '1',
+  crNum: 1,
+  ac: 12,
+  hp: 40,
+  speed: 30,
+  speedText: '30 ft.',
+  abilities: { str: 10, dex, con: 10, int: 10, wis, cha: 10 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  actions: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
 });
 
 /** A level 5 wizard (Int 16: attack +6, DC 14, slots 4/3/2) with all the test spells, two monsters in reach, on a 30 x 20 grid. */
-function setup(known = ['fireball', 'fire-bolt', 'cure-wounds', 'hold-person', 'bless', 'shield', 'magic-missile', 'healing-word', 'area-ball', 'area-cone', 'area-aura', 'area-line']) {
+function setup(
+  known = [
+    'fireball',
+    'fire-bolt',
+    'cure-wounds',
+    'hold-person',
+    'bless',
+    'shield',
+    'magic-missile',
+    'healing-word',
+    'area-ball',
+    'area-cone',
+    'area-aura',
+    'area-line',
+  ],
+) {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE], monsters: [monster('lumbering', 8), monster('agile', 18)] }));
+  setCatalog(
+    mergeCatalogs(prev, {
+      spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE],
+      monsters: [monster('lumbering', 8), monster('agile', 18)],
+    }),
+  );
   setAttackRng(() => 0.5); // a d20 -> 11, a d6 -> 4, a d8 -> 5
   const room: Room = createRoom('SPL001', 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -40,11 +155,19 @@ function setup(known = ['fireball', 'fire-bolt', 'cure-wounds', 'hold-person', '
   const mate: Actor = { role: 'player', playerId: q.id };
   room.battle.cols = 30;
   room.battle.rows = 20;
-  const sheet: Character = sanitizeCharacter({ name: 'Lyra', classId: 'wizard', raceId: 'elf', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 10, cha: 10 }, spells: known }, catalogOf('dnd5e-wow'), { id: `sp${++seq}`, ownerId: p.id, rulesetId: 'dnd5e-wow' }, () => `e${++seq}`);
+  const sheet: Character = sanitizeCharacter(
+    { name: 'Lyra', classId: 'wizard', raceId: 'elf', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 10, cha: 10 }, spells: known },
+    catalogOf('dnd5e-wow'),
+    { id: `sp${++seq}`, ownerId: p.id, rulesetId: 'dnd5e-wow' },
+    () => `e${++seq}`,
+  );
   getCharacterBook().put(sheet);
   handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
   handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
-  handleMessage(room, dm, { type: 'addToken', token: { name: 'Thrall', kind: 'pc', ownerId: q.id, hp: 30, maxHp: 30, ac: 14, speed: 30, ...offsetToAxial(3, 5) } });
+  handleMessage(room, dm, {
+    type: 'addToken',
+    token: { name: 'Thrall', kind: 'pc', ownerId: q.id, hp: 30, maxHp: 30, ac: 14, speed: 30, ...offsetToAxial(3, 5) },
+  });
   handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'lumbering' });
   handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'agile' });
   const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
@@ -69,19 +192,23 @@ test('slots: a level 5 wizard has 4/3/2 slots; a cast spends one, a long rest gi
     assert.deepEqual(me.slotsUsed?.slice(0, 3), [0, 0, 1]);
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
     assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] })), /Nincs szabad 3\. szintű varázshelyed/);
-    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { slot: 4, targetIds: [slow.id] })), /Nincs szabad 4\. szintű/, 'a level 5 wizard has no 4th level slots');
+    assert.throws(
+      () => handleMessage(room, player, cast(me.id, 'fireball', { slot: 4, targetIds: [slow.id] })),
+      /Nincs szabad 4\. szintű/,
+      'a level 5 wizard has no 4th level slots',
+    );
     handleMessage(room, dm, { type: 'longRest', id: me.id });
     assert.equal(me.slotsUsed, undefined, 'a long rest: the slots are back');
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
     // the DM may cast for a hero without spending a slot
     handleMessage(room, dm, cast(me.id, 'fireball', { targetIds: [slow.id], free: true }));
-    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(2, 3), [1], 'only the player\'s own cast was counted');
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(2, 3), [1], "only the player's own cast was counted");
   } finally {
     done();
   }
 });
 
-test('save spell: one damage roll, every target saves; half damage on a success; the roller\'s dice are used', () => {
+test("save spell: one damage roll, every target saves; half damage on a success; the roller's dice are used", () => {
   const { room, player, me, slow, quick, done } = setup();
   try {
     // 8d6 = 8 dice of 3 = 24. lumbering (Dex 8: -1): d20 11 - 1 = 10 vs DC 14: fails. agile (Dex 18: +4): 15: saves, half.
@@ -92,7 +219,11 @@ test('save spell: one damage roll, every target saves; half damage on a success;
     assert.ok(lines.some((l) => l.includes('lumbering: DEX mentő d20 [11] -1 = 10 vs DC 14 – sikertelen, 24 sebzés')));
     assert.ok(lines.some((l) => l.includes('agile: DEX mentő d20 [11] +4 = 15 vs DC 14 – sikeres, 12 sebzés (a fele)')));
     assert.ok(lines.some((l) => l.includes('✨ Lyra varázsol: Fireball → lumbering, agile')));
-    assert.throws(() => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[7, 1, 1, 1, 1, 1, 1, 1]] })), /sebzés-kockák/, 'a die cannot show 7 on a d6');
+    assert.throws(
+      () => handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[7, 1, 1, 1, 1, 1, 1, 1]] })),
+      /sebzés-kockák/,
+      'a die cannot show 7 on a d6',
+    );
     // the wrong number of dice is no error: the server rolls them itself (8 d6 of 4 = 32)
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1]] }));
     assert.equal(slow.hp, 0, 'the damage (32) is more than the 16 hp: it stops at 0, the target is dead');
@@ -183,12 +314,24 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
 
     // damage: a Constitution save (DC 10); Con 14 = +2; d20 11 + 2 = 13: kept
     me.hp = me.maxHp;
-    handleMessage(room, dm, { type: 'attack', attackerId: quick.id, targetId: me.id, custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 }, d20: [12] });
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: quick.id,
+      targetId: me.id,
+      custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 },
+      d20: [12],
+    });
     assert.ok(log(room).some((l) => l.includes('megtartja a koncentrációját') && l.includes('DC 10')));
     assert.ok(me.conditions.includes('concentrating'));
     // a big hit: DC half the damage (20 damage: DC 10); fail with a low roll
     setAttackRng(() => 0); // d20 = 1: 1 + 2 = 3 < 10
-    handleMessage(room, dm, { type: 'attack', attackerId: quick.id, targetId: me.id, custom: { name: 'Csapás', bonus: 20, damage: '2', rangeFt: 60 }, d20: [12] });
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: quick.id,
+      targetId: me.id,
+      custom: { name: 'Csapás', bonus: 20, damage: '2', rangeFt: 60 },
+      d20: [12],
+    });
     assert.deepEqual([me.conditions.includes('concentrating'), me.concentration], [false, undefined]);
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
   } finally {
@@ -248,7 +391,9 @@ test('area spell: everyone in the template is hit (the caster too for a point-or
     assert.throws(() => handleMessage(room, player, cast(me.id, 'area-ball', { aim: { q: 40, r: 0 } })), /pályán kívül|túl messze/);
     assert.equal(me.slotsUsed, undefined);
     handleMessage(room, player, cast(me.id, 'area-ball', { aim, targetIds: [friend.id] /* ignored: the template decides */ }));
-    const hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    const hit = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.match(hit, /lumbering/);
     assert.match(hit, /agile/);
     assert.match(hit, /Lyra/, 'a fireball burns its caster too');
@@ -258,7 +403,9 @@ test('area spell: everyone in the template is hit (the caster too for a point-or
     room.log.length = 0;
     delete me.slotsUsed;
     handleMessage(room, player, cast(me.id, 'area-ball', { aim, exclude: [me.id, quick.id] }));
-    const spared = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    const spared = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.match(spared, /lumbering/);
     assert.doesNotMatch(spared, /agile|Lyra/);
     // an empty spot is a legal target
@@ -282,18 +429,24 @@ test('area spell: a cone needs a direction and hits only that side; an aura need
     assert.throws(() => handleMessage(room, player, cast(me.id, 'area-cone')), /Jelöld ki a területet/);
     assert.throws(() => handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: me.q, r: me.r } })), /merre irányítod/);
     handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: slow.q, r: slow.r } }));
-    let hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    let hit = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.match(hit, /lumbering/);
     assert.doesNotMatch(hit, /Thrall|Lyra/, 'the cone opens to the east: neither the caster nor the friend in the west');
     // the other way: nobody
     room.log.length = 0;
     handleMessage(room, player, cast(me.id, 'area-cone', { aim: { q: friend.q + 1, r: friend.r } }));
-    hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    hit = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.doesNotMatch(hit, /lumbering/);
     // the aura: no aim, a ring around the caster, never the caster
     room.log.length = 0;
     handleMessage(room, player, cast(me.id, 'area-aura'));
-    hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    hit = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.match(hit, /lumbering/);
     assert.doesNotMatch(hit, /Lyra/);
   } finally {
@@ -310,7 +463,9 @@ test('area spell: a line from the caster; dead creatures are never hit; the old 
     handleMessage(room, dm, { type: 'moveToken', id: quick.id, ...offsetToAxial(8, 8) });
     quick.dead = true;
     handleMessage(room, player, cast(me.id, 'area-line', { aim: { q: slow.q, r: slow.r } }));
-    const hit = log(room).filter((l) => /mentő d20/.test(l)).join('\n');
+    const hit = log(room)
+      .filter((l) => /mentő d20/.test(l))
+      .join('\n');
     assert.match(hit, /lumbering/);
     assert.doesNotMatch(hit, /agile|Thrall/);
     // no aim: the old way still needs picked targets

@@ -10,7 +10,9 @@ type Send = (m: ClientMsg) => void;
 export function battleImageUrl(session: Session, battle: BattleView): string | null {
   const bg = battle.background;
   if (!bg || !battle.backgroundImage) return null;
-  return bg.atlas ? atlasImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey()) : mapImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey());
+  return bg.atlas
+    ? atlasImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey())
+    : mapImageUrl(session.code, bg.mapId, battle.backgroundImage, getImageKey());
 }
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
@@ -26,7 +28,14 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
  * Put a map picture under the battle grid: the grid is sized to the picture's proportions (`rows` hex rows, the columns
  * follow from the aspect ratio) and the map's printed scale (feet per hex) is set.
  */
-export async function applyAsBattleMap(send: Send, session: Session, map: { id: string; image: string | null }, rows: number, feet: number, opacity = 1): Promise<void> {
+export async function applyAsBattleMap(
+  send: Send,
+  session: Session,
+  map: { id: string; image: string | null },
+  rows: number,
+  feet: number,
+  opacity = 1,
+): Promise<void> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
   const img = await loadImage(mapImageUrl(session.code, map.id, map.image, getImageKey()));
   const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
@@ -107,7 +116,10 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
         </button>
         {bg && <button onClick={() => send({ type: 'setBattleBackground', mapId: null })}>Háttér eltávolítása</button>}
         {bg && (
-          <button title="A térkép, a rács, a terep (falak, ajtók), az ellenfelek és a csapat kezdőpontja egy új jelenetbe kerül; a Kaland ablakban betölthető" onClick={() => send({ type: 'saveSceneBattle' })}>
+          <button
+            title="A térkép, a rács, a terep (falak, ajtók), az ellenfelek és a csapat kezdőpontja egy új jelenetbe kerül; a Kaland ablakban betölthető"
+            onClick={() => send({ type: 'saveSceneBattle' })}
+          >
             📋 Mentés jelenetként
           </button>
         )}
@@ -178,16 +190,32 @@ export function FogTools({ view, send }: { view: RoomView; send: Send }) {
     <section className="panel fog-tools">
       <h3>Köd (belátás)</h3>
       <label className="inline">
-        <input type="checkbox" checked={!!fog} onChange={(e) => send({ type: 'setFog', enabled: e.target.checked })} /> A játékosok csak azt látják, amit a kalandozóik látnak
+        <input type="checkbox" checked={!!fog} onChange={(e) => send({ type: 'setFog', enabled: e.target.checked })} /> A játékosok csak azt látják, amit a
+        kalandozóik látnak
       </label>
       {fog && (
         <>
           <div className="row">
             <label className="inline">
-              Látótáv <NumInput width={58} value={feet} min={5} max={300} onCommit={(n) => { const v = Math.min(300, Math.max(5, n)); setFeet(v); send({ type: 'setFog', visionFt: v }); }} /> láb
+              Látótáv{' '}
+              <NumInput
+                width={58}
+                value={feet}
+                min={5}
+                max={300}
+                onCommit={(n) => {
+                  const v = Math.min(300, Math.max(5, n));
+                  setFeet(v);
+                  send({ type: 'setFog', visionFt: v });
+                }}
+              />{' '}
+              láb
             </label>
           </div>
-          <p className="muted small">A falak eltakarják a kilátást, a falakat és a még nem látott részeket a játékosok nem látják. A térképen nálad halvány sötétítés mutatja, mit nem ismernek még.</p>
+          <p className="muted small">
+            A falak eltakarják a kilátást, a falakat és a még nem látott részeket a játékosok nem látják. A térképen nálad halvány sötétítés mutatja, mit nem
+            ismernek még.
+          </p>
           <div className="btn-row">
             <button title="A járható mezők mind felfedezettek lesznek" onClick={() => send({ type: 'setFog', reveal: 'all' })}>
               Mindent felfed

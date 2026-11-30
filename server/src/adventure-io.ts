@@ -57,7 +57,18 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
       shared: m.shared,
       ...(image ? { image } : {}),
       ...(m.atlasId ? { atlasId: m.atlasId } : {}),
-      pins: m.atlasId ? [] : m.pins.map((p) => ({ x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, publicNote: p.publicNote, revealed: p.revealed, sceneId: p.sceneId })),
+      pins: m.atlasId
+        ? []
+        : m.pins.map((p) => ({
+            x: p.x,
+            y: p.y,
+            kind: p.kind,
+            title: p.title,
+            note: p.note,
+            publicNote: p.publicNote,
+            revealed: p.revealed,
+            sceneId: p.sceneId,
+          })),
     };
   });
   // loot that was awarded to a character stays loot of the scene, not yet awarded: the characters do not travel
@@ -94,7 +105,13 @@ export interface ParsedAdventure {
 
 /** Open and check an adventure file. Throws an AdventureFileError for anything wrong; touches no disk. */
 export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
-  const files = readZip(zip, ADVENTURE_FILE_LIMITS, (n) => n === 'adventure.json' || IMAGE_ENTRY.test(n), 'kaland-fájl', (m, s) => new AdventureFileError(m, s));
+  const files = readZip(
+    zip,
+    ADVENTURE_FILE_LIMITS,
+    (n) => n === 'adventure.json' || IMAGE_ENTRY.test(n),
+    'kaland-fájl',
+    (m, s) => new AdventureFileError(m, s),
+  );
   if (!files['adventure.json']) throw new AdventureFileError('Hiányzik az adventure.json: ez nem kaland-fájl.');
   let raw: unknown;
   try {
@@ -131,7 +148,14 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
       }
     }
     const pins = Array.isArray(m.pins) ? m.pins.filter(isObj).slice(0, WORLD_LIMITS.pins) : [];
-    return { id: m.id, name: typeof m.name === 'string' ? m.name : 'Térkép', shared: !!m.shared, image, atlasId: typeof m.atlasId === 'string' && m.atlasId ? m.atlasId : null, pins };
+    return {
+      id: m.id,
+      name: typeof m.name === 'string' ? m.name : 'Térkép',
+      shared: !!m.shared,
+      image,
+      atlasId: typeof m.atlasId === 'string' && m.atlasId ? m.atlasId : null,
+      pins,
+    };
   });
   const journal = (Array.isArray(raw.journal) ? raw.journal : [])
     .filter(isObj)
@@ -156,14 +180,23 @@ const DM: Actor = { role: 'dm', playerId: null };
  * it into the store) and what could not be taken over. Pictures are written under the new room's uploads folder; on any failure
  * they are removed again.
  */
-export function importAdventure(parsed: ParsedAdventure, code: string, ownerUserId: string, dataDir: string, forceWorld?: string): { room: Room; notes: string[] } {
+export function importAdventure(
+  parsed: ParsedAdventure,
+  code: string,
+  ownerUserId: string,
+  dataDir: string,
+  forceWorld?: string,
+): { room: Room; notes: string[] } {
   if (!hasRuleset(parsed.rulesetId)) throw new AdventureFileError(`A kaland szabálykönyve (${parsed.rulesetId}) nincs telepítve ezen a szerveren.`, 409);
   const notes: string[] = [];
   const preset = getRuleset(parsed.rulesetId);
   let worldId: string | undefined = forceWorld;
   if (parsed.worldId && !forceWorld) {
     if (modules.worldsFor(preset.rulesModule).some((w) => w.id === parsed.worldId)) worldId = parsed.worldId;
-    else notes.push(`A(z) ${parsed.worldId} világ nincs a szerveren (vagy ezzel a szabálykönyvvel nem játszható): a szabálykönyv alapvilága lett. A hozzá kötött térkép-hivatkozások kimaradtak.`);
+    else
+      notes.push(
+        `A(z) ${parsed.worldId} világ nincs a szerveren (vagy ezzel a szabálykönyvvel nem játszható): a szabálykönyv alapvilága lett. A hozzá kötött térkép-hivatkozások kimaradtak.`,
+      );
   }
   const room = createRoom(code, parsed.name, parsed.rulesetId, ownerUserId, worldId);
   const written: string[] = [];
@@ -205,7 +238,9 @@ export function importAdventure(parsed: ParsedAdventure, code: string, ownerUser
     }
 
     // 2. the adventure: scenes whose saved battle is drawn on one of the adventure's own maps follow the new map ids
-    const adv = isObj(parsed.adventure) ? (JSON.parse(JSON.stringify(parsed.adventure)) as { scenes?: { battle?: { atlas?: boolean; mapId?: string } }[] }) : {};
+    const adv = isObj(parsed.adventure)
+      ? (JSON.parse(JSON.stringify(parsed.adventure)) as { scenes?: { battle?: { atlas?: boolean; mapId?: string } }[] })
+      : {};
     let lostBattles = 0;
     for (const s of Array.isArray(adv.scenes) ? adv.scenes : []) {
       const b = s?.battle;
@@ -230,13 +265,25 @@ export function importAdventure(parsed: ParsedAdventure, code: string, ownerUser
       const id = idMap.get(m.id);
       if (!id || m.atlasId) continue;
       for (const p of m.pins) {
-        handleMessage(room, DM, { type: 'addPin', mapId: id, x: Number(p.x), y: Number(p.y), kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place' });
+        handleMessage(room, DM, {
+          type: 'addPin',
+          mapId: id,
+          x: Number(p.x),
+          y: Number(p.y),
+          kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place',
+        });
         const pin = room.world.maps.find((x) => x.id === id)!.pins.at(-1)!;
         handleMessage(room, DM, {
           type: 'updatePin',
           mapId: id,
           pinId: pin.id,
-          patch: { title: String(p.title ?? ''), note: String(p.note ?? ''), publicNote: String(p.publicNote ?? ''), revealed: !!p.revealed, sceneId: typeof p.sceneId === 'string' ? p.sceneId : null },
+          patch: {
+            title: String(p.title ?? ''),
+            note: String(p.note ?? ''),
+            publicNote: String(p.publicNote ?? ''),
+            revealed: !!p.revealed,
+            sceneId: typeof p.sceneId === 'string' ? p.sceneId : null,
+          },
         });
       }
     }
@@ -266,18 +313,31 @@ export function importAdventure(parsed: ParsedAdventure, code: string, ownerUser
  * into a throw-away adventure (so it is cleaned exactly like an import), then moved over; if anything does not fit (the limits of
  * maps, scenes, journal) nothing is added. The file must be written for the same rule system.
  */
-export function mergeAdventure(target: Room, parsed: ParsedAdventure, dataDir: string, tempCode: string): { notes: string[]; added: { scenes: number; maps: number; journal: number } } {
-  if (parsed.rulesetId !== target.rulesetId) throw new AdventureFileError(`A fájl kalandja másik szabálykönyvhöz készült (${parsed.rulesetId}), ez a kaland: ${target.rulesetId}.`, 409);
+export function mergeAdventure(
+  target: Room,
+  parsed: ParsedAdventure,
+  dataDir: string,
+  tempCode: string,
+): { notes: string[]; added: { scenes: number; maps: number; journal: number } } {
+  if (parsed.rulesetId !== target.rulesetId)
+    throw new AdventureFileError(`A fájl kalandja másik szabálykönyvhöz készült (${parsed.rulesetId}), ez a kaland: ${target.rulesetId}.`, 409);
   const targetWorld = target.worldId ?? undefined;
   const { room: temp, notes } = importAdventure(parsed, tempCode, target.ownerUserId ?? '', dataDir, targetWorld);
   const tempDir = path.join(dataDir, 'uploads', tempCode);
   try {
-    if (parsed.worldId && parsed.worldId !== target.worldId) notes.push(`A fájl világa (${parsed.worldId}) más, mint ennek a kalandnak: az atlasz-hivatkozások ennek a kalandnak a világához képest értelmeződtek.`);
+    if (parsed.worldId && parsed.worldId !== target.worldId)
+      notes.push(`A fájl világa (${parsed.worldId}) más, mint ennek a kalandnak: az atlasz-hivatkozások ennek a kalandnak a világához képest értelmeződtek.`);
     const dupAtlas = (m: { atlasId?: string | null }) => !!m.atlasId && target.world.maps.some((x) => x.atlasId === m.atlasId);
     const newMaps = temp.world.maps.filter((m) => !dupAtlas(m));
-    if (target.world.maps.length + newMaps.length > WORLD_LIMITS.maps) throw new AdventureFileError(`Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy kalandban (itt ${target.world.maps.length} van, a fájlból ${newMaps.length} jönne).`, 409);
-    if (target.adventure.scenes.length + temp.adventure.scenes.length > ADVENTURE_LIMITS.scenes) throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet egy kalandban.`, 409);
-    if (target.journal.length + temp.journal.length > ADVENTURE_LIMITS.journal) throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.journal} útinapló-bejegyzés lehet.`, 409);
+    if (target.world.maps.length + newMaps.length > WORLD_LIMITS.maps)
+      throw new AdventureFileError(
+        `Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy kalandban (itt ${target.world.maps.length} van, a fájlból ${newMaps.length} jönne).`,
+        409,
+      );
+    if (target.adventure.scenes.length + temp.adventure.scenes.length > ADVENTURE_LIMITS.scenes)
+      throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet egy kalandban.`, 409);
+    if (target.journal.length + temp.journal.length > ADVENTURE_LIMITS.journal)
+      throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.journal} útinapló-bejegyzés lehet.`, 409);
 
     // maps: the pictures move to this adventure's folder, every map gets a new id
     const mapIds = new Map<string, string>();
@@ -293,7 +353,12 @@ export function mergeAdventure(target: Room, parsed: ParsedAdventure, dataDir: s
     }
     const sceneIds = new Map<string, string>(temp.adventure.scenes.map((s) => [s.id, newId(4)]));
     for (const m of newMaps) {
-      target.world.maps.push({ ...m, id: mapIds.get(m.id)!, pins: m.pins.map((p) => ({ ...p, id: newId(4), sceneId: p.sceneId ? (sceneIds.get(p.sceneId) ?? null) : null })), shared: m.shared });
+      target.world.maps.push({
+        ...m,
+        id: mapIds.get(m.id)!,
+        pins: m.pins.map((p) => ({ ...p, id: newId(4), sceneId: p.sceneId ? (sceneIds.get(p.sceneId) ?? null) : null })),
+        shared: m.shared,
+      });
     }
     for (const s of temp.adventure.scenes) {
       target.adventure.scenes.push({

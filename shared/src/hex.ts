@@ -168,7 +168,7 @@ export function findPath(start: Hex, goal: Hex, budget: number, opts: ReachOptio
   const cost = best.get(goalKey);
   if (cost === undefined) return null;
   const path: Hex[] = [];
-  for (let h = goal; hexKey(h.q, h.r) !== hexKey(start.q, start.r); ) {
+  for (let h = goal; hexKey(h.q, h.r) !== hexKey(start.q, start.r);) {
     path.unshift(h);
     h = from.get(hexKey(h.q, h.r))!;
   }

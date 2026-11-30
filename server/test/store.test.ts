@@ -17,7 +17,9 @@ test('Store: rooms are rows of the database; delete removes the row and a pendin
     store.put(keep);
     store.put(gone);
     store.flush();
-    const row = (c: string) => db.prepare('SELECT code, owner_user_id AS owner, name, ruleset_id AS ruleset, world_id AS world FROM rooms WHERE code = ?').get(c) as Record<string, string> | undefined;
+    const row = (c: string) =>
+      db.prepare('SELECT code, owner_user_id AS owner, name, ruleset_id AS ruleset, world_id AS world FROM rooms WHERE code = ?').get(c) as
+        Record<string, string> | undefined;
     assert.deepEqual(row('GONE01'), { code: 'GONE01', owner: 'u1', name: 'Törlődik', ruleset: 'dnd5e-wow', world: 'azeroth' }, 'the columns that find a room');
     store.touch(gone); // a save is waiting
     assert.equal(store.delete('gone01'), true, 'the code is case-insensitive');

@@ -5,9 +5,5 @@
   "description": "WoW-témájú 5e (5e.tools \"wow\" homebrew). Egyelőre az alap 5e állapotok; a WoW fajok/osztályok/képességek később kerülnek be.",
   "rules": "dnd5e",
   "world": "azeroth",
-  "lexicons": [
-    { "id": "wow" },
-    { "id": "wc5e" },
-    { "id": "xphb", "only": ["items", "spells"] }
-  ]
+  "lexicons": [{ "id": "wow" }, { "id": "wc5e" }, { "id": "xphb", "only": ["items", "spells"] }]
 }

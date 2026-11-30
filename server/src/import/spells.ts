@@ -6,7 +6,22 @@ import { flattenEntries, stripTags } from './convert';
 type J = any;
 
 const ABILITY: Record<string, Ability> = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
-const CONDITIONS = new Set(['blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 'invisible', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious']);
+const CONDITIONS = new Set([
+  'blinded',
+  'charmed',
+  'deafened',
+  'frightened',
+  'grappled',
+  'incapacitated',
+  'invisible',
+  'paralyzed',
+  'petrified',
+  'poisoned',
+  'prone',
+  'restrained',
+  'stunned',
+  'unconscious',
+]);
 
 const slug = (s: string) =>
   s
@@ -16,7 +31,15 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-const UNIT_HU: Record<string, string> = { action: 'akció', bonus: 'bónusz cselekvés', reaction: 'reakció', minute: 'perc', hour: 'óra', round: 'kör', day: 'nap' };
+const UNIT_HU: Record<string, string> = {
+  action: 'akció',
+  bonus: 'bónusz cselekvés',
+  reaction: 'reakció',
+  minute: 'perc',
+  hour: 'óra',
+  round: 'kör',
+  day: 'nap',
+};
 
 function castingTime(time: J[] | undefined): { kind: CastingTime; text: string } {
   const t = time?.[0];
@@ -77,14 +100,39 @@ function durationInfo(dur: J[] | undefined): { text: string; concentration: bool
 
 /** Dice in the text: `{@damage 8d6}` and `{@dice 2d8}`, in order of appearance. */
 const diceIn = (raw: string, tags: string[] = ['damage', 'dice']): string[] =>
-  [...raw.matchAll(new RegExp(`\\{@(?:${tags.join('|')}) ([^}|]+)`, 'g'))].map((m) => m[1].replace(/\s+/g, '')).filter((d) => parseDice(d) || parseDamageExpr(d));
+  [...raw.matchAll(new RegExp(`\\{@(?:${tags.join('|')}) ([^}|]+)`, 'g'))]
+    .map((m) => m[1].replace(/\s+/g, ''))
+    .filter((d) => parseDice(d) || parseDamageExpr(d));
 
 /** Raw (tagged) text of the entries, for finding the numbers before the tags are stripped. */
 const rawText = (node: J): string =>
-  node == null ? '' : typeof node === 'string' ? node : Array.isArray(node) ? node.map(rawText).join(' ') : rawText(node.entries ?? node.entry ?? node.items ?? '');
+  node == null
+    ? ''
+    : typeof node === 'string'
+      ? node
+      : Array.isArray(node)
+        ? node.map(rawText).join(' ')
+        : rawText(node.entries ?? node.entry ?? node.items ?? '');
 
-const SHAPE_WORDS: Record<string, AreaShape> = { sphere: 'sphere', cylinder: 'cylinder', cube: 'cube', square: 'cube', cone: 'cone', line: 'line', emanation: 'emanation', radius: 'sphere' };
-const RANGE_SHAPES: Record<string, AreaShape> = { cone: 'cone', line: 'line', cube: 'cube', emanation: 'emanation', sphere: 'sphere', radius: 'sphere', hemisphere: 'sphere' };
+const SHAPE_WORDS: Record<string, AreaShape> = {
+  sphere: 'sphere',
+  cylinder: 'cylinder',
+  cube: 'cube',
+  square: 'cube',
+  cone: 'cone',
+  line: 'line',
+  emanation: 'emanation',
+  radius: 'sphere',
+};
+const RANGE_SHAPES: Record<string, AreaShape> = {
+  cone: 'cone',
+  line: 'line',
+  cube: 'cube',
+  emanation: 'emanation',
+  sphere: 'sphere',
+  radius: 'sphere',
+  hemisphere: 'sphere',
+};
 
 /** The area of effect: a self-origin range ("15-foot cone") or a shape named in the text ("20-foot-radius Sphere centered on a point"). */
 export function areaOf(range: J, raw: string): SpellArea | undefined {
@@ -174,10 +222,13 @@ export function convertSpell(s: J, sources: string[]): SpellDef | null {
   if (s.level > 0 && bump && (out.damage || out.heal)) out.higherDice = bump.replace(/\s+/g, '');
   if (s.level === 0 && s.scalingLevelDice) {
     const table = (Array.isArray(s.scalingLevelDice) ? s.scalingLevelDice[0] : s.scalingLevelDice)?.scaling;
-    if (table && typeof table === 'object') out.cantripDice = Object.fromEntries(Object.entries<string>(table).map(([lv, d]) => [Number(lv), String(d).replace(/\s+/g, '')]));
+    if (table && typeof table === 'object')
+      out.cantripDice = Object.fromEntries(Object.entries<string>(table).map(([lv, d]) => [Number(lv), String(d).replace(/\s+/g, '')]));
   }
 
-  const conditions: string[] = (Array.isArray(s.conditionInflict) ? s.conditionInflict : []).map((c: string) => String(c).toLowerCase()).filter((c: string) => CONDITIONS.has(c));
+  const conditions: string[] = (Array.isArray(s.conditionInflict) ? s.conditionInflict : [])
+    .map((c: string) => String(c).toLowerCase())
+    .filter((c: string) => CONDITIONS.has(c));
   if (conditions.length) {
     out.conditions = conditions;
     if (dur.rounds) out.conditionRounds = Math.min(99, dur.rounds);
@@ -185,7 +236,14 @@ export function convertSpell(s: J, sources: string[]): SpellDef | null {
   const area = areaOf(s.range, raw);
   if (area) out.area = area;
   // an area that stays and hurts at the start of a turn / on entering, for a duration measured in rounds or minutes
-  if (area && out.damage && dur.rounds && /(?:starts?|ends?)\s+(?:its|their|his|her)\s+turn\s+(?:there|in the area|within)|enters\s+the\s+area\s+for\s+the\s+first\s+time\s+on\s+a\s+turn|at the start of each of your turns/i.test(text)) {
+  if (
+    area &&
+    out.damage &&
+    dur.rounds &&
+    /(?:starts?|ends?)\s+(?:its|their|his|her)\s+turn\s+(?:there|in the area|within)|enters\s+the\s+area\s+for\s+the\s+first\s+time\s+on\s+a\s+turn|at the start of each of your turns/i.test(
+      text,
+    )
+  ) {
     out.persistent = true;
     out.zoneRounds = Math.min(99, dur.rounds);
   }

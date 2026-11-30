@@ -10,10 +10,16 @@ test('dungeons: every dungeon has a picture to import and a layout of the right 
   assert.equal(new Set(DUNGEONS.map((d) => d.name)).size, DUNGEONS.length);
   for (const d of DUNGEONS) {
     assert.ok(dungeonImage(d), `${d.name}: the picture is in WOW_MAPS`);
-    assert.ok(WOW_MAPS.some((m) => m.key === d.image.replace('-player', '-dm')), `${d.name}: the DM version is listed too`);
+    assert.ok(
+      WOW_MAPS.some((m) => m.key === d.image.replace('-player', '-dm')),
+      `${d.name}: the DM version is listed too`,
+    );
     const l = dungeonLayout(d);
     assert.ok(l, `${d.name}: layout`);
-    assert.ok(l.cols >= GRID_LIMITS.minCols && l.cols <= GRID_LIMITS.maxCols && l.rows >= GRID_LIMITS.minRows && l.rows <= GRID_LIMITS.maxRows, `${d.name}: grid size`);
+    assert.ok(
+      l.cols >= GRID_LIMITS.minCols && l.cols <= GRID_LIMITS.maxCols && l.rows >= GRID_LIMITS.minRows && l.rows <= GRID_LIMITS.maxRows,
+      `${d.name}: grid size`,
+    );
     assert.equal(l.terrain.length, l.rows, `${d.name}: one terrain row per grid row`);
     for (const row of l.terrain) {
       assert.equal(row.length, l.cols, `${d.name}: row width`);
@@ -32,6 +38,10 @@ test('dungeons: the pin that leads in sits on a zone the zone importer makes', (
   for (const d of DUNGEONS) {
     assert.ok(zoneNames.has(d.parent), `${d.name}: parent ${d.parent}`);
     const zone = ZONES.find((z) => z.name === d.parent);
-    if (d.pin && zone) assert.ok(zone.pins.some((p) => p.kind === 'dungeon' && d.pin!.test(p.title)), `${d.parent} has a pin for ${d.name}`);
+    if (d.pin && zone)
+      assert.ok(
+        zone.pins.some((p) => p.kind === 'dungeon' && d.pin!.test(p.title)),
+        `${d.parent} has a pin for ${d.name}`,
+      );
   }
 });

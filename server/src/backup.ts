@@ -25,7 +25,9 @@ const stamp = (d: Date): string => d.toISOString().slice(0, 16).replace('T', '-'
 export function listBackups(dataDir: string): string[] {
   const dir = path.join(dataDir, BACKUPS_DIR);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((n) => /^\d{4}-\d{2}-\d{2}-\d{4}$/.test(n)).sort();
+  return readdirSync(dir)
+    .filter((n) => /^\d{4}-\d{2}-\d{2}-\d{4}$/.test(n))
+    .sort();
 }
 
 /** Copy the data into a new dated folder (written aside and renamed, so a half backup never looks finished) and prune the old ones. */

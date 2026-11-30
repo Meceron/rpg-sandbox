@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ModuleError, ModuleRegistry, validateModule, type Module } from '../src/index';
 
-const rules = { kind: 'rules', id: 'toy', name: 'Toy', engine: 'toy', hexFeet: 2, initiativeDie: 6, conditions: [{ id: 'dazed', name: 'Kábult', short: 'Kb', icon: '💫' }] };
+const rules = {
+  kind: 'rules',
+  id: 'toy',
+  name: 'Toy',
+  engine: 'toy',
+  hexFeet: 2,
+  initiativeDie: 6,
+  conditions: [{ id: 'dazed', name: 'Kábult', short: 'Kb', icon: '💫' }],
+};
 const lex = (id: string, source: string, provides: string[], extra: object = {}) => ({ kind: 'lexicon', id, name: id, source, provides, ...extra });
 const make = (list: unknown[]): ModuleRegistry => {
   const r = new ModuleRegistry();
@@ -34,7 +42,10 @@ test('a preset resolves to the thin ruleset the engine reads: the scale and cond
   const rs = r.ruleset('table')!;
   assert.equal(rs.hexFeet, 2);
   assert.equal(rs.initiativeDie, 6);
-  assert.deepEqual(rs.conditions.map((c) => c.id), ['dazed']);
+  assert.deepEqual(
+    rs.conditions.map((c) => c.id),
+    ['dazed'],
+  );
   assert.deepEqual(rs.sources, ['Base', 'Beasts']);
   assert.deepEqual(rs.itemSources, ['Base', 'Gear']);
   assert.deepEqual(rs.spellSources, ['Base'], '"only items" keeps the gear lexicon\'s spells out');
@@ -64,7 +75,7 @@ test('problems: a preset naming something missing or built for another rule syst
 
 import { cleanExt, EXT_LIMIT, sanitizeBasicCharacter } from '../src/index';
 
-test('cleanExt: only a plain JSON object of limited size gets through; sanitizeBasicCharacter keeps a system\'s own data in ext', () => {
+test("cleanExt: only a plain JSON object of limited size gets through; sanitizeBasicCharacter keeps a system's own data in ext", () => {
   assert.deepEqual(cleanExt({ edge: 3, skills: { a: 1 } }), { edge: 3, skills: { a: 1 } });
   assert.equal(cleanExt([1, 2]), undefined);
   assert.equal(cleanExt('x'), undefined);
@@ -74,7 +85,10 @@ test('cleanExt: only a plain JSON object of limited size gets through; sanitizeB
   cyc.self = cyc;
   assert.equal(cleanExt(cyc), undefined, 'a cyclic object is refused, not thrown');
   assert.deepEqual(cleanExt({ f: () => 1, u: undefined, n: 1 }), { n: 1 }, 'functions and undefined are dropped by the JSON round trip');
-  const c = sanitizeBasicCharacter({ name: '  Runner  ', notes: 'x', ext: { nuyen: 500 }, level: 99, classId: 'wizard' }, { id: 'c1', ownerId: 'u', rulesetId: 'toy-table', portrait: 'p.png' });
+  const c = sanitizeBasicCharacter(
+    { name: '  Runner  ', notes: 'x', ext: { nuyen: 500 }, level: 99, classId: 'wizard' },
+    { id: 'c1', ownerId: 'u', rulesetId: 'toy-table', portrait: 'p.png' },
+  );
   assert.equal(c.name, 'Runner');
   assert.deepEqual(c.ext, { nuyen: 500 });
   assert.equal(c.level, 1, 'the 5e fields are not taken from the client');

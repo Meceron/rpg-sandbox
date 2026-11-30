@@ -64,7 +64,23 @@ import {
 import { DEFAULT_WORLD } from './atlas';
 import { NO_RULES, getEngine } from './rules/engine';
 import './rules/dnd5e'; // the D&D 5e engine registers itself
-import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, sightFrom, publicName, type Actor, type Player, type Room } from './room-core';
+import {
+  UserError,
+  addLog,
+  catalogOf,
+  clampInt,
+  cleanStr,
+  feetPerHex,
+  findToken,
+  getCharacterBook,
+  heroCells,
+  openCells,
+  sightFrom,
+  publicName,
+  type Actor,
+  type Player,
+  type Room,
+} from './room-core';
 export * from './room-core';
 import { openLock, setDoorLock, tidyLocks } from './locks';
 import './modules'; // loads the rule / world / lexicon modules into the registry
@@ -488,7 +504,10 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (b.tokens.length >= 200) throw new UserError('Túl sok token.');
       const input = msg.token;
       const placeOk =
-        Number.isInteger(input.q) && Number.isInteger(input.r) && inBounds(b.cols, b.rows, input.q as number, input.r as number) && !tokenAt(room, input.q as number, input.r as number);
+        Number.isInteger(input.q) &&
+        Number.isInteger(input.r) &&
+        inBounds(b.cols, b.rows, input.q as number, input.r as number) &&
+        !tokenAt(room, input.q as number, input.r as number);
       b.tokens.push(
         makeToken(room, {
           ...input,
@@ -694,11 +713,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         }
         const r = rollDice(`d${die}`);
         t.initiative = r.total + t.initBonus;
-        addLog(
-          room,
-          `🎲 Kezdeményezés – ${publicName(t)}: ${t.initiative} (d${die}: ${r.total}${t.initBonus >= 0 ? '+' : ''}${t.initBonus})`,
-          t.hidden,
-        );
+        addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${t.initiative} (d${die}: ${r.total}${t.initBonus >= 0 ? '+' : ''}${t.initBonus})`, t.hidden);
       }
       return;
     }
@@ -769,7 +784,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         if (!a.file) throw new UserError(`Ehhez a térképhez nincs kép az atlaszban: ${a.name}`);
       }
       if (room.world.maps.length + fresh.length > WORLD_LIMITS.maps) throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy szobában.`);
-      for (const id of fresh) room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(room, id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
+      for (const id of fresh)
+        room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(room, id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
       return;
     }
 
@@ -938,8 +954,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
       const c = getCharacterBook().get(String(msg.characterId));
       if (!c || c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-      if (c.rulesetId !== room.rulesetId)
-        throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
+      if (c.rulesetId !== room.rulesetId) throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
       const list = (room.attached[actor.playerId] ??= []);
       if (list.includes(c.id)) return;
       if (list.length >= 3) throw new UserError('Egy kalandba legfeljebb 3 karaktert hozhatsz.');
@@ -975,9 +990,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       let token = b.tokens.find((t) => t.characterId === c.id);
       // The starter token created when a player joins is adopted instead of creating a duplicate.
-      token ??= c.ownerId
-        ? b.tokens.find((t) => t.kind === 'pc' && t.ownerId === c.ownerId && !t.characterId)
-        : undefined;
+      token ??= c.ownerId ? b.tokens.find((t) => t.kind === 'pc' && t.ownerId === c.ownerId && !t.characterId) : undefined;
       if (token) {
         token.characterId = c.id;
         syncTokenFromCharacter(room, token, c);
@@ -1177,7 +1190,9 @@ function snapshotBattle(room: Room): SceneBattle {
   const b = room.battle;
   const bg = b.background!;
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
-  const party = heroes.length ? { q: Math.round(heroes.reduce((s, t) => s + t.q, 0) / heroes.length), r: Math.round(heroes.reduce((s, t) => s + t.r, 0) / heroes.length) } : null;
+  const party = heroes.length
+    ? { q: Math.round(heroes.reduce((s, t) => s + t.q, 0) / heroes.length), r: Math.round(heroes.reduce((s, t) => s + t.r, 0) / heroes.length) }
+    : null;
   const snapshot = sanitizeSceneBattle({
     mapId: bg.mapId,
     atlas: !!bg.atlas,
@@ -1186,7 +1201,21 @@ function snapshotBattle(room: Room): SceneBattle {
     rows: b.rows,
     feetPerHex: feetPerHex(room),
     terrain: terrainToRows(b.terrain, b.cols, b.rows),
-    tokens: b.tokens.filter((t) => t.kind === 'npc').map((t) => ({ monsterId: t.monsterId, name: t.name, hp: t.maxHp, maxHp: t.maxHp, ac: t.ac, speed: t.speed, initBonus: t.initBonus, color: t.color, hidden: t.hidden, q: t.q, r: t.r })),
+    tokens: b.tokens
+      .filter((t) => t.kind === 'npc')
+      .map((t) => ({
+        monsterId: t.monsterId,
+        name: t.name,
+        hp: t.maxHp,
+        maxHp: t.maxHp,
+        ac: t.ac,
+        speed: t.speed,
+        initBonus: t.initBonus,
+        color: t.color,
+        hidden: t.hidden,
+        q: t.q,
+        r: t.r,
+      })),
     party,
   });
   if (!snapshot) throw new UserError('A pálya nem menthető.');
@@ -1217,7 +1246,22 @@ function applySceneBattle(room: Room, s: SceneBattle): void {
   for (const t of s.tokens) {
     if (!inBounds(s.cols, s.rows, t.q, t.r) || taken.has(hexKey(t.q, t.r))) continue;
     taken.add(hexKey(t.q, t.r));
-    b.tokens.push(makeToken(room, { name: t.name, kind: 'npc', monsterId: t.monsterId, hidden: t.hidden, color: t.color, hp: t.hp, maxHp: t.maxHp, ac: t.ac, speed: t.speed, initBonus: t.initBonus, q: t.q, r: t.r }));
+    b.tokens.push(
+      makeToken(room, {
+        name: t.name,
+        kind: 'npc',
+        monsterId: t.monsterId,
+        hidden: t.hidden,
+        color: t.color,
+        hp: t.hp,
+        maxHp: t.maxHp,
+        ac: t.ac,
+        speed: t.speed,
+        initBonus: t.initBonus,
+        q: t.q,
+        r: t.r,
+      }),
+    );
   }
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
   if (heroes.length) {
@@ -1289,7 +1333,17 @@ function worldView(room: Room, dm: boolean) {
       const pins = linked
         ? (() => {
             const hidden = new Set(room.atlas.hiddenPins);
-            return linked.pins.map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.note, note: '', revealed: !hidden.has(pinKey(linked.id, p.id)), sceneId: null }));
+            return linked.pins.map((p) => ({
+              id: p.id,
+              x: p.x,
+              y: p.y,
+              kind: p.kind,
+              title: p.title,
+              publicNote: p.note,
+              note: '',
+              revealed: !hidden.has(pinKey(linked.id, p.id)),
+              sceneId: null,
+            }));
           })()
         : m.pins.map((p) => ({ ...p }));
       return {
@@ -1298,9 +1352,7 @@ function worldView(room: Room, dm: boolean) {
         shared: m.shared,
         image: mapFileOf(room, m),
         ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
-        pins: pins
-          .filter((p) => dm || p.revealed)
-          .map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
+        pins: pins.filter((p) => dm || p.revealed).map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
       };
     });
   const focus = room.world.focusMapId;
@@ -1413,12 +1465,20 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
   }
   const { terrain: _full, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
   const turn = b.combat.turnTokenId;
-  const bgFile = !b.background ? null : b.background.atlas ? atlasImageFile(room, b.background.mapId) : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
+  const bgFile = !b.background
+    ? null
+    : b.background.atlas
+      ? atlasImageFile(room, b.background.mapId)
+      : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...battleRest,
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
-    locks: Object.fromEntries(Object.entries(b.locks ?? {}).filter(([k]) => known[k] === 'lockeddoor').map(([k, l]) => [k, dm ? l : {}])),
+    locks: Object.fromEntries(
+      Object.entries(b.locks ?? {})
+        .filter(([k]) => known[k] === 'lockeddoor')
+        .map(([k, l]) => [k, dm ? l : {}]),
+    ),
     fog: foggy
       ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')) } // a missing cell = never seen
       : null,

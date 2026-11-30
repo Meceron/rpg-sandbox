@@ -34,7 +34,17 @@ function source(dir: string) {
       backstory: 'Egy sötét erdő.',
       currentSceneId: null,
       scenes: [
-        { id: 's1', title: 'A tisztás', story: '', readAloud: '', hints: [{ id: 'h1', text: 'Nyom', revealed: false }], encounters: [], loot: [], done: false, battle: { mapId: map.id, atlas: false, opacity: 1, cols: 8, rows: 6, feetPerHex: 5, terrain: [], tokens: [], party: null } },
+        {
+          id: 's1',
+          title: 'A tisztás',
+          story: '',
+          readAloud: '',
+          hints: [{ id: 'h1', text: 'Nyom', revealed: false }],
+          encounters: [],
+          loot: [],
+          done: false,
+          battle: { mapId: map.id, atlas: false, opacity: 1, cols: 8, rows: 6, feetPerHex: 5, terrain: [], tokens: [], party: null },
+        },
         { id: 's2', title: 'A barlang', story: '', readAloud: '', hints: [], encounters: [], loot: [], done: false },
       ],
     } as never,
@@ -50,7 +60,10 @@ test('the DM removes a player: characters and tokens go, the invite key does not
   addPlayer(room, 'Zavaros', 'u-bad');
   addPlayer(room, 'Jó', 'u-good');
   room.attached['u-bad'] = ['c-bad'];
-  handleMessage(room, dm, { type: 'addToken', token: { name: 'Hős', kind: 'pc', ownerId: 'u-bad', characterId: 'c-bad', hp: 10, maxHp: 10, ac: 10, speed: 30, q: 1, r: 1 } });
+  handleMessage(room, dm, {
+    type: 'addToken',
+    token: { name: 'Hős', kind: 'pc', ownerId: 'u-bad', characterId: 'c-bad', hp: 10, maxHp: 10, ac: 10, speed: 30, q: 1, r: 1 },
+  });
 
   assert.throws(() => kickPlayer(room, 'u-idegen'), /nincs a kalandban/);
   assert.equal(kickPlayer(room, 'u-bad'), 'Zavaros');
@@ -83,7 +96,23 @@ test('merging a file into an adventure: everything is added, nothing that exists
     const ownMap = addMap(target, 'Saját térkép', own);
     handleMessage(target, dm, {
       type: 'saveAdventure',
-      adventure: { title: 'Saját cím', backstory: '', currentSceneId: 's1', scenes: [{ id: 's1', title: 'Saját jelenet', story: '', readAloud: '', hints: [{ id: 'h1', text: 'Saját nyom', revealed: false }], encounters: [], loot: [], done: false }] } as never,
+      adventure: {
+        title: 'Saját cím',
+        backstory: '',
+        currentSceneId: 's1',
+        scenes: [
+          {
+            id: 's1',
+            title: 'Saját jelenet',
+            story: '',
+            readAloud: '',
+            hints: [{ id: 'h1', text: 'Saját nyom', revealed: false }],
+            encounters: [],
+            loot: [],
+            done: false,
+          },
+        ],
+      } as never,
     });
     handleMessage(target, dm, { type: 'shareJournal', title: 'Régi', text: 'Régi bejegyzés' });
 
@@ -109,7 +138,10 @@ test('merging a file into an adventure: everything is added, nothing that exists
     assert.ok(forest.id !== ownMap.id && existsSync(path.join(uploadsDir(dir, target.code), forest.file!)));
     assert.equal(merged1.battle?.mapId, forest.id);
     assert.equal(forest.pins[0].sceneId, merged2.id, 'the pin links to the new id of its scene');
-    assert.deepEqual(target.journal.map((e) => e.title), ['Régi', 'Üdvözlet']);
+    assert.deepEqual(
+      target.journal.map((e) => e.title),
+      ['Régi', 'Üdvözlet'],
+    );
     assert.ok(!existsSync(path.join(dir, 'uploads', 'TEMP0001')), 'the throw-away adventure is gone');
     assert.equal(src.adventure.scenes.length, 2, 'the source is untouched');
   } finally {
@@ -124,12 +156,18 @@ test('a merge that does not fit, or is for another rule system, adds nothing and
     const full = createRoom('MERGE002', 'Tele', 'dnd5e-wow', 'u-dm');
     for (let i = 0; i < 12; i++) addMap(full, `T${i}`, null); // 12 of 12: the file's map does not fit
     const before = JSON.stringify(full);
-    assert.throws(() => mergeAdventure(full, parsed, dir, 'TEMP0002'), (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /legfeljebb 12 térkép/.test(e.message));
+    assert.throws(
+      () => mergeAdventure(full, parsed, dir, 'TEMP0002'),
+      (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /legfeljebb 12 térkép/.test(e.message),
+    );
     assert.equal(JSON.stringify(full), before);
     assert.ok(!existsSync(path.join(dir, 'uploads', 'TEMP0002')));
 
     const other = createRoom('MERGE003', 'Más', 'dicepool-demo', 'u-dm');
-    assert.throws(() => mergeAdventure(other, parsed, dir, 'TEMP0003'), (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /másik szabálykönyv/.test(e.message));
+    assert.throws(
+      () => mergeAdventure(other, parsed, dir, 'TEMP0003'),
+      (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /másik szabálykönyv/.test(e.message),
+    );
     assert.ok(!existsSync(path.join(dir, 'uploads', 'TEMP0003')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -139,7 +177,16 @@ test('a merge that does not fit, or is for another rule system, adds nothing and
 test('merging does not double an atlas map the adventure already has', () => {
   const dir = tmp();
   try {
-    const am: AtlasMap = { id: 'at1', name: 'Atlasz-térkép', parentId: null, kind: 'free', description: '', file: 'bbbbbbbbbbbbbbbb.png', pins: [], battle: null };
+    const am: AtlasMap = {
+      id: 'at1',
+      name: 'Atlasz-térkép',
+      parentId: null,
+      kind: 'free',
+      description: '',
+      file: 'bbbbbbbbbbbbbbbb.png',
+      pins: [],
+      battle: null,
+    };
     setAtlas(() => [am]);
     const src = createRoom('ATSRC001', 'Forrás', 'dnd5e-wow', 'u-dm');
     handleMessage(src, dm, { type: 'importAtlasMaps', atlasIds: ['at1'] });

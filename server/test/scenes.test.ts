@@ -6,9 +6,32 @@ import { addMap, addPlayer, buildView, catalogOf, createRoom, getCatalog, handle
 const dm: Actor = { role: 'dm', playerId: null };
 
 const monster = (id: string) => ({
-  id, name: id, source: 'WoW', size: 'M', type: 'humanoid', cr: '1', crNum: 1, ac: 12, hp: 20, speed: 30, speedText: '30 ft.',
-  abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, initBonus: 1, saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
-  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+  id,
+  name: id,
+  source: 'WoW',
+  size: 'M',
+  type: 'humanoid',
+  cr: '1',
+  crNum: 1,
+  ac: 12,
+  hp: 20,
+  speed: 30,
+  speedText: '30 ft.',
+  abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+  initBonus: 1,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  actions: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
 });
 
 /** A table with a picture, a painted wall and a door, two gnolls (one hidden) and a hero. */
@@ -21,7 +44,14 @@ function table() {
   room.battle.rows = 12;
   const map = addMap(room, 'Fogadó', 'inn.webp');
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.8, feetPerHex: 10 });
-  handleMessage(room, dm, { type: 'paint', cells: [{ ...offsetToAxial(5, 5), terrain: 'wall' }, { ...offsetToAxial(6, 5), terrain: 'door' }, { ...offsetToAxial(7, 5), terrain: 'water' }] });
+  handleMessage(room, dm, {
+    type: 'paint',
+    cells: [
+      { ...offsetToAxial(5, 5), terrain: 'wall' },
+      { ...offsetToAxial(6, 5), terrain: 'door' },
+      { ...offsetToAxial(7, 5), terrain: 'water' },
+    ],
+  });
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Arthas', kind: 'pc', ownerId: p.id, ...offsetToAxial(2, 8) } });
   handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'gnoll', count: 2, hidden: false });
   const [a, b] = room.battle.tokens.filter((t) => t.monsterId === 'gnoll');
@@ -46,7 +76,10 @@ test('a scene from the battle: the picture, the grid and scale, the painted terr
     assert.ok(s.tokens.every((t) => t.monsterId === 'gnoll' && t.hp === 20));
     assert.deepEqual(s.party, offsetToAxial(2, 8));
     assert.ok(s.terrain[5].includes('#+~'), 'wall, door and water in a row');
-    assert.ok(s.terrain.every((row) => !row.endsWith('.')), 'trailing floor is not stored');
+    assert.ok(
+      s.terrain.every((row) => !row.endsWith('.')),
+      'trailing floor is not stored',
+    );
   } finally {
     done();
   }
@@ -100,7 +133,19 @@ test('saving into an existing scene replaces its battle; the DM only; refused wi
     assert.throws(() => handleMessage(room, dm, { type: 'saveSceneBattle', sceneId: 'nincs' }), /Nincs ilyen jelenet/);
     assert.throws(() => handleMessage(room, player, { type: 'startSceneBattle', sceneId: scene.id }), UserError);
     // a scene with a monster the bestiary no longer has
-    scene.battle!.tokens.push({ monsterId: 'eltunt', name: 'Szellem', hp: 1, maxHp: 1, ac: 1, speed: 1, initBonus: 0, color: '#ffffff', hidden: false, q: 3, r: 3 });
+    scene.battle!.tokens.push({
+      monsterId: 'eltunt',
+      name: 'Szellem',
+      hp: 1,
+      maxHp: 1,
+      ac: 1,
+      speed: 1,
+      initBonus: 0,
+      color: '#ffffff',
+      hidden: false,
+      q: 3,
+      r: 3,
+    });
     assert.throws(() => handleMessage(room, dm, { type: 'startSceneBattle', sceneId: scene.id }), /Hiányzik a bestiaryból: eltunt/);
     scene.battle!.tokens.pop();
     // the picture was deleted from the adventure
@@ -124,13 +169,20 @@ test('the adventure editor keeps the saved battle; bad data is cleaned: sizes, u
     handleMessage(room, dm, { type: 'saveAdventure', adventure: draft });
     assert.equal(room.adventure.scenes[0].title, 'Átnevezve');
     assert.equal(room.adventure.scenes[0].battle?.tokens.length, 2, 'saving the text did not lose the battle');
-    assert.equal(catalogOf(room.rulesetId).monsters.some((m) => m.id === 'gnoll'), true);
+    assert.equal(
+      catalogOf(room.rulesetId).monsters.some((m) => m.id === 'gnoll'),
+      true,
+    );
   } finally {
     done();
   }
   const dirty = sanitizeSceneBattle({
-    mapId: 'abc', cols: 9999, rows: 6, terrain: ['#x?#', 5, 'toolong'.repeat(100)],
-    tokens: Array.from({ length: 150 }, (_, i) => ({ name: `T${i}`, q: i, r: 0, hp: 5, color: 'piros' })), party: { q: 'x', r: 1 },
+    mapId: 'abc',
+    cols: 9999,
+    rows: 6,
+    terrain: ['#x?#', 5, 'toolong'.repeat(100)],
+    tokens: Array.from({ length: 150 }, (_, i) => ({ name: `T${i}`, q: i, r: 0, hp: 5, color: 'piros' })),
+    party: { q: 'x', r: 1 },
   })!;
   assert.equal(dirty.cols, 150, 'clamped to the grid limit');
   assert.equal(dirty.terrain.length, 6);

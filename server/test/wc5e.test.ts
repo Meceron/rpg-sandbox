@@ -106,13 +106,30 @@ test('wc5e: a stat block becomes a complete bestiary entry', () => {
   assert.deepEqual(m.senses, ['darkvision 120 ft.', 'passive Perception 15'], 'the book prints ## for the passive score: it is computed (10 + Wis modifier)');
   assert.equal(m.passive, 15);
   assert.deepEqual(m.languages, ['Darnassian', 'Druidic']);
-  assert.deepEqual(m.traits.map((t) => t.name), ['False Appearance', 'Spellcasting']);
-  assert.equal(m.traits[0].text, 'While the treant remains motionless, it is indistinguishable from a normal tree.', 'soft hyphens and line breaks are cleaned');
-  assert.match(m.traits[1].text!, /Cantrips \(at will\): druidcraft, thorn whip 1st level \(4 slots\): faerie fire, starfire/, 'continuation lines belong to the entry');
-  assert.deepEqual(m.actions.map((t) => t.name), ['Multiattack', 'Slam']);
+  assert.deepEqual(
+    m.traits.map((t) => t.name),
+    ['False Appearance', 'Spellcasting'],
+  );
+  assert.equal(
+    m.traits[0].text,
+    'While the treant remains motionless, it is indistinguishable from a normal tree.',
+    'soft hyphens and line breaks are cleaned',
+  );
+  assert.match(
+    m.traits[1].text!,
+    /Cantrips \(at will\): druidcraft, thorn whip 1st level \(4 slots\): faerie fire, starfire/,
+    'continuation lines belong to the entry',
+  );
+  assert.deepEqual(
+    m.actions.map((t) => t.name),
+    ['Multiattack', 'Slam'],
+  );
   assert.match(m.actions[1].text!, /^Melee Weapon Attack: \+6 to hit/);
   assert.deepEqual([m.bonus.map((t) => t.name), m.reactions.map((t) => t.name), m.legendary.map((t) => t.name)], [['Root'], ['Bark'], ['Stomp']]);
-  assert.ok(warnings.some((w) => w.includes('Test Treant Type')), 'a table section is skipped with a note');
+  assert.ok(
+    warnings.some((w) => w.includes('Test Treant Type')),
+    'a table section is skipped with a note',
+  );
 });
 
 test('wc5e: the other ability table layout and a Perception skill work too', () => {
@@ -122,8 +139,14 @@ test('wc5e: the other ability table layout and a Perception skill work too', () 
   assert.deepEqual(m.abilities, { str: 10, dex: 14, con: 8, int: 7, wis: 7, cha: 8 });
   assert.equal(m.passive, 12, 'passive Perception comes from the Perception skill bonus (10 + 2)');
   assert.deepEqual(m.senses, ['passive Perception 12']);
-  assert.deepEqual(m.traits.map((t) => t.name), ['Sunlight Sensitivity']);
-  assert.deepEqual(m.actions.map((t) => t.name), ['Pickaxe']);
+  assert.deepEqual(
+    m.traits.map((t) => t.name),
+    ['Sunlight Sensitivity'],
+  );
+  assert.deepEqual(
+    m.actions.map((t) => t.name),
+    ['Pickaxe'],
+  );
 });
 
 test('wc5e: a broken page is skipped with a reason instead of making a bad entry', () => {

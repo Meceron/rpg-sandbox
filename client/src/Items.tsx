@@ -3,7 +3,15 @@ import { ITEM_CATEGORIES, formatValue, type ItemCategory, type ItemDef } from '@
 import { CatalogImage } from './CatalogImage';
 
 const RARITY_ORDER = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
-const RARITY_LABEL: Record<string, string> = { '': 'hétköznapi', common: 'gyakori', uncommon: 'szokatlan', rare: 'ritka', 'very rare': 'nagyon ritka', legendary: 'legendás', artifact: 'artefaktum' };
+const RARITY_LABEL: Record<string, string> = {
+  '': 'hétköznapi',
+  common: 'gyakori',
+  uncommon: 'szokatlan',
+  rare: 'ritka',
+  'very rare': 'nagyon ritka',
+  legendary: 'legendás',
+  artifact: 'artefaktum',
+};
 
 export function ItemDetail({ item }: { item: ItemDef }) {
   const facts: [string, string | undefined][] = [
@@ -38,7 +46,17 @@ export function ItemDetail({ item }: { item: ItemDef }) {
 }
 
 /** Search / filter the item catalog and pick items one after another (the dialog stays open for more). */
-export function ItemPickerModal({ items, title, onPick, onClose }: { items: ItemDef[] | null; title: string; onPick: (i: ItemDef) => void; onClose: () => void }) {
+export function ItemPickerModal({
+  items,
+  title,
+  onPick,
+  onClose,
+}: {
+  items: ItemDef[] | null;
+  title: string;
+  onPick: (i: ItemDef) => void;
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ItemCategory | ''>('');
   const [rarity, setRarity] = useState('');
@@ -50,7 +68,12 @@ export function ItemPickerModal({ items, title, onPick, onClose }: { items: Item
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (items ?? [])
-      .filter((i) => (!category || i.category === category) && (!rarity || (rarity === 'mundane' ? i.rarity === '' : i.rarity === rarity)) && (!q || i.name.toLowerCase().includes(q)))
+      .filter(
+        (i) =>
+          (!category || i.category === category) &&
+          (!rarity || (rarity === 'mundane' ? i.rarity === '' : i.rarity === rarity)) &&
+          (!q || i.name.toLowerCase().includes(q)),
+      )
       .sort((a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity) || a.name.localeCompare(b.name))
       .slice(0, 300);
   }, [items, query, category, rarity]);

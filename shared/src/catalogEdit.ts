@@ -16,10 +16,14 @@ const num = (v: unknown, min: number, max: number, fallback: number): number => 
 };
 const int = (v: unknown, min: number, max: number, fallback: number): number => Math.round(num(v, min, max, fallback));
 const str = (v: unknown, max: number, fallback = ''): string => (typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback);
-const optNum = (v: unknown, min: number, max: number): number | undefined =>
-  v === undefined || v === null || v === '' ? undefined : int(v, min, max, min);
+const optNum = (v: unknown, min: number, max: number): number | undefined => (v === undefined || v === null || v === '' ? undefined : int(v, min, max, min));
 const strList = (v: unknown, count: number, max: number): string[] =>
-  Array.isArray(v) ? v.map((x) => str(x, max)).filter(Boolean).slice(0, count) : [];
+  Array.isArray(v)
+    ? v
+        .map((x) => str(x, max))
+        .filter(Boolean)
+        .slice(0, count)
+    : [];
 const traits = (v: unknown): Trait[] =>
   Array.isArray(v)
     ? v
@@ -142,7 +146,8 @@ export function sanitizeRaceDef(input: unknown, id: string, source: string): Rac
 export function sanitizeClassDef(input: unknown, id: string, source: string): ClassDef | null {
   const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
   if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
-  const abilityList = (v: unknown): Ability[] => (Array.isArray(v) ? [...new Set(v.filter((a): a is Ability => (ABILITIES as readonly string[]).includes(a as string)))] : []);
+  const abilityList = (v: unknown): Ability[] =>
+    Array.isArray(v) ? [...new Set(v.filter((a): a is Ability => (ABILITIES as readonly string[]).includes(a as string)))] : [];
   const skillIds = new Set(SKILLS.map((s) => s.id));
   const out: ClassDef = {
     id,
@@ -151,7 +156,9 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
     hitDie: int(i.hitDie, 4, 20, 8),
     saves: abilityList(i.saves).slice(0, 6),
     skillCount: int(i.skillCount, 0, 10, 2),
-    skillOptions: Array.isArray(i.skillOptions) ? [...new Set(i.skillOptions.filter((s: unknown): s is string => typeof s === 'string' && skillIds.has(s)))] : [],
+    skillOptions: Array.isArray(i.skillOptions)
+      ? [...new Set(i.skillOptions.filter((s: unknown): s is string => typeof s === 'string' && skillIds.has(s)))]
+      : [],
     features: (Array.isArray(i.features) ? i.features : [])
       .map((f: any) => ({ name: str(f?.name, 80), text: str(f?.text, 3000), level: int(f?.level, 1, 20, 1) }))
       .filter((f: { name: string }) => f.name)

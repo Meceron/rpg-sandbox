@@ -94,7 +94,13 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
             <div className="dice-fields">
               <label>
                 Mire dobsz?
-                <input list="dice-purposes" placeholder="pl. Lopakodás, Támadás…" maxLength={DICE_ROLL_LIMITS.purpose} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+                <input
+                  list="dice-purposes"
+                  placeholder="pl. Lopakodás, Támadás…"
+                  maxLength={DICE_ROLL_LIMITS.purpose}
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value)}
+                />
                 <datalist id="dice-purposes">
                   {PURPOSES.map((p) => (
                     <option key={p} value={p} />
@@ -103,7 +109,13 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
               </label>
               <label>
                 Módosító
-                <input type="number" min={-DICE_ROLL_LIMITS.mod} max={DICE_ROLL_LIMITS.mod} value={mod} onChange={(e) => setMod(Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_ROLL_LIMITS.mod, Math.round(Number(e.target.value) || 0))))} />
+                <input
+                  type="number"
+                  min={-DICE_ROLL_LIMITS.mod}
+                  max={DICE_ROLL_LIMITS.mod}
+                  value={mod}
+                  onChange={(e) => setMod(Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_ROLL_LIMITS.mod, Math.round(Number(e.target.value) || 0))))}
+                />
               </label>
             </div>
             <label className="inline">
@@ -178,7 +190,15 @@ export function DiceToasts({ view }: { view: RoomView }) {
   return (
     <div className="dice-toasts">
       {toasts.map((t) => (
-        <div key={t.key} className="dice-toast" role="button" tabIndex={0} onClick={() => setToasts((x) => x.filter((y) => y.key !== t.key))} onKeyDown={(e) => e.key === 'Enter' && setToasts((x) => x.filter((y) => y.key !== t.key))} title="Kattints a bezáráshoz">
+        <div
+          key={t.key}
+          className="dice-toast"
+          role="button"
+          tabIndex={0}
+          onClick={() => setToasts((x) => x.filter((y) => y.key !== t.key))}
+          onKeyDown={(e) => e.key === 'Enter' && setToasts((x) => x.filter((y) => y.key !== t.key))}
+          title="Kattints a bezáráshoz"
+        >
           <b>
             🎲 {t.roll.who}
             {t.roll.purpose ? ` – ${t.roll.purpose}` : ''}

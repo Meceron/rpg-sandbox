@@ -60,7 +60,10 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
 
   useEffect(() => {
     refresh();
-    api.rulesets().then(setRulesets).catch(() => undefined);
+    api
+      .rulesets()
+      .then(setRulesets)
+      .catch(() => undefined);
   }, [refresh]);
 
   const run = async (fn: () => Promise<void>) => {
@@ -101,7 +104,12 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
 
   const removeRoom = async (r: RoomSummary) => {
     const who = r.players ? `\n${r.players} játékos is csatlakozott hozzá; nekik is eltűnik.` : '';
-    if (!confirm(`Biztosan törlöd a(z) „${r.name}” (${r.code}) kalandot?\nA pálya, a térképek, a jegyzetek és a napló végleg elvesznek; a karakterek megmaradnak a gazdájuknál.${who}`)) return;
+    if (
+      !confirm(
+        `Biztosan törlöd a(z) „${r.name}” (${r.code}) kalandot?\nA pálya, a térképek, a jegyzetek és a napló végleg elvesznek; a karakterek megmaradnak a gazdájuknál.${who}`,
+      )
+    )
+      return;
     try {
       await api.deleteRoom(r.code);
       setRooms((list) => (list ? list.filter((x) => x.code !== r.code) : list));
@@ -111,8 +119,11 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   };
 
   const leave = async (r: RoomSummary) => {
-    if (!confirm(`Kilépsz a(z) „${r.name}” (${r.code}) kalandból?
-A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradnak a fiókodban, és a meghívó kulccsal bármikor visszatérhetsz.`)) return;
+    if (
+      !confirm(`Kilépsz a(z) „${r.name}” (${r.code}) kalandból?
+A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradnak a fiókodban, és a meghívó kulccsal bármikor visszatérhetsz.`)
+    )
+      return;
     try {
       await api.leaveRoom(r.code);
       setRooms((list) => (list ? list.filter((x) => x.code !== r.code) : list));
@@ -206,7 +217,9 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
           </button>
         )}
         <ThemePicker />
-        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">👤 {auth.user.username}</span>
+        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
+          👤 {auth.user.username}
+        </span>
         <button onClick={logout}>Kilépés</button>
       </div>
       {error && <p className="error">{error}</p>}
@@ -214,11 +227,22 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
       <div className="cards">
         <section className="panel">
           <h2>Kalandjaim (DM)</h2>
-          {rooms === null ? <p className="muted">Betöltés…</p> : !mine.length ? <p className="muted small">Még nem vezetsz kalandot.</p> : <ul className="list">{mine.map(roomRow)}</ul>}
+          {rooms === null ? (
+            <p className="muted">Betöltés…</p>
+          ) : !mine.length ? (
+            <p className="muted small">Még nem vezetsz kalandot.</p>
+          ) : (
+            <ul className="list">{mine.map(roomRow)}</ul>
+          )}
           <h4>Új kaland</h4>
           <label>
             Neve
-            <input value={advName} onChange={(e) => setAdvName(e.target.value)} placeholder="Pl. Elwynn erdő" onKeyDown={(e) => e.key === 'Enter' && createAdventure()} />
+            <input
+              value={advName}
+              onChange={(e) => setAdvName(e.target.value)}
+              placeholder="Pl. Elwynn erdő"
+              onKeyDown={(e) => e.key === 'Enter' && createAdventure()}
+            />
           </label>
           <label>
             Szabálykönyv
@@ -275,7 +299,13 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
 
         <section className="panel">
           <h2>Játszott kalandok</h2>
-          {rooms === null ? <p className="muted">Betöltés…</p> : !joined.length ? <p className="muted small">Még nem csatlakoztál más kalandjához.</p> : <ul className="list">{joined.map(roomRow)}</ul>}
+          {rooms === null ? (
+            <p className="muted">Betöltés…</p>
+          ) : !joined.length ? (
+            <p className="muted small">Még nem csatlakoztál más kalandjához.</p>
+          ) : (
+            <ul className="list">{joined.map(roomRow)}</ul>
+          )}
           <h4>Csatlakozás meghívó kulccsal</h4>
           <label>
             A DM-től kapott kulcs
@@ -319,7 +349,9 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         {characters === null ? (
           <p className="muted">Betöltés…</p>
         ) : !characters.length ? (
-          <p className="muted small">Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.</p>
+          <p className="muted small">
+            Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.
+          </p>
         ) : (
           <ul className="list">
             {characters.map((c) => (

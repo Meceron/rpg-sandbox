@@ -23,12 +23,21 @@ const lex = zipSync({
 
 const world2 = zipSync({
   'pack.json': j({ format: 1, kind: 'world', id: 'httpland', name: 'HTTP-föld 2', version: '2' }),
-  'atlas.json': j({ maps: [{ key: 'a', name: 'Kezdőtér 2', pins: [] }, { key: 'b', name: 'Új tér', parentKey: 'a' }] }),
+  'atlas.json': j({
+    maps: [
+      { key: 'a', name: 'Kezdőtér 2', pins: [] },
+      { key: 'b', name: 'Új tér', parentKey: 'a' },
+    ],
+  }),
 });
 const other = zipSync({ 'pack.json': j({ format: 1, kind: 'world', id: 'masikfold', name: 'M' }), 'atlas.json': j({ maps: [] }) });
 
 const call = async (method, path, token, body) => {
-  const r = await fetch(base + path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/octet-stream' } : {}) }, body });
+  const r = await fetch(base + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/octet-stream' } : {}) },
+    body,
+  });
   const ct = r.headers.get('content-type') ?? '';
   return { status: r.status, body: ct.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 };
@@ -37,26 +46,58 @@ const must = (cond, msg) => {
   console.log('ok  ', msg);
 };
 
-const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'packer', password: 'Packer1234x' }) });
-const login = reg.ok ? await reg.json() : await (await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'packer', password: 'Packer1234x' }) })).json();
+const reg = await fetch(`${base}/api/auth/register`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ username: 'packer', password: 'Packer1234x' }),
+});
+const login = reg.ok
+  ? await reg.json()
+  : await (
+      await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'packer', password: 'Packer1234x' }),
+      })
+    ).json();
 const token = login.token;
-const other_token = (await (await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'nobody1', password: 'Nobody1234x' }) })).json()).token;
+const other_token = (
+  await (
+    await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'nobody1', password: 'Nobody1234x' }),
+    })
+  ).json()
+).token;
 
 must((await call('GET', '/api/packs', null)).status === 401, 'anonymous: 401');
 must((await call('GET', '/api/packs', other_token)).status === 403, 'not an editor: 403');
 must((await call('POST', '/api/packs', other_token, Buffer.from(world))).status === 403, 'not an editor cannot install: 403');
-must((await call('POST', '/api/packs', token, Buffer.from('nem zip, csak szöveg, elég hosszú hogy ne a hossz miatt bukjon el'))).status === 400, 'garbage: 400');
+must(
+  (await call('POST', '/api/packs', token, Buffer.from('nem zip, csak szöveg, elég hosszú hogy ne a hossz miatt bukjon el'))).status === 400,
+  'garbage: 400',
+);
 const w = await call('POST', '/api/packs', token, Buffer.from(world));
 must(w.status === 200 && w.body.id === 'httpland' && w.body.counts.maps === 1, 'world pack installs');
 const mods = await call('GET', '/api/modules', token);
-must(mods.body.some((m) => m.kind === 'world' && m.id === 'httpland'), 'the world is in /api/modules');
+must(
+  mods.body.some((m) => m.kind === 'world' && m.id === 'httpland'),
+  'the world is in /api/modules',
+);
 must((await call('POST', '/api/packs', token, Buffer.from(world))).status === 409, 'installing again: 409');
 const atlas = await call('GET', '/api/atlas?world=httpland', token);
-must(atlas.status === 200 && atlas.body.maps.length === 1 && /^[a-f0-9]{16}\.png$/.test(atlas.body.maps[0].image), 'its atlas is served, the picture has a server-made name');
+must(
+  atlas.status === 200 && atlas.body.maps.length === 1 && /^[a-f0-9]{16}\.png$/.test(atlas.body.maps[0].image),
+  'its atlas is served, the picture has a server-made name',
+);
 const l = await call('POST', '/api/packs', token, Buffer.from(lex));
 must(l.status === 200 && l.body.counts.monsters === 1, 'lexicon pack installs');
 const lexicons = await call('GET', '/api/lexicons', token);
-must(lexicons.body.some((x) => x.id === 'httpbook' && x.counts.monsters === 1), 'the lexicon shows its entry');
+must(
+  lexicons.body.some((x) => x.id === 'httpbook' && x.counts.monsters === 1),
+  'the lexicon shows its entry',
+);
 const exp = await call('GET', '/api/packs/world/httpland/export', token);
 must(exp.status === 200 && exp.body[0] === 0x50 && exp.body[1] === 0x4b, 'the world exports as a zip');
 const list = await call('GET', '/api/packs', token);

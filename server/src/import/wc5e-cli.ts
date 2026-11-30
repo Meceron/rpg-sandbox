@@ -76,9 +76,15 @@ monsters.sort((a, b) => a.name.localeCompare(b.name));
 
 writeFileSync(
   path.join(outDir, 'wc5e.json'),
-  JSON.stringify({ _meta: { generatedAt: new Date().toISOString(), from: `github.com/${owner}/${repo}`, license: 'MIT', source: WC5E_SOURCE }, monsters }, null, 1),
+  JSON.stringify(
+    { _meta: { generatedAt: new Date().toISOString(), from: `github.com/${owner}/${repo}`, license: 'MIT', source: WC5E_SOURCE }, monsters },
+    null,
+    1,
+  ),
 );
-console.log(`\n${monsters.length} új szörny (${skipped} név szerint már megvolt a többi katalógusban, azok kimaradtak; ${(bytes / 1024).toFixed(0)} KB feldolgozva)  ->  ${path.join(outDir, 'wc5e.json')}`);
+console.log(
+  `\n${monsters.length} új szörny (${skipped} név szerint már megvolt a többi katalógusban, azok kimaradtak; ${(bytes / 1024).toFixed(0)} KB feldolgozva)  ->  ${path.join(outDir, 'wc5e.json')}`,
+);
 if (warnings.length) {
   console.log(`\n${warnings.length} figyelmeztetés:`);
   for (const w of [...new Set(warnings)].slice(0, 60)) console.log('  - ' + w);

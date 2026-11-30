@@ -120,15 +120,26 @@ function parseJson(files: Record<string, Uint8Array>, name: string): unknown {
 
 /** Open and check a pack. Throws a PackError (whose message can be shown) for anything wrong; touches no disk. */
 export function readPack(zip: Uint8Array): ParsedPack {
-  const files = readZip(zip, PACK_LIMITS, (name) => ['pack.json', 'atlas.json', 'catalog.json'].includes(name) || IMAGE_ENTRY.test(name), 'csomag', (m, s) => new PackError(m, s));
+  const files = readZip(
+    zip,
+    PACK_LIMITS,
+    (name) => ['pack.json', 'atlas.json', 'catalog.json'].includes(name) || IMAGE_ENTRY.test(name),
+    'csomag',
+    (m, s) => new PackError(m, s),
+  );
 
   const raw = parseJson(files, 'pack.json');
   if (!isObj(raw)) throw new PackError('Hiányzik a pack.json (a csomag leírója).');
   if (raw.format !== PACK_FORMAT) throw new PackError(`Ismeretlen csomagformátum: a pack.json "format" mezője ${PACK_FORMAT} kell legyen.`);
   const kind = raw.kind as PackKind;
-  if (!PACK_KINDS.includes(kind)) throw new PackError('A csomag fajtája "world" vagy "lexicon" lehet. Szabályrendszer nem telepíthető csomagból (abban kód van), azt a modules mappába kell tenni.');
+  if (!PACK_KINDS.includes(kind))
+    throw new PackError(
+      'A csomag fajtája "world" vagy "lexicon" lehet. Szabályrendszer nem telepíthető csomagból (abban kód van), azt a modules mappába kell tenni.',
+    );
   const allowed = kind === 'world' ? ['pack.json', 'atlas.json'] : ['pack.json', 'catalog.json'];
-  for (const name of Object.keys(files)) if (!allowed.includes(name) && !IMAGE_ENTRY.test(name)) throw new PackError(`Egy ${kind === 'world' ? 'világ' : 'lexikon'}-csomagban ez a fájl nem lehet: ${name.slice(0, 80)}`);
+  for (const name of Object.keys(files))
+    if (!allowed.includes(name) && !IMAGE_ENTRY.test(name))
+      throw new PackError(`Egy ${kind === 'world' ? 'világ' : 'lexikon'}-csomagban ez a fájl nem lehet: ${name.slice(0, 80)}`);
 
   let manifest: WorldModule | LexiconModule;
   try {
@@ -208,7 +219,15 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
         // a pin's key lets a newer version of the pack find it again; without one it is its place in the list
         const key = p.key === undefined ? `pin-${j + 1}` : p.key;
         if (typeof key !== 'string' || !KEY.test(key)) throw new PackError(`${where} pins[${j}]: a "key" 1-40 betű, szám, kötőjel vagy aláhúzás.`);
-        return { key, x: p.x, y: p.y, kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place', title: p.title, note: p.note, link: typeof p.link === 'string' && p.link ? p.link : null };
+        return {
+          key,
+          x: p.x,
+          y: p.y,
+          kind: typeof p.kind === 'string' && p.kind in PIN_KINDS ? p.kind : 'place',
+          title: p.title,
+          note: p.note,
+          link: typeof p.link === 'string' && p.link ? p.link : null,
+        };
       }),
     });
   });
@@ -338,10 +357,15 @@ function infoOf(m: WorldModule | LexiconModule, meta: Meta): PackInfo {
 function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse?: (mapId: string) => boolean): Record<string, number> {
   const existing = new Map(atlas.maps.filter((m) => m.packKey).map((m) => [m.packKey!, m]));
   if (inUse) {
-    if (atlas.maps.some((m) => !m.packKey)) throw new PackError('Ezt a világot nem lehet frissíteni: a térképei a telepítéskor nem kaptak kulcsot. Töröld és telepítsd újra.', 409);
+    if (atlas.maps.some((m) => !m.packKey))
+      throw new PackError('Ezt a világot nem lehet frissíteni: a térképei a telepítéskor nem kaptak kulcsot. Töröld és telepítsd újra.', 409);
     const keys = new Set(pack.maps.map((m) => m.key));
     const busy = atlas.maps.filter((m) => !keys.has(m.packKey!) && inUse(m.id));
-    if (busy.length) throw new PackError(`Az új verzió elhagyna olyan térképeket, amelyeket egy kaland használ: ${busy.map((m) => m.name).join(', ')}. Tedd bele őket a csomagba, vagy töröld előbb azt a kalandot.`, 409);
+    if (busy.length)
+      throw new PackError(
+        `Az új verzió elhagyna olyan térképeket, amelyeket egy kaland használ: ${busy.map((m) => m.name).join(', ')}. Tedd bele őket a csomagba, vagy töröld előbb azt a kalandot.`,
+        409,
+      );
   }
   const ids = new Map<string, string>(); // key -> map id
   const stored = new Map<string, string>(); // zip image -> stored file name
@@ -381,7 +405,12 @@ function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse
   let pins = 0;
   for (const m of pack.maps) {
     const mapId = ids.get(m.key)!;
-    const have = new Map(atlas.get(mapId)!.pins.filter((p) => p.packKey).map((p) => [p.packKey!, p]));
+    const have = new Map(
+      atlas
+        .get(mapId)!
+        .pins.filter((p) => p.packKey)
+        .map((p) => [p.packKey!, p]),
+    );
     for (const p of m.pins) {
       let pin = have.get(p.key);
       if (!pin) {
@@ -431,7 +460,13 @@ function storeCatalogImages(dataDir: string, pack: ParsedPack, written: string[]
   return { ...pack.catalog, monsters: pack.catalog.monsters.map(swap), items: pack.catalog.items.map(swap) };
 }
 
-const countsOf = (c: CleanCatalog): Record<string, number> => ({ races: c.races.length, classes: c.classes.length, monsters: c.monsters.length, items: c.items.length, spells: c.spells.length });
+const countsOf = (c: CleanCatalog): Record<string, number> => ({
+  races: c.races.length,
+  classes: c.classes.length,
+  monsters: c.monsters.length,
+  items: c.items.length,
+  spells: c.spells.length,
+});
 
 /** The picture files the installed lexicon packs use (so the sweep of the catalog pictures does not delete them). */
 export function packImages(dataDir: string): Set<string> {
@@ -447,11 +482,13 @@ export function packImages(dataDir: string): Set<string> {
 export function installPack(dataDir: string, pack: ParsedPack, by?: string): PackInfo {
   const m = pack.manifest;
   if (modules.get(m.kind, m.id)) throw new PackError(`Már van ${m.kind === 'world' ? 'világ' : 'lexikon'} ezzel az azonosítóval: ${m.id}`, 409);
-  if (existsSync(path.join(packsDir(dataDir), m.id))) throw new PackError(`A(z) ${m.id} azonosítóhoz már tartozik egy csomag-mappa (másik fajtájú csomag vagy félbemaradt telepítés).`, 409);
+  if (existsSync(path.join(packsDir(dataDir), m.id)))
+    throw new PackError(`A(z) ${m.id} azonosítóhoz már tartozik egy csomag-mappa (másik fajtájú csomag vagy félbemaradt telepítés).`, 409);
   if (modules.list().filter((x) => modules.isPack(x.kind, x.id)).length >= MAX_PACKS) throw new PackError(`Legfeljebb ${MAX_PACKS} csomag telepíthető.`, 409);
   if (m.kind === 'world') {
     if (m.id === DEFAULT_WORLD) throw new PackError(`A(z) ${m.id} azonosító foglalt.`, 409);
-    if (existsSync(worldDir(dataDir, m.id)) || AtlasStore.hasData(dataDir, m.id)) throw new PackError(`A(z) ${m.id} világ adatai már léteznek, ezeket nem írom felül.`, 409);
+    if (existsSync(worldDir(dataDir, m.id)) || AtlasStore.hasData(dataDir, m.id))
+      throw new PackError(`A(z) ${m.id} világ adatai már léteznek, ezeket nem írom felül.`, 409);
   } else {
     const clash = (modules.list('lexicon') as LexiconModule[]).find((l) => l.source.toLowerCase() === m.source.toLowerCase());
     if (clash) throw new PackError(`A(z) "${m.source}" forráskódot már használja a(z) ${clash.id} lexikon.`, 409);
@@ -471,7 +508,13 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
       writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(catalog));
       counts = countsOf(catalog);
     }
-    const meta: Meta = { installedAt: Date.now(), ...(by ? { installedBy: by } : {}), ...(pack.author ? { author: pack.author } : {}), ...(pack.license ? { license: pack.license } : {}), counts };
+    const meta: Meta = {
+      installedAt: Date.now(),
+      ...(by ? { installedBy: by } : {}),
+      ...(pack.author ? { author: pack.author } : {}),
+      ...(pack.license ? { license: pack.license } : {}),
+      counts,
+    };
     writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
     writeFileSync(path.join(dir, 'module.json'), JSON.stringify(m)); // last: the pack exists only from here on
     modules.registerPack(m);
@@ -496,15 +539,28 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
  * so an entry that keeps its name keeps its id). Everything or nothing: on a failure the old version is back.
  * `mapInUse` tells whether an adventure refers to a map of the world (such a map cannot be dropped).
  */
-export function updatePack(dataDir: string, pack: ParsedPack, ctx: { atlasOf: (worldId: string) => AtlasStore; mapInUse: (worldId: string, mapId: string) => boolean; by?: string }): PackInfo {
+export function updatePack(
+  dataDir: string,
+  pack: ParsedPack,
+  ctx: { atlasOf: (worldId: string) => AtlasStore; mapInUse: (worldId: string, mapId: string) => boolean; by?: string },
+): PackInfo {
   const m = pack.manifest;
   const old = modules.get(m.kind, m.id) as WorldModule | LexiconModule | undefined;
-  if (!old || !modules.isPack(m.kind, m.id)) throw new PackError(`Nincs telepített ${m.kind === 'world' ? 'világ' : 'lexikon'}-csomag ezzel az azonosítóval: ${m.id}. A repó moduljait nem lehet csomaggal frissíteni.`, 404);
-  if (old.kind === 'lexicon' && m.kind === 'lexicon' && old.source.toLowerCase() !== m.source.toLowerCase()) throw new PackError(`A forráskód nem változhat (${old.source} → ${m.source}): a meglévő bejegyzések gazdátlanok lennének.`, 409);
+  if (!old || !modules.isPack(m.kind, m.id))
+    throw new PackError(
+      `Nincs telepített ${m.kind === 'world' ? 'világ' : 'lexikon'}-csomag ezzel az azonosítóval: ${m.id}. A repó moduljait nem lehet csomaggal frissíteni.`,
+      404,
+    );
+  if (old.kind === 'lexicon' && m.kind === 'lexicon' && old.source.toLowerCase() !== m.source.toLowerCase())
+    throw new PackError(`A forráskód nem változhat (${old.source} → ${m.source}): a meglévő bejegyzések gazdátlanok lennének.`, 409);
 
   const dir = path.join(packsDir(dataDir), m.id);
   const oldMeta = readMeta(dataDir, m.id);
-  const oldFiles = { module: readFileSync(path.join(dir, 'module.json'), 'utf8'), meta: JSON.stringify(oldMeta), catalog: m.kind === 'lexicon' && existsSync(path.join(dir, 'catalog.json')) ? readFileSync(path.join(dir, 'catalog.json'), 'utf8') : null };
+  const oldFiles = {
+    module: readFileSync(path.join(dir, 'module.json'), 'utf8'),
+    meta: JSON.stringify(oldMeta),
+    catalog: m.kind === 'lexicon' && existsSync(path.join(dir, 'catalog.json')) ? readFileSync(path.join(dir, 'catalog.json'), 'utf8') : null,
+  };
   const atlas = m.kind === 'world' ? ctx.atlasOf(m.id) : null;
   const snapshot = atlas?.snapshot();
   const written: string[] = [];
@@ -516,7 +572,14 @@ export function updatePack(dataDir: string, pack: ParsedPack, ctx: { atlasOf: (w
       writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(catalog));
       counts = countsOf(catalog);
     }
-    const meta: Meta = { ...oldMeta, updatedAt: Date.now(), ...(ctx.by ? { updatedBy: ctx.by } : {}), ...(pack.author ? { author: pack.author } : {}), ...(pack.license ? { license: pack.license } : {}), counts };
+    const meta: Meta = {
+      ...oldMeta,
+      updatedAt: Date.now(),
+      ...(ctx.by ? { updatedBy: ctx.by } : {}),
+      ...(pack.author ? { author: pack.author } : {}),
+      ...(pack.license ? { license: pack.license } : {}),
+      counts,
+    };
     writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
     writeFileSync(path.join(dir, 'module.json'), JSON.stringify(m));
     modules.registerPack(m);
@@ -563,7 +626,8 @@ export function loadPacks(dataDir: string): { loaded: string[]; skipped: { folde
       if (m.kind !== 'world' && m.kind !== 'lexicon') throw new PackError('csak világ vagy lexikon lehet');
       if (m.id !== folder) throw new PackError('a mappa neve nem egyezik az azonosítóval');
       if (modules.get(m.kind, m.id)) throw new PackError('a repó már tartalmaz ilyen modult');
-      if (m.kind === 'lexicon' && !(modules.list('lexicon') as LexiconModule[]).every((l) => l.source.toLowerCase() !== m.source.toLowerCase())) throw new PackError('a forráskód már foglalt');
+      if (m.kind === 'lexicon' && !(modules.list('lexicon') as LexiconModule[]).every((l) => l.source.toLowerCase() !== m.source.toLowerCase()))
+        throw new PackError('a forráskód már foglalt');
       modules.registerPack(m);
       out.loaded.push(`${m.kind}:${m.id}`);
     } catch (e) {
@@ -646,7 +710,15 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
         ...(image ? { image } : {}),
         ...(m.crop ? { crop: m.crop } : {}),
         ...(m.kind === 'battle' && m.battle ? { battle: m.battle } : {}),
-        pins: m.pins.map((p) => ({ key: p.packKey ?? p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, note: p.note, ...(p.linkMapId ? { link: keyOf(p.linkMapId) } : {}) })),
+        pins: m.pins.map((p) => ({
+          key: p.packKey ?? p.id,
+          x: p.x,
+          y: p.y,
+          kind: p.kind,
+          title: p.title,
+          note: p.note,
+          ...(p.linkMapId ? { link: keyOf(p.linkMapId) } : {}),
+        })),
       };
     });
     zip['atlas.json'] = strToU8(JSON.stringify({ maps }));

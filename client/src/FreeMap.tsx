@@ -52,7 +52,9 @@ export function LocationBar({ view, send }: { view: RoomView; send: Send }) {
           {location?.id && view.atlas.maps.find((m) => m.id === location.id)?.kind === 'battle' && (
             <button
               title="A dungeon elölről: friss köd, a régi ellenségek eltűnnek, a csapat a bejáratnál"
-              onClick={() => confirm('A dungeon elölről indul (köd, ellenségek, helyzet). Folytatod?') && send({ type: 'travel', mapId: location.id, fresh: true })}
+              onClick={() =>
+                confirm('A dungeon elölről indul (köd, ellenségek, helyzet). Folytatod?') && send({ type: 'travel', mapId: location.id, fresh: true })
+              }
             >
               ↺ Elölről
             </button>
@@ -122,7 +124,19 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
               alt={loc.name}
               draggable={false}
               onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-              style={crop ? { position: 'absolute', maxWidth: 'none', maxHeight: 'none', width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` } : undefined}
+              style={
+                crop
+                  ? {
+                      position: 'absolute',
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      width: `${100 / c.w}%`,
+                      height: `${100 / c.h}%`,
+                      left: `${(-c.x / c.w) * 100}%`,
+                      top: `${(-c.y / c.h) * 100}%`,
+                    }
+                  : undefined
+              }
             />
           ) : (
             <div className="free-empty muted">Ehhez a térképhez nincs kép.</div>
@@ -169,7 +183,10 @@ export function FreeMap({ view, send, session }: { view: RoomView; send: Send; s
           </h3>
           {pin.note && <p>{pin.note}</p>}
           {isDm && (
-            <button title="A pin a világ térképéhez tartozik, itt nem módosítható; a játékosok elől elrejthető" onClick={() => send({ type: 'setPinHidden', mapId: loc.id, pinId: pin.id, hidden: !pin.hidden })}>
+            <button
+              title="A pin a világ térképéhez tartozik, itt nem módosítható; a játékosok elől elrejthető"
+              onClick={() => send({ type: 'setPinHidden', mapId: loc.id, pinId: pin.id, hidden: !pin.hidden })}
+            >
               {pin.hidden ? '👁 Megmutatom a játékosoknak' : '🙈 Elrejtem a játékosok elől'}
             </button>
           )}

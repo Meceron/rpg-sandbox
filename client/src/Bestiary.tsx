@@ -1,14 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  ABILITIES,
-  ABILITY_NAMES,
-  SIZE_NAMES,
-  type ClientMsg,
-  type MonsterDef,
-  type Trait,
-  abilityMod,
-  fmtMod,
-} from '@rpg/shared';
+import { ABILITIES, ABILITY_NAMES, SIZE_NAMES, type ClientMsg, type MonsterDef, type Trait, abilityMod, fmtMod } from '@rpg/shared';
 import { NumInput } from './Panels';
 import { CatalogImage } from './CatalogImage';
 

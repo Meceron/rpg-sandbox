@@ -16,13 +16,22 @@ function setup() {
   const player: Actor = { role: 'player', playerId: p.id };
   room.battle.cols = 20;
   room.battle.rows = 9;
-  const sheet: Character = engineFor({ rulesetId: 'dnd5e-wow' }).sanitizeCharacter({ name: 'Arthas', equipment: [{ id: 'e1', name: 'Vaskulcs', qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null }] }, { id: 'c-arthas', ownerId: p.id, rulesetId: 'dnd5e-wow' });
+  const sheet: Character = engineFor({ rulesetId: 'dnd5e-wow' }).sanitizeCharacter(
+    { name: 'Arthas', equipment: [{ id: 'e1', name: 'Vaskulcs', qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null }] },
+    { id: 'c-arthas', ownerId: p.id, rulesetId: 'dnd5e-wow' },
+  );
   getCharacterBook().put(sheet);
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Arthas', kind: 'pc', ownerId: p.id, characterId: 'c-arthas', hp: 10, maxHp: 10, ...at(4) } });
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Távoli', kind: 'pc', ownerId: p.id, hp: 10, maxHp: 10, initBonus: 3, ...at(0) } });
   const near = room.battle.tokens[0];
   const far = room.battle.tokens[1];
-  handleMessage(room, dm, { type: 'paint', cells: [{ ...at(5), terrain: 'door' }, { ...at(12), terrain: 'lockeddoor' }] });
+  handleMessage(room, dm, {
+    type: 'paint',
+    cells: [
+      { ...at(5), terrain: 'door' },
+      { ...at(12), terrain: 'lockeddoor' },
+    ],
+  });
   return { room, player, near, far };
 }
 
@@ -49,7 +58,11 @@ test('the DM puts a lock on a door; a lock with a key, a bolt without; the playe
 test('the key opens the lock for a hero who has it, next to the door; the lock is gone and the door is an ordinary closed one', () => {
   const { room, player, near, far } = setup();
   handleMessage(room, dm, { type: 'setDoorLock', ...at(5), lock: { dc: 25, key: 'vaskulcs' } });
-  assert.throws(() => handleMessage(room, player, { type: 'openLock', ...at(5), method: 'key', tokenId: far.id }), /mellett kell állnia/, 'the far hero is not next to the door');
+  assert.throws(
+    () => handleMessage(room, player, { type: 'openLock', ...at(5), method: 'key', tokenId: far.id }),
+    /mellett kell állnia/,
+    'the far hero is not next to the door',
+  );
   // the near hero lacks no key (case does not matter) but another lock wants another key
   handleMessage(room, dm, { type: 'setDoorLock', ...at(5), lock: { dc: 25, key: 'Aranykulcs' } });
   assert.throws(() => handleMessage(room, player, { type: 'openLock', ...at(5), method: 'key' }), /Nincs nálad a megfelelő kulcs/);

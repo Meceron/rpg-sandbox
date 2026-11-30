@@ -21,7 +21,9 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
   // the result of a strike comes back as the notification entry: show it on the table
   useEffect(() => {
     if (pending.current === null) return;
-    const mine = view.rolls.find((r) => r.id > pending.current! && r.purpose.startsWith('Támadás') && (isDm ? r.playerId === null : r.playerId === view.you.playerId));
+    const mine = view.rolls.find(
+      (r) => r.id > pending.current! && r.purpose.startsWith('Támadás') && (isDm ? r.playerId === null : r.playerId === view.you.playerId),
+    );
     if (mine) {
       pending.current = null;
       showBubble(mine.purpose, mine.text, 8000);
@@ -42,7 +44,11 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
       const { groups } = await throwDiceOnTable([{ sides: 6, qty: stats.pool + theirs }]);
       const dice = [...(groups.find((g) => g.sides === 6)?.values ?? [])];
       pending.current = view.rolls.at(-1)?.id ?? 0;
-      send({ type: 'rule', action: 'strike', payload: { attackerId: token.id, targetId: target.id, power, attack: dice.slice(0, stats.pool), defense: dice.slice(stats.pool, stats.pool + theirs) } });
+      send({
+        type: 'rule',
+        action: 'strike',
+        payload: { attackerId: token.id, targetId: target.id, power, attack: dice.slice(0, stats.pool), defense: dice.slice(stats.pool, stats.pool + theirs) },
+      });
       window.setTimeout(() => {
         if (pending.current !== null) {
           pending.current = null;
@@ -75,7 +81,14 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
       </div>
       <label className="inline small">
         Fegyver ereje{' '}
-        <input type="number" min={0} max={10} value={power} style={{ width: 56 }} onChange={(e) => setPower(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} />
+        <input
+          type="number"
+          min={0}
+          max={10}
+          value={power}
+          style={{ width: 56 }}
+          onChange={(e) => setPower(Math.max(0, Math.min(10, Number(e.target.value) || 0)))}
+        />
       </label>
       <div className="btn-row">
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak: 5 és 6 a találat'} onClick={() => void strike()}>
@@ -90,7 +103,14 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
             {(['pool', 'defense', 'reaction'] as const).map((k) => (
               <label key={k} className="inline small">
                 {k === 'pool' ? 'készlet' : k === 'defense' ? 'védekezés' : 'reakció'}{' '}
-                <input type="number" min={k === 'pool' ? 1 : 0} max={30} value={form[k]} style={{ width: 52 }} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) || 0 })} />
+                <input
+                  type="number"
+                  min={k === 'pool' ? 1 : 0}
+                  max={30}
+                  value={form[k]}
+                  style={{ width: 52 }}
+                  onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) || 0 })}
+                />
               </label>
             ))}
             <button onClick={() => send({ type: 'rule', action: 'setStats', payload: { id: token.id, ...form } })}>Mentés</button>

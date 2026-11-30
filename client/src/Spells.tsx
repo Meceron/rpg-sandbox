@@ -10,7 +10,11 @@ export function useSpells(rulesetId: string): SpellDef[] | null {
   const [spells, setSpells] = useState<SpellDef[] | null>(null);
   useEffect(() => {
     let live = true;
-    if (!cache.has(rulesetId)) cache.set(rulesetId, api.spells(rulesetId).catch(() => []));
+    if (!cache.has(rulesetId))
+      cache.set(
+        rulesetId,
+        api.spells(rulesetId).catch(() => []),
+      );
     void cache.get(rulesetId)!.then((s) => live && setSpells(s));
     return () => {
       live = false;
@@ -40,13 +44,28 @@ export function SpellDetail({ spell }: { spell: SpellDef }) {
 }
 
 /** Choose spells from the catalog (a search and a level filter); `onPick` is called for every click. */
-export function SpellPickerModal({ spells, title, picked, onPick, onClose }: { spells: SpellDef[] | null; title: string; picked?: Set<string>; onPick: (s: SpellDef) => void; onClose: () => void }) {
+export function SpellPickerModal({
+  spells,
+  title,
+  picked,
+  onPick,
+  onClose,
+}: {
+  spells: SpellDef[] | null;
+  title: string;
+  picked?: Set<string>;
+  onPick: (s: SpellDef) => void;
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState<number | ''>('');
   const [sel, setSel] = useState<string | null>(null);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (spells ?? []).filter((s) => (level === '' || s.level === level) && (!q || s.name.toLowerCase().includes(q))).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)).slice(0, 300);
+    return (spells ?? [])
+      .filter((s) => (level === '' || s.level === level) && (!q || s.name.toLowerCase().includes(q)))
+      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+      .slice(0, 300);
   }, [spells, query, level]);
   const selected = (spells ?? []).find((s) => s.id === sel) ?? null;
   return (

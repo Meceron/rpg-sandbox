@@ -4,7 +4,11 @@ import { Unauthorized, api, atlasEditorImageUrl, getAuth, setEditorWorld } from 
 const store = new Map<string, string>();
 beforeEach(() => {
   store.clear();
-  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,13 +24,22 @@ test('requests carry the session token in the Authorization header, never in the
   expect((init.headers as Record<string, string>).Authorization).toBe('Bearer TOK');
 });
 
-test('a 401 with a token becomes Unauthorized (the app logs out); other errors carry the server\'s message', async () => {
+test("a 401 with a token becomes Unauthorized (the app logs out); other errors carry the server's message", async () => {
   store.set('rpg:auth', JSON.stringify({ token: 'TOK', user: { id: 'u', username: 'x' } }));
-  vi.stubGlobal('fetch', vi.fn(async () => json(401, { error: 'A munkamenet lejárt.' })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json(401, { error: 'A munkamenet lejárt.' })),
+  );
   await expect(api.myRooms()).rejects.toBeInstanceOf(Unauthorized);
-  vi.stubGlobal('fetch', vi.fn(async () => json(409, { error: 'Már van ilyen.' })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json(409, { error: 'Már van ilyen.' })),
+  );
   await expect(api.myRooms()).rejects.toThrow('Már van ilyen.');
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>nem json</html>', { status: 502 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('<html>nem json</html>', { status: 502 })),
+  );
   await expect(api.myRooms()).rejects.toThrow('Hiba (502)');
 });
 

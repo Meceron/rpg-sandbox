@@ -137,13 +137,24 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
       range,
       source: 'weapon',
     });
-    if (ammo) out.push(make('', dex, null, /longbow/i.test(item.name) ? [150, 600] : /crossbow/i.test(item.name) && /heavy|light/i.test(item.name) ? [100, 400] : [80, 320]));
+    if (ammo)
+      out.push(
+        make('', dex, null, /longbow/i.test(item.name) ? [150, 600] : /crossbow/i.test(item.name) && /heavy|light/i.test(item.name) ? [100, 400] : [80, 320]),
+      );
     else {
       out.push(make('', finesse ? Math.max(str, dex) : str, has('reach') ? 10 : 5, null));
       if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
     }
   }
-  out.push({ id: 'unarmed', name: 'Ütés (fegyvertelen)', bonus: str + d.proficiency, damage: [{ dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }], reach: 5, range: null, source: 'unarmed' });
+  out.push({
+    id: 'unarmed',
+    name: 'Ütés (fegyvertelen)',
+    bonus: str + d.proficiency,
+    damage: [{ dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }],
+    reach: 5,
+    range: null,
+    source: 'unarmed',
+  });
   return out;
 }
 
@@ -158,7 +169,11 @@ export function multiattackCount(actions: Trait[]): number {
   const text = (m.text ?? '').replace(/\s+/g, ' ');
   // "one Bite attack and one Grappling Tentacles attack": the counts of the named attacks add up (alternatives after "or" are left out)
   const named = [...text.split(/,?\s+or\s+/i)[0].matchAll(/\b(one|two|three|four|five|six)\s+[A-Za-z'’ -]+?\s+attacks?\b/gi)];
-  if (named.length >= 2) return Math.min(6, named.reduce((s, e) => s + NUMBER_WORDS[e[1].toLowerCase()], 0));
+  if (named.length >= 2)
+    return Math.min(
+      6,
+      named.reduce((s, e) => s + NUMBER_WORDS[e[1].toLowerCase()], 0),
+    );
   const found = /(?:makes?|make)\s+(?:the following\s+)?(\w+)\s+(?:[A-Za-z'’ -]+?\s+)?attacks?/i.exec(text);
   const n = found ? (NUMBER_WORDS[found[1].toLowerCase()] ?? Number(found[1])) : NaN;
   return Number.isFinite(n) && n >= 1 ? Math.min(6, n) : 2;
@@ -195,7 +210,8 @@ export function multiattackPlan(actions: Trait[], options: AttackOption[]): stri
     if (o) for (let i = 0; i < total; i++) steps.push(o.id);
   } else {
     const main = text.split(/,?\s+or\s+/i)[0]; // alternatives ("..., or two with its longbow") are not part of the plan
-    const withIts = /\b(one|two|three|four|five|six)\s+(?:attacks?\s+)?with\s+(?:its|his|her|their|a|an|the|another)?\s*([A-Za-z'’ -]+?)(?=\s+and\b|[,.;:]|$)/gi;
+    const withIts =
+      /\b(one|two|three|four|five|six)\s+(?:attacks?\s+)?with\s+(?:its|his|her|their|a|an|the|another)?\s*([A-Za-z'’ -]+?)(?=\s+and\b|[,.;:]|$)/gi;
     let any = false;
     for (const e of main.matchAll(withIts)) {
       any = true;
@@ -317,7 +333,8 @@ export function checkAttackDice(input: { mode: RollMode; damage: DamagePart[]; d
       const spec = p.dice ? parseDice(p.dice) : null;
       const given = (input.dmg as unknown[])[i];
       const v = Array.isArray(given) ? given.map(Number) : [];
-      if (v.length !== (spec?.count ?? 0) || v.some((x) => !Number.isInteger(x) || x < 1 || x > (spec?.sides ?? 0))) throw new Error('Érvénytelen sebzés-kockák');
+      if (v.length !== (spec?.count ?? 0) || v.some((x) => !Number.isInteger(x) || x < 1 || x > (spec?.sides ?? 0)))
+        throw new Error('Érvénytelen sebzés-kockák');
       return v;
     });
   }

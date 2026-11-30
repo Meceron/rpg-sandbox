@@ -32,7 +32,8 @@ export function statsOf(t: Token): { pool: number; defense: number; reaction: nu
 }
 
 /** The dice the roller threw, when they fit the pool (right count, all 1..6); otherwise null and the server rolls. */
-const thrown = (v: unknown, count: number): number[] | null => (Array.isArray(v) && v.length === count && v.every((x) => Number.isInteger(x) && x >= 1 && x <= 6) ? (v as number[]) : null);
+const thrown = (v: unknown, count: number): number[] | null =>
+  Array.isArray(v) && v.length === count && v.every((x) => Number.isInteger(x) && x >= 1 && x <= 6) ? (v as number[]) : null;
 
 interface StrikePayload {
   attackerId?: string;
@@ -65,7 +66,11 @@ function strike(room: Room, actor: Actor, payload: unknown): void {
   tgt.hp = Math.max(0, before - damage);
   const A = publicName(att);
   const T = publicName(tgt);
-  addLog(room, `⚔ ${A} → ${T}: támadás [${aDice.join(', ')}] = ${aHits} találat, védelem [${dDice.join(', ')}] = ${dHits} találat – ${net > 0 ? `${net} nettó találat, ${damage} sebzés` : 'elhárítva'}`, att.hidden || tgt.hidden);
+  addLog(
+    room,
+    `⚔ ${A} → ${T}: támadás [${aDice.join(', ')}] = ${aHits} találat, védelem [${dDice.join(', ')}] = ${dHits} találat – ${net > 0 ? `${net} nettó találat, ${damage} sebzés` : 'elhárítva'}`,
+    att.hidden || tgt.hidden,
+  );
   if (damage > 0 && tgt.hp === 0) addLog(room, `💀 ${T} kiesett.`, tgt.hidden);
   room.rollSeq += 1;
   room.rolls.push({

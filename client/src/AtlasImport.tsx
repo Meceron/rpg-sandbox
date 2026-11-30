@@ -22,7 +22,23 @@ export function atlasTree(maps: AtlasMapBrief[]): { map: AtlasMapBrief; depth: n
 export const kindIcon = (k: AtlasMapBrief['kind']) => (k === 'battle' ? '⚔' : '🗺');
 
 /** Pick maps of the global atlas (a tree with check boxes); what an import makes of them is up to the caller (a live link, the map stays in the atlas). */
-export function AtlasImportModal({ title, intro, taken, takenLabel, maps, onImport, onClose }: { title: string; intro: string; taken: Set<string>; takenLabel: string; maps: AtlasMapBrief[]; onImport: (picked: AtlasMapBrief[]) => void; onClose: () => void }) {
+export function AtlasImportModal({
+  title,
+  intro,
+  taken,
+  takenLabel,
+  maps,
+  onImport,
+  onClose,
+}: {
+  title: string;
+  intro: string;
+  taken: Set<string>;
+  takenLabel: string;
+  maps: AtlasMapBrief[];
+  onImport: (picked: AtlasMapBrief[]) => void;
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const tree = useMemo(() => atlasTree(maps), [maps]);

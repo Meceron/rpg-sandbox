@@ -53,7 +53,11 @@ export function PortraitEditor({ character, onPortrait }: { character: Character
     setError('');
     try {
       const blob = await squarePortrait(file);
-      const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/portrait`, { method: 'POST', headers: { Authorization: `Bearer ${authToken()}` }, body: blob });
+      const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/portrait`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken()}` },
+        body: blob,
+      });
       const data = (await res.json().catch(() => ({}))) as { portrait?: string; error?: string };
       if (!res.ok || !data.portrait) throw new Error(data.error ?? `Hiba (${res.status})`);
       onPortrait(data.portrait);
@@ -68,7 +72,10 @@ export function PortraitEditor({ character, onPortrait }: { character: Character
     setBusy(true);
     setError('');
     try {
-      const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/portrait`, { method: 'DELETE', headers: { Authorization: `Bearer ${authToken()}` } });
+      const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/portrait`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken()}` },
+      });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Hiba (${res.status})`);
       onPortrait(null);
     } catch (e) {
@@ -81,9 +88,23 @@ export function PortraitEditor({ character, onPortrait }: { character: Character
   return (
     <div className="portrait-editor">
       <button className="portrait-pick" disabled={busy} title="Kép feltöltése a karakternek (ez lesz a tokenje is)" onClick={() => input.current?.click()}>
-        {character.portrait ? <img src={portraitUrl(character.portrait, imageKey)} alt={character.name} draggable={false} /> : <span className="portrait-empty">📷</span>}
+        {character.portrait ? (
+          <img src={portraitUrl(character.portrait, imageKey)} alt={character.name} draggable={false} />
+        ) : (
+          <span className="portrait-empty">📷</span>
+        )}
       </button>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void upload(f); }} />
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          void upload(f);
+        }}
+      />
       <div className="portrait-actions">
         <button disabled={busy} onClick={() => input.current?.click()}>
           {busy ? 'Feltöltés…' : character.portrait ? 'Kép cseréje' : '📷 Kép feltöltése'}

@@ -73,7 +73,19 @@ export function JournalPanel({ view, send }: { view: RoomView; send: Send }) {
 
 // ---------- adventure editor (DM) ----------
 
-export function AdventureModal({ view, send, monsters, items, onClose }: { view: RoomView; send: Send; monsters: MonsterDef[] | null; items: ItemDef[] | null; onClose: () => void }) {
+export function AdventureModal({
+  view,
+  send,
+  monsters,
+  items,
+  onClose,
+}: {
+  view: RoomView;
+  send: Send;
+  monsters: MonsterDef[] | null;
+  items: ItemDef[] | null;
+  onClose: () => void;
+}) {
   const [managing, setManaging] = useState(false);
   const [dmMsg, setDmMsg] = useState('');
   const [dmError, setDmError] = useState('');
@@ -134,7 +146,11 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
   };
   const importScenes = (picked: AtlasMapBrief[]) => {
     const room = ADVENTURE_LIMITS.scenes - draft.scenes.length; // the rest would be cut off on saving
-    if (picked.length > room && !confirm(`Egy kalandban legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet: csak az első ${Math.max(0, room)} kerül be. Folytatod?`)) return;
+    if (
+      picked.length > room &&
+      !confirm(`Egy kalandban legfeljebb ${ADVENTURE_LIMITS.scenes} jelenet lehet: csak az első ${Math.max(0, room)} kerül be. Folytatod?`)
+    )
+      return;
     picked = picked.slice(0, Math.max(0, room));
     if (!picked.length) return;
     const made = picked.map((m) => ({ ...emptyScene(rid()), title: m.name, atlasMapId: m.id }));
@@ -159,12 +175,22 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
 
   const lootRow = (s: Scene, l: LootItem) => {
     const owner = chars.find((c) => c.id === l.awardedTo);
-    const upd = (p: Partial<LootItem>) => editScene(s.id, (x) => Object.assign(x.loot.find((y) => y.id === l.id)!, p));
+    const upd = (p: Partial<LootItem>) =>
+      editScene(s.id, (x) =>
+        Object.assign(
+          x.loot.find((y) => y.id === l.id)!,
+          p,
+        ),
+      );
     return (
       <div key={l.id} className="equip-row">
         <input className="grow" value={l.name} onChange={(e) => upd({ name: e.target.value })} disabled={!!l.awardedTo} />
         <NumInput width={44} value={l.qty} min={1} onCommit={(n) => upd({ qty: Math.max(1, n) })} />
-        <select value={l.kind} disabled={!!l.awardedTo} onChange={(e) => upd({ kind: e.target.value as LootItem['kind'], ac: e.target.value === 'shield' ? 2 : e.target.value === 'armor' ? 11 : 0 })}>
+        <select
+          value={l.kind}
+          disabled={!!l.awardedTo}
+          onChange={(e) => upd({ kind: e.target.value as LootItem['kind'], ac: e.target.value === 'shield' ? 2 : e.target.value === 'armor' ? 11 : 0 })}
+        >
           <option value="item">Tárgy</option>
           <option value="armor">Páncél</option>
           <option value="shield">Pajzs</option>
@@ -268,7 +294,13 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                   <input value={draft.title} onChange={(e) => edit((a) => (a.title = e.target.value))} />
                 </label>
                 <h4>Előtörténet</h4>
-                <textarea className="area" rows={14} value={draft.backstory} onChange={(e) => edit((a) => (a.backstory = e.target.value))} placeholder="A világ, a háttér, ami a játékosok előtt még titok…" />
+                <textarea
+                  className="area"
+                  rows={14}
+                  value={draft.backstory}
+                  onChange={(e) => edit((a) => (a.backstory = e.target.value))}
+                  placeholder="A világ, a háttér, ami a játékosok előtt még titok…"
+                />
                 <div className="btn-row">
                   <button
                     disabled={dirty || !draft.backstory.trim()}
@@ -292,7 +324,12 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                         className="danger"
                         title="Eltávolítás a kalandból: a karakterei és tokenjei lekerülnek a pályáról, és a meghívó kulccsal nem térhet vissza, amíg vissza nem engeded"
                         onClick={() => {
-                          if (!confirm(`Eltávolítod ${p.name}-t a kalandból?\nA karakterei és a tokenjei lekerülnek a pályáról (a karakterek megmaradnak a fiókjában), és a meghívó kulccsal nem térhet vissza, amíg vissza nem engeded.`)) return;
+                          if (
+                            !confirm(
+                              `Eltávolítod ${p.name}-t a kalandból?\nA karakterei és a tokenjei lekerülnek a pályáról (a karakterek megmaradnak a fiókjában), és a meghívó kulccsal nem térhet vissza, amíg vissza nem engeded.`,
+                            )
+                          )
+                            return;
                           manage(() => api.kickPlayer(view.code, p.id));
                         }}
                       >
@@ -316,7 +353,10 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                 )}
 
                 <h4>Kaland fájlból beolvasztása</h4>
-                <p className="muted small">Egy kivitt kaland (.zip) jelenetei, térképei és útinaplója hozzáadódnak ehhez a kalandhoz; semmi meglévő nem változik vagy törlődik. A fájlnak ugyanehhez a szabálykönyvhöz kell készülnie.</p>
+                <p className="muted small">
+                  Egy kivitt kaland (.zip) jelenetei, térképei és útinaplója hozzáadódnak ehhez a kalandhoz; semmi meglévő nem változik vagy törlődik. A fájlnak
+                  ugyanehhez a szabálykönyvhöz kell készülnie.
+                </p>
                 <input
                   type="file"
                   accept=".zip,application/zip"
@@ -325,10 +365,13 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
-                    if (f) void manage(async () => {
-                      const r = await api.mergeRoom(view.code, f);
-                      setDmMsg(`Beolvasztva: ${r.added.scenes} jelenet, ${r.added.maps} térkép, ${r.added.journal} naplóbejegyzés.${r.notes.length ? ' ⚠ ' + r.notes.join(' ') : ''}`);
-                    });
+                    if (f)
+                      void manage(async () => {
+                        const r = await api.mergeRoom(view.code, f);
+                        setDmMsg(
+                          `Beolvasztva: ${r.added.scenes} jelenet, ${r.added.maps} térkép, ${r.added.journal} naplóbejegyzés.${r.notes.length ? ' ⚠ ' + r.notes.join(' ') : ''}`,
+                        );
+                      });
                   }}
                 />
                 {dirty && <p className="muted small">Előbb mentsd a kalandot.</p>}
@@ -347,7 +390,10 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                     <input type="checkbox" checked={scene.done} onChange={(e) => editScene(scene.id, (s) => (s.done = e.target.checked))} /> kész
                   </label>
                   <span className="row">
-                    <button className={draft.currentSceneId === scene.id ? 'primary' : ''} onClick={() => edit((a) => (a.currentSceneId = a.currentSceneId === scene.id ? null : scene.id))}>
+                    <button
+                      className={draft.currentSceneId === scene.id ? 'primary' : ''}
+                      onClick={() => edit((a) => (a.currentSceneId = a.currentSceneId === scene.id ? null : scene.id))}
+                    >
                       {draft.currentSceneId === scene.id ? '▶ Aktív jelenet' : 'Legyen aktív'}
                     </button>
                     <button title="Feljebb" onClick={() => moveScene(scene.id, -1)}>
@@ -381,12 +427,21 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                       <button
                         className="primary"
                         disabled={dirty || !linked || here}
-                        title={needSave ?? (here ? 'A csapat már itt van' : linked?.kind === 'battle' ? 'A csapat a harci térképre megy (a rács, a terep és a köd betöltődik)' : 'A csapat a térképre megy')}
+                        title={
+                          needSave ??
+                          (here
+                            ? 'A csapat már itt van'
+                            : linked?.kind === 'battle'
+                              ? 'A csapat a harci térképre megy (a rács, a terep és a köd betöltődik)'
+                              : 'A csapat a térképre megy')
+                        }
                         onClick={() => linked && send({ type: 'travel', mapId: linked.id })}
                       >
                         {here ? '📍 A csapat itt van' : '🧭 Odautazás'}
                       </button>
-                      {linked?.kind === 'battle' && <span className="muted small">Az „Ellenfelek a pályára” is ide viszi a csapatot, ha még nincsenek itt.</span>}
+                      {linked?.kind === 'battle' && (
+                        <span className="muted small">Az „Ellenfelek a pályára” is ide viszi a csapatot, ha még nincsenek itt.</span>
+                      )}
                     </div>
                   );
                 })()}
@@ -396,12 +451,27 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                     <h4>Elmentett pálya</h4>
                     <div className="btn-row">
                       <span className="small">
-                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező, {scene.battle.tokens.length} ellenség{scene.battle.tokens.some((t) => t.hidden) ? ' (van rejtett)' : ''}
+                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező, {scene.battle.tokens.length} ellenség
+                        {scene.battle.tokens.some((t) => t.hidden) ? ' (van rejtett)' : ''}
                       </span>
-                      <button className="primary" disabled={dirty} title={needSave ?? 'A térkép, a rács, a terep és az ellenfelek visszakerülnek a pályára, a hősök a kezdőpont mellé'} onClick={() => confirm('A jelenlegi pálya felülíródik (a hősök megmaradnak, az ellenfelek nem). Folytatod?') && send({ type: 'startSceneBattle', sceneId: scene.id })}>
+                      <button
+                        className="primary"
+                        disabled={dirty}
+                        title={needSave ?? 'A térkép, a rács, a terep és az ellenfelek visszakerülnek a pályára, a hősök a kezdőpont mellé'}
+                        onClick={() =>
+                          confirm('A jelenlegi pálya felülíródik (a hősök megmaradnak, az ellenfelek nem). Folytatod?') &&
+                          send({ type: 'startSceneBattle', sceneId: scene.id })
+                        }
+                      >
                         🎬 Pálya betöltése
                       </button>
-                      <button disabled={dirty || !view.battle.background} title={needSave ?? 'A pályán most lévő állapot lesz az elmentett'} onClick={() => confirm('Az elmentett pálya a mostani állapotra cserélődik. Folytatod?') && send({ type: 'saveSceneBattle', sceneId: scene.id })}>
+                      <button
+                        disabled={dirty || !view.battle.background}
+                        title={needSave ?? 'A pályán most lévő állapot lesz az elmentett'}
+                        onClick={() =>
+                          confirm('Az elmentett pálya a mostani állapotra cserélődik. Folytatod?') && send({ type: 'saveSceneBattle', sceneId: scene.id })
+                        }
+                      >
                         💾 Felülírás a mostanival
                       </button>
                       <button className="danger" onClick={() => editScene(scene.id, (s) => delete s.battle)}>
@@ -435,12 +505,28 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                 )}
 
                 <h4>Történet (DM jegyzet)</h4>
-                <textarea className="area" rows={6} value={scene.story} onChange={(e) => editScene(scene.id, (s) => (s.story = e.target.value))} placeholder="Mi történik, mit tehetnek a játékosok, hogyan reagál a világ…" />
+                <textarea
+                  className="area"
+                  rows={6}
+                  value={scene.story}
+                  onChange={(e) => editScene(scene.id, (s) => (s.story = e.target.value))}
+                  placeholder="Mi történik, mit tehetnek a játékosok, hogyan reagál a világ…"
+                />
 
                 <h4>Felolvasandó szöveg</h4>
-                <textarea className="area" rows={4} value={scene.readAloud} onChange={(e) => editScene(scene.id, (s) => (s.readAloud = e.target.value))} placeholder="Amit hangosan felolvasol…" />
+                <textarea
+                  className="area"
+                  rows={4}
+                  value={scene.readAloud}
+                  onChange={(e) => editScene(scene.id, (s) => (s.readAloud = e.target.value))}
+                  placeholder="Amit hangosan felolvasol…"
+                />
                 <div className="btn-row">
-                  <button disabled={dirty || !scene.readAloud.trim()} title={needSave ?? 'Bekerül az útinaplóba'} onClick={() => send({ type: 'shareJournal', title: scene.title, text: scene.readAloud })}>
+                  <button
+                    disabled={dirty || !scene.readAloud.trim()}
+                    title={needSave ?? 'Bekerül az útinaplóba'}
+                    onClick={() => send({ type: 'shareJournal', title: scene.title, text: scene.readAloud })}
+                  >
                     📜 Megosztás
                   </button>
                 </div>
@@ -449,11 +535,19 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                 <div className="equip">
                   {scene.hints.map((h) => (
                     <div key={h.id} className="equip-row">
-                      <input className="grow" value={h.text} onChange={(e) => editScene(scene.id, (s) => (s.hints.find((x) => x.id === h.id)!.text = e.target.value))} />
+                      <input
+                        className="grow"
+                        value={h.text}
+                        onChange={(e) => editScene(scene.id, (s) => (s.hints.find((x) => x.id === h.id)!.text = e.target.value))}
+                      />
                       {h.revealed ? (
                         <span className="chip on">✔ megosztva</span>
                       ) : (
-                        <button disabled={dirty || !h.text.trim()} title={needSave ?? 'Bekerül az útinaplóba'} onClick={() => send({ type: 'shareJournal', title: `Nyom – ${scene.title}`, text: h.text, hintId: h.id })}>
+                        <button
+                          disabled={dirty || !h.text.trim()}
+                          title={needSave ?? 'Bekerül az útinaplóba'}
+                          onClick={() => send({ type: 'shareJournal', title: `Nyom – ${scene.title}`, text: h.text, hintId: h.id })}
+                        >
                           📜 Megosztás
                         </button>
                       )}
@@ -479,9 +573,20 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                             </option>
                           ))}
                         </select>
-                        <NumInput width={44} value={e.count} min={1} max={20} onCommit={(n) => editScene(scene.id, (s) => (s.encounters[i].count = Math.min(20, Math.max(1, n))))} />
+                        <NumInput
+                          width={44}
+                          value={e.count}
+                          min={1}
+                          max={20}
+                          onCommit={(n) => editScene(scene.id, (s) => (s.encounters[i].count = Math.min(20, Math.max(1, n))))}
+                        />
                         <label className="inline">
-                          <input type="checkbox" checked={e.hidden} onChange={(ev) => editScene(scene.id, (s) => (s.encounters[i].hidden = ev.target.checked))} /> rejtett
+                          <input
+                            type="checkbox"
+                            checked={e.hidden}
+                            onChange={(ev) => editScene(scene.id, (s) => (s.encounters[i].hidden = ev.target.checked))}
+                          />{' '}
+                          rejtett
                         </label>
                         <button className="danger" onClick={() => editScene(scene.id, (s) => s.encounters.splice(i, 1))}>
                           ✕
@@ -490,10 +595,19 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                     );
                   })}
                   <div className="btn-row">
-                    <button disabled={!sortedMonsters.length} title={sortedMonsters.length ? '' : 'A bestiary üres'} onClick={() => editScene(scene.id, (s) => s.encounters.push({ monsterId: sortedMonsters[0].id, count: 1, hidden: false }))}>
+                    <button
+                      disabled={!sortedMonsters.length}
+                      title={sortedMonsters.length ? '' : 'A bestiary üres'}
+                      onClick={() => editScene(scene.id, (s) => s.encounters.push({ monsterId: sortedMonsters[0].id, count: 1, hidden: false }))}
+                    >
                       + Ellenfél
                     </button>
-                    <button className="primary" disabled={dirty || !scene.encounters.length} title={needSave ?? 'Mind a pályára'} onClick={() => send({ type: 'spawnEncounter', sceneId: scene.id })}>
+                    <button
+                      className="primary"
+                      disabled={dirty || !scene.encounters.length}
+                      title={needSave ?? 'Mind a pályára'}
+                      onClick={() => send({ type: 'spawnEncounter', sceneId: scene.id })}
+                    >
                       ⚔ Ellenfelek a pályára
                     </button>
                   </div>
@@ -502,7 +616,15 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
                 <h4>Zsákmány (loot)</h4>
                 <div className="equip">
                   {scene.loot.map((l) => lootRow(scene, l))}
-                  <button onClick={() => editScene(scene.id, (s) => s.loot.push({ id: rid(), name: 'Új tárgy', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }))}>+ Zsákmány</button>
+                  <button
+                    onClick={() =>
+                      editScene(scene.id, (s) =>
+                        s.loot.push({ id: rid(), name: 'Új tárgy', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }),
+                      )
+                    }
+                  >
+                    + Zsákmány
+                  </button>
                   <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
                 </div>
               </>
@@ -528,7 +650,17 @@ export function AdventureModal({ view, send, monsters, items, onClose }: { view:
           onClose={() => setPickerOpen(false)}
           onPick={(i) =>
             editScene(scene.id, (s) =>
-              s.loot.push({ id: rid(), name: i.name, qty: 1, kind: i.kind, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id, note: i.rarity ? i.rarity : '', awardedTo: null }),
+              s.loot.push({
+                id: rid(),
+                name: i.name,
+                qty: 1,
+                kind: i.kind,
+                ac: i.ac ?? 0,
+                dexCap: i.dexCap,
+                itemId: i.id,
+                note: i.rarity ? i.rarity : '',
+                awardedTo: null,
+              }),
             )
           }
         />

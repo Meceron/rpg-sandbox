@@ -5,5 +5,7 @@ import { useImageKey } from './imageKey';
 export function CatalogImage({ file, size = 28, className = '' }: { file?: string; size?: number; className?: string }) {
   const key = useImageKey();
   if (!file) return null;
-  return <img className={`cat-img ${className}`} style={{ width: size, height: size }} src={catalogImageUrl(file, key)} alt="" loading="lazy" draggable={false} />;
+  return (
+    <img className={`cat-img ${className}`} style={{ width: size, height: size }} src={catalogImageUrl(file, key)} alt="" loading="lazy" draggable={false} />
+  );
 }

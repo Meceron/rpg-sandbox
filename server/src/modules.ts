@@ -67,7 +67,8 @@ export async function loadModuleEngines(dir = MODULES_DIR): Promise<{ loaded: st
       const mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
       const engine = mod.default as { id?: string; messages?: unknown } | undefined;
       if (!engine || typeof engine !== 'object' || !engine.messages) throw new ModuleError('az engine fájl default exportja nem RulesEngine');
-      if (engine.id !== manifest.engine) throw new ModuleError(`a motor azonosítója (${engine.id}) nem egyezik a manifest "engine" mezőjével (${manifest.engine})`);
+      if (engine.id !== manifest.engine)
+        throw new ModuleError(`a motor azonosítója (${engine.id}) nem egyezik a manifest "engine" mezőjével (${manifest.engine})`);
       registerEngine(engine as never);
       out.loaded.push(manifest.engine);
     } catch (e) {

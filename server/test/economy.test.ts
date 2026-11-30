@@ -7,10 +7,32 @@ const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;
 
 const OGRE = {
-  id: 'ogre', name: 'Ogre', source: 'WoW', size: 'L', type: 'giant', cr: '2', crNum: 2, ac: 11, hp: 59, hpFormula: '7d10',
-  speed: 40, speedText: '40 ft.', abilities: { str: 19, dex: 8, con: 16, int: 5, wis: 7, cha: 7 }, initBonus: 0,
-  saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
-  traits: [], bonus: [], reactions: [], legendary: [],
+  id: 'ogre',
+  name: 'Ogre',
+  source: 'WoW',
+  size: 'L',
+  type: 'giant',
+  cr: '2',
+  crNum: 2,
+  ac: 11,
+  hp: 59,
+  hpFormula: '7d10',
+  speed: 40,
+  speedText: '40 ft.',
+  abilities: { str: 19, dex: 8, con: 16, int: 5, wis: 7, cha: 7 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
   actions: [
     { name: 'Multiattack', text: 'The ogre makes two club attacks.' },
     { name: 'Club', text: 'Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) bludgeoning damage.' },
@@ -49,7 +71,15 @@ const startOn = (room: ReturnType<typeof setup>['room'], tokenId: string) => {
   while (room.battle.combat.turnTokenId !== tokenId) handleMessage(room, dm, { type: 'nextTurn' });
 };
 const log = (room: ReturnType<typeof setup>['room']) => room.log.map((l) => l.text);
-const sword = (id: string, to: string, extra: object = {}) => ({ type: 'attack' as const, attackerId: id, targetId: to, custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 15 }, d20: [12], dmg: [[4]], ...extra });
+const sword = (id: string, to: string, extra: object = {}) => ({
+  type: 'attack' as const,
+  attackerId: id,
+  targetId: to,
+  custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 15 },
+  d20: [12],
+  dmg: [[4]],
+  ...extra,
+});
 
 test('action: the Attack action is spent by the first attack; a second is refused, the next turn gives it back', () => {
   const { room, player, pc, ogre, done } = setup();
@@ -70,7 +100,7 @@ test('action: the Attack action is spent by the first attack; a second is refuse
   }
 });
 
-test('action: a monster\'s Multiattack and a hero\'s Extra Attack give more attacks from one action', () => {
+test("action: a monster's Multiattack and a hero's Extra Attack give more attacks from one action", () => {
   const { room, player, pc, ogre, done } = setup();
   try {
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to the hero
@@ -113,7 +143,13 @@ test('actions: Dash adds the base speed, Disengage stops the opportunity warning
     handleMessage(room, dm, { type: 'nextTurn' }); // the ogre
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(4, 5) });
     handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, attackId: 'm1', d20: [15, 3], dmg: [[4, 4]] });
-    assert.match(log(room).filter((l) => l.includes('⚔')).at(-1)!, /2d20 \[15, 3\] → 3/, 'disadvantage against a dodging target');
+    assert.match(
+      log(room)
+        .filter((l) => l.includes('⚔'))
+        .at(-1)!,
+      /2d20 \[15, 3\] → 3/,
+      'disadvantage against a dodging target',
+    );
     assert.ok(room.log.some((l) => l.dmOnly && l.text.includes('hátrány: Védekezés (Dodge)')));
     // ... until its next turn
     handleMessage(room, dm, { type: 'nextTurn' });
@@ -128,10 +164,16 @@ test('actions: Dash adds the base speed, Disengage stops the opportunity warning
     handleMessage(room, dm, { type: 'nextTurn' });
     handleMessage(room, dm, { type: 'nextTurn' });
     assert.equal(room.battle.combat.turnTokenId, pc.id);
-    assert.equal(pc.helpedBy, friend.id, 'the Help waits for the ally\'s attack');
+    assert.equal(pc.helpedBy, friend.id, "the Help waits for the ally's attack");
     handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(5, 5) });
     handleMessage(room, player, sword(pc.id, ogre.id, { d20: [3, 14] }));
-    assert.match(log(room).filter((l) => l.includes('⚔')).at(-1)!, /2d20 \[3, 14\] → 14/, 'advantage from Help');
+    assert.match(
+      log(room)
+        .filter((l) => l.includes('⚔'))
+        .at(-1)!,
+      /2d20 \[3, 14\] → 14/,
+      'advantage from Help',
+    );
     assert.equal(pc.helpedBy, undefined, 'and it is used up');
   } finally {
     done();
@@ -200,7 +242,7 @@ test('economy: only in combat; the end of combat clears it', () => {
   }
 });
 
-test('opportunity attack: leaving the reach puts an offer on the enemy; the reaction attack strikes where the mover stood; one per reaction; the offer ends with the mover\'s turn', () => {
+test("opportunity attack: leaving the reach puts an offer on the enemy; the reaction attack strikes where the mover stood; one per reaction; the offer ends with the mover's turn", () => {
   const { room, player, pc, ogre, done } = setup();
   try {
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas (5 ft)
@@ -209,9 +251,17 @@ test('opportunity attack: leaving the reach puts an offer on the enemy; the reac
     handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) }); // 4 hexes away: out of the ogre's reach
     assert.deepEqual(ogre.opportunity, [{ id: pc.id, ...here }], 'the offer remembers the cell Arthas left');
     // the ogre's reaction attack: Arthas is 20 ft away now, but it is struck at the old cell
-    assert.throws(() => handleMessage(room, dm, sword(ogre.id, pc.id, { custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 } })), /Nem a te köröd|túl messze|Túl messze/i, 'without the reaction flag it is no opportunity attack');
+    assert.throws(
+      () => handleMessage(room, dm, sword(ogre.id, pc.id, { custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 } })),
+      /Nem a te köröd|túl messze|Túl messze/i,
+      'without the reaction flag it is no opportunity attack',
+    );
     const hp = pc.hp;
-    handleMessage(room, dm, sword(ogre.id, pc.id, { reaction: true, custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 }, d20: [15], dmg: [[5, 5]] }));
+    handleMessage(
+      room,
+      dm,
+      sword(ogre.id, pc.id, { reaction: true, custom: { name: 'Club', bonus: 6, damage: '2d8+4', rangeFt: 5 }, d20: [15], dmg: [[5, 5]] }),
+    );
     assert.ok(pc.hp < hp, 'it hit');
     assert.equal(ogre.reactionUsed, true);
     assert.equal(ogre.opportunity, undefined, 'the offer is taken');
@@ -223,7 +273,7 @@ test('opportunity attack: leaving the reach puts an offer on the enemy; the reac
   }
 });
 
-test('opportunity attack: only melee, an untaken offer ends with the mover\'s turn, Disengage makes none', () => {
+test("opportunity attack: only melee, an untaken offer ends with the mover's turn, Disengage makes none", () => {
   const { room, player, pc, ogre, done } = setup();
   try {
     room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall'); // out of the way
@@ -251,7 +301,14 @@ test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), th
     room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas = 10 ft
     // a melee attack with a 5 ft reach still reaches the next hex
-    handleMessage(room, player, { type: 'attack', attackerId: pc.id, targetId: ogre.id, custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 5 }, d20: [12], dmg: [[4]] });
+    handleMessage(room, player, {
+      type: 'attack',
+      attackerId: pc.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 5 },
+      d20: [12],
+      dmg: [[4]],
+    });
     assert.ok(ogre.hp < 59, 'it hit from the next hex');
     startOn(room, pc.id);
     handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) });

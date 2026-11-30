@@ -77,16 +77,73 @@ export const SPELL_SCHOOLS: Record<string, string> = {
 
 /** Slots per spell level (1..9) of a full caster by character level. */
 const FULL: number[][] = [
-  [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
-  [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
-  [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1],
+  [2],
+  [3],
+  [4, 2],
+  [4, 3],
+  [4, 3, 2],
+  [4, 3, 3],
+  [4, 3, 3, 1],
+  [4, 3, 3, 2],
+  [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2, 1],
+  [4, 3, 3, 3, 2, 1],
+  [4, 3, 3, 3, 2, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 2, 1, 1],
 ].map((a) => a);
 /** Half casters (paladin, ranger): from level 2, a full caster of half the level (rounded up), at most 5th level slots. */
 const HALF: number[][] = [
-  [], [2], [3], [3], [4, 2], [4, 2], [4, 3], [4, 3], [4, 3, 2], [4, 3, 2], [4, 3, 3], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2], [4, 3, 3, 3, 2],
+  [],
+  [2],
+  [3],
+  [3],
+  [4, 2],
+  [4, 2],
+  [4, 3],
+  [4, 3],
+  [4, 3, 2],
+  [4, 3, 2],
+  [4, 3, 3],
+  [4, 3, 3],
+  [4, 3, 3, 1],
+  [4, 3, 3, 1],
+  [4, 3, 3, 2],
+  [4, 3, 3, 2],
+  [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2],
 ];
 /** Pact magic (warlock): [number of slots, their level] by character level. */
-const PACT: [number, number][] = [[1, 1], [2, 1], [2, 2], [2, 2], [2, 3], [2, 3], [2, 4], [2, 4], [2, 5], [2, 5], [3, 5], [3, 5], [3, 5], [3, 5], [3, 5], [3, 5], [4, 5], [4, 5], [4, 5], [4, 5]];
+const PACT: [number, number][] = [
+  [1, 1],
+  [2, 1],
+  [2, 2],
+  [2, 2],
+  [2, 3],
+  [2, 3],
+  [2, 4],
+  [2, 4],
+  [2, 5],
+  [2, 5],
+  [3, 5],
+  [3, 5],
+  [3, 5],
+  [3, 5],
+  [3, 5],
+  [3, 5],
+  [4, 5],
+  [4, 5],
+  [4, 5],
+  [4, 5],
+];
 
 export type CasterKind = 'full' | 'half' | 'pact' | 'none';
 
@@ -133,7 +190,11 @@ export function spellDamage(spell: SpellDef, slot: number, casterLevel: number):
   if (!parts.length) return parts;
   if (spell.level === 0) {
     const tier = cantripTier(casterLevel);
-    const fixed = spell.cantripDice ? Object.entries(spell.cantripDice).filter(([l]) => Number(l) <= casterLevel).sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1] : undefined;
+    const fixed = spell.cantripDice
+      ? Object.entries(spell.cantripDice)
+          .filter(([l]) => Number(l) <= casterLevel)
+          .sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1]
+      : undefined;
     const d = parseDice(parts[0].dice);
     if (fixed) parts[0].dice = fixed;
     else if (d) parts[0].dice = `${d.count * tier}d${d.sides}`;
@@ -183,7 +244,8 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
   if (Array.isArray(i.damage)) {
     const parts: DamagePart[] = [];
     for (const p of i.damage.slice(0, 4)) {
-      if (p && (p.dice === '' || (typeof p.dice === 'string' && parseDice(p.dice)))) parts.push({ dice: String(p.dice).toLowerCase(), flat: sint(p.flat, -50, 50, 0), type: sstr(p.type, 20) });
+      if (p && (p.dice === '' || (typeof p.dice === 'string' && parseDice(p.dice))))
+        parts.push({ dice: String(p.dice).toLowerCase(), flat: sint(p.flat, -50, 50, 0), type: sstr(p.type, 20) });
     }
     if (parts.length) out.damage = parts;
   }
@@ -191,19 +253,30 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
   if (typeof i.higherDice === 'string' && parseDice(i.higherDice)) out.higherDice = i.higherDice.toLowerCase();
   if (i.cantripDice && typeof i.cantripDice === 'object') {
     const t: Record<number, string> = {};
-    for (const [lv, d] of Object.entries(i.cantripDice)) if ([1, 5, 11, 17].includes(Number(lv)) && typeof d === 'string' && parseDice(d)) t[Number(lv)] = d.toLowerCase();
+    for (const [lv, d] of Object.entries(i.cantripDice))
+      if ([1, 5, 11, 17].includes(Number(lv)) && typeof d === 'string' && parseDice(d)) t[Number(lv)] = d.toLowerCase();
     if (Object.keys(t).length) out.cantripDice = t;
   }
-  if (Array.isArray(i.conditions)) out.conditions = i.conditions.filter((c: unknown): c is string => typeof c === 'string' && /^[a-z-]{2,20}$/.test(c)).slice(0, 6);
+  if (Array.isArray(i.conditions))
+    out.conditions = i.conditions.filter((c: unknown): c is string => typeof c === 'string' && /^[a-z-]{2,20}$/.test(c)).slice(0, 6);
   if (out.conditions && !out.conditions.length) delete out.conditions;
   if (i.conditionRounds !== undefined) out.conditionRounds = sint(i.conditionRounds, 1, 99, 10);
   if (i.area && AREA_SHAPES.includes(i.area.shape) && Number(i.area.size) > 0) {
-    out.area = { shape: i.area.shape, size: sint(i.area.size, 1, 1000, 5), origin: i.area.origin === 'self' ? 'self' : 'point', ...(i.area.width ? { width: sint(i.area.width, 1, 100, 5) } : {}) };
+    out.area = {
+      shape: i.area.shape,
+      size: sint(i.area.size, 1, 1000, 5),
+      origin: i.area.origin === 'self' ? 'self' : 'point',
+      ...(i.area.width ? { width: sint(i.area.width, 1, 100, 5) } : {}),
+    };
   }
   if (i.persistent && out.area) {
     out.persistent = true;
     out.zoneRounds = sint(i.zoneRounds, 1, 99, 10);
   }
-  if (Array.isArray(i.classes)) out.classes = i.classes.filter((c: unknown): c is string => typeof c === 'string').map((c: string) => c.slice(0, 30)).slice(0, 20);
+  if (Array.isArray(i.classes))
+    out.classes = i.classes
+      .filter((c: unknown): c is string => typeof c === 'string')
+      .map((c: string) => c.slice(0, 30))
+      .slice(0, 20);
   return out;
 }

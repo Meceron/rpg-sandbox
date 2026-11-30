@@ -85,7 +85,13 @@ export function catalogFor(c: Catalog, sources: string[], itemSources: string[] 
   const allow = (list: string[]) => new Set([...list.map((s) => s.toLowerCase()), 'builtin']);
   const keep = <T extends { source: string }>(list: T[], ok: Set<string>): T[] => list.filter((e) => ok.has(e.source.toLowerCase()));
   const main = allow(sources);
-  return { races: keep(c.races, main), classes: keep(c.classes, main), monsters: keep(c.monsters, main), items: keep(c.items, allow(itemSources)), spells: keep(c.spells ?? [], allow(spellSources)) };
+  return {
+    races: keep(c.races, main),
+    classes: keep(c.classes, main),
+    monsters: keep(c.monsters, main),
+    items: keep(c.items, allow(itemSources)),
+    spells: keep(c.spells ?? [], allow(spellSources)),
+  };
 }
 
 /** Merge catalogs; later ones override earlier ones by id. */
@@ -161,8 +167,7 @@ export function cleanExt(v: unknown): Record<string, unknown> | undefined {
 export const portraitUrl = (file: string, key: string): string => `/api/portraits/${encodeURIComponent(file)}?k=${encodeURIComponent(key)}`;
 
 export const XP_THRESHOLDS = [
-  0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
-  265000, 305000, 355000,
+  0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000,
 ];
 
 export const levelForXp = (xp: number): number => {
@@ -295,9 +300,7 @@ export function sanitizeCharacter(
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
   const skillIds = new Set(SKILLS.map((s) => s.id));
   const skillProf = [...new Set((Array.isArray(i.skillProf) ? i.skillProf : []).filter((s: unknown) => typeof s === 'string' && skillIds.has(s)))] as string[];
-  const expertise = ((Array.isArray(i.expertise) ? i.expertise : []) as unknown[]).filter(
-    (s): s is string => typeof s === 'string' && skillProf.includes(s),
-  );
+  const expertise = ((Array.isArray(i.expertise) ? i.expertise : []) as unknown[]).filter((s): s is string => typeof s === 'string' && skillProf.includes(s));
   const abilities = {} as Record<Ability, number>;
   for (const a of ABILITIES) abilities[a] = clamp(i.abilities?.[a], 1, 30, 10);
   const equipment = (Array.isArray(i.equipment) ? i.equipment : []).slice(0, 80).map((e: any): EquipmentItem => {

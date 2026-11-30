@@ -48,7 +48,7 @@ test('who may open a door: the DM anywhere, a player only next to it with their 
   // the hero is 3 columns away
   assert.throws(() => handleMessage(room, player, { type: 'toggleDoor', ...at(5) }), /Túl messze/);
   handleMessage(room, dm, { type: 'moveToken', id: hero.id, ...at(4) });
-  assert.throws(() => handleMessage(room, stranger, { type: 'toggleDoor', ...at(5) }), /Túl messze/, 'somebody else\'s hero does not count');
+  assert.throws(() => handleMessage(room, stranger, { type: 'toggleDoor', ...at(5) }), /Túl messze/, "somebody else's hero does not count");
   handleMessage(room, player, { type: 'toggleDoor', ...at(5) });
   assert.equal(room.battle.terrain[hexKey(at(5).q, at(5).r)], 'opendoor');
   assert.match(room.log.at(-1)!.text, /Arthas kinyitott egy ajtót/);

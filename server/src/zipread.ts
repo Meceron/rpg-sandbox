@@ -22,7 +22,13 @@ const JUNK_ENTRY = /^(__MACOSX\/|.*(^|\/)\.DS_Store$|.*(^|\/)Thumbs\.db$)/;
  * folder entries and the clutter operating systems add (`__MACOSX/`, `.DS_Store`, `Thumbs.db`) are skipped. `noun` is how the
  * archive is called in the messages ("csomag", "kaland-fájl"); `fail` makes the error to throw (its text can be shown to the user).
  */
-export function readZip(zip: Uint8Array, limits: ZipLimits, allowed: (name: string) => boolean, noun: string, fail: (message: string, status?: number) => Error): Record<string, Uint8Array> {
+export function readZip(
+  zip: Uint8Array,
+  limits: ZipLimits,
+  allowed: (name: string) => boolean,
+  noun: string,
+  fail: (message: string, status?: number) => Error,
+): Record<string, Uint8Array> {
   if (zip.length > limits.zipBytes) throw fail(`A ${noun} túl nagy (legfeljebb ${limits.zipBytes / MB} MB lehet).`, 413);
   if (zip.length < 22 || zip[0] !== 0x50 || zip[1] !== 0x4b) throw fail('Ez nem zip fájl.');
 
@@ -52,7 +58,8 @@ export function readZip(zip: Uint8Array, limits: ZipLimits, allowed: (name: stri
   let real = 0;
   for (const [name, data] of Object.entries(files)) {
     real += data.length;
-    if (data.length > limits.fileBytes || real > limits.totalBytes) throw fail(`A(z) ${name.slice(0, 80)} a jelzettnél jóval nagyobb: a ${noun} nem fogadható el.`);
+    if (data.length > limits.fileBytes || real > limits.totalBytes)
+      throw fail(`A(z) ${name.slice(0, 80)} a jelzettnél jóval nagyobb: a ${noun} nem fogadható el.`);
   }
   return files;
 }

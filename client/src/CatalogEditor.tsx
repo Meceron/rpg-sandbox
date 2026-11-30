@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ABILITIES,
-  editableSources,
-  ITEM_CATEGORIES,
-  RARITIES,
-  SIZE_NAMES,
-  type Ability,
-  type ItemDef,
-  type MonsterDef,
-  type Trait,
-} from '@rpg/shared';
+import { ABILITIES, editableSources, ITEM_CATEGORIES, RARITIES, SIZE_NAMES, type Ability, type ItemDef, type MonsterDef, type Trait } from '@rpg/shared';
 import { api } from './api';
 import { CatalogImage } from './CatalogImage';
 
@@ -18,12 +8,45 @@ type Kind = 'items' | 'monsters';
 type Patch = (p: Record<string, unknown>) => void;
 type Entry = ItemDef | MonsterDef;
 
-const blankItem = (): ItemDef => ({ id: '', name: '', source: 'WoW', category: 'gear', kind: 'item', rarity: '', dexCap: null, properties: [], mastery: [], text: '' });
+const blankItem = (): ItemDef => ({
+  id: '',
+  name: '',
+  source: 'WoW',
+  category: 'gear',
+  kind: 'item',
+  rarity: '',
+  dexCap: null,
+  properties: [],
+  mastery: [],
+  text: '',
+});
 const blankMonster = (): MonsterDef => ({
-  id: '', name: '', source: 'WoW', size: 'M', type: 'humanoid', cr: '1', crNum: 1, ac: 12, hp: 20, speed: 30, speedText: '30 ft.',
-  abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, initBonus: 0,
-  saves: [], skills: [], senses: [], languages: [], resist: [], immune: [], vulnerable: [], conditionImmune: [],
-  traits: [], actions: [], bonus: [], reactions: [], legendary: [],
+  id: '',
+  name: '',
+  source: 'WoW',
+  size: 'M',
+  type: 'humanoid',
+  cr: '1',
+  crNum: 1,
+  ac: 12,
+  hp: 20,
+  speed: 30,
+  speedText: '30 ft.',
+  abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  actions: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
 });
 
 const ABILITY_NAMES: Record<Ability, string> = { str: 'ERŐ', dex: 'ÜGY', con: 'ÁLL', int: 'INT', wis: 'BÖL', cha: 'KAR' };
@@ -114,7 +137,11 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
     });
   const remove = () =>
     run(async () => {
-      if (!draft?.id || !confirm(`Törlöd: ${draft.name}?${edited.includes(draft.id) ? '' : ' (Az importált bejegyzés elrejtődik, az „Eredeti visszaállítása” hozza vissza.)'}`)) return;
+      if (
+        !draft?.id ||
+        !confirm(`Törlöd: ${draft.name}?${edited.includes(draft.id) ? '' : ' (Az importált bejegyzés elrejtődik, az „Eredeti visszaállítása” hozza vissza.)'}`)
+      )
+        return;
       await api.deleteWorldEntry(kind, draft.id);
       setSelected(null);
       setDraft(null);
@@ -152,7 +179,11 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
             <li key={e.id} className={`init-row ${e.id === selected ? 'sel' : ''}`} onClick={() => pick(e)}>
               <CatalogImage file={e.image} size={24} />
               <span className="grow ellipsis">{e.name}</span>
-              {edited.includes(e.id) && <span className="chip small" title="A szerkesztők módosították vagy készítették">✎</span>}
+              {edited.includes(e.id) && (
+                <span className="chip small" title="A szerkesztők módosították vagy készítették">
+                  ✎
+                </span>
+              )}
               <span className="muted small">{'cr' in e ? `CR ${e.cr}` : ITEM_CATEGORIES[e.category]}</span>
             </li>
           ))}
@@ -189,7 +220,16 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 <>
                   <label className="primary-btn small-btn">
                     {draft.image ? 'Kép cseréje' : 'Kép feltöltése'}
-                    <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/gif,image/webp"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void upload(f);
+                      }}
+                    />
                   </label>
                   {draft.image && (
                     <button disabled={busy} onClick={removeImage}>
@@ -226,7 +266,6 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
   );
 }
 
-
 /** A comma separated list in one text box (committed when it loses focus). */
 function ListField({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
   const [text, setText] = useState(value.join(', '));
@@ -250,7 +289,21 @@ function ListField({ label, value, onChange }: { label: string; value: string[];
   );
 }
 
-function NumField({ label, value, onChange, min, max, width = 90 }: { label: string; value: number | undefined; onChange: (n: number | undefined) => void; min?: number; max?: number; width?: number }) {
+function NumField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  width = 90,
+}: {
+  label: string;
+  value: number | undefined;
+  onChange: (n: number | undefined) => void;
+  min?: number;
+  max?: number;
+  width?: number;
+}) {
   return (
     <label>
       {label}
@@ -306,7 +359,14 @@ function ItemForm({ d, patch }: { d: ItemDef; patch: Patch }) {
         {armor && <NumField label={d.kind === 'shield' ? 'AC bónusz' : 'Alap AC'} value={d.ac} min={0} max={40} onChange={(n) => patch({ ac: n })} />}
         {d.kind === 'armor' && (
           <>
-            <NumField label="Ügyesség korlát (üres = nincs)" value={d.dexCap ?? undefined} min={0} max={10} width={110} onChange={(n) => patch({ dexCap: n ?? null })} />
+            <NumField
+              label="Ügyesség korlát (üres = nincs)"
+              value={d.dexCap ?? undefined}
+              min={0}
+              max={10}
+              width={110}
+              onChange={(n) => patch({ dexCap: n ?? null })}
+            />
             <NumField label="Min. Erő" value={d.strength} min={0} max={30} onChange={(n) => patch({ strength: n })} />
           </>
         )}
@@ -322,11 +382,7 @@ function ItemForm({ d, patch }: { d: ItemDef; patch: Patch }) {
         </label>
         <label className="grow">
           Összhang (attunement)
-          <input
-            value={d.attune ?? ''}
-            placeholder="üres = nem kell"
-            onChange={(e) => patch({ attune: e.target.value })}
-          />
+          <input value={d.attune ?? ''} placeholder="üres = nem kell" onChange={(e) => patch({ attune: e.target.value })} />
         </label>
       </div>
       <ListField label="Tulajdonságok (vesszővel)" value={d.properties} onChange={(v) => patch({ properties: v })} />
@@ -349,12 +405,22 @@ function TraitEditor({ label, value, onChange }: { label: string; value: Trait[]
       {value.map((t, i) => (
         <div key={i} className="panel trait-row">
           <div className="row">
-            <input className="grow" value={t.name} placeholder="Neve" onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+            <input
+              className="grow"
+              value={t.name}
+              placeholder="Neve"
+              onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+            />
             <button className="danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>
               ✕
             </button>
           </div>
-          <textarea rows={2} value={t.text ?? ''} placeholder="Leírás" onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
+          <textarea
+            rows={2}
+            value={t.text ?? ''}
+            placeholder="Leírás"
+            onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+          />
         </div>
       ))}
     </div>
@@ -404,7 +470,15 @@ function MonsterForm({ d, patch }: { d: MonsterDef; patch: Patch }) {
       </div>
       <div className="row">
         {ABILITIES.map((a) => (
-          <NumField key={a} label={ABILITY_NAMES[a]} value={d.abilities[a]} min={1} max={30} width={60} onChange={(n) => patch({ abilities: { ...d.abilities, [a]: n ?? 10 } })} />
+          <NumField
+            key={a}
+            label={ABILITY_NAMES[a]}
+            value={d.abilities[a]}
+            min={1}
+            max={30}
+            width={60}
+            onChange={(n) => patch({ abilities: { ...d.abilities, [a]: n ?? 10 } })}
+          />
         ))}
       </div>
       <ListField label="Mentők (vesszővel)" value={d.saves} onChange={(v) => patch({ saves: v })} />

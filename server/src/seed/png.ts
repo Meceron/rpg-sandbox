@@ -92,7 +92,10 @@ export class Canvas {
 
   /** A hand-drawn-looking frame around the map. */
   frame(c: RGB, width = 8): this {
-    this.rect(0, 0, this.w, width, c).rect(0, this.h - width, this.w, this.h, c).rect(0, 0, width, this.h, c).rect(this.w - width, 0, this.w, this.h, c);
+    this.rect(0, 0, this.w, width, c)
+      .rect(0, this.h - width, this.w, this.h, c)
+      .rect(0, 0, width, this.h, c)
+      .rect(this.w - width, 0, this.w, this.h, c);
     return this;
   }
 

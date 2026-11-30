@@ -11,7 +11,9 @@ export function loadCatalog(dataDir: string): Catalog {
   const dir = path.join(dataDir, 'catalog');
   const imported: Partial<Catalog>[] = [];
   if (existsSync(dir)) {
-    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+    for (const f of readdirSync(dir)
+      .filter((x) => x.endsWith('.json'))
+      .sort()) {
       try {
         imported.push(JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as Partial<Catalog>);
       } catch (e) {

@@ -52,7 +52,10 @@ export const CONDITION_TURNS_MAX = 99;
  * One of the token's own turns is over: every timed condition counts down, and the ones that reach 0 end.
  * `turns` holds the remaining turns per condition id (conditions without an entry last until someone removes them).
  */
-export function tickConditions(turns: Record<string, number> | undefined, conditions: string[]): { turns: Record<string, number>; conditions: string[]; expired: string[] } {
+export function tickConditions(
+  turns: Record<string, number> | undefined,
+  conditions: string[],
+): { turns: Record<string, number>; conditions: string[]; expired: string[] } {
   const next: Record<string, number> = {};
   const expired: string[] = [];
   for (const [id, n] of Object.entries(turns ?? {})) {

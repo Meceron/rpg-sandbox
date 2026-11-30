@@ -6,10 +6,23 @@ import { Avatar } from './Portrait';
 type Send = (m: ClientMsg) => void;
 
 /** DM: the party at a glance on the left - every player character with its player, class, HP and conditions. */
-export function PartyPanel({ view, send, selectedId, onSelect }: { view: RoomView; send: Send; selectedId: string | null; onSelect: (id: string | null) => void }) {
+export function PartyPanel({
+  view,
+  send,
+  selectedId,
+  onSelect,
+}: {
+  view: RoomView;
+  send: Send;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => {
-    api.catalog(view.rulesetId).then(setCatalog).catch(() => setCatalog(null));
+    api
+      .catalog(view.rulesetId)
+      .then(setCatalog)
+      .catch(() => setCatalog(null));
   }, [view.rulesetId]);
 
   const { tokens, combat } = view.battle;
@@ -36,7 +49,11 @@ export function PartyPanel({ view, send, selectedId, onSelect }: { view: RoomVie
             const turn = combat.active && combat.turnTokenId === t.id;
             const initIdx = turnOrder.findIndex((x) => x.id === t.id);
             return (
-              <li key={t.id} className={`party-card ${selectedId === t.id ? 'sel' : ''} ${turn ? 'turn' : ''} ${t.down ? 'down' : ''}`} onClick={() => onSelect(t.id === selectedId ? null : t.id)}>
+              <li
+                key={t.id}
+                className={`party-card ${selectedId === t.id ? 'sel' : ''} ${turn ? 'turn' : ''} ${t.down ? 'down' : ''}`}
+                onClick={() => onSelect(t.id === selectedId ? null : t.id)}
+              >
                 <div className="party-head">
                   {t.portrait ? <Avatar file={t.portrait} name={t.name} size={28} /> : <span className="dot" style={{ background: t.color }} />}
                   <b className="grow ellipsis">{t.name}</b>
@@ -53,7 +70,9 @@ export function PartyPanel({ view, send, selectedId, onSelect }: { view: RoomVie
                   <span style={{ width: `${pct * 100}%`, background: pct > 0.5 ? '#5cb85c' : pct > 0.25 ? '#e6a23c' : '#e0524d' }} />
                 </div>
                 <div className="party-stats small">
-                  <span>❤ {t.hp ?? '?'}/{t.maxHp ?? '?'}</span>
+                  <span>
+                    ❤ {t.hp ?? '?'}/{t.maxHp ?? '?'}
+                  </span>
                   <span>🛡 {t.ac ?? '?'}</span>
                   <span>👟 {t.speed} láb</span>
                 </div>

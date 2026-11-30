@@ -10,8 +10,19 @@ import { WorldCatalog } from '../src/worldcatalog';
 const rand = () => 'abc123';
 
 const SWORD: ItemDef = {
-  id: 'longsword|xphb', name: 'Longsword', source: 'XPHB', category: 'weapon', kind: 'item', rarity: '', weight: 3, valueCp: 1500,
-  dexCap: null, damage: '1d8 slashing', properties: ['Versatile (1d10)'], mastery: ['Sap'], text: '',
+  id: 'longsword|xphb',
+  name: 'Longsword',
+  source: 'XPHB',
+  category: 'weapon',
+  kind: 'item',
+  rarity: '',
+  weight: 3,
+  valueCp: 1500,
+  dexCap: null,
+  damage: '1d8 slashing',
+  properties: ['Versatile (1d10)'],
+  mastery: ['Sap'],
+  text: '',
 };
 const GOBLIN = sanitizeMonsterDef({ name: 'Goblin', source: 'WoW', cr: '1/4', hp: 7, ac: 15 }, null, rand);
 const BASE: Catalog = { races: [], classes: [], spells: [], items: [SWORD], monsters: [{ ...GOBLIN, id: 'goblin|wow' }] };
@@ -28,7 +39,17 @@ function withCatalog(fn: (w: WorldCatalog, dir: string) => void) {
 
 test('items: whatever comes in becomes a well-formed entry', () => {
   const item = sanitizeItemDef(
-    { name: '  Lángpenge  ', category: 'nonsense' as never, kind: 'shield', rarity: 'rare', ac: 9999, weight: -5, valueCp: 12.7, properties: ['a', '', 'b'], source: 'Evil' },
+    {
+      name: '  Lángpenge  ',
+      category: 'nonsense' as never,
+      kind: 'shield',
+      rarity: 'rare',
+      ac: 9999,
+      weight: -5,
+      valueCp: 12.7,
+      properties: ['a', '', 'b'],
+      source: 'Evil',
+    },
     null,
     rand,
   );
@@ -55,7 +76,14 @@ test('items: editing keeps id and rulebook', () => {
 
 test('monsters: ability scores, CR and traits are validated', () => {
   const m = sanitizeMonsterDef(
-    { name: 'Kobold', cr: 'banana', hp: 0, abilities: { str: 99, dex: 12 } as never, actions: [{ name: 'Bite', text: '1d4' }, { name: '' }] as never, size: 'Z' },
+    {
+      name: 'Kobold',
+      cr: 'banana',
+      hp: 0,
+      abilities: { str: 99, dex: 12 } as never,
+      actions: [{ name: 'Bite', text: '1d4' }, { name: '' }] as never,
+      size: 'Z',
+    },
     null,
     rand,
   );
@@ -74,7 +102,10 @@ test('world catalog: new entries are added, imported ones can be edited, removed
   withCatalog((w) => {
     const made = w.saveItem({ name: 'Mézsör', category: 'potion' }, undefined);
     assert.ok(made.id.startsWith('wx-'));
-    assert.ok(w.apply(BASE).items.some((i) => i.id === made.id), 'the new item is in the catalog');
+    assert.ok(
+      w.apply(BASE).items.some((i) => i.id === made.id),
+      'the new item is in the catalog',
+    );
     assert.equal(w.apply(BASE).items.length, 2);
 
     // editing an imported item replaces it (same id)

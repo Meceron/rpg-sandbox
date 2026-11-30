@@ -32,7 +32,10 @@ test('the shipped module is a normal rules module: manifest, engine, preset in a
   const preset = getRuleset('dicepool-demo');
   assert.equal(preset.engine, 'dicepool');
   assert.equal(preset.world, 'sandbox');
-  assert.deepEqual(preset.conditions.map((c) => c.id), ['dazed', 'prone', 'burning']);
+  assert.deepEqual(
+    preset.conditions.map((c) => c.id),
+    ['dazed', 'prone', 'burning'],
+  );
   assert.deepEqual(preset.sources, [], 'no lexicon: no bestiary, items or spells');
   assert.deepEqual(modules.problems(), []);
   assert.equal(createRoom('DIC002', 'T', 'dicepool-demo', 'u').worldId, 'sandbox');
@@ -41,16 +44,31 @@ test('the shipped module is a normal rules module: manifest, engine, preset in a
 test('a strike: 5 and 6 are hits, net hits (attacker minus defender) plus the weapon power are lost as hit points', () => {
   const { room, player, hero, guard } = table();
   // the roller's own dice: 5 pool dice [6,5,4,1,2] = 2 hits; 3 defence dice [5,1,1] = 1 hit -> 1 net hit + power 2 = 3 damage
-  handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: guard.id, power: 2, attack: [6, 5, 4, 1, 2], defense: [5, 1, 1] } });
+  handleMessage(room, player, {
+    type: 'rule',
+    action: 'strike',
+    payload: { attackerId: hero.id, targetId: guard.id, power: 2, attack: [6, 5, 4, 1, 2], defense: [5, 1, 1] },
+  });
   assert.equal(guard.hp, 5);
-  assert.match(room.log.map((l) => l.text).join('\n'), /Hős → Őr: támadás \[6, 5, 4, 1, 2\] = 2 találat, védelem \[5, 1, 1\] = 1 találat – 1 nettó találat, 3 sebzés/);
+  assert.match(
+    room.log.map((l) => l.text).join('\n'),
+    /Hős → Őr: támadás \[6, 5, 4, 1, 2\] = 2 találat, védelem \[5, 1, 1\] = 1 találat – 1 nettó találat, 3 sebzés/,
+  );
   assert.match(room.rolls.at(-1)!.purpose, /Támadás: Hős → Őr/);
   // the defence holds: no net hits, no damage
-  handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: guard.id, attack: [1, 1, 1, 1, 1], defense: [6, 6, 6] } });
+  handleMessage(room, player, {
+    type: 'rule',
+    action: 'strike',
+    payload: { attackerId: hero.id, targetId: guard.id, attack: [1, 1, 1, 1, 1], defense: [6, 6, 6] },
+  });
   assert.equal(guard.hp, 5);
   assert.match(room.log.at(-1)!.text, /elhárítva/);
   // down at 0 hit points
-  handleMessage(room, dm, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: guard.id, power: 10, attack: [6, 6, 6, 6, 6], defense: [1, 1, 1] } });
+  handleMessage(room, dm, {
+    type: 'rule',
+    action: 'strike',
+    payload: { attackerId: hero.id, targetId: guard.id, power: 10, attack: [6, 6, 6, 6, 6], defense: [1, 1, 1] },
+  });
   assert.equal(guard.hp, 0);
   assert.equal(buildView(room, dm, new Set()).battle.tokens.find((t) => t.id === guard.id)!.down, true);
   assert.match(room.log.map((l) => l.text).join('\n'), /Őr kiesett/);
@@ -63,9 +81,15 @@ test('dice that do not fit the pool are ignored (the server rolls), the rules of
     // wrong count / out of range: the server rolls 5 + 3 sixes: 5 hits - 3 = 2 net, power 1 -> 3
     handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: guard.id, attack: [6, 6], defense: [9, 9, 9] } });
     assert.equal(guard.hp, 5);
-    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: guard.id, targetId: hero.id } }), /Ez nem a te karaktered/);
+    assert.throws(
+      () => handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: guard.id, targetId: hero.id } }),
+      /Ez nem a te karaktered/,
+    );
     assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: hero.id } }), /Magadat/);
-    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: 'nincs' } }), /Nincs ilyen token/);
+    assert.throws(
+      () => handleMessage(room, player, { type: 'rule', action: 'strike', payload: { attackerId: hero.id, targetId: 'nincs' } }),
+      /Nincs ilyen token/,
+    );
     guard.hp = 0;
     assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'strike', payload: { attackerId: guard.id, targetId: hero.id } }), /nem tud harcolni/);
   } finally {
@@ -93,7 +117,10 @@ test('the DM sets the numbers of a token, a player may not; the own initiative u
 test('a sheet of this system: the hit-point track and the dice numbers live in the ext of the sheet and reach the token', () => {
   const { room } = table();
   const eng = engineFor(room);
-  const sheet = eng.sanitizeCharacter({ name: 'Futár', ext: { track: 10, pool: 7, defense: 4, reaction: 5, speed: 12 } }, { id: 'cp1', ownerId: 'u-runner', rulesetId: 'dicepool-demo' });
+  const sheet = eng.sanitizeCharacter(
+    { name: 'Futár', ext: { track: 10, pool: 7, defense: 4, reaction: 5, speed: 12 } },
+    { id: 'cp1', ownerId: 'u-runner', rulesetId: 'dicepool-demo' },
+  );
   assert.deepEqual(sheet.ext, { track: 10, pool: 7, defense: 4, reaction: 5, speed: 12 });
   assert.deepEqual(eng.characterStats(sheet, room), { maxHp: 10, ac: 0, speed: 12, initBonus: 0 });
   assert.deepEqual(eng.tokenExt!(sheet, room), { pool: 7, defense: 4, reaction: 5 });

@@ -6,16 +6,44 @@ import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCata
 const dm: Actor = { role: 'dm', playerId: null };
 
 const GUARDIANS: SpellDef = {
-  id: 'guardians', name: 'Spirit Guardians', source: 'XPHB', level: 3, school: 'C', castingTime: 'action', castingText: '1 akció', range: 'Önmaga (15 láb)', components: 'V, S',
-  duration: 'Koncentráció, 10 perc', concentration: true, ritual: false, text: '',
-  save: { ability: 'wis', half: true }, damage: [{ dice: '3d8', flat: 0, type: 'radiant' }],
-  area: { shape: 'emanation', size: 15, origin: 'self' }, persistent: true, zoneRounds: 3,
+  id: 'guardians',
+  name: 'Spirit Guardians',
+  source: 'XPHB',
+  level: 3,
+  school: 'C',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: 'Önmaga (15 láb)',
+  components: 'V, S',
+  duration: 'Koncentráció, 10 perc',
+  concentration: true,
+  ritual: false,
+  text: '',
+  save: { ability: 'wis', half: true },
+  damage: [{ dice: '3d8', flat: 0, type: 'radiant' }],
+  area: { shape: 'emanation', size: 15, origin: 'self' },
+  persistent: true,
+  zoneRounds: 3,
 };
 const MOONBEAM: SpellDef = {
-  id: 'moonbeam', name: 'Moonbeam', source: 'XPHB', level: 2, school: 'V', castingTime: 'action', castingText: '1 akció', range: '120 láb', components: 'V, S',
-  duration: 'Koncentráció, 1 perc', concentration: true, ritual: false, text: '',
-  save: { ability: 'con', half: true }, damage: [{ dice: '2d10', flat: 0, type: 'radiant' }],
-  area: { shape: 'cylinder', size: 5, origin: 'point' }, persistent: true, zoneRounds: 10,
+  id: 'moonbeam',
+  name: 'Moonbeam',
+  source: 'XPHB',
+  level: 2,
+  school: 'V',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '120 láb',
+  components: 'V, S',
+  duration: 'Koncentráció, 1 perc',
+  concentration: true,
+  ritual: false,
+  text: '',
+  save: { ability: 'con', half: true },
+  damage: [{ dice: '2d10', flat: 0, type: 'radiant' }],
+  area: { shape: 'cylinder', size: 5, origin: 'point' },
+  persistent: true,
+  zoneRounds: 10,
 };
 
 /** A caster (a plain token the DM casts for), two heroes (one next to the caster, one far away), 30 x 20 grid, combat not started. */
@@ -51,7 +79,7 @@ test('a persistent area: casting hurts nobody; the area stays on the map and is 
     assert.equal(view.length, 1);
     assert.equal(view[0].name, 'Spirit Guardians');
     assert.ok(view[0].cells.length >= 30, 'the 15 ft aura around the caster');
-    assert.ok(!view[0].cells.some((c) => c.q === caster.q && c.r === caster.r), 'not the caster\'s own cell');
+    assert.ok(!view[0].cells.some((c) => c.q === caster.q && c.r === caster.r), "not the caster's own cell");
     assert.ok(caster.conditions.includes('concentrating'));
   } finally {
     done();
@@ -144,7 +172,7 @@ test('the zone ends with the concentration (taken off by hand too), after its ro
   }
 });
 
-test('a hidden caster\'s area is not shown to the players; the spared are not hurt', () => {
+test("a hidden caster's area is not shown to the players; the spared are not hurt", () => {
   const { room, caster, near, done } = setup();
   try {
     handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true, aim: offsetToAxial(5, 5), exclude: [near.id] });
@@ -163,7 +191,20 @@ test('a hidden caster\'s area is not shown to the players; the spared are not hu
 
 test('a spell with two damage kinds ("radiant or necrotic") strikes with the first only, not both at once', () => {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [{ ...GUARDIANS, id: 'twin', damage: [{ dice: '3d8', flat: 0, type: 'necrotic' }, { dice: '3d8', flat: 0, type: 'radiant' }] }] }));
+  setCatalog(
+    mergeCatalogs(prev, {
+      spells: [
+        {
+          ...GUARDIANS,
+          id: 'twin',
+          damage: [
+            { dice: '3d8', flat: 0, type: 'necrotic' },
+            { dice: '3d8', flat: 0, type: 'radiant' },
+          ],
+        },
+      ],
+    }),
+  );
   setAttackRng(() => 0.5);
   try {
     const room: Room = createRoom('ZON002', 'Teszt', 'dnd5e-wow', 'u-dm');
@@ -187,9 +228,23 @@ test('a spell with two damage kinds ("radiant or necrotic") strikes with the fir
 import { addMap, addPlayer } from '../src/rooms';
 
 const DAGGERS: SpellDef = {
-  id: 'daggers', name: 'Cloud of Daggers', source: 'XPHB', level: 2, school: 'C', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V, S',
-  duration: 'Koncentráció, 1 perc', concentration: true, ritual: false, text: '',
-  damage: [{ dice: '4d4', flat: 0, type: 'slashing' }], area: { shape: 'cube', size: 5, origin: 'point' }, persistent: true, zoneRounds: 10,
+  id: 'daggers',
+  name: 'Cloud of Daggers',
+  source: 'XPHB',
+  level: 2,
+  school: 'C',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '60 láb',
+  components: 'V, S',
+  duration: 'Koncentráció, 1 perc',
+  concentration: true,
+  ritual: false,
+  text: '',
+  damage: [{ dice: '4d4', flat: 0, type: 'slashing' }],
+  area: { shape: 'cube', size: 5, origin: 'point' },
+  persistent: true,
+  zoneRounds: 10,
 };
 
 test('a persistent spell with no saving throw (Cloud of Daggers) is a zone too: nothing at the cast, the full damage on the turn', () => {
@@ -287,7 +342,10 @@ test('a wall between the caster and a hero keeps a persistent area (and the dama
     const cells = buildView(room, dm, new Set()).battle.zones[0].cells;
     assert.ok(cells.length > 0 && cells.every((c) => !wallCells.some((w) => w.q === c.q && w.r === c.r)), 'no wall cell is covered');
     assert.ok(!cells.some((c) => c.q === near.q && c.r === near.r), 'the hero behind the wall is outside the aura');
-    assert.ok(cells.some((c) => c.q === pap.q - 1 || c.r !== pap.r), 'while the open side of the caster is covered');
+    assert.ok(
+      cells.some((c) => c.q === pap.q - 1 || c.r !== pap.r),
+      'while the open side of the caster is covered',
+    );
   } finally {
     done();
   }

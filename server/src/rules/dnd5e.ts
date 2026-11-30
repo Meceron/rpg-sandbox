@@ -46,7 +46,22 @@ import {
   type RollMode,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
-import { UserError, addLog, catalogOf, clampInt, cleanStr, feetPerHex, findToken, getCharacterBook, heroCells, openCells, publicName, sightFrom, type Actor, type Room } from '../room-core';
+import {
+  UserError,
+  addLog,
+  catalogOf,
+  clampInt,
+  cleanStr,
+  feetPerHex,
+  findToken,
+  getCharacterBook,
+  heroCells,
+  openCells,
+  publicName,
+  sightFrom,
+  type Actor,
+  type Room,
+} from '../room-core';
 
 // ---------- attacks ----------
 
@@ -65,7 +80,9 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       if (plan.length < 2) return singles;
       // the whole Multiattack as the first choice: one click runs every attack of the action
       const byId = new Map(singles.map((o) => [o.id, o]));
-      const label = [...new Set(plan)].map((id) => `${plan.filter((x) => x === id).length > 1 ? `${plan.filter((x) => x === id).length}× ` : ''}${byId.get(id)!.name}`).join(' + ');
+      const label = [...new Set(plan)]
+        .map((id) => `${plan.filter((x) => x === id).length > 1 ? `${plan.filter((x) => x === id).length}× ` : ''}${byId.get(id)!.name}`)
+        .join(' + ');
       return [{ ...byId.get(plan[0])!, id: 'multi', name: `Többtámadás: ${label}`.slice(0, ATTACK_LIMITS.name), steps: plan }, ...singles];
     }
   }
@@ -76,7 +93,15 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       const n = heroAttacksPerAction(c.classId, c.level);
       if (n < 2) return singles;
       // Extra Attack: each weapon also as a whole action
-      return [...singles, ...singles.map((o): AttackOption => ({ ...o, id: `${o.id}*`, name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name), steps: Array(n).fill(o.id) }))];
+      return [
+        ...singles,
+        ...singles.map((o): AttackOption => ({
+          ...o,
+          id: `${o.id}*`,
+          name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name),
+          steps: Array(n).fill(o.id),
+        })),
+      ];
     }
   }
   return [];
@@ -103,7 +128,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
     if (ownTurn && !att.attacksLeft && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     // what a player cannot see, they cannot target: hidden tokens, and (with fog of war) what is out of sight
-    if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r)))) throw new UserError('Nem látod a célpontot.');
+    if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r))))
+      throw new UserError('Nem látod a célpontot.');
   }
 
   // an opportunity attack: the target is struck where it stood when it left the reach
@@ -117,7 +143,15 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     const damage = parseDamageExpr(String(c.damage ?? ''), String(c.type ?? ''));
     if (!damage) throw new UserError('Érvénytelen sebzés (pl. 1d8+3).');
     const bonus = clampInt(c.bonus, -ATTACK_LIMITS.bonus, ATTACK_LIMITS.bonus, 0);
-    opt = { id: 'custom', name: cleanStr(c.name, ATTACK_LIMITS.name, 'Támadás'), bonus, damage: [damage], reach: clampInt(c.rangeFt, 5, 600, 5), range: null, source: 'custom' };
+    opt = {
+      id: 'custom',
+      name: cleanStr(c.name, ATTACK_LIMITS.name, 'Támadás'),
+      bonus,
+      damage: [damage],
+      reach: clampInt(c.rangeFt, 5, 600, 5),
+      range: null,
+      source: 'custom',
+    };
   } else {
     const found = attackOptionsFor(room, att).find((o) => o.id === msg.attackId);
     if (!found) throw new UserError('Ennek a tokennek nincs ilyen támadása.');
@@ -129,11 +163,17 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (offer && opt.reach === null) throw new UserError('A lehetőségi támadás közelharci támadás.');
   let melee = false;
   let farShot = false;
-  if (opt.reach !== null && ft <= Math.max(opt.reach, feetPerHex(room))) melee = true; // at least the next hex, also on a map of 10 ft hexes
+  if (opt.reach !== null && ft <= Math.max(opt.reach, feetPerHex(room)))
+    melee = true; // at least the next hex, also on a map of 10 ft hexes
   else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
   else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
 
-  const mods = attackModifiers(att.helpedBy ? [...att.conditions, 'helped'] : att.conditions, tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions, ft <= feetPerHex(room) ? Math.min(ft, 5) : ft, melee); // next door counts as 5 ft whatever the hex size
+  const mods = attackModifiers(
+    att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
+    tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions,
+    ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
+    melee,
+  ); // next door counts as 5 ft whatever the hex size
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -180,7 +220,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
   const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${tgt.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
-  const notes = [...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []), ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : [])];
+  const notes = [
+    ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
+    ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
+  ];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
   if (res.hit) afterHurt(room, tgt, h, res.total, res.crit);
@@ -394,7 +437,15 @@ function casterInfo(room: Room, t: Token): CasterInfo {
       const d = deriveStats(c, cat);
       const best = Math.max(d.mods.int, d.mods.wis, d.mods.cha);
       const mod = d.cls?.spellcasting ? d.mods[d.cls.spellcasting] : best;
-      return { kind: 'pc', attackBonus: d.spellAttack ?? d.proficiency + mod, saveDc: d.spellSaveDc ?? 8 + d.proficiency + mod, mod, level: c.level, slots: d.spellSlots, known: new Set(c.spells ?? []) };
+      return {
+        kind: 'pc',
+        attackBonus: d.spellAttack ?? d.proficiency + mod,
+        saveDc: d.spellSaveDc ?? 8 + d.proficiency + mod,
+        mod,
+        level: c.level,
+        slots: d.spellSlots,
+        known: new Set(c.spells ?? []),
+      };
     }
   }
   if (t.monsterId) {
@@ -402,7 +453,15 @@ function casterInfo(room: Room, t: Token): CasterInfo {
     if (m) {
       const mod = Math.max(abilityMod(m, 'int'), abilityMod(m, 'wis'), abilityMod(m, 'cha'));
       const prof = crProficiency(m.crNum);
-      return { kind: 'monster', attackBonus: prof + mod, saveDc: 8 + prof + mod, mod, level: Math.max(1, Math.round(m.crNum)), slots: Array(9).fill(0), known: null };
+      return {
+        kind: 'monster',
+        attackBonus: prof + mod,
+        saveDc: 8 + prof + mod,
+        mod,
+        level: Math.max(1, Math.round(m.crNum)),
+        slots: Array(9).fill(0),
+        known: null,
+      };
     }
   }
   return { kind: 'plain', attackBonus: 5, saveDc: 13, mod: 3, level: 5, slots: Array(9).fill(0), known: null };
@@ -447,7 +506,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
     } else {
       if (!ownTurn) throw new UserError('Nem a te köröd.');
-      if (spell.castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed) throw new UserError(spell.castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
+      if (spell.castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed)
+        throw new UserError(spell.castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
     }
   }
 
@@ -460,18 +520,26 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   let targets: Token[];
   const area = spell.area;
   // a sphere / aura from yourself needs no aim; every other area wants a cell (otherwise the old way: the targets are picked by hand)
-  const aim = area && msg.aim && Number.isFinite(msg.aim.q) && Number.isFinite(msg.aim.r) ? { q: Math.round(msg.aim.q), r: Math.round(msg.aim.r) } : area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape) ? from : null;
+  const aim =
+    area && msg.aim && Number.isFinite(msg.aim.q) && Number.isFinite(msg.aim.r)
+      ? { q: Math.round(msg.aim.q), r: Math.round(msg.aim.r) }
+      : area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape)
+        ? from
+        : null;
   if (area && aim) {
     if (!inBounds(b.cols, b.rows, aim.q, aim.r)) throw new UserError('A célpont a pályán kívül van.');
     if (area.origin === 'point') {
       const d = distance(from, aim) * feet;
       if (reachFt !== null && d > reachFt) throw new UserError(`A célpont túl messze van (${d} láb, a hatótáv ${reachFt}).`);
-    } else if (!['sphere', 'emanation', 'cylinder'].includes(area.shape) && aim.q === from.q && aim.r === from.r) throw new UserError('Jelöld ki, merre irányítod (' + describeArea(area) + ').');
+    } else if (!['sphere', 'emanation', 'cylinder'].includes(area.shape) && aim.q === from.q && aim.r === from.r)
+      throw new UserError('Jelöld ki, merre irányítod (' + describeArea(area) + ').');
     areaHexes = areaCells(area, from, aim, feet, areaBounds(b.terrain, b.cols, b.rows));
     const covered = new Set(areaHexes.map((h) => hexKey(h.q, h.r)));
     const spared = new Set((msg.exclude ?? []).map(String));
     // everyone in the area is hit, hidden or not, seen or not; the dead are not
-    targets = b.tokens.filter((t) => !t.dead && covered.has(hexKey(t.q, t.r)) && !spared.has(t.id) && (t.id !== caster.id || area.origin === 'point')).slice(0, 40);
+    targets = b.tokens
+      .filter((t) => !t.dead && covered.has(hexKey(t.q, t.r)) && !spared.has(t.id) && (t.id !== caster.id || area.origin === 'point'))
+      .slice(0, 40);
   } else {
     const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
     targets = ids.map((id) => findToken(room, id));
@@ -489,7 +557,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const mod = info.mod;
   const healDice = spell.heal ? spellHealDice(spell, slot) : null;
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
-  const fits = Array.isArray(msg.dmg) && msg.dmg.length === parts.length && parts.every((p, i) => Array.isArray(msg.dmg![i]) && msg.dmg![i].length === (p.dice ? (parseDice(p.dice)?.count ?? 0) : 0));
+  const fits =
+    Array.isArray(msg.dmg) &&
+    msg.dmg.length === parts.length &&
+    parts.every((p, i) => Array.isArray(msg.dmg![i]) && msg.dmg![i].length === (p.dice ? (parseDice(p.dice)?.count ?? 0) : 0));
   const manual: RollMode = msg.mode === 'adv' || msg.mode === 'dis' ? msg.mode : 'normal';
 
   // the roller's dice are checked before anything is spent (a refused cast changes nothing)
@@ -498,8 +569,21 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (spell.attack && targets[0]) {
       const t0 = targets[0];
       const ft0 = distance({ q: caster.q, r: caster.r }, { q: t0.q, r: t0.r }) * feet;
-      const mode0 = combineMode(attackModifiers(caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions, t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions, ft0, spell.attack === 'melee'), manual);
-      firstDice = checkAttackDice({ mode: mode0, damage: parts, d20: Array.isArray(msg.d20) && msg.d20.length === (mode0 === 'normal' ? 1 : 2) ? msg.d20 : undefined, dmg: fits ? msg.dmg : undefined });
+      const mode0 = combineMode(
+        attackModifiers(
+          caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+          t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
+          ft0,
+          spell.attack === 'melee',
+        ),
+        manual,
+      );
+      firstDice = checkAttackDice({
+        mode: mode0,
+        damage: parts,
+        d20: Array.isArray(msg.d20) && msg.d20.length === (mode0 === 'normal' ? 1 : 2) ? msg.d20 : undefined,
+        dmg: fits ? msg.dmg : undefined,
+      });
     } else if (parts.length) firstDice = checkAttackDice({ mode: 'normal', damage: parts, dmg: fits ? msg.dmg : undefined });
   } catch (e) {
     throw new UserError((e as Error).message);
@@ -521,7 +605,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
   const upcast = slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
-  addLog(room, `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`, caster.hidden);
+  addLog(
+    room,
+    `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
+    caster.hidden,
+  );
   const summary: string[] = [];
   let dealt = 0;
 
@@ -558,13 +646,22 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       concentration: spell.concentration,
       hit: {},
     };
-    addLog(room, `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor${spell.save ? `, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc}` : ', mentő nélkül'})`, caster.hidden);
+    addLog(
+      room,
+      `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor${spell.save ? `, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc}` : ', mentő nélkül'})`,
+      caster.hidden,
+    );
     summary.push('a terület a pályán marad');
   } else if (spell.attack) {
     // a spell attack roll against each target's AC (the first with the roller's dice)
     targets.forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
-      const mods = attackModifiers(caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions, t.dodging ? [...t.conditions, 'dodging'] : t.conditions, ft, spell.attack === 'melee');
+      const mods = attackModifiers(
+        caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+        t.dodging ? [...t.conditions, 'dodging'] : t.conditions,
+        ft,
+        spell.attack === 'melee',
+      );
       const mode = combineMode(mods, manual);
       const dice = i === 0 ? firstDice : {};
       const bonus = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
@@ -572,7 +669,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
-      addLog(room, `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`, secretOf(t));
+      addLog(
+        room,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        secretOf(t),
+      );
       addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
         afterHurt(room, t, h, res.total, res.crit);
@@ -652,7 +753,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
 /** "8d6 [3, 5, 2, 6, 1, 4, 4, 6] fire" for the log. */
 function describeParts(parts: { part: DamagePart; values: number[]; extra: number[] }[]): string {
-  return parts.map((d) => `${d.part.dice ? `${d.part.dice} [${d.values.join(', ')}]` : ''}${d.part.flat ? ` ${signed(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim()).join(' + ');
+  return parts
+    .map((d) =>
+      `${d.part.dice ? `${d.part.dice} [${d.values.join(', ')}]` : ''}${d.part.flat ? ` ${signed(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim(),
+    )
+    .join(' + ');
 }
 
 // ---------- the economy of a turn: action, bonus action, reaction, movement ----------
@@ -750,7 +855,8 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
   }
   if (strict && !ownTurn) throw new UserError('Nem a te köröd.');
   const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
-  if (strict && stuck) throw new UserError(`${t.name} most nem cselekedhet (${getRuleset(room.rulesetId).conditions.find((c) => c.id === stuck)?.name ?? stuck}).`);
+  if (strict && stuck)
+    throw new UserError(`${t.name} most nem cselekedhet (${getRuleset(room.rulesetId).conditions.find((c) => c.id === stuck)?.name ?? stuck}).`);
   if (msg.kind === 'bonus') {
     if (t.bonusUsed && strict) throw new UserError('A bónusz cselekvésed már elhasználtad.');
     t.bonusUsed = true;
@@ -860,7 +966,8 @@ function damageWhileDown(room: Room, t: Token, damage: number, crit: boolean): v
 
 /** The turn of a downed hero (not stable, not dead) comes: remind the table of the death save. */
 function announceDying(room: Room, t: Token): void {
-  if (t.kind === 'pc' && t.hp <= 0 && !t.dead && !t.stable) addLog(room, `🩸 ${publicName(t)} haldoklik: halálmentő! (${t.deathSaves?.successes ?? 0}/3 siker, ${t.deathSaves?.failures ?? 0}/3 kudarc)`, t.hidden);
+  if (t.kind === 'pc' && t.hp <= 0 && !t.dead && !t.stable)
+    addLog(room, `🩸 ${publicName(t)} haldoklik: halálmentő! (${t.deathSaves?.successes ?? 0}/3 siker, ${t.deathSaves?.failures ?? 0}/3 kudarc)`, t.hidden);
 }
 
 /** One of the token's turns is over: its timed conditions count down and the finished ones end. */
@@ -902,14 +1009,25 @@ function doDeathSave(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: '
     text = `siker – ${r.saves.successes}/3 siker: stabilizálódott`;
     addLog(room, `🩹 ${name} stabilizálódott (0 HP, eszméletlen, de nem hal meg).`, t.hidden);
   } else {
-    text = r.kind === 'success' ? `siker (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)` : `${r.kind === 'nat1' ? 'természetes 1: két kudarc' : 'kudarc'} (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)`;
+    text =
+      r.kind === 'success'
+        ? `siker (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)`
+        : `${r.kind === 'nat1' ? 'természetes 1: két kudarc' : 'kudarc'} (${r.saves.successes}/3 siker, ${r.saves.failures}/3 kudarc)`;
   }
   addLog(room, `🩸 ${name} halálmentője: d20 [${d20}] – ${text}`, t.hidden);
   room.rollSeq += 1;
-  room.rolls.push({ id: room.rollSeq, t: Date.now(), playerId: actor.role === 'dm' ? null : actor.playerId, who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'), purpose: `Halálmentő: ${name}`, text: `d20 [${d20}] – ${text}`, total: d20, secret: t.hidden });
+  room.rolls.push({
+    id: room.rollSeq,
+    t: Date.now(),
+    playerId: actor.role === 'dm' ? null : actor.playerId,
+    who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
+    purpose: `Halálmentő: ${name}`,
+    text: `d20 [${d20}] – ${text}`,
+    total: d20,
+    secret: t.hidden,
+  });
   if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
 }
-
 
 // ---------- long rest ----------
 

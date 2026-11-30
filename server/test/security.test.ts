@@ -16,7 +16,11 @@ test('RateLimiter: a burst, then the refill rate; keys are independent; a refusa
   assert.equal(l.take('a'), true, 'one token back after a second');
   assert.equal(l.take('a'), false);
   now = 60_000;
-  assert.deepEqual([l.take('a'), l.take('a'), l.take('a'), l.take('a')], [true, true, true, false], 'a minute later the bucket is full, never fuller than the burst');
+  assert.deepEqual(
+    [l.take('a'), l.take('a'), l.take('a'), l.take('a')],
+    [true, true, true, false],
+    'a minute later the bucket is full, never fuller than the burst',
+  );
 });
 
 test('RateLimiter: the cost can be more than one; a flood of keys is swept, not kept', () => {
@@ -35,7 +39,10 @@ test('RateLimiter: the cost can be more than one; a flood of keys is swept, not 
 test('limit(): answers 429 with Retry-After over the limit, counted per client key; every response carries the security headers', async () => {
   const app = express();
   app.use(securityHeaders());
-  app.use('/slow', limit(new RateLimiter(2, 0.0001), (req) => String(req.headers['x-client'] ?? 'anon')));
+  app.use(
+    '/slow',
+    limit(new RateLimiter(2, 0.0001), (req) => String(req.headers['x-client'] ?? 'anon')),
+  );
   app.get('/slow', (_req, res) => res.json({ ok: true }));
   const server = app.listen(0);
   try {

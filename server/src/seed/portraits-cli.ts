@@ -10,7 +10,11 @@ const force = process.argv.includes('--force');
 
 let total = 0;
 for (const u of DEMO_USERS) {
-  const res = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u.name, password: PASSWORD }) });
+  const res = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: u.name, password: PASSWORD }),
+  });
   if (!res.ok) {
     console.log(`  kihagyva (a belépés nem sikerült): ${u.name}`);
     continue;

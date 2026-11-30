@@ -40,7 +40,9 @@ export class SqliteBook implements CharacterBook {
   put = (c: Character) => {
     this.cache.set(c.id, c);
     this.db
-      .prepare('INSERT INTO characters (id, owner_id, ruleset_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, ruleset_id = excluded.ruleset_id, name = excluded.name, data = excluded.data, updated_at = excluded.updated_at')
+      .prepare(
+        'INSERT INTO characters (id, owner_id, ruleset_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, ruleset_id = excluded.ruleset_id, name = excluded.name, data = excluded.data, updated_at = excluded.updated_at',
+      )
       .run(c.id, c.ownerId ?? null, c.rulesetId, c.name, JSON.stringify(c), Date.now());
   };
 

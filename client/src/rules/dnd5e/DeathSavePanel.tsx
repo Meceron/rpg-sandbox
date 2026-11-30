@@ -20,7 +20,11 @@ export function DeathSavePanel({ view, send, token, canRoll }: { view: RoomView;
       const { groups } = await throwDiceOnTable([{ sides: 20, qty: 1 }]);
       const d20 = groups.find((g) => g.sides === 20)?.values[0];
       send({ type: 'deathSave', id: token.id, ...(d20 ? { d20 } : {}) });
-      showBubble(`Halálmentő: ${token.name}`, `d20 [${d20 ?? '?'}]${d20 !== undefined ? (d20 === 20 ? ' – feláll!' : d20 === 1 ? ' – két kudarc' : d20 >= 10 ? ' – siker' : ' – kudarc') : ''}`, 6000);
+      showBubble(
+        `Halálmentő: ${token.name}`,
+        `d20 [${d20 ?? '?'}]${d20 !== undefined ? (d20 === 20 ? ' – feláll!' : d20 === 1 ? ' – két kudarc' : d20 >= 10 ? ' – siker' : ' – kudarc') : ''}`,
+        6000,
+      );
     } finally {
       setBusy(false);
     }
@@ -52,7 +56,9 @@ export function DeathSavePanel({ view, send, token, canRoll }: { view: RoomView;
             {busy ? 'Gurul…' : '🎲 Halálmentő'}
           </button>
         )}
-        {isDm && (token.dead || token.stable) && <button onClick={() => send({ type: 'updateToken', id: token.id, patch: { hp: 1 } as never })}>💚 Életre hívás (1 HP)</button>}
+        {isDm && (token.dead || token.stable) && (
+          <button onClick={() => send({ type: 'updateToken', id: token.id, patch: { hp: 1 } as never })}>💚 Életre hívás (1 HP)</button>
+        )}
         {block && <span className="muted small">{block}</span>}
       </div>
     </div>

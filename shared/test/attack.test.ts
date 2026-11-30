@@ -28,14 +28,24 @@ test('parseDamageExpr: dice, a modifier, a flat amount', () => {
 });
 
 test('parseMonsterAttack: real statblock actions (melee, ranged, both, extra damage, flat damage)', () => {
-  const melee = parseMonsterAttack(act('Greataxe', 'Melee Weapon Attack: +10 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 6) slashing damage plus 5 (1d8) cold damage.'))!;
+  const melee = parseMonsterAttack(
+    act('Greataxe', 'Melee Weapon Attack: +10 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 6) slashing damage plus 5 (1d8) cold damage.'),
+  )!;
   assert.deepEqual([melee.bonus, melee.reach, melee.range, melee.source], [10, 5, null, 'monster']);
-  assert.deepEqual(melee.damage, [{ dice: '2d6', flat: 6, type: 'slashing' }, { dice: '1d8', flat: 0, type: 'cold' }]);
+  assert.deepEqual(melee.damage, [
+    { dice: '2d6', flat: 6, type: 'slashing' },
+    { dice: '1d8', flat: 0, type: 'cold' },
+  ]);
 
   const ranged = parseMonsterAttack(act('Boulder', 'Ranged Weapon Attack: +6 to hit, range 60/180 ft., one target. Hit: 25 (5d8 + 3) bludgeoning damage.'))!;
   assert.deepEqual([ranged.reach, ranged.range, ranged.damage[0]], [null, [60, 180], { dice: '5d8', flat: 3, type: 'bludgeoning' }]);
 
-  const both = parseMonsterAttack(act('Spear', 'Melee or Ranged Weapon Attack: +4 to hit, reach 10 ft. or range 20/60 ft., one creature. Hit: 5 (1d6 + 2) piercing damage, or 6 (1d8 + 2) piercing damage if used with two hands to make a melee attack.'))!;
+  const both = parseMonsterAttack(
+    act(
+      'Spear',
+      'Melee or Ranged Weapon Attack: +4 to hit, reach 10 ft. or range 20/60 ft., one creature. Hit: 5 (1d6 + 2) piercing damage, or 6 (1d8 + 2) piercing damage if used with two hands to make a melee attack.',
+    ),
+  )!;
   assert.deepEqual([both.reach, both.range], [10, [20, 60]]);
   assert.equal(both.damage.length, 1, 'the "or ... if used with two hands" variant is not added on top');
 
@@ -47,11 +57,32 @@ test('parseMonsterAttack: real statblock actions (melee, ranged, both, extra dam
 
   assert.equal(parseMonsterAttack(act('Multiattack', 'The dragon makes three attacks.')), null);
   assert.equal(parseMonsterAttack(act('Breath', 'The dragon exhales fire. Each creature must make a DC 15 Dexterity saving throw.')), null);
-  assert.equal(monsterAttacks([act('Multiattack', 'two attacks'), act('Bite', 'Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage.')]).map((a) => a.id).join(), 'm1', 'the id is the action index');
+  assert.equal(
+    monsterAttacks([
+      act('Multiattack', 'two attacks'),
+      act('Bite', 'Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage.'),
+    ])
+      .map((a) => a.id)
+      .join(),
+    'm1',
+    'the id is the action index',
+  );
 });
 
 test('characterAttacks: weapons from the equipment, finesse uses the better of Str / Dex, bows use Dex, fists always work', () => {
-  const sword: ItemDef = { id: 'sword', name: 'Longsword', source: 'x', category: 'weapon', kind: 'item', rarity: '', dexCap: null, damage: '1d8 slashing', properties: ['Versatile (1d10)'], mastery: [], text: '' };
+  const sword: ItemDef = {
+    id: 'sword',
+    name: 'Longsword',
+    source: 'x',
+    category: 'weapon',
+    kind: 'item',
+    rarity: '',
+    dexCap: null,
+    damage: '1d8 slashing',
+    properties: ['Versatile (1d10)'],
+    mastery: [],
+    text: '',
+  };
   const rapier: ItemDef = { ...sword, id: 'rapier', name: 'Rapier', damage: '1d8 piercing', properties: ['Finesse'] };
   const bow: ItemDef = { ...sword, id: 'bow', name: 'Longbow', damage: '1d8 piercing', properties: ['Ammunition', 'Heavy', 'Two-Handed'] };
   const dagger: ItemDef = { ...sword, id: 'dagger', name: 'Dagger', damage: '1d4 piercing', properties: ['Finesse', 'Light', 'Thrown'] };
@@ -106,7 +137,16 @@ test('resolveAttack: hit and miss against AC, natural 20 and 1, advantage, damag
   r = resolveAttack({ ...base, d20: [12], dmg: [[4]], autoCrit: true, rng: () => 0 });
   assert.equal(r.crit, true, 'a paralyzed target: any hit is a crit');
   // two damage parts (a flaming sword), a flat part, and a negative total never heals
-  r = resolveAttack({ ...base, d20: [15], damage: [{ dice: '1d8', flat: 0, type: 'slashing' }, { dice: '1d6', flat: 0, type: 'fire' }, { dice: '', flat: 2, type: '' }], dmg: [[5], [2], []] });
+  r = resolveAttack({
+    ...base,
+    d20: [15],
+    damage: [
+      { dice: '1d8', flat: 0, type: 'slashing' },
+      { dice: '1d6', flat: 0, type: 'fire' },
+      { dice: '', flat: 2, type: '' },
+    ],
+    dmg: [[5], [2], []],
+  });
   assert.equal(r.total, 9);
   r = resolveAttack({ ...base, d20: [15], damage: [{ dice: '1d4', flat: -5, type: '' }], dmg: [[1]] });
   assert.equal(r.total, 0);
@@ -119,7 +159,10 @@ test('resolveAttack: hit and miss against AC, natural 20 and 1, advantage, damag
 });
 
 test('checkAttackDice: the dice a roller reports must fit the attack', () => {
-  const damage = [{ dice: '2d6', flat: 1, type: '' }, { dice: '', flat: 2, type: '' }];
+  const damage = [
+    { dice: '2d6', flat: 1, type: '' },
+    { dice: '', flat: 2, type: '' },
+  ];
   assert.deepEqual(checkAttackDice({ mode: 'normal', damage, d20: [12], dmg: [[3, 4], []] }), { d20: [12], dmg: [[3, 4], []] });
   assert.deepEqual(checkAttackDice({ mode: 'adv', damage, d20: [1, 20] }), { d20: [1, 20] });
   assert.deepEqual(checkAttackDice({ mode: 'normal', damage }), {}, 'no dice: the server rolls');
@@ -151,8 +194,14 @@ test('multiattackCount: how many attacks one Attack action of a monster gives', 
 });
 
 test('heroAttacksPerAction: Extra Attack for the martial classes', () => {
-  assert.deepEqual([1, 4, 5, 10, 11, 19, 20].map((l) => heroAttacksPerAction('warrior', l)), [1, 1, 2, 2, 3, 3, 4]);
-  assert.deepEqual([4, 5, 20].map((l) => heroAttacksPerAction('paladin', l)), [1, 2, 2]);
+  assert.deepEqual(
+    [1, 4, 5, 10, 11, 19, 20].map((l) => heroAttacksPerAction('warrior', l)),
+    [1, 1, 2, 2, 3, 3, 4],
+  );
+  assert.deepEqual(
+    [4, 5, 20].map((l) => heroAttacksPerAction('paladin', l)),
+    [1, 2, 2],
+  );
   assert.equal(heroAttacksPerAction('mage', 20), 1);
 });
 
@@ -165,34 +214,79 @@ test('attackModifiers: the Dodge action gives the attacker disadvantage, Help gi
 
 import { multiattackPlan, type AttackOption } from '../src/index';
 
-const opt = (id: string, name: string): AttackOption => ({ id, name, bonus: 5, damage: [{ dice: '1d6', flat: 2, type: 'slashing' }], reach: 5, range: null, source: 'monster' });
+const opt = (id: string, name: string): AttackOption => ({
+  id,
+  name,
+  bonus: 5,
+  damage: [{ dice: '1d6', flat: 2, type: 'slashing' }],
+  reach: 5,
+  range: null,
+  source: 'monster',
+});
 const multi = (text: string) => [{ name: 'Multiattack', text }];
 const names = (plan: string[], options: AttackOption[]) => plan.map((id) => options.find((o) => o.id === id)!.name);
 
 test('multiattackPlan: the attacks of a Multiattack in order, from the statblock text', () => {
   const bearOpts = [opt('m1', 'Bite'), opt('m2', 'Claws')];
-  assert.deepEqual(names(multiattackPlan(multi('The bear makes two attacks: one with its bite and one with its claws.'), bearOpts), bearOpts), ['Bite', 'Claws']);
+  assert.deepEqual(names(multiattackPlan(multi('The bear makes two attacks: one with its bite and one with its claws.'), bearOpts), bearOpts), [
+    'Bite',
+    'Claws',
+  ]);
   const banshee = [opt('m1', 'Withering Touch'), opt('m2', "Banshee's Curse")];
-  assert.deepEqual(names(multiattackPlan(multi("The banshee makes three attacks: one with its Banshee's Curse and two with its withering touch."), banshee), banshee), ["Banshee's Curse", 'Withering Touch', 'Withering Touch']);
+  assert.deepEqual(
+    names(multiattackPlan(multi("The banshee makes three attacks: one with its Banshee's Curse and two with its withering touch."), banshee), banshee),
+    ["Banshee's Curse", 'Withering Touch', 'Withering Touch'],
+  );
   const yeti = [opt('m1', 'Claw'), opt('m2', 'Horn')];
   assert.deepEqual(names(multiattackPlan(multi('The yeti makes two claw attacks.'), yeti), yeti), ['Claw', 'Claw'], 'N x the named attack');
   const dragon = [opt('m1', 'Rend')];
-  assert.deepEqual(names(multiattackPlan(multi('The dragon makes three Rend attacks. It can replace one attack with a use of Spellcasting to cast Heat Metal.'), dragon), dragon), ['Rend', 'Rend', 'Rend']);
+  assert.deepEqual(
+    names(
+      multiattackPlan(multi('The dragon makes three Rend attacks. It can replace one attack with a use of Spellcasting to cast Heat Metal.'), dragon),
+      dragon,
+    ),
+    ['Rend', 'Rend', 'Rend'],
+  );
   const hound = [opt('m1', 'Bite'), opt('m2', 'Grappling Tentacles')];
-  assert.deepEqual(names(multiattackPlan(multi('The felhound makes one Bite attack and one Grappling Tentacles attack.'), hound), hound), ['Bite', 'Grappling Tentacles']);
+  assert.deepEqual(names(multiattackPlan(multi('The felhound makes one Bite attack and one Grappling Tentacles attack.'), hound), hound), [
+    'Bite',
+    'Grappling Tentacles',
+  ]);
   const thrall = [opt('m1', "Dra'gora"), opt('m2', 'Lava Burst')];
-  assert.deepEqual(names(multiattackPlan(multi("Thrall makes three attacks, using Dra'gora or Lava Burst in any combination."), thrall), thrall), ["Dra'gora", "Dra'gora", "Dra'gora"], 'any combination: the first, the DM can pick singles');
+  assert.deepEqual(
+    names(multiattackPlan(multi("Thrall makes three attacks, using Dra'gora or Lava Burst in any combination."), thrall), thrall),
+    ["Dra'gora", "Dra'gora", "Dra'gora"],
+    'any combination: the first, the DM can pick singles',
+  );
   const sword = [opt('m1', 'Shortsword'), opt('m2', 'Hand Crossbow')];
-  assert.deepEqual(names(multiattackPlan(multi('The ghost makes two melee attacks.'), sword), sword), ['Shortsword', 'Shortsword'], 'no named attack: the first one');
+  assert.deepEqual(
+    names(multiattackPlan(multi('The ghost makes two melee attacks.'), sword), sword),
+    ['Shortsword', 'Shortsword'],
+    'no named attack: the first one',
+  );
 });
 
 test('multiattackPlan: what the text does not name is filled in; alternatives are ignored; no Multiattack, no plan', () => {
   const wyrm = [opt('m1', 'Bite'), opt('m2', 'Constrict')];
-  assert.deepEqual(names(multiattackPlan(multi('The wyrm makes two attacks: one with its bite and one to constrict.'), wyrm), wyrm), ['Bite', 'Constrict'], 'the unnamed second attack is the next unused one');
+  assert.deepEqual(
+    names(multiattackPlan(multi('The wyrm makes two attacks: one with its bite and one to constrict.'), wyrm), wyrm),
+    ['Bite', 'Constrict'],
+    'the unnamed second attack is the next unused one',
+  );
   const centaur = [opt('m1', 'Greataxe'), opt('m2', 'Hooves'), opt('m3', 'Longbow')];
-  assert.deepEqual(names(multiattackPlan(multi('The centaur makes two attacks: one with its hooves and one with another melee weapon, or two with its longbow.'), centaur), centaur), ['Hooves', 'Greataxe'], 'the "or two with its longbow" alternative is not in the plan');
+  assert.deepEqual(
+    names(
+      multiattackPlan(multi('The centaur makes two attacks: one with its hooves and one with another melee weapon, or two with its longbow.'), centaur),
+      centaur,
+    ),
+    ['Hooves', 'Greataxe'],
+    'the "or two with its longbow" alternative is not in the plan',
+  );
   const bloodpetal = [opt('m1', 'Thorn Slash'), opt('m2', 'Whirlwind Strike')];
-  assert.deepEqual(names(multiattackPlan(multi('The lasher makes two thorn slash attacks or uses its whirlwind strike.'), bloodpetal), bloodpetal), ['Thorn Slash', 'Thorn Slash']);
+  assert.deepEqual(names(multiattackPlan(multi('The lasher makes two thorn slash attacks or uses its whirlwind strike.'), bloodpetal), bloodpetal), [
+    'Thorn Slash',
+    'Thorn Slash',
+  ]);
   assert.deepEqual(multiattackPlan([{ name: 'Claw', text: 'x' }], [opt('m1', 'Claw')]), []);
   assert.deepEqual(multiattackPlan(multi('The ooze makes one attack.'), [opt('m1', 'Slam')]), [], 'one attack is no sequence');
   assert.deepEqual(multiattackPlan(multi('The yeti makes two claw attacks.'), []), []);

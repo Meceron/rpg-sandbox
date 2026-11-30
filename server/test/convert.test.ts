@@ -20,8 +20,25 @@ test('flattenEntries handles nested entries and lists', () => {
 
 const races = {
   race: [
-    { name: 'Dwarf', source: 'XPHB', speed: 30, size: ['M'], entries: [{ type: 'entries', name: 'Darkvision', entries: ['60 feet'] }, { type: 'entries', name: 'Dwarven Resilience', entries: ['Poison resistance'] }] },
-    { name: 'Dwarf', source: 'WoW', _copy: { name: 'Dwarf', source: 'XPHB', _mod: { entries: { mode: 'replaceArr', replace: 'Darkvision', items: { type: 'entries', name: 'Azeroth Darkvision', entries: ['120 feet'] } } } } },
+    {
+      name: 'Dwarf',
+      source: 'XPHB',
+      speed: 30,
+      size: ['M'],
+      entries: [
+        { type: 'entries', name: 'Darkvision', entries: ['60 feet'] },
+        { type: 'entries', name: 'Dwarven Resilience', entries: ['Poison resistance'] },
+      ],
+    },
+    {
+      name: 'Dwarf',
+      source: 'WoW',
+      _copy: {
+        name: 'Dwarf',
+        source: 'XPHB',
+        _mod: { entries: { mode: 'replaceArr', replace: 'Darkvision', items: { type: 'entries', name: 'Azeroth Darkvision', entries: ['120 feet'] } } },
+      },
+    },
     { name: 'Orc', source: 'WoW', speed: { walk: 35 }, size: ['M'], ability: [{ str: 2, con: 1 }], entries: [] },
     { name: 'Elf', source: 'XPHB', speed: 30, entries: [] }, // other source -> not exported
   ],
@@ -31,7 +48,11 @@ const classFiles = [
   {
     class: [
       {
-        name: 'Paladin', source: 'XPHB', hd: { faces: 10 }, proficiency: ['wis', 'cha'], spellcastingAbility: 'cha',
+        name: 'Paladin',
+        source: 'XPHB',
+        hd: { faces: 10 },
+        proficiency: ['wis', 'cha'],
+        spellcastingAbility: 'cha',
         startingProficiencies: { skills: [{ choose: { from: ['athletics', 'animal handling'], count: 2 } }] },
         classFeatures: ['Spellcasting|Paladin|XPHB|1', 'Lay on Hands|Paladin|XPHB|1'],
       },
@@ -44,7 +65,9 @@ const classFiles = [
   {
     class: [
       {
-        name: 'Death Knight', source: 'WoW', _copy: { name: 'Paladin', source: 'XPHB' },
+        name: 'Death Knight',
+        source: 'WoW',
+        _copy: { name: 'Paladin', source: 'XPHB' },
         classFeatures: ['Death Coil|Death Knight|WoW|1', 'Spellcasting|Paladin|XPHB|1', 'Missing One|Death Knight|WoW|2'],
       },
       { name: 'Hunter', source: 'WoW', _copy: { name: 'Paladin', source: 'XPHB' } },
@@ -55,10 +78,16 @@ const classFiles = [
 
 test('races: copy + _mod, speed objects, old-style ability bonuses, source filter', () => {
   const { catalog, report } = convertCatalog({ races, classFiles: [] }, { sources: ['WoW'] });
-  assert.deepEqual(catalog.races.map((r) => r.id), ['dwarf', 'orc']);
+  assert.deepEqual(
+    catalog.races.map((r) => r.id),
+    ['dwarf', 'orc'],
+  );
   const dwarf = catalog.races[0];
   assert.equal(dwarf.speed, 30);
-  assert.deepEqual(dwarf.traits.map((t) => t.name), ['Azeroth Darkvision', 'Dwarven Resilience']);
+  assert.deepEqual(
+    dwarf.traits.map((t) => t.name),
+    ['Azeroth Darkvision', 'Dwarven Resilience'],
+  );
   assert.equal(dwarf.traits[0].text, '120 feet');
   assert.equal(catalog.races[1].speed, 35);
   assert.deepEqual(catalog.races[1].abilityBonus, { str: 2, con: 1 });
@@ -67,16 +96,25 @@ test('races: copy + _mod, speed objects, old-style ability bonuses, source filte
 
 test('classes: inherit from the copied base, own features override, tags stripped, missing features reported', () => {
   const { catalog, report } = convertCatalog({ races: { race: [] }, classFiles }, { sources: ['WoW'] });
-  assert.deepEqual(catalog.classes.map((c) => c.id), ['death-knight', 'hunter']);
+  assert.deepEqual(
+    catalog.classes.map((c) => c.id),
+    ['death-knight', 'hunter'],
+  );
   const dk = catalog.classes[0];
   assert.equal(dk.hitDie, 10);
   assert.deepEqual(dk.saves, ['wis', 'cha']);
   assert.equal(dk.spellcasting, 'cha');
   assert.deepEqual(dk.skillOptions, ['athletics', 'animal-handling']);
-  assert.deepEqual(dk.features.map((f) => f.name), ['Death Coil', 'Spellcasting', 'Missing One']);
+  assert.deepEqual(
+    dk.features.map((f) => f.name),
+    ['Death Coil', 'Spellcasting', 'Missing One'],
+  );
   assert.equal(dk.features[1].text, 'Cast Bless'); // resolved through the Paladin|XPHB feature
   const hunter = catalog.classes[1];
-  assert.deepEqual(hunter.features.map((f) => f.name), ['Spellcasting', 'Lay on Hands']); // no own list -> inherits
+  assert.deepEqual(
+    hunter.features.map((f) => f.name),
+    ['Spellcasting', 'Lay on Hands'],
+  ); // no own list -> inherits
   assert.ok(report.warnings.some((w) => w.includes('Missing One')));
 });
 
@@ -89,13 +127,26 @@ const bestiary = [
   {
     monster: [
       {
-        name: 'Abomination', source: 'WoW', size: ['H'], type: 'construct', cr: '12',
-        ac: [14], hp: { average: 168, formula: '16d12 + 64' },
+        name: 'Abomination',
+        source: 'WoW',
+        size: ['H'],
+        type: 'construct',
+        cr: '12',
+        ac: [14],
+        hp: { average: 168, formula: '16d12 + 64' },
         speed: { walk: 40, swim: 40 },
         initiative: { proficiency: 1 },
-        str: 21, dex: 13, con: 18, int: 8, wis: 12, cha: 10,
-        save: { con: '+8' }, skill: { stealth: '+4' },
-        senses: ['Darkvision 60 ft.'], passive: 11, languages: ['Common (WoW)', 'Orcish'],
+        str: 21,
+        dex: 13,
+        con: 18,
+        int: 8,
+        wis: 12,
+        cha: 10,
+        save: { con: '+8' },
+        skill: { stealth: '+4' },
+        senses: ['Darkvision 60 ft.'],
+        passive: 11,
+        languages: ['Common (WoW)', 'Orcish'],
         immune: ['lightning', { immune: ['poison'], note: 'from nonmagical attacks' }],
         conditionImmune: ['charmed'],
         trait: [{ name: 'Reeking Corpse', entries: ['Aura {@dc 16}, {@damage 4d6} Poison damage.'] }],
@@ -103,22 +154,58 @@ const bestiary = [
         legendary: [{ name: 'Slam', entries: ['Moves.'] }],
       },
       {
-        name: 'Dark Archangel', source: 'WoW', size: ['M'], type: { type: 'fiend', tags: ['demon'] }, cr: { cr: '1/4', lair: '2' },
-        ac: [{ ac: 17, from: ['plate armor'] }], hp: { average: 9, formula: '2d8' },
+        name: 'Dark Archangel',
+        source: 'WoW',
+        size: ['M'],
+        type: { type: 'fiend', tags: ['demon'] },
+        cr: { cr: '1/4', lair: '2' },
+        ac: [{ ac: 17, from: ['plate armor'] }],
+        hp: { average: 9, formula: '2d8' },
         speed: { walk: 30, fly: { number: 30, condition: '(hover)' }, canHover: true },
         initiative: 2,
-        str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10,
-        spellcasting: [{ name: 'Spellcasting', headerEntries: ['Uses {@dc 13}.'], will: ['light'], daily: { '1e': ['fireball'] }, spells: { '1': { slots: 2, spells: ['shield'] } } }],
+        str: 10,
+        dex: 14,
+        con: 10,
+        int: 10,
+        wis: 10,
+        cha: 10,
+        spellcasting: [
+          {
+            name: 'Spellcasting',
+            headerEntries: ['Uses {@dc 13}.'],
+            will: ['light'],
+            daily: { '1e': ['fireball'] },
+            spells: { '1': { slots: 2, spells: ['shield'] } },
+          },
+        ],
       },
       { name: 'No Stats', source: 'WoW' },
-      { name: 'Other Source', source: 'MM', size: ['M'], type: 'beast', cr: '0', ac: [10], hp: { average: 1 }, speed: { walk: 30 }, str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      {
+        name: 'Other Source',
+        source: 'MM',
+        size: ['M'],
+        type: 'beast',
+        cr: '0',
+        ac: [10],
+        hp: { average: 1 },
+        speed: { walk: 30 },
+        str: 10,
+        dex: 10,
+        con: 10,
+        int: 10,
+        wis: 10,
+        cha: 10,
+      },
     ],
   },
 ];
 
 test('monsters: stats, 2024 initiative, speeds, lists, source filter', () => {
   const { catalog, report } = convertCatalog({ races: { race: [] }, classFiles: [], monsterFiles: bestiary }, { sources: ['WoW'] });
-  assert.deepEqual(catalog.monsters.map((m) => m.id), ['abomination', 'dark-archangel']);
+  assert.deepEqual(
+    catalog.monsters.map((m) => m.id),
+    ['abomination', 'dark-archangel'],
+  );
   const a = catalog.monsters[0];
   assert.equal(a.ac, 14);
   assert.equal(a.hp, 168);
@@ -155,7 +242,19 @@ const itemRaw = {
       { name: 'Chain Shirt', source: 'XPHB', type: 'MA|XPHB', weight: 20, value: 5000, ac: 13 },
       { name: 'Leather Armor', source: 'XPHB', type: 'LA|XPHB', weight: 10, value: 1000, ac: 11 },
       { name: 'Shield', source: 'XPHB', type: 'S|XPHB', weight: 6, value: 1000, ac: 2 },
-      { name: 'Longsword', source: 'XPHB', type: 'M|XPHB', weight: 3, value: 1500, weaponCategory: 'martial', property: ['V|XPHB'], dmg1: '1d8', dmg2: '1d10', dmgType: 'S', mastery: ['Sap|XPHB'] },
+      {
+        name: 'Longsword',
+        source: 'XPHB',
+        type: 'M|XPHB',
+        weight: 3,
+        value: 1500,
+        weaponCategory: 'martial',
+        property: ['V|XPHB'],
+        dmg1: '1d8',
+        dmg2: '1d10',
+        dmgType: 'S',
+        mastery: ['Sap|XPHB'],
+      },
       { name: 'Rope', source: 'XPHB', type: 'G|XPHB', weight: 5, value: 100 },
       { name: 'Torch', source: 'XPHB', type: 'G|XPHB', value: 1 },
     ],
@@ -163,8 +262,22 @@ const itemRaw = {
   items: {
     item: [
       { name: 'Plate Armor +1', source: 'WoW', baseItem: 'plate armor|xphb', rarity: 'rare', bonusAc: '+1', entries: ['Aura {@dc 15}.'] },
-      { name: 'Ashbringer', source: 'WoW', baseItem: 'longsword|xphb', type: 'M|XPHB', rarity: 'artifact', reqAttune: 'by a Paladin', bonusWeapon: '+3', dmg1: '2d6', entries: ['Holy {@damage 1d10} fire.'] },
-      { name: 'Ashbringer (True State)', source: 'WoW', _copy: { name: 'Ashbringer', source: 'WoW', _mod: { entries: { mode: 'appendArr', items: ['True state.'] } } } },
+      {
+        name: 'Ashbringer',
+        source: 'WoW',
+        baseItem: 'longsword|xphb',
+        type: 'M|XPHB',
+        rarity: 'artifact',
+        reqAttune: 'by a Paladin',
+        bonusWeapon: '+3',
+        dmg1: '2d6',
+        entries: ['Holy {@damage 1d10} fire.'],
+      },
+      {
+        name: 'Ashbringer (True State)',
+        source: 'WoW',
+        _copy: { name: 'Ashbringer', source: 'WoW', _mod: { entries: { mode: 'appendArr', items: ['True state.'] } } },
+      },
       { name: 'Ring of Warmth', source: 'WoW', type: 'RG|XDMG', rarity: 'uncommon', reqAttune: true, entries: ['Warm.'] },
       { name: 'Strange Idol', source: 'WoW', wondrous: true, rarity: 'rare', entries: ['Hum.'] },
       { name: 'Ghost Gear', source: 'WoW', baseItem: 'missing thing|xphb', type: 'G|XPHB' },
@@ -179,7 +292,10 @@ test('items: base inheritance, armor/shield kinds, dex caps, magic bonuses, attu
   assert.ok(!catalog.items.some((i) => i.name === 'Excluded'), 'other sources are not exported');
 
   const plate = byName('Plate Armor +1');
-  assert.deepEqual([plate.category, plate.kind, plate.ac, plate.dexCap, plate.strength, plate.rarity, plate.weight, plate.valueCp], ['armor', 'armor', 19, 0, 15, 'rare', 65, 150000]);
+  assert.deepEqual(
+    [plate.category, plate.kind, plate.ac, plate.dexCap, plate.strength, plate.rarity, plate.weight, plate.valueCp],
+    ['armor', 'armor', 19, 0, 15, 'rare', 65, 150000],
+  );
   assert.equal(plate.text, 'Aura DC 15.');
   assert.equal(plate.bonus, '+1 AC');
   assert.equal(byName('Chain Shirt').dexCap, 2);

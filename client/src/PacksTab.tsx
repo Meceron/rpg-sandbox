@@ -3,7 +3,15 @@ import { PACK_LIMITS, modules, registerModules, type PackInfo, type PackKind } f
 import { api } from './api';
 
 const KIND_LABEL: Record<PackKind, string> = { world: '🌍 Világ', lexicon: '📚 Lexikon' };
-const COUNT_LABEL: Record<string, string> = { maps: 'térkép', pins: 'pin', races: 'faj', classes: 'osztály', monsters: 'szörny', items: 'tárgy', spells: 'varázslat' };
+const COUNT_LABEL: Record<string, string> = {
+  maps: 'térkép',
+  pins: 'pin',
+  races: 'faj',
+  classes: 'osztály',
+  monsters: 'szörny',
+  items: 'tárgy',
+  spells: 'varázslat',
+};
 
 /** The "📦 Csomagok" tab of the world editor: worlds and lexicons installed from .zip files (data only, never code). */
 export function PacksTab({ onChanged }: { onChanged: () => void }) {
@@ -13,7 +21,14 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(() => api.packs().then((r) => setPacks(r.packs)).catch((e: Error) => setError(e.message)), []);
+  const load = useCallback(
+    () =>
+      api
+        .packs()
+        .then((r) => setPacks(r.packs))
+        .catch((e: Error) => setError(e.message)),
+    [],
+  );
   useEffect(() => void load(), [load]);
 
   /** After the server's modules changed: the client's copy (presets, worlds) follows. */
@@ -52,7 +67,8 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
     });
 
   const remove = (p: PackInfo) => {
-    const what = p.kind === 'world' ? 'A világ térképei és képei is törlődnek.' : 'A bejegyzései eltűnnek a katalógusból (a pályára már letett tokenek maradnak).';
+    const what =
+      p.kind === 'world' ? 'A világ térképei és képei is törlődnek.' : 'A bejegyzései eltűnnek a katalógusból (a pályára már letett tokenek maradnak).';
     if (!confirm(`Eltávolítod a(z) „${p.name}” csomagot? ${what} Ezt nem lehet visszavonni.`)) return;
     void run(async () => {
       await api.deletePack(p.kind, p.id);
@@ -68,9 +84,14 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
       <div className="panel" style={{ marginBottom: 12 }}>
         <h3>📦 Csomag telepítése</h3>
         <p className="muted small">
-          Egy csomag egy <code>.zip</code> fájl: világ (<code>pack.json</code>, <code>atlas.json</code>, <code>images/</code>) vagy lexikon (<code>pack.json</code>, <code>catalog.json</code> szörnyekkel, tárgyakkal, varázslatokkal). Csak adat lehet benne, kód soha; a szerver minden mezőt és képet ellenőriz. Legfeljebb {PACK_LIMITS.zipBytes / 1024 / 1024} MB (kicsomagolva {PACK_LIMITS.totalBytes / 1024 / 1024} MB). A formátum a <code>docs/PACKS.md</code>-ben van.
+          Egy csomag egy <code>.zip</code> fájl: világ (<code>pack.json</code>, <code>atlas.json</code>, <code>images/</code>) vagy lexikon (
+          <code>pack.json</code>, <code>catalog.json</code> szörnyekkel, tárgyakkal, varázslatokkal). Csak adat lehet benne, kód soha; a szerver minden mezőt és
+          képet ellenőriz. Legfeljebb {PACK_LIMITS.zipBytes / 1024 / 1024} MB (kicsomagolva {PACK_LIMITS.totalBytes / 1024 / 1024} MB). A formátum a{' '}
+          <code>docs/PACKS.md</code>-ben van.
         </p>
-        <p className="muted small">Csak olyan csomagot telepíts, aminek a képeit és szövegeit használhatod és a játékosaid elé tehetsz; a harmadik fél művei jogvédettek lehetnek.</p>
+        <p className="muted small">
+          Csak olyan csomagot telepíts, aminek a képeit és szövegeit használhatod és a játékosaid elé tehetsz; a harmadik fél művei jogvédettek lehetnek.
+        </p>
         <input
           ref={input}
           type="file"
@@ -95,7 +116,11 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
           {packs?.map((p) => (
             <li key={`${p.kind}:${p.id}`} className="init-row" style={{ flexWrap: 'wrap' }}>
               <span className="grow">
-                <b>{p.name}</b> <span className="muted small">{KIND_LABEL[p.kind]} · {p.id}{p.version ? ` · v${p.version}` : ''}</span>
+                <b>{p.name}</b>{' '}
+                <span className="muted small">
+                  {KIND_LABEL[p.kind]} · {p.id}
+                  {p.version ? ` · v${p.version}` : ''}
+                </span>
                 <br />
                 <span className="muted small">
                   {summary(p)}
@@ -104,7 +129,11 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
                   {p.installedBy ? ` · telepítette: ${p.installedBy}` : ''}
                   {p.updatedAt ? ` · frissítve: ${new Date(p.updatedAt).toLocaleDateString('hu-HU')}` : ''}
                 </span>
-                {p.description && <span className="small" style={{ display: 'block' }}>{p.description}</span>}
+                {p.description && (
+                  <span className="small" style={{ display: 'block' }}>
+                    {p.description}
+                  </span>
+                )}
               </span>
               <label className="btn" title="Egy újabb verzió betöltése ugyanezzel a kulccsal: a világ térképei és a kalandok megmaradnak">
                 ⬆ Frissítés
@@ -120,8 +149,12 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
                   }}
                 />
               </label>
-              <button disabled={busy} onClick={() => run(() => api.downloadPack(p.kind, p.id))} title="Letöltés .zip fájlként">⬇ Kivitel</button>
-              <button disabled={busy} className="danger" onClick={() => remove(p)}>🗑 Eltávolít</button>
+              <button disabled={busy} onClick={() => run(() => api.downloadPack(p.kind, p.id))} title="Letöltés .zip fájlként">
+                ⬇ Kivitel
+              </button>
+              <button disabled={busy} className="danger" onClick={() => remove(p)}>
+                🗑 Eltávolít
+              </button>
             </li>
           ))}
         </ul>
@@ -129,12 +162,18 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
 
       <div className="panel">
         <h3>Világok kivitele</h3>
-        <p className="muted small">A repó világai is csomagolhatók (pl. másik szerverre). A képek harmadik fél művei lehetnek: ellenőrizd, mielőtt bárhol megosztod.</p>
+        <p className="muted small">
+          A repó világai is csomagolhatók (pl. másik szerverre). A képek harmadik fél művei lehetnek: ellenőrizd, mielőtt bárhol megosztod.
+        </p>
         <ul className="list">
           {repoWorlds.map((w) => (
             <li key={w.id} className="init-row">
-              <span className="grow">{w.name} <span className="muted small">{w.id}</span></span>
-              <button disabled={busy} onClick={() => run(() => api.downloadPack('world', w.id))}>⬇ Kivitel</button>
+              <span className="grow">
+                {w.name} <span className="muted small">{w.id}</span>
+              </span>
+              <button disabled={busy} onClick={() => run(() => api.downloadPack('world', w.id))}>
+                ⬇ Kivitel
+              </button>
             </li>
           ))}
         </ul>

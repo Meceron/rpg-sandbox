@@ -1,6 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TERRAIN_CHARS, TERRAINS, axialToOffset, blocksSight, detectTerrain, distance, fillCells, fractionToCell, hexKey, lineCells, offsetToAxial, parseTerrainRows, rectCells, terrainToRows, toggledDoor, type Terrain } from '../src/index';
+import {
+  TERRAIN_CHARS,
+  TERRAINS,
+  axialToOffset,
+  blocksSight,
+  detectTerrain,
+  distance,
+  fillCells,
+  fractionToCell,
+  hexKey,
+  lineCells,
+  offsetToAxial,
+  parseTerrainRows,
+  rectCells,
+  terrainToRows,
+  toggledDoor,
+  type Terrain,
+} from '../src/index';
 
 const COLS = 12;
 const ROWS = 9;
@@ -29,7 +46,10 @@ test('lineCells: a straight line between two cells, ends included, only inside t
   assert.equal(line.length, 8);
   assert.deepEqual(line[0], a);
   assert.deepEqual(line.at(-1), b);
-  assert.ok(line.every((h, i) => i === 0 || distance(line[i - 1], h) === 1), 'connected');
+  assert.ok(
+    line.every((h, i) => i === 0 || distance(line[i - 1], h) === 1),
+    'connected',
+  );
   const out = lineCells(offsetToAxial(1, 4), offsetToAxial(30, 4), COLS, ROWS);
   assert.ok(out.length <= COLS, 'cut at the edge of the grid');
 });

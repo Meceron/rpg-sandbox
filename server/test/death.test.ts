@@ -14,7 +14,10 @@ function setup() {
   const player: Actor = { role: 'player', playerId: p.id };
   room.battle.cols = 30;
   room.battle.rows = 20;
-  handleMessage(room, dm, { type: 'addToken', token: { name: 'Arthas', kind: 'pc', ownerId: p.id, hp: 20, maxHp: 20, ac: 12, speed: 30, ...offsetToAxial(5, 5) } });
+  handleMessage(room, dm, {
+    type: 'addToken',
+    token: { name: 'Arthas', kind: 'pc', ownerId: p.id, hp: 20, maxHp: 20, ac: 12, speed: 30, ...offsetToAxial(5, 5) },
+  });
   handleMessage(room, dm, { type: 'addToken', token: { name: 'Gnoll', kind: 'npc', hp: 30, maxHp: 30, ac: 12, speed: 30, ...offsetToAxial(6, 5) } });
   const pc = room.battle.tokens.find((t) => t.kind === 'pc')!;
   const gnoll = room.battle.tokens.find((t) => t.kind === 'npc')!;
@@ -23,13 +26,22 @@ function setup() {
 
 const log = (room: ReturnType<typeof setup>['room']) => room.log.map((l) => l.text);
 const hit = (room: ReturnType<typeof setup>['room'], from: string, to: string, damage: number, d20: number | number[] = 15, rangeFt = 5) =>
-  handleMessage(room, dm, { type: 'attack', attackerId: from, targetId: to, custom: { name: 'Csapás', bonus: 5, damage: String(damage), rangeFt }, d20: Array.isArray(d20) ? d20 : [d20] });
+  handleMessage(room, dm, {
+    type: 'attack',
+    attackerId: from,
+    targetId: to,
+    custom: { name: 'Csapás', bonus: 5, damage: String(damage), rangeFt },
+    d20: Array.isArray(d20) ? d20 : [d20],
+  });
 
 test('dying: a hero at 0 HP is unconscious with death saves, a monster at 0 HP is dead', () => {
   const { room, pc, gnoll, done } = setup();
   try {
     hit(room, gnoll.id, pc.id, 25); // 25 >= 20 HP but the overflow (5) is less than the maximum HP: down, not dead
-    assert.deepEqual([pc.hp, pc.dead, pc.stable, pc.deathSaves, pc.conditions.includes('unconscious')], [0, undefined, false, { successes: 0, failures: 0 }, true]);
+    assert.deepEqual(
+      [pc.hp, pc.dead, pc.stable, pc.deathSaves, pc.conditions.includes('unconscious')],
+      [0, undefined, false, { successes: 0, failures: 0 }, true],
+    );
     assert.ok(log(room).some((l) => l.includes('Arthas elesett: haldoklik')));
     hit(room, pc.id, gnoll.id, 50);
     assert.deepEqual([gnoll.hp, gnoll.dead], [0, true], 'a monster does not make death saves');
@@ -110,7 +122,7 @@ test('death saves: only for a downed hero (DM any, player their own on their tur
   }
 });
 
-test('death saves in combat: on the hero\'s own turn, once a turn; the dead are skipped and the dying reminded', () => {
+test("death saves in combat: on the hero's own turn, once a turn; the dead are skipped and the dying reminded", () => {
   const { room, player, pc, gnoll, done } = setup();
   try {
     pc.initiative = 15;
@@ -120,7 +132,10 @@ test('death saves in combat: on the hero\'s own turn, once a turn; the dead are 
     assert.throws(() => handleMessage(room, player, { type: 'deathSave', id: pc.id, d20: 12 }), /Nem a te köröd/);
     handleMessage(room, dm, { type: 'nextTurn' });
     assert.equal(room.battle.combat.turnTokenId, pc.id);
-    assert.ok(log(room).some((l) => l.includes('Arthas haldoklik: halálmentő! (0/3 siker, 0/3 kudarc)')), 'the table is reminded at the start of the dying hero\'s turn');
+    assert.ok(
+      log(room).some((l) => l.includes('Arthas haldoklik: halálmentő! (0/3 siker, 0/3 kudarc)')),
+      "the table is reminded at the start of the dying hero's turn",
+    );
     handleMessage(room, player, { type: 'deathSave', id: pc.id, d20: 12 });
     assert.throws(() => handleMessage(room, player, { type: 'deathSave', id: pc.id, d20: 12 }), /már dobtál/, 'one a turn');
     handleMessage(room, dm, { type: 'nextTurn' });
@@ -139,12 +154,16 @@ test('death saves in combat: on the hero\'s own turn, once a turn; the dead are 
   }
 });
 
-test('conditions count down: a timed condition ends after that many of the token\'s own turns', () => {
+test("conditions count down: a timed condition ends after that many of the token's own turns", () => {
   const { room, pc, gnoll, done } = setup();
   try {
     pc.initiative = 15;
     gnoll.initiative = 18;
-    handleMessage(room, dm, { type: 'updateToken', id: gnoll.id, patch: { conditions: ['stunned', 'prone'], conditionTurns: { stunned: 2, poisoned: 5, prone: 0 } } });
+    handleMessage(room, dm, {
+      type: 'updateToken',
+      id: gnoll.id,
+      patch: { conditions: ['stunned', 'prone'], conditionTurns: { stunned: 2, poisoned: 5, prone: 0 } },
+    });
     assert.deepEqual(gnoll.conditionTurns, { stunned: 2 }, 'only conditions the token has, and 1 or more turns');
     handleMessage(room, dm, { type: 'startCombat' });
     handleMessage(room, dm, { type: 'nextTurn' }); // the gnoll's turn ends: 2 -> 1

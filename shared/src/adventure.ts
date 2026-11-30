@@ -158,7 +158,10 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
         r: num(x.r, -1000, 1000, 0),
       };
     });
-  const party = b.party && Number.isFinite(Number(b.party.q)) && Number.isFinite(Number(b.party.r)) ? { q: num(b.party.q, -1000, 1000, 0), r: num(b.party.r, -1000, 1000, 0) } : null;
+  const party =
+    b.party && Number.isFinite(Number(b.party.q)) && Number.isFinite(Number(b.party.r))
+      ? { q: num(b.party.q, -1000, 1000, 0), r: num(b.party.r, -1000, 1000, 0) }
+      : null;
   return {
     mapId: b.mapId,
     atlas: !!b.atlas,

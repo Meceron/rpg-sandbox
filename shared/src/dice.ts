@@ -55,9 +55,7 @@ export function rollDice(input: string, rng: () => number = Math.random): RollRe
 }
 
 export function formatRoll(r: RollResult): string {
-  const detail = r.parts
-    .map((p) => (p.rolls.length ? `${p.label} [${p.rolls.join(', ')}]` : p.label))
-    .join(' ');
+  const detail = r.parts.map((p) => (p.rolls.length ? `${p.label} [${p.rolls.join(', ')}]` : p.label)).join(' ');
   return `${r.expr} → ${r.total}  (${detail})`;
 }
 

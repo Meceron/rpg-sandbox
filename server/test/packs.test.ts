@@ -31,16 +31,53 @@ function zip(files: Record<string, unknown>): Uint8Array {
   return zipSync(z);
 }
 
-const worldManifest = (id = 'testland', extra: object = {}) => ({ format: 1, kind: 'world', id, name: 'Testland', description: 'Teszt világ', author: 'Teszt Elek', ...extra });
+const worldManifest = (id = 'testland', extra: object = {}) => ({
+  format: 1,
+  kind: 'world',
+  id,
+  name: 'Testland',
+  description: 'Teszt világ',
+  author: 'Teszt Elek',
+  ...extra,
+});
 
 /** Child listed before its parent, a battle map with a terrain, two pins that link, one picture used twice. */
 const worldFiles = (id = 'testland') => ({
   'pack.json': worldManifest(id),
   'atlas.json': {
     maps: [
-      { key: 'town', name: 'Város', parentKey: 'region', kind: 'free', description: 'Egy város', image: 'town.png', pins: [{ x: 0.2, y: 0.3, kind: 'place', title: 'Kocsma', note: 'Itt kezdődik', link: 'cellar' }] },
-      { key: 'region', name: 'Vidék', parentKey: null, kind: 'free', image: 'town.png', crop: { x: 0, y: 0, w: 0.5, h: 0.5 }, pins: [{ x: 0.9, y: 0.9, kind: 'poi', title: 'Város', link: 'town' }] },
-      { key: 'cellar', name: 'Pince', parentKey: 'town', kind: 'battle', battle: { cols: 8, rows: 6, feetPerHex: 5, terrain: ['########', '#......#', '#......#', '#..~...#', '#......#', '########'], entrance: { x: 0.2, y: 0.8 } }, pins: [] },
+      {
+        key: 'town',
+        name: 'Város',
+        parentKey: 'region',
+        kind: 'free',
+        description: 'Egy város',
+        image: 'town.png',
+        pins: [{ x: 0.2, y: 0.3, kind: 'place', title: 'Kocsma', note: 'Itt kezdődik', link: 'cellar' }],
+      },
+      {
+        key: 'region',
+        name: 'Vidék',
+        parentKey: null,
+        kind: 'free',
+        image: 'town.png',
+        crop: { x: 0, y: 0, w: 0.5, h: 0.5 },
+        pins: [{ x: 0.9, y: 0.9, kind: 'poi', title: 'Város', link: 'town' }],
+      },
+      {
+        key: 'cellar',
+        name: 'Pince',
+        parentKey: 'town',
+        kind: 'battle',
+        battle: {
+          cols: 8,
+          rows: 6,
+          feetPerHex: 5,
+          terrain: ['########', '#......#', '#......#', '#..~...#', '#......#', '########'],
+          entrance: { x: 0.2, y: 0.8 },
+        },
+        pins: [],
+      },
     ],
   },
   'images/town.png': png(),
@@ -54,7 +91,10 @@ test('a world pack installs: maps, parents, links, battle terrain and pictures c
     assert.deepEqual(info.counts, { maps: 3, pins: 2 });
     assert.equal(info.author, 'Teszt Elek');
     assert.ok(modules.get('world', 'testland') && modules.isPack('world', 'testland'));
-    assert.ok(modules.worldsFor('dnd5e').some((w) => w.id === 'testland'), 'a room can pick the new world');
+    assert.ok(
+      modules.worldsFor('dnd5e').some((w) => w.id === 'testland'),
+      'a room can pick the new world',
+    );
 
     const atlas = new AtlasStore(dir, 'testland');
     const by = (name: string) => atlas.maps.find((m) => m.name === name)!;
@@ -71,7 +111,10 @@ test('a world pack installs: maps, parents, links, battle terrain and pictures c
     assert.equal(town.file, region.file, 'the same picture is stored once');
     assert.ok(existsSync(path.join(atlas.imageDir, town.file!)));
 
-    assert.deepEqual(listPacks(dir).map((p) => [p.kind, p.id, p.installedBy]), [['world', 'testland', 'editor']]);
+    assert.deepEqual(
+      listPacks(dir).map((p) => [p.kind, p.id, p.installedBy]),
+      [['world', 'testland', 'editor']],
+    );
 
     // export and read back: the same world
     const out = readPack(exportPack(dir, 'world', 'testland', () => atlas));
@@ -80,7 +123,10 @@ test('a world pack installs: maps, parents, links, battle terrain and pictures c
     assert.equal(out.maps.find((m) => m.name === 'Város')!.pins[0].link, out.maps.find((m) => m.name === 'Pince')!.key);
 
     // an adventure plays here: it cannot be removed; free again, it can
-    assert.throws(() => removePack(dir, 'world', 'testland', () => true), (e: PackError) => e.status === 409);
+    assert.throws(
+      () => removePack(dir, 'world', 'testland', () => true),
+      (e: PackError) => e.status === 409,
+    );
     removePack(dir, 'world', 'testland', () => false);
     assert.equal(modules.get('world', 'testland'), undefined);
     assert.ok(!existsSync(path.join(dir, 'worlds', 'testland')) && !existsSync(path.join(dir, 'packs', 'testland')));
@@ -94,15 +140,38 @@ const lexFiles = (id = 'testbook', source = 'TBK') => ({
   'pack.json': { format: 1, kind: 'lexicon', id, name: 'Teszt könyv', source, rules: ['dnd5e'], import: { tool: 'rm-rf' }, provides: ['races'] },
   'catalog.json': {
     monsters: [
-      { name: 'Teszt Goblin', size: 'S', type: 'humanoid', cr: '1/4', ac: 15, hp: 7, speed: 30, abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 }, actions: [{ name: 'Scimitar', text: 'Melee Weapon Attack: +4 to hit' }], id: 'wc5e-goblin', source: 'XPHB' },
+      {
+        name: 'Teszt Goblin',
+        size: 'S',
+        type: 'humanoid',
+        cr: '1/4',
+        ac: 15,
+        hp: 7,
+        speed: 30,
+        abilities: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 },
+        actions: [{ name: 'Scimitar', text: 'Melee Weapon Attack: +4 to hit' }],
+        id: 'wc5e-goblin',
+        source: 'XPHB',
+      },
       { name: 'Teszt Goblin' },
     ],
     items: [{ name: 'Teszt Kard', category: 'weapon', damage: '1d8 slashing', rarity: 'rare', text: 'Csillog.' }],
-    spells: [{ name: 'Teszt Láng', level: 1, school: 'v', damage: [{ dice: '2d6', flat: 0, type: 'fire' }], save: { ability: 'dex', half: true }, area: { shape: 'sphere', size: 10 }, text: 'Tűz.', evil: 'x' }],
+    spells: [
+      {
+        name: 'Teszt Láng',
+        level: 1,
+        school: 'v',
+        damage: [{ dice: '2d6', flat: 0, type: 'fire' }],
+        save: { ability: 'dex', half: true },
+        area: { shape: 'sphere', size: 10 },
+        text: 'Tűz.',
+        evil: 'x',
+      },
+    ],
   },
 });
 
-test('a lexicon pack installs: ids and source are the pack\'s own, the importer tool is dropped, presets offer it', () => {
+test("a lexicon pack installs: ids and source are the pack's own, the importer tool is dropped, presets offer it", () => {
   const dir = tmp();
   try {
     const info = installPack(dir, readPack(zip(lexFiles())), 'editor');
@@ -114,8 +183,11 @@ test('a lexicon pack installs: ids and source are the pack\'s own, the importer 
     const cat = loadCatalog(dir);
     const goblin = cat.monsters.find((m) => m.id === 'pk-testbook-teszt-goblin')!;
     assert.ok(goblin, 'the id is prefixed, the "wc5e-goblin" the pack claimed was ignored');
-    assert.equal(goblin.source, 'TBK', 'the source is the book\'s, whatever the entry said');
-    assert.ok(cat.monsters.some((m) => m.id === 'pk-testbook-teszt-goblin-2'), 'a repeated name gets a number');
+    assert.equal(goblin.source, 'TBK', "the source is the book's, whatever the entry said");
+    assert.ok(
+      cat.monsters.some((m) => m.id === 'pk-testbook-teszt-goblin-2'),
+      'a repeated name gets a number',
+    );
     assert.equal(cat.items.find((i) => i.name === 'Teszt Kard')?.source, 'TBK');
     const spell = cat.spells.find((s) => s.name === 'Teszt Láng')!;
     assert.equal(spell.school, 'V');
@@ -131,15 +203,28 @@ test('a lexicon pack installs: ids and source are the pack\'s own, the importer 
     // restart: the registry forgets, the folder brings it back
     modules.remove('lexicon', 'testbook');
     assert.deepEqual(loadPacks(dir).loaded, ['lexicon:testbook']);
-    assert.equal(loadCatalog(dir).monsters.some((m) => m.id === 'pk-testbook-teszt-goblin'), true);
+    assert.equal(
+      loadCatalog(dir).monsters.some((m) => m.id === 'pk-testbook-teszt-goblin'),
+      true,
+    );
 
     // a second book with the same source code is refused
-    assert.throws(() => installPack(dir, readPack(zip(lexFiles('other', 'tbk')))), (e: PackError) => e.status === 409 && /forráskód/.test(e.message));
+    assert.throws(
+      () => installPack(dir, readPack(zip(lexFiles('other', 'tbk')))),
+      (e: PackError) => e.status === 409 && /forráskód/.test(e.message),
+    );
     // exported again, it is the same book
-    const again = readPack(exportPack(dir, 'lexicon', 'testbook', () => { throw new Error('no atlas'); }));
+    const again = readPack(
+      exportPack(dir, 'lexicon', 'testbook', () => {
+        throw new Error('no atlas');
+      }),
+    );
     assert.equal(again.catalog.monsters.length, 2);
     removePack(dir, 'lexicon', 'testbook', () => false);
-    assert.equal(loadCatalog(dir).monsters.some((m) => m.source === 'TBK'), false);
+    assert.equal(
+      loadCatalog(dir).monsters.some((m) => m.source === 'TBK'),
+      false,
+    );
     assert.equal(getRuleset('dnd5e-wow').sources.includes('TBK'), false);
   } finally {
     closeDb(dir);
@@ -148,7 +233,11 @@ test('a lexicon pack installs: ids and source are the pack\'s own, the importer 
 });
 
 const refuses = (files: Record<string, unknown>, match: RegExp, label: string) =>
-  assert.throws(() => readPack(zip(files)), (e: unknown) => e instanceof PackError && match.test(e.message), label);
+  assert.throws(
+    () => readPack(zip(files)),
+    (e: unknown) => e instanceof PackError && match.test(e.message),
+    label,
+  );
 
 test('a malicious or broken archive is refused before anything is installed', () => {
   const base = worldFiles();
@@ -166,8 +255,20 @@ test('a malicious or broken archive is refused before anything is installed', ()
   refuses({ 'atlas.json': { maps: [] } }, /pack\.json/, 'no manifest');
   refuses({ ...base, 'pack.json': { format: 1, kind: 'preset', id: 'p', name: 'P' } }, /world|lexicon/, 'a preset');
 
-  const withMaps = (maps: unknown[], extra: Record<string, unknown> = {}) => ({ 'pack.json': worldManifest(), 'atlas.json': { maps }, 'images/town.png': png(), ...extra });
-  refuses(withMaps([{ key: 'a', name: 'A' }, { key: 'a', name: 'B' }]), /kétszer/, 'duplicate map key');
+  const withMaps = (maps: unknown[], extra: Record<string, unknown> = {}) => ({
+    'pack.json': worldManifest(),
+    'atlas.json': { maps },
+    'images/town.png': png(),
+    ...extra,
+  });
+  refuses(
+    withMaps([
+      { key: 'a', name: 'A' },
+      { key: 'a', name: 'B' },
+    ]),
+    /kétszer/,
+    'duplicate map key',
+  );
   refuses(withMaps([{ key: 'a', name: 'A', parentKey: 'x' }]), /szülője/, 'missing parent');
   refuses(withMaps([{ key: 'a', name: 'A', pins: [{ x: 0, y: 0, link: 'x' }] }]), /nem létező/, 'pin to nowhere');
   refuses(withMaps([{ key: 'a', name: 'A', image: 'nincs.png' }]), /nincs az images/, 'missing picture');
@@ -179,36 +280,63 @@ test('a malicious or broken archive is refused before anything is installed', ()
 test('size limits: too many entries, one file too big, everything together too big, not a zip', () => {
   const many: Zippable = { 'pack.json': json(worldManifest()) };
   for (let i = 0; i < 2001; i++) many[`images/i${i}.png`] = new Uint8Array(1);
-  assert.throws(() => readPack(zipSync(many)), (e: unknown) => e instanceof PackError && /Túl sok fájl/.test(e.message));
+  assert.throws(
+    () => readPack(zipSync(many)),
+    (e: unknown) => e instanceof PackError && /Túl sok fájl/.test(e.message),
+  );
 
   const big = new Uint8Array(17 * 1024 * 1024); // 17 MB of zeros: a few KB zipped
   const bomb = zipSync({ 'pack.json': json(worldManifest()), 'images/a.png': [big, { level: 1 }] });
   assert.ok(bomb.length < 100_000, 'the archive is small, the content is not');
-  assert.throws(() => readPack(bomb), (e: unknown) => e instanceof PackError && /túl nagy/.test(e.message));
+  assert.throws(
+    () => readPack(bomb),
+    (e: unknown) => e instanceof PackError && /túl nagy/.test(e.message),
+  );
 
   const chunk = new Uint8Array(15 * 1024 * 1024);
   const files: Zippable = { 'pack.json': json(worldManifest()) };
   for (let i = 0; i < 14; i++) files[`images/p${i}.png`] = [chunk, { level: 1 }]; // 14 x 15 MB = 210 MB
-  assert.throws(() => readPack(zipSync(files)), (e: unknown) => e instanceof PackError && /kicsomagolt csomag túl nagy/.test(e.message));
+  assert.throws(
+    () => readPack(zipSync(files)),
+    (e: unknown) => e instanceof PackError && /kicsomagolt csomag túl nagy/.test(e.message),
+  );
 
-  assert.throws(() => readPack(new Uint8Array(1000)), (e: unknown) => e instanceof PackError && /nem zip/.test(e.message));
+  assert.throws(
+    () => readPack(new Uint8Array(1000)),
+    (e: unknown) => e instanceof PackError && /nem zip/.test(e.message),
+  );
   const good = zip(worldFiles());
-  assert.throws(() => readPack(good.subarray(0, good.length - 40)), (e: unknown) => e instanceof PackError, 'a truncated archive');
+  assert.throws(
+    () => readPack(good.subarray(0, good.length - 40)),
+    (e: unknown) => e instanceof PackError,
+    'a truncated archive',
+  );
   const flipped = new Uint8Array(good);
   for (let i = 40; i < 80; i++) flipped[i] ^= 0xff;
-  assert.throws(() => readPack(flipped), (e: unknown) => e instanceof PackError, 'a damaged archive');
+  assert.throws(
+    () => readPack(flipped),
+    (e: unknown) => e instanceof PackError,
+    'a damaged archive',
+  );
 });
 
 test('an archive whose headers understate the size is still bounded by what the headers claim', () => {
   const big = new Uint8Array(3 * 1024 * 1024);
   big.set(png(), 0);
-  const z = zipSync({ 'pack.json': json(worldManifest()), 'atlas.json': json({ maps: [{ key: 'a', name: 'A', image: 'a.png' }] }), 'images/a.png': [big, { level: 1 }] });
+  const z = zipSync({
+    'pack.json': json(worldManifest()),
+    'atlas.json': json({ maps: [{ key: 'a', name: 'A', image: 'a.png' }] }),
+    'images/a.png': [big, { level: 1 }],
+  });
   // patch the "uncompressed size" of images/a.png (in its local header and in the central directory) down to 100 bytes
   const dv = new DataView(z.buffer, z.byteOffset, z.byteLength);
   const name = strToU8('images/a.png');
   let patched = 0;
   for (let i = 0; i + name.length < z.length; i++) {
-    if (z.subarray(i + 30 > z.length ? i : i, i + 4).join() === '80,75,3,4' && Buffer.from(z.subarray(i + 30, i + 30 + name.length)).equals(Buffer.from(name))) {
+    if (
+      z.subarray(i + 30 > z.length ? i : i, i + 4).join() === '80,75,3,4' &&
+      Buffer.from(z.subarray(i + 30, i + 30 + name.length)).equals(Buffer.from(name))
+    ) {
       dv.setUint32(i + 22, 100, true); // local header: uncompressed size
       patched++;
     }
@@ -232,8 +360,19 @@ test('a pack that fails half way leaves nothing behind', () => {
   const dir = tmp();
   try {
     // two maps that are each other's parent: the atlas refuses the second assignment
-    const files = { 'pack.json': worldManifest('loopland'), 'atlas.json': { maps: [{ key: 'a', name: 'A', parentKey: 'b' }, { key: 'b', name: 'B', parentKey: 'a' }] } };
-    assert.throws(() => installPack(dir, readPack(zip(files))), (e: unknown) => e instanceof PackError);
+    const files = {
+      'pack.json': worldManifest('loopland'),
+      'atlas.json': {
+        maps: [
+          { key: 'a', name: 'A', parentKey: 'b' },
+          { key: 'b', name: 'B', parentKey: 'a' },
+        ],
+      },
+    };
+    assert.throws(
+      () => installPack(dir, readPack(zip(files))),
+      (e: unknown) => e instanceof PackError,
+    );
     assert.equal(modules.get('world', 'loopland'), undefined);
     assert.ok(!existsSync(path.join(dir, 'worlds', 'loopland')) && !existsSync(path.join(dir, 'packs', 'loopland')));
     assert.deepEqual(listPacks(dir), []);
@@ -249,13 +388,25 @@ test('a pack that fails half way leaves nothing behind', () => {
 test('a pack cannot take the place of a module that exists, nor install twice', () => {
   const dir = tmp();
   try {
-    assert.throws(() => installPack(dir, readPack(zip({ 'pack.json': worldManifest('azeroth'), 'atlas.json': { maps: [] } }))), (e: PackError) => e.status === 409);
-    assert.ok(!existsSync(path.join(dir, 'atlas.json')) && !existsSync(path.join(dir, 'packs', 'azeroth')), 'the old world\'s files are untouched');
+    assert.throws(
+      () => installPack(dir, readPack(zip({ 'pack.json': worldManifest('azeroth'), 'atlas.json': { maps: [] } }))),
+      (e: PackError) => e.status === 409,
+    );
+    assert.ok(!existsSync(path.join(dir, 'atlas.json')) && !existsSync(path.join(dir, 'packs', 'azeroth')), "the old world's files are untouched");
     installPack(dir, readPack(zip(worldFiles('twice'))));
-    assert.throws(() => installPack(dir, readPack(zip(worldFiles('twice')))), (e: PackError) => e.status === 409);
+    assert.throws(
+      () => installPack(dir, readPack(zip(worldFiles('twice')))),
+      (e: PackError) => e.status === 409,
+    );
     // the repository's modules cannot be removed through the pack route
-    assert.throws(() => removePack(dir, 'world', 'azeroth', () => false), (e: PackError) => e.status === 404);
-    assert.throws(() => removePack(dir, 'lexicon', 'wow', () => false), (e: PackError) => e.status === 404);
+    assert.throws(
+      () => removePack(dir, 'world', 'azeroth', () => false),
+      (e: PackError) => e.status === 404,
+    );
+    assert.throws(
+      () => removePack(dir, 'lexicon', 'wow', () => false),
+      (e: PackError) => e.status === 404,
+    );
     removePack(dir, 'world', 'twice', () => false);
   } finally {
     closeDb(dir);

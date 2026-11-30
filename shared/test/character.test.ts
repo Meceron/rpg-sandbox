@@ -37,7 +37,15 @@ test('derived stats: dwarf fighter', () => {
 test('AC from equipped armor and shield, dex cap', () => {
   const c = emptyCharacter('c1', null);
   c.abilities.dex = 18; // +4
-  const mk = (kind: 'armor' | 'shield', ac: number, dexCap: number | null, equipped = true) => ({ id: kind + ac, name: kind, qty: 1, kind, equipped, ac, dexCap });
+  const mk = (kind: 'armor' | 'shield', ac: number, dexCap: number | null, equipped = true) => ({
+    id: kind + ac,
+    name: kind,
+    qty: 1,
+    kind,
+    equipped,
+    ac,
+    dexCap,
+  });
   c.equipment = [mk('armor', 14, 2), mk('shield', 2, null)];
   assert.equal(deriveStats(c, BUILTIN_CATALOG).ac, 14 + 2 + 2); // medium armor caps dex at +2
   c.equipment = [mk('armor', 11, null), mk('armor', 16, 0, false)];
@@ -58,7 +66,16 @@ test('spellcasting DC for casters only', () => {
 test('sanitizeCharacter clamps and drops junk', () => {
   let n = 0;
   const c = sanitizeCharacter(
-    { name: '  ' + 'x'.repeat(100), raceId: 'nope', classId: 'rogue', level: 99, abilities: { str: 500, dex: 'abc' }, skillProf: ['stealth', 'bogus'], expertise: ['stealth', 'arcana'], equipment: [{ name: 'Rapír', kind: 'weapon', qty: -5 }] },
+    {
+      name: '  ' + 'x'.repeat(100),
+      raceId: 'nope',
+      classId: 'rogue',
+      level: 99,
+      abilities: { str: 500, dex: 'abc' },
+      skillProf: ['stealth', 'bogus'],
+      expertise: ['stealth', 'arcana'],
+      equipment: [{ name: 'Rapír', kind: 'weapon', qty: -5 }],
+    },
     BUILTIN_CATALOG,
     { id: 'id1', ownerId: 'p1', rulesetId: 'dnd5e-wow' },
     () => 'gen' + n++,
@@ -93,12 +110,30 @@ test('catalogFor keeps only the rulebooks of a ruleset (builtin fallback always 
     items: [mk('i-xphb', 'XPHB')],
   } as never;
   const wow = catalogFor(cat, WOW.sources, WOW.itemSources);
-  assert.deepEqual(wow.races.map((r) => r.id), ['r-wow', 'r-b'], 'XPHB races are not part of the WoW book');
-  assert.deepEqual(wow.items.map((r) => r.id), ['i-xphb'], 'but its basic gear is');
-  assert.deepEqual(wow.classes.map((r) => r.id), ['c-wow'], 'source match is case-insensitive');
-  assert.deepEqual(wow.monsters.map((r) => r.id), ['m-wow']);
+  assert.deepEqual(
+    wow.races.map((r) => r.id),
+    ['r-wow', 'r-b'],
+    'XPHB races are not part of the WoW book',
+  );
+  assert.deepEqual(
+    wow.items.map((r) => r.id),
+    ['i-xphb'],
+    'but its basic gear is',
+  );
+  assert.deepEqual(
+    wow.classes.map((r) => r.id),
+    ['c-wow'],
+    'source match is case-insensitive',
+  );
+  assert.deepEqual(
+    wow.monsters.map((r) => r.id),
+    ['m-wow'],
+  );
   const base = catalogFor(cat, ['XPHB', 'PHB']);
-  assert.deepEqual(base.races.map((r) => r.id), ['r-xphb', 'r-phb', 'r-b']);
+  assert.deepEqual(
+    base.races.map((r) => r.id),
+    ['r-xphb', 'r-phb', 'r-b'],
+  );
   assert.deepEqual(base.classes, []);
 });
 
@@ -114,12 +149,21 @@ test('point buy costs and budget', async () => {
 
 test('rolled ability pool: six scores, 3..18, sorted, lowest die dropped', async () => {
   const { rollAbilityPool } = await import('../src/index');
-  assert.deepEqual(rollAbilityPool(() => 0.999), [18, 18, 18, 18, 18, 18]);
-  assert.deepEqual(rollAbilityPool(() => 0), [3, 3, 3, 3, 3, 3]);
+  assert.deepEqual(
+    rollAbilityPool(() => 0.999),
+    [18, 18, 18, 18, 18, 18],
+  );
+  assert.deepEqual(
+    rollAbilityPool(() => 0),
+    [3, 3, 3, 3, 3, 3],
+  );
   // first score: dice 1,6,6,6 -> drop the 1 -> 18; second: 6,1,1,1 -> drop a 1 -> 8; the rest: 4,4,4,4 -> 12
   const seq = [0, 0.99, 0.99, 0.99, 0.99, 0, 0, 0, ...Array(16).fill(0.5)];
   let i = 0;
   const pool = rollAbilityPool(() => seq[i++]);
   assert.deepEqual(pool, [18, 12, 12, 12, 12, 8]);
-  assert.deepEqual([...pool].sort((a, b) => b - a), pool);
+  assert.deepEqual(
+    [...pool].sort((a, b) => b - a),
+    pool,
+  );
 });

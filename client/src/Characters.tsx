@@ -19,12 +19,19 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const [library, setLibrary] = useState<Character[] | null>(null);
 
   useEffect(() => {
-    api.catalog(view.rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
+    api
+      .catalog(view.rulesetId)
+      .then(setCatalog)
+      .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
   }, [view.rulesetId]);
 
   // The player's own characters that could still be brought along.
   const loadLibrary = useCallback(() => {
-    if (!isDm) api.myCharacters().then(setLibrary).catch(() => setLibrary([]));
+    if (!isDm)
+      api
+        .myCharacters()
+        .then(setLibrary)
+        .catch(() => setLibrary([]));
   }, [isDm]);
   useEffect(loadLibrary, [loadLibrary, view.characters.length]);
 
@@ -95,7 +102,9 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
                 </button>
               );
             })}
-            {!view.characters.length && <p className="muted small">{isDm ? 'A játékosok még nem hoztak karaktert.' : 'Még nem hoztál karaktert a kalandba.'}</p>}
+            {!view.characters.length && (
+              <p className="muted small">{isDm ? 'A játékosok még nem hoztak karaktert.' : 'Még nem hoztál karaktert a kalandba.'}</p>
+            )}
 
             {view.party.some((m) => !view.characters.some((c) => c.id === m.characterId)) && (
               <>

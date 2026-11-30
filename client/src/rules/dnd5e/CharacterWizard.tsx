@@ -56,8 +56,14 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
     setClassId('');
     setSkills([]);
     setEquipment([]);
-    api.catalog(rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
-    api.itemsFor(rulesetId).then(setItems).catch(() => setItems([]));
+    api
+      .catalog(rulesetId)
+      .then(setCatalog)
+      .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
+    api
+      .itemsFor(rulesetId)
+      .then(setItems)
+      .catch(() => setItems([]));
   }, [rulesetId]);
 
   const race = catalog?.races.find((r) => r.id === raceId);
@@ -102,15 +108,9 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
   }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
-  const canNext = [
-    !!rulesetId && name.trim().length > 0,
-    !!race,
-    !!cls,
-    abilitiesOk,
-    skills.length === Math.min(skillLimit, skillOptions.length),
-    true,
-    true,
-  ][step];
+  const canNext = [!!rulesetId && name.trim().length > 0, !!race, !!cls, abilitiesOk, skills.length === Math.min(skillLimit, skillOptions.length), true, true][
+    step
+  ];
 
   const create = async () => {
     setBusy(true);
@@ -155,7 +155,11 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
                 <b>{r.name}</b>
                 <span className="muted small">
                   Sebesség {r.speed} láb · {r.size ?? 'M'}
-                  {Object.keys(r.abilityBonus).length ? ` · ${Object.entries(r.abilityBonus).map(([k, v]) => `${ABILITY_NAMES[k as Ability].slice(0, 3)} ${fmtMod(v as number)}`).join(', ')}` : ''}
+                  {Object.keys(r.abilityBonus).length
+                    ? ` · ${Object.entries(r.abilityBonus)
+                        .map(([k, v]) => `${ABILITY_NAMES[k as Ability].slice(0, 3)} ${fmtMod(v as number)}`)
+                        .join(', ')}`
+                    : ''}
                 </span>
               </button>
             ))}
@@ -163,7 +167,9 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
             {race && (
               <div className="pick-detail">
                 <h3>{race.name}</h3>
-                {!Object.keys(race.abilityBonus).length && <p className="muted small">Ennek a fajnak nincs fix képességbónusza (a 2024-es szabályok szerint a háttér adja).</p>}
+                {!Object.keys(race.abilityBonus).length && (
+                  <p className="muted small">Ennek a fajnak nincs fix képességbónusza (a 2024-es szabályok szerint a háttér adja).</p>
+                )}
                 {race.traits.map((t, i) => (
                   <p key={i} className="sb-entry">
                     <b>{t.name}.</b> {t.text}
@@ -177,7 +183,14 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
         {step === 2 && (
           <div className="pick-grid">
             {(catalog?.classes ?? []).map((k) => (
-              <button key={k.id} className={`pick ${classId === k.id ? 'sel' : ''}`} onClick={() => { setClassId(k.id); setSkills([]); }}>
+              <button
+                key={k.id}
+                className={`pick ${classId === k.id ? 'sel' : ''}`}
+                onClick={() => {
+                  setClassId(k.id);
+                  setSkills([]);
+                }}
+              >
                 <b>{k.name}</b>
                 <span className="muted small">
                   d{k.hitDie} · mentők: {k.saves.map((s) => ABILITY_NAMES[s].slice(0, 3)).join(', ')}
@@ -207,7 +220,13 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
         {step === 3 && (
           <div>
             <div className="tabs">
-              {([['standard', 'Standard tömb'], ['pointbuy', 'Pontvásárlás'], ['roll', 'Dobás (4d6, a legkisebb elhagyva)']] as [Method, string][]).map(([m, label]) => (
+              {(
+                [
+                  ['standard', 'Standard tömb'],
+                  ['pointbuy', 'Pontvásárlás'],
+                  ['roll', 'Dobás (4d6, a legkisebb elhagyva)'],
+                ] as [Method, string][]
+              ).map(([m, label]) => (
                 <button key={m} className={method === m ? 'primary' : ''} onClick={() => switchMethod(m)}>
                   {label}
                 </button>
@@ -215,16 +234,28 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
             </div>
             {method === 'pointbuy' && (
               <p className="small">
-                Pontok: <b className={spent > POINT_BUY_BUDGET ? 'error' : 'gold'}>{POINT_BUY_BUDGET - spent}</b> / {POINT_BUY_BUDGET} maradt (értékek {POINT_BUY_MIN}–{POINT_BUY_MAX})
+                Pontok: <b className={spent > POINT_BUY_BUDGET ? 'error' : 'gold'}>{POINT_BUY_BUDGET - spent}</b> / {POINT_BUY_BUDGET} maradt (értékek{' '}
+                {POINT_BUY_MIN}–{POINT_BUY_MAX})
               </p>
             )}
             {method === 'roll' && (
               <p className="small">
                 Dobott értékek: <b>{pool.join(', ')}</b>{' '}
-                <button onClick={() => { setPool(rollAbilityPool()); setAssigned(blank()); }}>🎲 Újradobás</button>
+                <button
+                  onClick={() => {
+                    setPool(rollAbilityPool());
+                    setAssigned(blank());
+                  }}
+                >
+                  🎲 Újradobás
+                </button>
               </p>
             )}
-            {method === 'standard' && <p className="small">Értékek: <b>{STANDARD_ARRAY.join(', ')}</b> – oszd ki a képességek között.</p>}
+            {method === 'standard' && (
+              <p className="small">
+                Értékek: <b>{STANDARD_ARRAY.join(', ')}</b> – oszd ki a képességek között.
+              </p>
+            )}
             <div className="abilities">
               {ABILITIES.map((a) => {
                 const base = scores[a];
@@ -234,12 +265,22 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
                     <span className="muted small">{ABILITY_NAMES[a]}</span>
                     {method === 'pointbuy' ? (
                       <span className="row">
-                        <button disabled={bought[a] <= POINT_BUY_MIN} onClick={() => setBought((b) => ({ ...b, [a]: b[a] - 1 }))}>−</button>
+                        <button disabled={bought[a] <= POINT_BUY_MIN} onClick={() => setBought((b) => ({ ...b, [a]: b[a] - 1 }))}>
+                          −
+                        </button>
                         <b className="big">{bought[a]}</b>
-                        <button disabled={bought[a] >= POINT_BUY_MAX || spent - pointBuyCost(bought[a]) + pointBuyCost(bought[a] + 1) > POINT_BUY_BUDGET} onClick={() => setBought((b) => ({ ...b, [a]: b[a] + 1 }))}>+</button>
+                        <button
+                          disabled={bought[a] >= POINT_BUY_MAX || spent - pointBuyCost(bought[a]) + pointBuyCost(bought[a] + 1) > POINT_BUY_BUDGET}
+                          onClick={() => setBought((b) => ({ ...b, [a]: b[a] + 1 }))}
+                        >
+                          +
+                        </button>
                       </span>
                     ) : (
-                      <select value={assigned[a] ?? ''} onChange={(e) => setAssigned((s) => ({ ...s, [a]: e.target.value === '' ? null : Number(e.target.value) }))}>
+                      <select
+                        value={assigned[a] ?? ''}
+                        onChange={(e) => setAssigned((s) => ({ ...s, [a]: e.target.value === '' ? null : Number(e.target.value) }))}
+                      >
                         <option value="">–</option>
                         {available(assigned[a]).map((v, i) => (
                           <option key={`${v}-${i}`} value={v}>
@@ -310,15 +351,31 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
               {draft.name} – {race?.name} {cls?.name}
             </h3>
             <div className="stats">
-              <div className="stat"><span className="muted small">Max HP</span><b className="big">{derived.maxHp}</b></div>
-              <div className="stat"><span className="muted small">AC</span><b className="big">{derived.ac}</b></div>
-              <div className="stat"><span className="muted small">Sebesség</span><b className="big">{derived.speed}</b></div>
-              <div className="stat"><span className="muted small">Kezdeményezés</span><b className="big">{fmtMod(derived.initiative)}</b></div>
-              {derived.spellSaveDc !== undefined && <div className="stat"><span className="muted small">Varázs DC</span><b className="big">{derived.spellSaveDc}</b></div>}
+              <div className="stat">
+                <span className="muted small">Max HP</span>
+                <b className="big">{derived.maxHp}</b>
+              </div>
+              <div className="stat">
+                <span className="muted small">AC</span>
+                <b className="big">{derived.ac}</b>
+              </div>
+              <div className="stat">
+                <span className="muted small">Sebesség</span>
+                <b className="big">{derived.speed}</b>
+              </div>
+              <div className="stat">
+                <span className="muted small">Kezdeményezés</span>
+                <b className="big">{fmtMod(derived.initiative)}</b>
+              </div>
+              {derived.spellSaveDc !== undefined && (
+                <div className="stat">
+                  <span className="muted small">Varázs DC</span>
+                  <b className="big">{derived.spellSaveDc}</b>
+                </div>
+              )}
             </div>
             <p className="small">
-              Képességek:{' '}
-              {ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${derived.scores[a]} (${fmtMod(derived.mods[a])})`).join(' · ')}
+              Képességek: {ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${derived.scores[a]} (${fmtMod(derived.mods[a])})`).join(' · ')}
             </p>
             <p className="small">Képzettségek: {skills.map((s) => SKILLS.find((x) => x.id === s)?.name).join(', ') || '–'}</p>
             <p className="small">Felszerelés: {equipment.map((e) => e.name).join(', ') || '–'}</p>
@@ -349,7 +406,21 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
           items={items}
           title="Kezdő felszerelés"
           onClose={() => setPickerOpen(false)}
-          onPick={(i) => setEquipment((l) => [...l, { id: Math.random().toString(36).slice(2, 8), name: i.name, qty: 1, kind: i.kind, equipped: false, ac: i.ac ?? 0, dexCap: i.dexCap, itemId: i.id }])}
+          onPick={(i) =>
+            setEquipment((l) => [
+              ...l,
+              {
+                id: Math.random().toString(36).slice(2, 8),
+                name: i.name,
+                qty: 1,
+                kind: i.kind,
+                equipped: false,
+                ac: i.ac ?? 0,
+                dexCap: i.dexCap,
+                itemId: i.id,
+              },
+            ])
+          }
         />
       )}
     </div>

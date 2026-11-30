@@ -2,7 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cantripTier, casterKind, spellDamage, spellHealDice, spellSlotsFor, type SpellDef } from '../src/index';
 
-const spell = (p: Partial<SpellDef>): SpellDef => ({ id: 's', name: 'S', source: 'X', level: 1, school: 'V', castingTime: 'action', castingText: '1 akció', range: '60 láb', components: 'V', duration: 'Azonnali', concentration: false, ritual: false, text: '', ...p });
+const spell = (p: Partial<SpellDef>): SpellDef => ({
+  id: 's',
+  name: 'S',
+  source: 'X',
+  level: 1,
+  school: 'V',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '60 láb',
+  components: 'V',
+  duration: 'Azonnali',
+  concentration: false,
+  ritual: false,
+  text: '',
+  ...p,
+});
 
 test('spell slots: full, half and pact casters by level', () => {
   assert.deepEqual(spellSlotsFor('full', 1), [2, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -30,7 +45,10 @@ test('spellDamage: a higher slot adds dice, a cantrip grows with the caster leve
   assert.equal(spellDamage(fireball, 2, 9)[0].dice, '8d6', 'a lower slot changes nothing');
   assert.equal(fireball.damage![0].dice, '8d6', 'the catalog entry is not changed');
   const bolt = spell({ level: 0, damage: [{ dice: '1d10', flat: 0, type: 'fire' }] });
-  assert.deepEqual([1, 4, 5, 10, 11, 16, 17, 20].map((l) => spellDamage(bolt, 0, l)[0].dice), ['1d10', '1d10', '2d10', '2d10', '3d10', '3d10', '4d10', '4d10']);
+  assert.deepEqual(
+    [1, 4, 5, 10, 11, 16, 17, 20].map((l) => spellDamage(bolt, 0, l)[0].dice),
+    ['1d10', '1d10', '2d10', '2d10', '3d10', '3d10', '4d10', '4d10'],
+  );
   const listed = spell({ level: 0, damage: [{ dice: '1d8', flat: 0, type: 'cold' }], cantripDice: { 1: '1d8', 5: '2d8', 11: '3d8', 17: '4d8' } });
   assert.equal(spellDamage(listed, 0, 12)[0].dice, '3d8', 'the table of the spell wins');
   assert.equal(cantripTier(11), 3);

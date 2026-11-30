@@ -111,7 +111,14 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
         <div className="modal-body">
           <nav className="char-list">
             {world.maps.map((m) => (
-              <button key={m.id} className={`char-item ${map?.id === m.id ? 'sel' : ''}`} onClick={() => { setMapId(m.id); setPinId(null); }}>
+              <button
+                key={m.id}
+                className={`char-item ${map?.id === m.id ? 'sel' : ''}`}
+                onClick={() => {
+                  setMapId(m.id);
+                  setPinId(null);
+                }}
+              >
                 <b>
                   {world.focusMapId === m.id ? '✨ ' : ''}
                   {m.atlasId ? '🌍 ' : ''}
@@ -145,7 +152,9 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 🌍 Import az atlaszból
               </button>
             )}
-            {!world.maps.length && <p className="muted small">{isDm ? 'Tölts fel egy térképképet (PNG, JPG, GIF, WebP, max 8 MB).' : 'A DM még nem osztott meg térképet.'}</p>}
+            {!world.maps.length && (
+              <p className="muted small">{isDm ? 'Tölts fel egy térképképet (PNG, JPG, GIF, WebP, max 8 MB).' : 'A DM még nem osztott meg térképet.'}</p>
+            )}
             {error && <p className="error small">{error}</p>}
           </nav>
 
@@ -157,22 +166,37 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 <div className="world-toolbar">
                   {isDm ? (
                     <>
-                      <input key={map.id + map.name} defaultValue={map.name} onBlur={(e) => e.target.value !== map.name && send({ type: 'updateMap', id: map.id, patch: { name: e.target.value } })} />
+                      <input
+                        key={map.id + map.name}
+                        defaultValue={map.name}
+                        onBlur={(e) => e.target.value !== map.name && send({ type: 'updateMap', id: map.id, patch: { name: e.target.value } })}
+                      />
                       <label className="inline">
-                        <input type="checkbox" checked={map.shared} onChange={(e) => send({ type: 'updateMap', id: map.id, patch: { shared: e.target.checked } })} /> megosztva
+                        <input
+                          type="checkbox"
+                          checked={map.shared}
+                          onChange={(e) => send({ type: 'updateMap', id: map.id, patch: { shared: e.target.checked } })}
+                        />{' '}
+                        megosztva
                       </label>
                       {!map.atlasId && (
                         <button className={pinMode ? 'primary' : ''} onClick={() => setPinMode((v) => !v)} title="Kattints a térképre új pin letételéhez">
                           📍 Pin mód
                         </button>
                       )}
-                      <button className={world.focusMapId === map.id ? 'primary' : ''} onClick={() => send({ type: 'focusMap', mapId: world.focusMapId === map.id ? null : map.id })} title="Megmutatja a térképet a játékosoknak">
+                      <button
+                        className={world.focusMapId === map.id ? 'primary' : ''}
+                        onClick={() => send({ type: 'focusMap', mapId: world.focusMapId === map.id ? null : map.id })}
+                        title="Megmutatja a térképet a játékosoknak"
+                      >
                         ✨ Mutasd az asztalnak
                       </button>
                       {map.atlasId ? (
                         <button
                           disabled={view.atlas.locationId === map.atlasId}
-                          title={map.atlasKind === 'battle' ? 'A csapat a harci térképre megy (rács, terep és köd betöltődik)' : 'A csapat erre a térképre megy'}
+                          title={
+                            map.atlasKind === 'battle' ? 'A csapat a harci térképre megy (rács, terep és köd betöltődik)' : 'A csapat erre a térképre megy'
+                          }
                           onClick={() => send({ type: 'travel', mapId: map.atlasId! })}
                         >
                           {view.atlas.locationId === map.atlasId ? '📍 A csapat itt van' : '🧭 Odautazás'}
@@ -188,7 +212,17 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                           </button>
                           <label className="primary-btn small-btn">
                             Kép cseréje
-                            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void doUpload(f, { mapId: map.id }); }} />
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/gif,image/webp"
+                              hidden
+                              disabled={busy}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                void doUpload(f, { mapId: map.id });
+                              }}
+                            />
                           </label>
                         </>
                       )}
@@ -235,8 +269,18 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 </div>
 
                 <div className="world-detail">
-                  {!pin && map.atlasId && <p className="muted small">{isDm ? 'Az atlaszból importált térkép: a pinjei nem módosíthatók (a világszerkesztőben igen), itt csak elrejthetők a játékosok elől.' : 'Kattints egy pinre a részletekért.'}</p>}
-                  {!pin && !map.atlasId && <p className="muted small">{isDm ? 'Kapcsold be a Pin módot, és kattints a térképre; a pineket húzással mozgathatod.' : 'Kattints egy pinre a részletekért.'}</p>}
+                  {!pin && map.atlasId && (
+                    <p className="muted small">
+                      {isDm
+                        ? 'Az atlaszból importált térkép: a pinjei nem módosíthatók (a világszerkesztőben igen), itt csak elrejthetők a játékosok elől.'
+                        : 'Kattints egy pinre a részletekért.'}
+                    </p>
+                  )}
+                  {!pin && !map.atlasId && (
+                    <p className="muted small">
+                      {isDm ? 'Kapcsold be a Pin módot, és kattints a térképre; a pineket húzással mozgathatod.' : 'Kattints egy pinre a részletekért.'}
+                    </p>
+                  )}
                   {pin && !isDm && (
                     <>
                       <h3>
@@ -251,7 +295,11 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                         <h3 className="grow">
                           {PIN_KINDS[pin.kind]?.icon} {pin.title}
                         </h3>
-                        <button className={pin.revealed ? 'primary' : ''} title="A pin az atlaszé, itt nem módosítható; a játékosok elől elrejthető" onClick={() => send({ type: 'setPinHidden', mapId: map.atlasId!, pinId: pin.id, hidden: !!pin.revealed })}>
+                        <button
+                          className={pin.revealed ? 'primary' : ''}
+                          title="A pin az atlaszé, itt nem módosítható; a játékosok elől elrejthető"
+                          onClick={() => send({ type: 'setPinHidden', mapId: map.atlasId!, pinId: pin.id, hidden: !!pin.revealed })}
+                        >
                           {pin.revealed ? '👁 Látható a játékosoknak' : '🙈 Elrejtve'}
                         </button>
                       </div>
@@ -268,27 +316,53 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                             </option>
                           ))}
                         </select>
-                        <input className="grow" key={pin.id + pin.title} defaultValue={pin.title} onBlur={(e) => e.target.value !== pin.title && patchPin({ title: e.target.value })} />
+                        <input
+                          className="grow"
+                          key={pin.id + pin.title}
+                          defaultValue={pin.title}
+                          onBlur={(e) => e.target.value !== pin.title && patchPin({ title: e.target.value })}
+                        />
                         <button className={pin.revealed ? 'primary' : ''} onClick={() => patchPin({ revealed: !pin.revealed })}>
                           {pin.revealed ? '👁 Felfedve' : '🙈 Rejtett'}
                         </button>
                         {!view.battle.background?.atlas && view.battle.background?.mapId === map.id && (
-                          <button title="Az összes játékos tokent ennek a pinnek a közelébe viszi" onClick={() => send({ type: 'gatherParty', x: pin.x, y: pin.y })}>
+                          <button
+                            title="Az összes játékos tokent ennek a pinnek a közelébe viszi"
+                            onClick={() => send({ type: 'gatherParty', x: pin.x, y: pin.y })}
+                          >
                             👥 Csapat ide
                           </button>
                         )}
-                        <button className="danger" onClick={() => { send({ type: 'deletePin', mapId: map.id, pinId: pin.id }); setPinId(null); }}>
+                        <button
+                          className="danger"
+                          onClick={() => {
+                            send({ type: 'deletePin', mapId: map.id, pinId: pin.id });
+                            setPinId(null);
+                          }}
+                        >
                           ✕
                         </button>
                       </div>
                       <div className="grid2">
                         <label>
                           Nyilvános szöveg (játékosoknak, felfedés után)
-                          <textarea className="area" rows={3} key={pin.id + '|' + pin.publicNote} defaultValue={pin.publicNote} onBlur={(e) => e.target.value !== pin.publicNote && patchPin({ publicNote: e.target.value })} />
+                          <textarea
+                            className="area"
+                            rows={3}
+                            key={pin.id + '|' + pin.publicNote}
+                            defaultValue={pin.publicNote}
+                            onBlur={(e) => e.target.value !== pin.publicNote && patchPin({ publicNote: e.target.value })}
+                          />
                         </label>
                         <label>
                           DM jegyzet (titkos)
-                          <textarea className="area" rows={3} key={pin.id + '#' + pin.note} defaultValue={pin.note} onBlur={(e) => e.target.value !== pin.note && patchPin({ note: e.target.value })} />
+                          <textarea
+                            className="area"
+                            rows={3}
+                            key={pin.id + '#' + pin.note}
+                            defaultValue={pin.note}
+                            onBlur={(e) => e.target.value !== pin.note && patchPin({ note: e.target.value })}
+                          />
                         </label>
                       </div>
                       {scenes.length > 0 && (

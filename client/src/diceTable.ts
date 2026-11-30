@@ -29,7 +29,15 @@ let boxPromise: Promise<DiceBoxLike> | null = null;
 function getBox(): Promise<DiceBoxLike> {
   boxPromise ??= (async () => {
     const [{ default: DiceBox }] = await Promise.all([import('@3d-dice/dice-box'), import('@3d-dice/dice-box/dist/style.css')]);
-    const box = new DiceBox({ container: '#dice-stage', assetPath: '/assets/dice-box/', theme: 'default', themeColor: '#a8261c', scale: 6, offscreen: true, enableShadows: true }) as DiceBoxLike;
+    const box = new DiceBox({
+      container: '#dice-stage',
+      assetPath: '/assets/dice-box/',
+      theme: 'default',
+      themeColor: '#a8261c',
+      scale: 6,
+      offscreen: true,
+      enableShadows: true,
+    }) as DiceBoxLike;
     await box.init();
     return box;
   })().catch((e) => {
@@ -103,7 +111,9 @@ function openTable(): void {
 export function closeTable(): void {
   clearTimers();
   set({ open: false, bubble: null });
-  void getBox().then((b) => b.clear()).catch(() => {});
+  void getBox()
+    .then((b) => b.clear())
+    .catch(() => {});
 }
 
 /** A label over the table (the purpose and the result); the table folds away by itself a little later. */

@@ -103,7 +103,13 @@ export function parseWc5eStatblock(markdown: string, slug: string): ParseResult 
   const cr = meta.cr || cleanText(field('Challenge') ?? '').match(/^[\d/]+/)?.[0] || '0';
 
   // sections of ***Name.*** entries (text may continue on the following lines)
-  const sections: Record<'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary', Trait[]> = { traits: [], actions: [], bonus: [], reactions: [], legendary: [] };
+  const sections: Record<'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary', Trait[]> = {
+    traits: [],
+    actions: [],
+    bonus: [],
+    reactions: [],
+    legendary: [],
+  };
   let current: keyof typeof sections | null = 'traits';
   let last: Trait | null = null;
   let started = false; // entries only start after the Challenge line (the properties come before)
@@ -117,7 +123,15 @@ export function parseWc5eStatblock(markdown: string, slug: string): ParseResult 
     if (head && started) {
       head[1] = cleanText(head[1]);
       const h = head[1].toLowerCase();
-      current = h.startsWith('bonus') ? 'bonus' : h.startsWith('reaction') ? 'reactions' : h.startsWith('legendary') ? 'legendary' : h.startsWith('action') ? 'actions' : null;
+      current = h.startsWith('bonus')
+        ? 'bonus'
+        : h.startsWith('reaction')
+          ? 'reactions'
+          : h.startsWith('legendary')
+            ? 'legendary'
+            : h.startsWith('action')
+              ? 'actions'
+              : null;
       if (current === null) warnings.push(`${name}: "${head[1]}" szakasz kihagyva`);
       last = null;
       continue;

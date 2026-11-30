@@ -13,7 +13,10 @@ const opt = (name: string, fallback: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-const sources = opt('source', 'WoW').split(',').map((s) => s.trim()).filter(Boolean);
+const sources = opt('source', 'WoW')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const refresh = args.includes('--refresh');
 const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const cacheDir = path.join(dataDir, 'import-cache');
@@ -49,11 +52,17 @@ for (const src of sources) {
 
 // Items: mundane gear lives in items-base.json (mostly under the 2024 PHB source), magic items in items.json.
 // --items picks the item sources independently (default: the main sources plus XPHB for the basic gear).
-const itemSources = opt('items', [...new Set([...sources, 'XPHB'])].join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+const itemSources = opt('items', [...new Set([...sources, 'XPHB'])].join(','))
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const itemFiles = { items: await getJson('items.json'), base: await getJson('items-base.json') };
 
 // Spells: --spells picks the spell sources (default: the WoW book and the 2024 PHB, which the Warcraft classes draw on).
-const spellSources = opt('spells', [...new Set([...sources, 'XPHB'])].join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+const spellSources = opt('spells', [...new Set([...sources, 'XPHB'])].join(','))
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const spellIndex = (await getJson('spells/index.json')) as Record<string, string>;
 const spellFiles = [];
 for (const src of spellSources) {

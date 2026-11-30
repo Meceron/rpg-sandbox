@@ -69,7 +69,9 @@ export class Accounts {
     private now: () => number = Date.now,
   ) {
     this.db = openDb(dataDir);
-    const rows = this.db.prepare('SELECT id, username, username_lower AS usernameLower, password_hash AS passwordHash, created_at AS createdAt FROM users').all() as User[];
+    const rows = this.db
+      .prepare('SELECT id, username, username_lower AS usernameLower, password_hash AS passwordHash, created_at AS createdAt FROM users')
+      .all() as User[];
     for (const u of rows) {
       this.byId.set(u.id, u);
       this.byName.set(u.usernameLower, u.id);
@@ -106,7 +108,9 @@ export class Accounts {
     };
     // the name might have been taken while hashing
     if (this.byName.has(lower)) throw new AuthError('Ez a felhasználónév már foglalt.', 409);
-    this.db.prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(user.id, user.username, user.usernameLower, user.passwordHash, user.createdAt);
+    this.db
+      .prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(user.id, user.username, user.usernameLower, user.passwordHash, user.createdAt);
     this.byId.set(user.id, user);
     this.byName.set(lower, user.id);
     const token = this.newSession(user.id);
@@ -134,7 +138,8 @@ export class Accounts {
    */
   async changePassword(userId: string, oldPassword: string, newPassword: string, keepToken = ''): Promise<void> {
     const user = this.byId.get(userId);
-    if (!user || !(await verifyPassword(typeof oldPassword === 'string' ? oldPassword : '', user.passwordHash))) throw new AuthError('A régi jelszó hibás.', 401);
+    if (!user || !(await verifyPassword(typeof oldPassword === 'string' ? oldPassword : '', user.passwordHash)))
+      throw new AuthError('A régi jelszó hibás.', 401);
     if (typeof newPassword !== 'string' || newPassword.length < 8) throw new AuthError('A jelszó legalább 8 karakter legyen.');
     if (newPassword.length > 128) throw new AuthError('A jelszó legfeljebb 128 karakter lehet.');
     user.passwordHash = await hashPassword(newPassword);
@@ -180,14 +185,16 @@ export class Accounts {
     const want = Buffer.from(this.signImageKey(m[1], exp));
     const got = Buffer.from(m[3]);
     if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
-    const s = this.db.prepare("SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash LIKE ? || '%'").get(m[1]) as { userId: string; expiresAt: number } | undefined;
+    const s = this.db.prepare("SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash LIKE ? || '%'").get(m[1]) as
+      { userId: string; expiresAt: number } | undefined;
     return s && s.expiresAt >= this.now() ? this.getUser(s.userId) : null;
   }
 
   authenticate(token: string): PublicUser | null {
     if (!token) return null;
     const hash = sha256(token);
-    const s = this.db.prepare('SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash = ?').get(hash) as { userId: string; expiresAt: number } | undefined;
+    const s = this.db.prepare('SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE hash = ?').get(hash) as
+      { userId: string; expiresAt: number } | undefined;
     if (!s) return null;
     if (s.expiresAt < this.now()) {
       this.db.prepare('DELETE FROM sessions WHERE hash = ?').run(hash);

@@ -24,8 +24,14 @@ function nearestWalkable(fx: number, fy: number) {
 test('Deadmines terrain: right size, sealed edge, mostly wall + floor + water', () => {
   assert.equal(DEADMINES_TERRAIN.length, rows);
   for (const line of DEADMINES_TERRAIN) assert.equal(line.length, cols);
-  assert.ok(DEADMINES_TERRAIN[0].split('').every((c) => c === '#'), 'top edge is wall');
-  assert.ok(DEADMINES_TERRAIN.every((l) => l[0] === '#' && l[cols - 1] === '#'), 'side edges are wall');
+  assert.ok(
+    DEADMINES_TERRAIN[0].split('').every((c) => c === '#'),
+    'top edge is wall',
+  );
+  assert.ok(
+    DEADMINES_TERRAIN.every((l) => l[0] === '#' && l[cols - 1] === '#'),
+    'side edges are wall',
+  );
   const all = DEADMINES_TERRAIN.join('');
   for (const ch of ['#', '~', '.']) assert.ok(all.split(ch).length - 1 > 200, `has plenty of ${ch}`);
 });
@@ -46,6 +52,8 @@ test('Deadmines terrain: the whole dungeon is walkable from the entrance (and no
     const cell = nearestWalkable(s.x, s.y);
     assert.ok(reach.has(hexKey(cell.q, cell.r)), `${s.name} is reachable from the entrance`);
   }
-  const walkable = DEADMINES_TERRAIN.join('').split('').filter((c) => c !== '#').length;
+  const walkable = DEADMINES_TERRAIN.join('')
+    .split('')
+    .filter((c) => c !== '#').length;
   assert.ok(reach.size >= walkable * 0.98, `one connected dungeon: ${reach.size} of ${walkable} walkable cells`);
 });

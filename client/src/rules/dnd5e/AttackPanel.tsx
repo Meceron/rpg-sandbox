@@ -55,7 +55,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     setAttackId('custom');
     if (!token || !allowed) return;
     let live = true;
-    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(token.id)}/attacks`, { headers: { Authorization: `Bearer ${session.token}` } })
+    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(token.id)}/attacks`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
       .then((r) => (r.ok ? r.json() : []))
       .then((list: AttackOption[]) => {
         if (!live) return;
@@ -83,7 +85,15 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     const dmg = parseDamageExpr(custom.damage, custom.type);
     const bonus = Number(custom.bonus);
     if (!dmg || !Number.isFinite(bonus)) return null;
-    return { id: 'custom', name: custom.name.trim() || 'Támadás', bonus: Math.round(bonus), damage: [dmg], reach: Math.max(5, Math.round(Number(custom.rangeFt) || 5)), range: null, source: 'custom' };
+    return {
+      id: 'custom',
+      name: custom.name.trim() || 'Támadás',
+      bonus: Math.round(bonus),
+      damage: [dmg],
+      reach: Math.max(5, Math.round(Number(custom.rangeFt) || 5)),
+      range: null,
+      source: 'custom',
+    };
   }, [attackId, options, custom]);
 
   // the same rules the server applies: reach or range, then advantage / disadvantage from the conditions
@@ -93,7 +103,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     let melee = false;
     let far = false;
     let problem = '';
-    if (o.reach !== null && ftg <= Math.max(o.reach, feet)) melee = true; // at least the next hex
+    if (o.reach !== null && ftg <= Math.max(o.reach, feet))
+      melee = true; // at least the next hex
     else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0];
     else problem = `Túl messze van (${ftg} láb, ${o.range ? `max ${o.range[1]}` : `hatótáv ${o.reach ?? 0}`} láb).`;
     const m = attackModifiers(token.conditions, tg.conditions, ftg <= feet ? Math.min(ftg, 5) : ftg, melee);
@@ -125,7 +136,19 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const asReaction = inCombat && !ownTurn && reaction;
   const spent = ownTurn && !token.attacksLeft && !!token.actionUsed;
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction;
-  const block = notYourTurn ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).' : !isDm && asReaction && token.reactionUsed ? 'A reakciót már elhasználtad.' : !isDm && spent ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).' : stuck ? `${token.name} most nem tud támadni.` : !target ? 'Válassz célpontot.' : !opt ? 'Hiányos támadás (bónusz, sebzés).' : rules?.problem || '';
+  const block = notYourTurn
+    ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
+    : !isDm && asReaction && token.reactionUsed
+      ? 'A reakciót már elhasználtad.'
+      : !isDm && spent
+        ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
+        : stuck
+          ? `${token.name} most nem tud támadni.`
+          : !target
+            ? 'Válassz célpontot.'
+            : !opt
+              ? 'Hiányos támadás (bónusz, sebzés).'
+              : rules?.problem || '';
 
   /** One attack: the 3D dice, the message; resolves true when the server answered with a result (false: it refused or did not answer). */
   const swing = async (o: AttackOption, r: NonNullable<ReturnType<typeof rulesOf>>, tg: NonNullable<typeof target>, asReact: boolean): Promise<boolean> => {
@@ -150,7 +173,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       type: 'attack',
       attackerId: token!.id,
       targetId: tg.id,
-      ...(o.id === 'custom' ? { custom: { name: o.name, bonus: o.bonus, damage: custom.damage, type: custom.type, rangeFt: o.reach ?? 5 } } : { attackId: o.id }),
+      ...(o.id === 'custom'
+        ? { custom: { name: o.name, bonus: o.bonus, damage: custom.damage, type: custom.type, rangeFt: o.reach ?? 5 } }
+        : { attackId: o.id }),
       ...(manual !== 'normal' ? { mode: manual } : {}),
       ...(asReact ? { reaction: true } : {}),
       d20,
@@ -203,7 +228,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
 
   // opportunity attacks on offer: somebody left this token's reach and its reaction is free
   const turnKey = `${view.battle.combat.round}:${view.battle.combat.turnTokenId}`;
-  const offers = inCombat && !token.reactionUsed ? (token.opportunity ?? []).map((o) => ({ o, mover: view.battle.tokens.find((x) => x.id === o.id) })).filter((x): x is { o: typeof x.o; mover: NonNullable<typeof x.mover> } => !!x.mover && !x.mover.dead && !dismissed.includes(`${x.o.id}:${turnKey}`)) : [];
+  const offers =
+    inCombat && !token.reactionUsed
+      ? (token.opportunity ?? [])
+          .map((o) => ({ o, mover: view.battle.tokens.find((x) => x.id === o.id) }))
+          .filter((x): x is { o: typeof x.o; mover: NonNullable<typeof x.mover> } => !!x.mover && !x.mover.dead && !dismissed.includes(`${x.o.id}:${turnKey}`))
+      : [];
   const takeOffer = (moverId: string) => {
     setTargetId(moverId);
     setReaction(true);
@@ -241,7 +271,13 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           <input placeholder="Név" maxLength={ATTACK_LIMITS.name} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
           <label>
             Találat
-            <input type="number" min={-ATTACK_LIMITS.bonus} max={ATTACK_LIMITS.bonus} value={custom.bonus} onChange={(e) => setCustom({ ...custom, bonus: e.target.value })} />
+            <input
+              type="number"
+              min={-ATTACK_LIMITS.bonus}
+              max={ATTACK_LIMITS.bonus}
+              value={custom.bonus}
+              onChange={(e) => setCustom({ ...custom, bonus: e.target.value })}
+            />
           </label>
           <label>
             Sebzés
@@ -286,8 +322,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       </div>
       {rules && !rules.problem && (
         <p className="muted small">
-          {ft} láb · {rules.melee ? 'közelharc' : 'távolsági'} ·{' '}
-          <b>{rules.mode === 'adv' ? 'ELŐNY' : rules.mode === 'dis' ? 'HÁTRÁNY' : 'normál dobás'}</b>
+          {ft} láb · {rules.melee ? 'közelharc' : 'távolsági'} · <b>{rules.mode === 'adv' ? 'ELŐNY' : rules.mode === 'dis' ? 'HÁTRÁNY' : 'normál dobás'}</b>
           {rules.adv.length > 0 && ` (előny: ${rules.adv.join(', ')})`}
           {rules.dis.length > 0 && ` (hátrány: ${rules.dis.join(', ')})`}
           {rules.autoCrit && ' · a találat kritikus lesz'}
@@ -295,7 +330,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       )}
       <div className="btn-row">
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
-          {busy ? 'Gurul…' : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
+          {busy
+            ? 'Gurul…'
+            : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
         {inCombat && !ownTurn && (
           <label className="inline small" title="Lehetőségi támadás vagy más körön kívüli támadás: a reakciódat használja">

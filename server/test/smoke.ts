@@ -29,8 +29,15 @@ function client(code: string, token: string) {
   const next = () => new Promise<void>((r) => waiters.push(r));
   return {
     ws,
-    get view() { return view!; },
-    send: async (msg: unknown) => { const p = next(); ws.send(JSON.stringify(msg)); await p; await new Promise((r) => setTimeout(r, 80)); }, // let the broadcast reach the other clients
+    get view() {
+      return view!;
+    },
+    send: async (msg: unknown) => {
+      const p = next();
+      ws.send(JSON.stringify(msg));
+      await p;
+      await new Promise((r) => setTimeout(r, 80));
+    }, // let the broadcast reach the other clients
     ready: () => new Promise<void>((r) => ws.on('open', () => r())).then(() => (view ? undefined : next())),
   };
 }
@@ -83,4 +90,5 @@ const stranger = (await api('/api/auth/register', null, { username: `st_${suffix
 assert.equal((await api(`/api/rooms/${code}/items`, stranger.token)).status, 403, 'non-members cannot read the adventure data');
 
 console.log('SMOKE OK, adventure', code, 'log lines:', dm.view.log.length);
-dm.ws.close(); pl.ws.close();
+dm.ws.close();
+pl.ws.close();

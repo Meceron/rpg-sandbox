@@ -32,8 +32,14 @@ export function CharacterLibraryModal({
     if (!rulesetId) return;
     setCatalog(null);
     setItems(null);
-    api.catalog(rulesetId).then(setCatalog).catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
-    api.itemsFor(rulesetId).then(setItems).catch(() => setItems([]));
+    api
+      .catalog(rulesetId)
+      .then(setCatalog)
+      .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
+    api
+      .itemsFor(rulesetId)
+      .then(setItems)
+      .catch(() => setItems([]));
   }, [rulesetId]);
 
   const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? id;

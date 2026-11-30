@@ -6,7 +6,11 @@ const store = new Map<string, string>();
 
 beforeEach(() => {
   store.clear();
-  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,7 +27,12 @@ test('the image key is fetched with the session token in the header, and the key
   expect(init.method).toBe('POST');
   expect((init.headers as Record<string, string>).Authorization).toBe('Bearer SESSION-TOKEN');
 
-  for (const u of [portraitUrl('a.png', getImageKey()), catalogImageUrl('a.png', getImageKey()), mapImageUrl('ABC', 'm1', 'a.png', getImageKey()), atlasImageUrl('ABC', 'm1', 'a.png', getImageKey())]) {
+  for (const u of [
+    portraitUrl('a.png', getImageKey()),
+    catalogImageUrl('a.png', getImageKey()),
+    mapImageUrl('ABC', 'm1', 'a.png', getImageKey()),
+    atlasImageUrl('ABC', 'm1', 'a.png', getImageKey()),
+  ]) {
     expect(u).toContain('k=sid.123.sig');
     expect(u).not.toContain('SESSION-TOKEN');
     expect(u).not.toContain('t=');
@@ -32,11 +41,17 @@ test('the image key is fetched with the session token in the header, and the key
 
 test('a failed renewal keeps the old key; logging out (no auth) clears it', async () => {
   login();
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ key: 'k1.1.s' }), { status: 200 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ key: 'k1.1.s' }), { status: 200 })),
+  );
   await refreshImageKey();
   expect(getImageKey()).toBe('k1.1.s');
 
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}', { status: 401 })),
+  );
   await refreshImageKey();
   expect(getImageKey()).toBe('k1.1.s');
 

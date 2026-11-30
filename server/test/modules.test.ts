@@ -27,7 +27,12 @@ test('the old rulesets are now presets and read exactly as before', () => {
   assert.deepEqual(base.itemSources, ['XPHB', 'PHB']);
   assert.equal(getRuleset('nincs-ilyen').id, 'dnd5e-wow', 'an unknown id falls back to the default preset');
   assert.ok(hasRuleset('dnd5e') && !hasRuleset('nincs-ilyen'));
-  assert.deepEqual(listRulesets().map((r) => r.id).sort(), ['dicepool-demo', 'dnd5e', 'dnd5e-wow']);
+  assert.deepEqual(
+    listRulesets()
+      .map((r) => r.id)
+      .sort(),
+    ['dicepool-demo', 'dnd5e', 'dnd5e-wow'],
+  );
 });
 
 test('readModules: a broken or duplicate folder is skipped with a reason, the rest loads', () => {
@@ -42,23 +47,39 @@ test('readModules: a broken or duplicate folder is skipped with a reason, the re
   put('d-dup', JSON.stringify({ kind: 'world', id: 'w1', name: 'W1 again' }));
   mkdirSync(path.join(dir, 'e-empty')); // no manifest: not a module
   const r = readModules(dir);
-  assert.deepEqual(r.loaded.map((m) => m.id), ['w1']);
-  assert.deepEqual(r.skipped.map((s) => s.folder), ['b-json', 'c-kind', 'd-dup']);
+  assert.deepEqual(
+    r.loaded.map((m) => m.id),
+    ['w1'],
+  );
+  assert.deepEqual(
+    r.skipped.map((s) => s.folder),
+    ['b-json', 'c-kind', 'd-dup'],
+  );
   assert.match(r.skipped[2].reason, /kétszer/);
 });
 
 import { ModuleRegistry, validateModule, BUILTIN_CATALOG } from '@rpg/shared';
 import { lexiconStatus, planImports } from '../src/import/tools';
 
-const lexOf = (id: string, source: string, extra: object = {}) => validateModule({ kind: 'lexicon', id, name: id, source, provides: ['monsters', 'items'], ...extra });
+const lexOf = (id: string, source: string, extra: object = {}) =>
+  validateModule({ kind: 'lexicon', id, name: id, source, provides: ['monsters', 'items'], ...extra });
 
 test('planImports: the built-in lexicons give one 5etools step and one wc5e step; "via" is covered by its book', () => {
   const { steps, notes } = planImports(modules);
-  assert.deepEqual(steps.map((s) => [s.lexicon, s.tool]), [['wc5e', 'wc5e'], ['wow', '5etools']]);
+  assert.deepEqual(
+    steps.map((s) => [s.lexicon, s.tool]),
+    [
+      ['wc5e', 'wc5e'],
+      ['wow', '5etools'],
+    ],
+  );
   assert.deepEqual(steps.find((s) => s.tool === '5etools')!.args, ['--source', 'WoW', '--items', 'WoW,XPHB', '--spells', 'WoW,XPHB']);
   assert.ok(notes.some((n) => /phb: nincs importere/.test(n)));
   // asking for the XPHB book alone runs the WoW importer that brings it
-  assert.deepEqual(planImports(modules, ['xphb']).steps.map((s) => s.lexicon), ['wow']);
+  assert.deepEqual(
+    planImports(modules, ['xphb']).steps.map((s) => s.lexicon),
+    ['wow'],
+  );
   assert.match(planImports(modules, ['nincs']).notes[0], /nincs "nincs" lexikon/);
 });
 
@@ -70,7 +91,8 @@ test('planImports: unknown tools, loops and duplicate commands are handled', () 
     lexOf('c', 'C', { import: { tool: 'magic' } }),
     lexOf('d', 'D', { import: { via: 'e' } }),
     lexOf('e', 'E', { import: { via: 'd' } }),
-  ]) r.register(m);
+  ])
+    r.register(m);
   const { steps, notes } = planImports(r);
   assert.equal(steps.length, 1, 'a and b ask for the very same command: it runs once');
   assert.ok(notes.some((n) => /ismeretlen import-eszköz "magic"/.test(n)));
@@ -81,7 +103,14 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
   const r = new ModuleRegistry();
   r.register(lexOf('book', 'Bk', { import: { tool: '5etools' } }));
   r.register(lexOf('none', 'Zz'));
-  const cat = { ...BUILTIN_CATALOG, monsters: [{ source: 'bk' }, { source: 'BK' }, { source: 'Other' }], items: [{ source: 'Bk' }], races: [], classes: [], spells: [] } as never;
+  const cat = {
+    ...BUILTIN_CATALOG,
+    monsters: [{ source: 'bk' }, { source: 'BK' }, { source: 'Other' }],
+    items: [{ source: 'Bk' }],
+    races: [],
+    classes: [],
+    spells: [],
+  } as never;
   const [book, none] = lexiconStatus(r, cat);
   assert.deepEqual(book.counts, { races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
   assert.equal(book.importable, true);
@@ -107,7 +136,7 @@ test('every world has its own atlas; the default world keeps the old files', () 
   assert.ok(worlds.has('azeroth') && !worlds.has('nincs'));
   const az = worlds.atlas('azeroth');
   assert.equal(az.imageDir, path.join(dir, 'atlas'), 'the default world sits where the world-less atlas always was');
-  assert.equal(worlds.atlas('nincs'), az, 'an unknown world gives the default world\'s atlas');
+  assert.equal(worlds.atlas('nincs'), az, "an unknown world gives the default world's atlas");
   assert.equal(worlds.atlas('azeroth'), az, 'one store per world');
   // a second world is separate (registered here by hand: only the module registry knows worlds)
   modules.register(validateModule({ kind: 'world', id: 'test-world', name: 'Test' }));
@@ -129,7 +158,7 @@ test('every world has its own atlas; the default world keeps the old files', () 
   }
 });
 
-test('a room plays in the world of its preset (an old room without a world too), and sees only that world\'s atlas', () => {
+test("a room plays in the world of its preset (an old room without a world too), and sees only that world's atlas", () => {
   const room = createRoom('WLD001', 'Teszt', 'dnd5e-wow', 'u-dm');
   assert.equal(room.worldId, 'azeroth');
   const legacy = { ...room, worldId: undefined };
@@ -139,19 +168,31 @@ test('a room plays in the world of its preset (an old room without a world too),
   setAtlas((w) => (maps[w] ?? []) as never);
   try {
     const dm: Actor = { role: 'dm', playerId: null };
-    assert.deepEqual(buildView(room, dm, new Set()).atlas.maps.map((m) => m.id), ['a1']);
-    assert.deepEqual(buildView({ ...room, worldId: 'masik' }, dm, new Set()).atlas.maps.map((m) => m.id), ['m1']);
+    assert.deepEqual(
+      buildView(room, dm, new Set()).atlas.maps.map((m) => m.id),
+      ['a1'],
+    );
+    assert.deepEqual(
+      buildView({ ...room, worldId: 'masik' }, dm, new Set()).atlas.maps.map((m) => m.id),
+      ['m1'],
+    );
   } finally {
     setAtlas(() => []);
   }
 });
 
-test('a room can be started in another world when its rule system can play it; otherwise the preset\'s world stays', () => {
+test("a room can be started in another world when its rule system can play it; otherwise the preset's world stays", () => {
   modules.register(validateModule({ kind: 'world', id: 'free-world', name: 'Szabad világ' })); // plays with any rule system
   modules.register(validateModule({ kind: 'world', id: 'other-only', name: 'Csak más', rules: ['valami-mas'] }));
   try {
-    assert.deepEqual(modules.worldsFor('dnd5e').map((w) => w.id).sort(), ['azeroth', 'free-world', 'sandbox']);
-    assert.equal(createRoom('WLD002', 'T', 'dnd5e-wow', 'u').worldId, 'azeroth', 'no choice: the preset\'s world');
+    assert.deepEqual(
+      modules
+        .worldsFor('dnd5e')
+        .map((w) => w.id)
+        .sort(),
+      ['azeroth', 'free-world', 'sandbox'],
+    );
+    assert.equal(createRoom('WLD002', 'T', 'dnd5e-wow', 'u').worldId, 'azeroth', "no choice: the preset's world");
     assert.equal(createRoom('WLD003', 'T', 'dnd5e-wow', 'u', 'free-world').worldId, 'free-world');
     assert.equal(createRoom('WLD004', 'T', 'dnd5e-wow', 'u', 'other-only').worldId, 'azeroth', 'a world the system cannot play is ignored');
     assert.equal(createRoom('WLD005', 'T', 'dnd5e-wow', 'u', 'nincs').worldId, 'azeroth');

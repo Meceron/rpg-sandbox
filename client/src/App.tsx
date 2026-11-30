@@ -43,7 +43,13 @@ export function App() {
     setCode('');
   };
 
-  if (!auth) return <AuthScreen onAuth={setAuthState} note={code ? `Meghívót kaptál a(z) ${code} kalandhoz: jelentkezz be, vagy hozz létre egy fiókot, és csatlakozol.` : undefined} />;
+  if (!auth)
+    return (
+      <AuthScreen
+        onAuth={setAuthState}
+        note={code ? `Meghívót kaptál a(z) ${code} kalandhoz: jelentkezz be, vagy hozz létre egy fiókot, és csatlakozol.` : undefined}
+      />
+    );
   if (!keysReady) return <div className="landing muted">Betöltés…</div>;
   if (code) return <RoomGate key={code + auth.token} code={code} auth={auth} onLeave={leave} onLoggedOut={loggedOut} />;
   return <Home auth={auth} onOpenRoom={open} onLoggedOut={loggedOut} />;
@@ -102,12 +108,19 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
   // Item catalog for the pickers (the server filters it by role: players only get mundane gear).
   useEffect(() => {
-    api.items(session.code).then(setItems).catch(() => setItems([]));
+    api
+      .items(session.code)
+      .then(setItems)
+      .catch(() => setItems([]));
   }, [session.code]);
 
   // The bestiary is DM-only; load it once the server has told us we are the DM.
   useEffect(() => {
-    if (role === 'dm') api.monsters(session.code).then(setMonsters).catch(() => setMonsters([]));
+    if (role === 'dm')
+      api
+        .monsters(session.code)
+        .then(setMonsters)
+        .catch(() => setMonsters([]));
   }, [role, session.code]);
 
   // Drop selection if the token disappeared (deleted / hidden by the DM).
@@ -191,28 +204,28 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           {view.atlas.location?.kind === 'free' ? (
             <FreeMap view={view} send={send} session={session} />
           ) : (
-          <HexMap
-            battle={view.battle}
-            rulesetId={view.rulesetId}
-            isDm={isDm}
-            playerId={view.you.playerId}
-            selectedId={selectedId}
-            targetId={targetId}
-            imageKey={imageKey}
-            onSelect={(id) => {
-              if (picking && id) {
-                setTargetId(id);
-                setPicking(false);
-              } else setSelectedId(id);
-            }}
-            onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
-            paintBrush={isDm ? brush : null}
-            brushShape={brushShape}
-            onDoorMenu={(q, r) => setDoorCell({ q, r })}
-            onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
-            onPaint={(cells) => send({ type: 'paint', cells })}
-            imageUrl={battleImageUrl(session, view.battle)}
-          />
+            <HexMap
+              battle={view.battle}
+              rulesetId={view.rulesetId}
+              isDm={isDm}
+              playerId={view.you.playerId}
+              selectedId={selectedId}
+              targetId={targetId}
+              imageKey={imageKey}
+              onSelect={(id) => {
+                if (picking && id) {
+                  setTargetId(id);
+                  setPicking(false);
+                } else setSelectedId(id);
+              }}
+              onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
+              paintBrush={isDm ? brush : null}
+              brushShape={brushShape}
+              onDoorMenu={(q, r) => setDoorCell({ q, r })}
+              onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
+              onPaint={(cells) => send({ type: 'paint', cells })}
+              imageUrl={battleImageUrl(session, view.battle)}
+            />
           )}
         </div>
         <aside className="sidebar">

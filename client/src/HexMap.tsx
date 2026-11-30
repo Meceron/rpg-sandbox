@@ -25,7 +25,9 @@ import {
   parseTerrainRows,
   pixelToHex,
   reachable,
-  terrainAt, portraitUrl } from '@rpg/shared';
+  terrainAt,
+  portraitUrl,
+} from '@rpg/shared';
 
 const SIZE = 32;
 
@@ -98,7 +100,9 @@ const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Re
   for (const c of cells) parts[terrain[c.key] ?? 'floor'].push(c.seg);
   return (
     <g pointerEvents="none">
-      {(Object.keys(parts) as Terrain[]).map((t) => (parts[t].length ? <path key={t} d={parts[t].join('')} fill={TERRAINS[t].color} className={`hex t-${t}`} /> : null))}
+      {(Object.keys(parts) as Terrain[]).map((t) =>
+        parts[t].length ? <path key={t} d={parts[t].join('')} fill={TERRAINS[t].color} className={`hex t-${t}`} /> : null,
+      )}
     </g>
   );
 });
@@ -110,7 +114,23 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId, imageKey, onSelect, onMove, paintBrush, brushShape = 'free', onToggleDoor, onDoorMenu, onPaint, imageUrl }: Props) {
+export function HexMap({
+  battle,
+  rulesetId,
+  isDm,
+  playerId,
+  selectedId,
+  targetId,
+  imageKey,
+  onSelect,
+  onMove,
+  paintBrush,
+  brushShape = 'free',
+  onToggleDoor,
+  onDoorMenu,
+  onPaint,
+  imageUrl,
+}: Props) {
   const { cols, rows, tokens, combat } = battle;
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
@@ -225,7 +245,8 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
   };
 
   /** A point-origin template can only be put within the spell's range. */
-  const aimInRange = (h: Hex): boolean => !aim || !aimCaster || aim.area.origin === 'self' || aim.rangeFt === null || distance({ q: aimCaster.q, r: aimCaster.r }, h) * feet <= aim.rangeFt;
+  const aimInRange = (h: Hex): boolean =>
+    !aim || !aimCaster || aim.area.origin === 'self' || aim.rangeFt === null || distance({ q: aimCaster.q, r: aimCaster.r }, h) * feet <= aim.rangeFt;
 
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -361,17 +382,17 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
 
           {aim && aimCells && !aimOut && (
             <g pointerEvents="none" className={`area-template ${aim.locked ? 'locked' : ''}`}>
-              {cells.filter((c) => aimKeys.has(c.key)).map((c) => (
-                <polygon key={c.key} points={c.points} className="hex area" />
-              ))}
+              {cells
+                .filter((c) => aimKeys.has(c.key))
+                .map((c) => (
+                  <polygon key={c.key} points={c.points} className="hex area" />
+                ))}
               {aim.area.origin === 'point' && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-aim" />}
             </g>
           )}
           {aim && aimOut && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-out" pointerEvents="none" />}
 
-          {hover && !aim && (
-            <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />
-          )}
+          {hover && !aim && <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />}
 
           {fog && (
             <g className={`fog ${isDm ? 'fog-dm' : ''}`} pointerEvents="none">
@@ -407,7 +428,11 @@ export function HexMap({ battle, rulesetId, isDm, playerId, selectedId, targetId
 
       <div className="map-hud">
         {combat.active && <span className="chip">{combat.round}. kör</span>}
-        {fog && <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">🌫 köd</span>}
+        {fog && (
+          <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">
+            🌫 köd
+          </span>
+        )}
         {dist !== null && (
           <span className="chip">
             {dist} mező · {dist * feet} láb
@@ -453,13 +478,21 @@ function TokenGlyph({
   const { x, y } = hexToPixel(t.q, t.r, SIZE);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
-  const states = [t.dodging && { id: 'dodging', icon: '🌀' }, t.disengaged && { id: 'disengaged', icon: '🛡' }, t.helpedBy && { id: 'helped', icon: '🤝' }].filter(Boolean) as { id: string; icon: string }[];
+  const states = [
+    t.dodging && { id: 'dodging', icon: '🌀' },
+    t.disengaged && { id: 'disengaged', icon: '🛡' },
+    t.helpedBy && { id: 'helped', icon: '🤝' },
+  ].filter(Boolean) as { id: string; icon: string }[];
   const conds = [...conditions.filter((c) => t.conditions.includes(c.id)), ...states].slice(0, 6) as { id: string; icon: string }[];
   const dying = t.kind === 'pc' && !t.dead && !!t.down;
   const fails = t.deathSaves?.failures ?? 0;
   const wins = t.deathSaves?.successes ?? 0;
   return (
-    <g transform={`translate(${x} ${y})`} className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''} ${t.dead ? 'dead' : ''}`} pointerEvents="none">
+    <g
+      transform={`translate(${x} ${y})`}
+      className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''} ${t.dead ? 'dead' : ''}`}
+      pointerEvents="none"
+    >
       {turn && <circle r={R + 6} className="ring-turn" />}
       {selected && <circle r={R + 3} className="ring-sel" />}
       {target && <circle r={R + 8} className="ring-target" />}
@@ -469,7 +502,16 @@ function TokenGlyph({
           <clipPath id={`face-${t.id}`}>
             <circle r={R - 1} />
           </clipPath>
-          <image className="face" href={portraitUrl(t.portrait, imageKey)} x={-R} y={-R} width={R * 2} height={R * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#face-${t.id})`} />
+          <image
+            className="face"
+            href={portraitUrl(t.portrait, imageKey)}
+            x={-R}
+            y={-R}
+            width={R * 2}
+            height={R * 2}
+            preserveAspectRatio="xMidYMid slice"
+            clipPath={`url(#face-${t.id})`}
+          />
           <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
         </>
       )}

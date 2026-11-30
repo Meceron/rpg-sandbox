@@ -36,11 +36,30 @@ const zip = (files: Record<string, unknown>) => {
 const book = (extra: object = {}) => ({
   'pack.json': { format: 1, kind: 'lexicon', id: 'racebook', name: 'Faj-könyv', source: 'RCB', rules: ['dnd5e'] },
   'catalog.json': {
-    races: [{ name: 'Árnyékelf', speed: 35, size: 'M', abilityBonus: { dex: 2, cha: 1, str: 99, wis: 0 }, traits: [{ name: 'Sötétlátás', text: '60 láb.' }, { name: '' }], evil: 'x' }],
+    races: [
+      {
+        name: 'Árnyékelf',
+        speed: 35,
+        size: 'M',
+        abilityBonus: { dex: 2, cha: 1, str: 99, wis: 0 },
+        traits: [{ name: 'Sötétlátás', text: '60 láb.' }, { name: '' }],
+        evil: 'x',
+      },
+    ],
     classes: [
       {
-        name: 'Árnyékvadász', hitDie: 10, saves: ['dex', 'wis', 'dex', 'nincs'], skillCount: 2, skillOptions: ['stealth', 'perception', 'nincs-ilyen'], spellcasting: 'wis', caster: 'half',
-        features: [{ name: 'Második', level: 5, text: 'b' }, { name: 'Első', level: 1, text: 'a' }, { name: 'Rossz szint', level: 99 }],
+        name: 'Árnyékvadász',
+        hitDie: 10,
+        saves: ['dex', 'wis', 'dex', 'nincs'],
+        skillCount: 2,
+        skillOptions: ['stealth', 'perception', 'nincs-ilyen'],
+        spellcasting: 'wis',
+        caster: 'half',
+        features: [
+          { name: 'Második', level: 5, text: 'b' },
+          { name: 'Első', level: 1, text: 'a' },
+          { name: 'Rossz szint', level: 99 },
+        ],
       },
     ],
     monsters: [{ name: 'Árnyék-goblin', hp: 7, ac: 13, image: 'goblin.png' }],
@@ -71,7 +90,15 @@ test('races and classes of a lexicon pack are cleaned, prefixed and offered to t
     assert.equal(cls.hitDie, 10);
     assert.equal(cls.spellcasting, 'wis');
     assert.equal(cls.caster, 'half');
-    assert.deepEqual(cls.features.map((f) => [f.name, f.level]), [['Első', 1], ['Második', 5], ['Rossz szint', 20]], 'sorted by level, the level clamped to 20');
+    assert.deepEqual(
+      cls.features.map((f) => [f.name, f.level]),
+      [
+        ['Első', 1],
+        ['Második', 5],
+        ['Rossz szint', 20],
+      ],
+      'sorted by level, the level clamped to 20',
+    );
 
     assert.ok(getRuleset('dnd5e-wow').sources.includes('RCB'), 'the preset offers the races and classes of the book');
     assert.ok(!getRuleset('dicepool-demo').sources.includes('RCB'));
@@ -115,7 +142,12 @@ test('the pictures of items and monsters are checked, stored under server names,
 });
 
 test('bad pictures and bad races or classes are refused', () => {
-  const refuses = (files: Record<string, unknown>, match: RegExp, label: string) => assert.throws(() => readPack(zip(files)), (e: unknown) => e instanceof PackError && match.test(e.message), label);
+  const refuses = (files: Record<string, unknown>, match: RegExp, label: string) =>
+    assert.throws(
+      () => readPack(zip(files)),
+      (e: unknown) => e instanceof PackError && match.test(e.message),
+      label,
+    );
   const withMonster = (m: object, extra: Record<string, unknown> = {}) => ({ 'pack.json': book()['pack.json'], 'catalog.json': { monsters: [m] }, ...extra });
   refuses(withMonster({ name: 'A', image: 'nincs.png' }), /nincs az images/, 'a picture that is not in the zip');
   refuses(withMonster({ name: 'A', image: '../x.png' }, { 'images/x.png': png() }), /nincs az images/, 'a path in the picture name');
@@ -127,7 +159,11 @@ test('bad pictures and bad races or classes are refused', () => {
   refuses({ 'pack.json': book()['pack.json'], 'catalog.json': { races: [{ speed: 30 }] } }, /neve kell/, 'a race without a name');
   refuses({ 'pack.json': book()['pack.json'], 'catalog.json': { classes: 'nem lista' } }, /lista kell/, 'classes that are no list');
   refuses({ 'pack.json': book()['pack.json'], 'catalog.json': { races: [], classes: [] } }, /üres/, 'nothing in it');
-  refuses({ 'pack.json': book()['pack.json'], 'catalog.json': { monsters: [{ name: 'A' }] }, 'evil.js': strToU8('x') }, /nem lehet|nem engedélyezett/, 'code next to the catalog');
+  refuses(
+    { 'pack.json': book()['pack.json'], 'catalog.json': { monsters: [{ name: 'A' }] }, 'evil.js': strToU8('x') },
+    /nem lehet|nem engedélyezett/,
+    'code next to the catalog',
+  );
 });
 
 test('an update replaces races, classes and pictures; the entry ids that keep their name stay', () => {
@@ -157,9 +193,20 @@ test('an update replaces races, classes and pictures; the entry ids that keep th
 test('sanitizers: junk in, a well-formed race or class out; not a race at all means null', () => {
   assert.equal(sanitizeRaceDef(null, 'x', 'S'), null);
   assert.equal(sanitizeRaceDef({ name: '  ' }, 'x', 'S'), null);
-  assert.deepEqual(sanitizeRaceDef({ name: 'Törpe', speed: -5, abilityBonus: { con: 2 } }, 'pk-t', 'S'), { id: 'pk-t', name: 'Törpe', source: 'S', speed: 0, abilityBonus: { con: 2 }, traits: [] });
+  assert.deepEqual(sanitizeRaceDef({ name: 'Törpe', speed: -5, abilityBonus: { con: 2 } }, 'pk-t', 'S'), {
+    id: 'pk-t',
+    name: 'Törpe',
+    source: 'S',
+    speed: 0,
+    abilityBonus: { con: 2 },
+    traits: [],
+  });
   assert.equal(sanitizeClassDef(42, 'x', 'S'), null);
   const c = sanitizeClassDef({ name: 'Harcos', hitDie: 500, skillCount: -3, caster: 'full' }, 'pk-h', 'S')!;
-  assert.deepEqual([c.hitDie, c.skillCount, c.caster, c.spellcasting], [20, 0, undefined, undefined], 'no spellcasting ability: the way of casting is dropped too');
+  assert.deepEqual(
+    [c.hitDie, c.skillCount, c.caster, c.spellcasting],
+    [20, 0, undefined, undefined],
+    'no spellcasting ability: the way of casting is dropped too',
+  );
   assert.equal(sanitizeClassDef({ name: 'Varázsló', spellcasting: 'int', caster: 'bogus' }, 'pk-v', 'S')!.caster, undefined);
 });

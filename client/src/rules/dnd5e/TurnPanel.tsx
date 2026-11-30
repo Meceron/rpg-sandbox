@@ -20,7 +20,8 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const allies = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === token.kind && !t.dead);
 
-  const act = (kind: TurnActionKind, extra: { targetId?: string; which?: 'action' | 'bonus' | 'reaction' } = {}) => send({ type: 'turnAction', id: token.id, kind, ...(note.trim() ? { note: note.trim() } : {}), ...extra });
+  const act = (kind: TurnActionKind, extra: { targetId?: string; which?: 'action' | 'bonus' | 'reaction' } = {}) =>
+    send({ type: 'turnAction', id: token.id, kind, ...(note.trim() ? { note: note.trim() } : {}), ...extra });
   // players act on their own turn; the DM any time
   const canAct = isDm || (ownTurn && !stuck);
   const actionBlock = !canAct ? (stuck ? 'Most nem cselekedhet.' : 'Nem a te köröd.') : token.actionUsed && !isDm ? 'Az akciót már elhasználtad.' : '';
@@ -59,7 +60,11 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
         <button disabled={!!actionBlock} title={actionBlock || 'A mozgásod nem von lehetőségi támadást'} onClick={() => act('disengage')}>
           🛡 Kitérés
         </button>
-        <button disabled={!!actionBlock} title={actionBlock || 'A támadások ellened hátránnyal mennek a következő köröd kezdetéig'} onClick={() => act('dodge')}>
+        <button
+          disabled={!!actionBlock}
+          title={actionBlock || 'A támadások ellened hátránnyal mennek a következő köröd kezdetéig'}
+          onClick={() => act('dodge')}
+        >
           🌀 Védekezés
         </button>
         <button disabled={!!actionBlock} onClick={() => act('hide')}>
@@ -81,7 +86,11 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
             </option>
           ))}
         </select>
-        <button disabled={!!actionBlock || !help} title={actionBlock || 'A szövetséges következő támadása előnnyel megy'} onClick={() => act('help', { targetId: help })}>
+        <button
+          disabled={!!actionBlock || !help}
+          title={actionBlock || 'A szövetséges következő támadása előnnyel megy'}
+          onClick={() => act('help', { targetId: help })}
+        >
           🤝 Segítség
         </button>
       </div>

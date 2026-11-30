@@ -24,12 +24,17 @@ for (let r = 0; r < ROWS; r++) {
 }
 const tSet = performance.now();
 handleMessage(room, dm, { type: 'setTerrainRows', rows });
-console.log(`setTerrainRows ${COLS}x${ROWS}: ${(performance.now() - tSet).toFixed(1)} ms; walls=${Object.values(room.battle.terrain).filter((x) => x === 'wall').length}`);
+console.log(
+  `setTerrainRows ${COLS}x${ROWS}: ${(performance.now() - tSet).toFixed(1)} ms; walls=${Object.values(room.battle.terrain).filter((x) => x === 'wall').length}`,
+);
 
 // the largest connected open region: heroes and enemies live there, so walks are possible
 const open: { q: number; r: number }[] = [];
 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (rows[r][c] === '.') open.push(offsetToAxial(c, r));
-const opts = { inBounds: (q: number, r: number) => inBounds(COLS, ROWS, q, r), cost: (q: number, r: number) => TERRAINS[terrainAt(room.battle.terrain, q, r)].cost };
+const opts = {
+  inBounds: (q: number, r: number) => inBounds(COLS, ROWS, q, r),
+  cost: (q: number, r: number) => TERRAINS[terrainAt(room.battle.terrain, q, r)].cost,
+};
 let region = new Set<string>();
 const seen = new Set<string>();
 for (const start of open) {
@@ -55,7 +60,9 @@ const time = (label: string, n: number, fn: () => unknown) => {
 
 const dmView = buildView(room, dm, new Set());
 const pView = buildView(room, player, new Set());
-console.log(`state to the DM: ${(size(dmView) / 1024).toFixed(0)} KB (terrain ${(size(dmView.battle.terrainRows) / 1024).toFixed(0)} KB, fog ${(size(dmView.battle.fog) / 1024).toFixed(0)} KB)`);
+console.log(
+  `state to the DM: ${(size(dmView) / 1024).toFixed(0)} KB (terrain ${(size(dmView.battle.terrainRows) / 1024).toFixed(0)} KB, fog ${(size(dmView.battle.fog) / 1024).toFixed(0)} KB)`,
+);
 console.log(`state to a player: ${(size(pView) / 1024).toFixed(0)} KB (terrain ${(size(pView.battle.terrainRows) / 1024).toFixed(0)} KB)`);
 console.log(`room saved on disk: ${(size(room) / 1024).toFixed(0)} KB`);
 time('buildView (DM)', 20, () => buildView(room, dm, new Set()));
@@ -73,5 +80,7 @@ try {
 }
 time('moveToken by the DM (teleport + discovery)', 20, () => handleMessage(room, dm, { type: 'moveToken', id: hero.id, q: home[501].q, r: home[501].r }));
 handleMessage(room, dm, { type: 'setFog', visionFt: 300 });
-time('moveToken + discovery with 300 ft sight (capped at 40 hexes)', 5, () => handleMessage(room, dm, { type: 'moveToken', id: hero.id, q: home[901].q, r: home[901].r }));
+time('moveToken + discovery with 300 ft sight (capped at 40 hexes)', 5, () =>
+  handleMessage(room, dm, { type: 'moveToken', id: hero.id, q: home[901].q, r: home[901].r }),
+);
 console.log(`total ${(performance.now() - t0).toFixed(0)} ms`);

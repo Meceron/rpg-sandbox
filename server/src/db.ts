@@ -175,16 +175,31 @@ function importLegacyJson(db: Db, dataDir: string): void {
   db.transaction(() => {
     const accounts = read('accounts.json');
     for (const u of accounts?.users ?? []) {
-      db.prepare('INSERT OR IGNORE INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(u.id, u.username, u.usernameLower ?? String(u.username).toLowerCase(), u.passwordHash, u.createdAt ?? Date.now());
+      db.prepare('INSERT OR IGNORE INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(
+        u.id,
+        u.username,
+        u.usernameLower ?? String(u.username).toLowerCase(),
+        u.passwordHash,
+        u.createdAt ?? Date.now(),
+      );
       counts.users++;
     }
     for (const [hash, s] of Object.entries<any>(accounts?.sessions ?? {})) {
-      const ok = db.prepare('INSERT OR IGNORE INTO sessions (hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ?').run(hash, s.expiresAt, s.userId);
+      const ok = db
+        .prepare('INSERT OR IGNORE INTO sessions (hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ?')
+        .run(hash, s.expiresAt, s.userId);
       counts.sessions += ok.changes;
     }
     const chars = read('characters.json');
     for (const c of Object.values<any>(chars?.characters ?? {})) {
-      db.prepare('INSERT OR IGNORE INTO characters (id, owner_id, ruleset_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(c.id, c.ownerId ?? null, c.rulesetId, c.name, JSON.stringify(c), Date.now());
+      db.prepare('INSERT OR IGNORE INTO characters (id, owner_id, ruleset_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        c.id,
+        c.ownerId ?? null,
+        c.rulesetId,
+        c.name,
+        JSON.stringify(c),
+        Date.now(),
+      );
       counts.characters++;
     }
     const dir = path.join(dataDir, 'rooms');
@@ -192,12 +207,24 @@ function importLegacyJson(db: Db, dataDir: string): void {
       for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
         const r = read(path.join('rooms', f));
         if (!r?.code) continue;
-        db.prepare('INSERT OR IGNORE INTO rooms (code, owner_user_id, name, ruleset_id, world_id, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(r.code, r.ownerUserId ?? null, r.name ?? '', r.rulesetId ?? 'dnd5e-wow', r.worldId ?? null, r.createdAt ?? Date.now(), Date.now(), JSON.stringify(r));
+        db.prepare(
+          'INSERT OR IGNORE INTO rooms (code, owner_user_id, name, ruleset_id, world_id, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          r.code,
+          r.ownerUserId ?? null,
+          r.name ?? '',
+          r.rulesetId ?? 'dnd5e-wow',
+          r.worldId ?? null,
+          r.createdAt ?? Date.now(),
+          Date.now(),
+          JSON.stringify(r),
+        );
         counts.rooms++;
       }
     db.prepare("INSERT INTO meta (key, value) VALUES ('json_imported', ?)").run(new Date().toISOString());
   })();
-  if (counts.users || counts.characters || counts.rooms) console.log(`[db] a JSON-fájlok átvéve: ${counts.users} fiók, ${counts.sessions} munkamenet, ${counts.characters} karakter, ${counts.rooms} szoba`);
+  if (counts.users || counts.characters || counts.rooms)
+    console.log(`[db] a JSON-fájlok átvéve: ${counts.users} fiók, ${counts.sessions} munkamenet, ${counts.characters} karakter, ${counts.rooms} szoba`);
 }
 
 /**
@@ -247,5 +274,6 @@ function importLegacyDocuments(db: Db, dataDir: string): void {
     }
     db.prepare("INSERT INTO meta (key, value) VALUES ('documents_imported', ?)").run(new Date().toISOString());
   })();
-  if (counts.maps || counts.entries || counts.roles) console.log(`[db] az atlasz, a katalógus-módosítások és a szerepek átvéve: ${counts.maps} térkép, ${counts.entries} bejegyzés, ${counts.roles} szerep`);
+  if (counts.maps || counts.entries || counts.roles)
+    console.log(`[db] az atlasz, a katalógus-módosítások és a szerepek átvéve: ${counts.maps} térkép, ${counts.entries} bejegyzés, ${counts.roles} szerep`);
 }

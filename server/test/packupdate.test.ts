@@ -34,14 +34,26 @@ const zip = (files: Record<string, unknown>) => {
   return zipSync(z);
 };
 const manifest = (extra: object = {}) => ({ format: 1, kind: 'world', id: 'upland', name: 'Frissföld', version: '1', ...extra });
-const ctx = (dir: string, inUse: (mapId: string) => boolean = () => false) => ({ atlasOf: (id: string) => new AtlasStore(dir, id), mapInUse: (_w: string, mapId: string) => inUse(mapId), by: 'szerkeszto' });
+const ctx = (dir: string, inUse: (mapId: string) => boolean = () => false) => ({
+  atlasOf: (id: string) => new AtlasStore(dir, id),
+  mapInUse: (_w: string, mapId: string) => inUse(mapId),
+  by: 'szerkeszto',
+});
 const noKey = () => assert.fail('no atlas');
 
 const v1 = () => ({
   'pack.json': manifest(),
   'atlas.json': {
     maps: [
-      { key: 'region', name: 'Vidék', image: 'a.png', pins: [{ key: 'p-town', x: 0.2, y: 0.2, kind: 'place', title: 'Város', note: 'régi', link: 'town' }, { key: 'p-old', x: 0.5, y: 0.5, title: 'Törlendő' }] },
+      {
+        key: 'region',
+        name: 'Vidék',
+        image: 'a.png',
+        pins: [
+          { key: 'p-town', x: 0.2, y: 0.2, kind: 'place', title: 'Város', note: 'régi', link: 'town' },
+          { key: 'p-old', x: 0.5, y: 0.5, title: 'Törlendő' },
+        ],
+      },
       { key: 'town', name: 'Város', parentKey: 'region', image: 'a.png', pins: [] },
       { key: 'cellar', name: 'Pince', parentKey: 'town', kind: 'battle', battle: { cols: 6, rows: 6, terrain: [], feetPerHex: 5 }, pins: [] },
     ],
@@ -64,7 +76,15 @@ test('a world update keeps the ids of maps and pins, changes what changed, adds 
       'pack.json': manifest({ version: '2', name: 'Frissföld II', description: 'Új' }),
       'atlas.json': {
         maps: [
-          { key: 'region', name: 'Nagy vidék', image: 'b.png', pins: [{ key: 'p-town', x: 0.3, y: 0.3, kind: 'castle', title: 'Nagyváros', note: 'új', link: 'harbor' }, { key: 'p-new', x: 0.8, y: 0.8, title: 'Új hely' }] },
+          {
+            key: 'region',
+            name: 'Nagy vidék',
+            image: 'b.png',
+            pins: [
+              { key: 'p-town', x: 0.3, y: 0.3, kind: 'castle', title: 'Nagyváros', note: 'új', link: 'harbor' },
+              { key: 'p-new', x: 0.8, y: 0.8, title: 'Új hely' },
+            ],
+          },
           { key: 'town', name: 'Városka', parentKey: 'harbor', pins: [] }, // moved under the new map, no picture: keeps its own
           { key: 'harbor', name: 'Kikötő', parentKey: 'region', image: 'b.png', pins: [] },
         ],
@@ -96,11 +116,17 @@ test('a world update keeps the ids of maps and pins, changes what changed, adds 
     assert.deepEqual([kept.title, kept.note, kept.kind, kept.x, kept.linkMapId], ['Nagyváros', 'új', 'castle', 0.3, by('harbor').id]);
     // pictures: replaced where the pack gives one, kept where it does not, the old file deleted
     assert.notEqual(by('region').file, oldPicture);
-    assert.ok(!existsSync(path.join(after.imageDir, oldPicture)) || by('town').file === oldPicture, 'the old picture is only kept where something still uses it');
+    assert.ok(
+      !existsSync(path.join(after.imageDir, oldPicture)) || by('town').file === oldPicture,
+      'the old picture is only kept where something still uses it',
+    );
     assert.equal(by('town').file, oldPicture, 'the map without a new picture keeps its old one');
     assert.deepEqual(readdirSync(after.imageDir).sort(), [...after.usedFiles()].sort(), 'no unused picture is left');
     assert.equal((modules.get('world', 'upland') as { name: string }).name, 'Frissföld II');
-    assert.deepEqual(listPacks(dir).map((p) => p.version), ['2']);
+    assert.deepEqual(
+      listPacks(dir).map((p) => p.version),
+      ['2'],
+    );
 
     // an update of an update, from an export: nothing changes
     const exported = readPack(exportPack(dir, 'world', 'upland', () => after));
@@ -123,8 +149,24 @@ test('an update that drops a map an adventure uses is refused and changes nothin
     const files = readdirSync(atlas.imageDir).sort();
     const cellar = atlas.maps.find((m) => m.packKey === 'cellar')!;
 
-    const without = { 'pack.json': manifest({ version: '2' }), 'atlas.json': { maps: [{ key: 'region', name: 'Vidék' }, { key: 'town', name: 'Város', parentKey: 'region' }] } };
-    assert.throws(() => updatePack(dir, readPack(zip(without)), ctx(dir, (mapId) => mapId === cellar.id)), (e: PackError) => e.status === 409 && /Pince/.test(e.message));
+    const without = {
+      'pack.json': manifest({ version: '2' }),
+      'atlas.json': {
+        maps: [
+          { key: 'region', name: 'Vidék' },
+          { key: 'town', name: 'Város', parentKey: 'region' },
+        ],
+      },
+    };
+    assert.throws(
+      () =>
+        updatePack(
+          dir,
+          readPack(zip(without)),
+          ctx(dir, (mapId) => mapId === cellar.id),
+        ),
+      (e: PackError) => e.status === 409 && /Pince/.test(e.message),
+    );
     assert.equal(JSON.stringify(new AtlasStore(dir, 'upland').maps), snapshot, 'the atlas is as it was');
     assert.equal((modules.get('world', 'upland') as { version?: string }).version, '1');
 
@@ -141,7 +183,16 @@ test('an update that drops a map an adventure uses is refused and changes nothin
       const a2 = new AtlasStore(dir2, 'upland');
       const before2 = JSON.stringify(a2.maps);
       const pictures = readdirSync(a2.imageDir).sort();
-      const loop = { 'pack.json': manifest({ version: '3' }), 'atlas.json': { maps: [{ key: 'region', name: 'A', parentKey: 'town', image: 'z.png' }, { key: 'town', name: 'B', parentKey: 'region' }] }, 'images/z.png': png(80) };
+      const loop = {
+        'pack.json': manifest({ version: '3' }),
+        'atlas.json': {
+          maps: [
+            { key: 'region', name: 'A', parentKey: 'town', image: 'z.png' },
+            { key: 'town', name: 'B', parentKey: 'region' },
+          ],
+        },
+        'images/z.png': png(80),
+      };
       assert.throws(() => updatePack(dir2, readPack(zip(loop)), { ...ctx(dir2), atlasOf: () => a2 }), PackError);
       assert.equal(JSON.stringify(a2.maps), before2);
       assert.deepEqual(readdirSync(a2.imageDir).sort(), pictures);
@@ -156,23 +207,57 @@ test('an update that drops a map an adventure uses is refused and changes nothin
   }
 });
 
-const lex = (monsters: object[], extra: object = {}) => ({ 'pack.json': { format: 1, kind: 'lexicon', id: 'upbook', name: 'Frissítős könyv', source: 'UPB', ...extra }, 'catalog.json': { monsters, items: [{ name: 'Kard' }] } });
+const lex = (monsters: object[], extra: object = {}) => ({
+  'pack.json': { format: 1, kind: 'lexicon', id: 'upbook', name: 'Frissítős könyv', source: 'UPB', ...extra },
+  'catalog.json': { monsters, items: [{ name: 'Kard' }] },
+});
 
 test('a lexicon update replaces the entries, entries that keep their name keep their id; the source code cannot change', () => {
   const dir = tmp();
   try {
-    installPack(dir, readPack(zip(lex([{ name: 'Goblin', hp: 7 }, { name: 'Ork', hp: 15 }]))));
-    const ids = (cat = loadCatalog(dir)) => cat.monsters.filter((m) => m.source === 'UPB').map((m) => m.id).sort();
+    installPack(
+      dir,
+      readPack(
+        zip(
+          lex([
+            { name: 'Goblin', hp: 7 },
+            { name: 'Ork', hp: 15 },
+          ]),
+        ),
+      ),
+    );
+    const ids = (cat = loadCatalog(dir)) =>
+      cat.monsters
+        .filter((m) => m.source === 'UPB')
+        .map((m) => m.id)
+        .sort();
     assert.deepEqual(ids(), ['pk-upbook-goblin', 'pk-upbook-ork']);
 
-    const info = updatePack(dir, readPack(zip(lex([{ name: 'Goblin', hp: 9 }, { name: 'Troll', hp: 40 }], { version: '2' }))), ctx(dir));
+    const info = updatePack(
+      dir,
+      readPack(
+        zip(
+          lex(
+            [
+              { name: 'Goblin', hp: 9 },
+              { name: 'Troll', hp: 40 },
+            ],
+            { version: '2' },
+          ),
+        ),
+      ),
+      ctx(dir),
+    );
     assert.deepEqual(info.counts, { races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
     const cat = loadCatalog(dir);
     assert.deepEqual(ids(cat), ['pk-upbook-goblin', 'pk-upbook-troll']);
     assert.equal(cat.monsters.find((m) => m.id === 'pk-upbook-goblin')!.hp, 9, 'the Goblin has the new values under the same id');
     assert.equal((modules.get('lexicon', 'upbook') as { version?: string }).version, '2');
 
-    assert.throws(() => updatePack(dir, readPack(zip(lex([{ name: 'X' }], { source: 'NEW' }))), ctx(dir)), (e: PackError) => e.status === 409 && /forráskód/.test(e.message));
+    assert.throws(
+      () => updatePack(dir, readPack(zip(lex([{ name: 'X' }], { source: 'NEW' }))), ctx(dir)),
+      (e: PackError) => e.status === 409 && /forráskód/.test(e.message),
+    );
     assert.deepEqual(ids(loadCatalog(dir)), ['pk-upbook-goblin', 'pk-upbook-troll'], 'a refused update changes nothing');
     removePack(dir, 'lexicon', 'upbook', () => false);
   } finally {
@@ -180,21 +265,69 @@ test('a lexicon update replaces the entries, entries that keep their name keep t
   }
 });
 
-test('only an installed pack can be updated; the repository\'s modules and strangers cannot', () => {
+test("only an installed pack can be updated; the repository's modules and strangers cannot", () => {
   const dir = tmp();
   try {
-    assert.throws(() => updatePack(dir, readPack(zip({ 'pack.json': manifest({ id: 'azeroth' }), 'atlas.json': { maps: [] } })), ctx(dir, noKey as never)), (e: PackError) => e.status === 404);
-    assert.throws(() => updatePack(dir, readPack(zip({ 'pack.json': manifest({ id: 'nem-telepitett' }), 'atlas.json': { maps: [] } })), ctx(dir)), (e: PackError) => e.status === 404);
-    assert.throws(() => updatePack(dir, readPack(zip(lex([{ name: 'X' }], { id: 'wow', source: 'WoW' }))), ctx(dir)), (e: PackError) => e.status === 404);
+    assert.throws(
+      () => updatePack(dir, readPack(zip({ 'pack.json': manifest({ id: 'azeroth' }), 'atlas.json': { maps: [] } })), ctx(dir, noKey as never)),
+      (e: PackError) => e.status === 404,
+    );
+    assert.throws(
+      () => updatePack(dir, readPack(zip({ 'pack.json': manifest({ id: 'nem-telepitett' }), 'atlas.json': { maps: [] } })), ctx(dir)),
+      (e: PackError) => e.status === 404,
+    );
+    assert.throws(
+      () => updatePack(dir, readPack(zip(lex([{ name: 'X' }], { id: 'wow', source: 'WoW' }))), ctx(dir)),
+      (e: PackError) => e.status === 404,
+    );
   } finally {
     done(dir);
   }
 });
 
 test('pin keys: two pins with the same key are refused; a pin without a key is known by its place', () => {
-  assert.throws(() => readPack(zip({ 'pack.json': manifest(), 'atlas.json': { maps: [{ key: 'a', name: 'A', pins: [{ key: 'k', x: 0, y: 0 }, { key: 'k', x: 1, y: 1 }] }] } })), (e: PackError) => /kulcsa/.test(e.message));
-  const p = readPack(zip({ 'pack.json': manifest(), 'atlas.json': { maps: [{ key: 'a', name: 'A', pins: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }] } }));
-  assert.deepEqual(p.maps[0].pins.map((x) => x.key), ['pin-1', 'pin-2']);
+  assert.throws(
+    () =>
+      readPack(
+        zip({
+          'pack.json': manifest(),
+          'atlas.json': {
+            maps: [
+              {
+                key: 'a',
+                name: 'A',
+                pins: [
+                  { key: 'k', x: 0, y: 0 },
+                  { key: 'k', x: 1, y: 1 },
+                ],
+              },
+            ],
+          },
+        }),
+      ),
+    (e: PackError) => /kulcsa/.test(e.message),
+  );
+  const p = readPack(
+    zip({
+      'pack.json': manifest(),
+      'atlas.json': {
+        maps: [
+          {
+            key: 'a',
+            name: 'A',
+            pins: [
+              { x: 0, y: 0 },
+              { x: 1, y: 1 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    p.maps[0].pins.map((x) => x.key),
+    ['pin-1', 'pin-2'],
+  );
 });
 
 test('which maps an adventure refers to: its location, a map window, the background, a scene', () => {

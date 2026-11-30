@@ -15,12 +15,20 @@ function makeCharacter(ownerId: string, partial: object = {}, portrait?: string)
 test('sanitizeCharacter: the portrait comes from the stored character, never from the client', () => {
   const cat = catalogOf('dnd5e-wow');
   const base = { id: 'x1', ownerId: 'u1', rulesetId: 'dnd5e-wow' };
-  assert.equal(sanitizeCharacter({ name: 'A', portrait: '0123456789abcdef.png' }, cat, base, () => 'e').portrait, undefined, 'a sheet save cannot set a picture');
-  assert.equal(sanitizeCharacter({ name: 'A', portrait: 'evil.png' }, cat, { ...base, portrait: '0123456789abcdef.png' }, () => 'e').portrait, '0123456789abcdef.png', 'and cannot change the stored one');
+  assert.equal(
+    sanitizeCharacter({ name: 'A', portrait: '0123456789abcdef.png' }, cat, base, () => 'e').portrait,
+    undefined,
+    'a sheet save cannot set a picture',
+  );
+  assert.equal(
+    sanitizeCharacter({ name: 'A', portrait: 'evil.png' }, cat, { ...base, portrait: '0123456789abcdef.png' }, () => 'e').portrait,
+    '0123456789abcdef.png',
+    'and cannot change the stored one',
+  );
   assert.equal(portraitUrl('a b.png', 't&k'), '/api/portraits/a%20b.png?k=t%26k');
 });
 
-test('portraits: the token takes the character\'s picture, the whole party sees the public card', () => {
+test("portraits: the token takes the character's picture, the whole party sees the public card", () => {
   const room = createRoom('POR001', 'Teszt', 'dnd5e-wow', 'u-dm');
   const a = addPlayer(room, 'Arthas', `u-arthas-${++seq}`);
   const b = addPlayer(room, 'Thrall', `u-thrall-${++seq}`);
@@ -43,7 +51,10 @@ test('portraits: the token takes the character\'s picture, the whole party sees 
   const cards = buildView(room, actorB, new Set()).party;
   assert.deepEqual(
     cards.map((c) => [c.name, c.playerName, c.className, c.level, c.portrait ?? null]),
-    [['Lyra', 'Arthas', 'Varázsló', 3, '0123456789abcdef.webp'], ['Gor', 'Thrall', 'Harcos', 2, null]].map((r) => r) as never,
+    [
+      ['Lyra', 'Arthas', 'Varázsló', 3, '0123456789abcdef.webp'],
+      ['Gor', 'Thrall', 'Harcos', 2, null],
+    ].map((r) => r) as never,
   );
   assert.equal(buildView(room, actorB, new Set()).characters.length, 1, 'a player still only gets their own sheet');
   assert.equal(cards[0].tokenId, tok('Lyra').id);
@@ -67,6 +78,7 @@ test('generated badges: a real PNG under the upload limit, the same for the same
   assert.equal(detectImage(a)?.ext, 'png');
   assert.ok(a.length > 5_000 && a.length < 1024 * 1024, `size ${a.length}`);
   assert.ok(a.equals(portraitFor('Lyra Napfény', 'elf', 'mage')), 'deterministic');
-  for (const cls of ['mage', 'warrior', 'paladin', 'priest', 'rogue', 'shaman', 'unknown']) assert.equal(detectImage(portraitFor('X', 'human', cls))?.ext, 'png', cls);
+  for (const cls of ['mage', 'warrior', 'paladin', 'priest', 'rogue', 'shaman', 'unknown'])
+    assert.equal(detectImage(portraitFor('X', 'human', cls))?.ext, 'png', cls);
   assert.ok(!a.equals(portraitFor('Lyra Napfény', 'elf', 'warrior')), 'the class changes the picture');
 });

@@ -99,7 +99,12 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
       area++;
       const x = p % mw;
       const y = (p / mw) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
         const nx = x + dx;
         const ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) continue;
@@ -166,7 +171,8 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
       if (y < mh - 1) take(x, y + 1);
     }
   }
-  const isOutside = (x: number, y: number) => outside[Math.min(mh - 1, Math.max(0, Math.floor(y / f))) * mw + Math.min(mw - 1, Math.max(0, Math.floor(x / f)))] === 1;
+  const isOutside = (x: number, y: number) =>
+    outside[Math.min(mh - 1, Math.max(0, Math.floor(y / f))) * mw + Math.min(mw - 1, Math.max(0, Math.floor(x / f)))] === 1;
 
   // 3) per cell: share of rock samples -> wall, share of blue samples -> water
   const hexW = w / (cols + 0.5); // hex width in picture pixels

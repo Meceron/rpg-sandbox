@@ -21,7 +21,7 @@ function dataDir() {
   return { dir, put };
 }
 
-test('backupData: a dated copy of the documents (rooms, accounts, characters, other worlds\' atlases), not the pictures or the cache', () => {
+test("backupData: a dated copy of the documents (rooms, accounts, characters, other worlds' atlases), not the pictures or the cache", () => {
   const { dir } = dataDir();
   const r = backupData(dir, { now: new Date('2026-11-29T18:30:00Z') });
   assert.equal(path.basename(r.dir), '2026-11-29-1830');
@@ -65,7 +65,10 @@ test('backupData with a database: a consistent snapshot of hexa.db (not the stal
   try {
     const r = backupData(dir, { now: new Date('2026-11-29T20:00:00Z') });
     assert.ok(r.copied.includes('hexa.db'));
-    assert.ok(!existsSync(path.join(r.dir, 'rooms')) && !existsSync(path.join(r.dir, 'accounts.json')), 'the old JSON files are not in the backup of a database');
+    assert.ok(
+      !existsSync(path.join(r.dir, 'rooms')) && !existsSync(path.join(r.dir, 'accounts.json')),
+      'the old JSON files are not in the backup of a database',
+    );
     close(dir);
     const copy = new (await import('better-sqlite3')).default(path.join(r.dir, 'hexa.db'), { readonly: true });
     assert.equal((copy.prepare("SELECT value FROM meta WHERE key = 'probe'").get() as { value: string }).value, 'written after the import');

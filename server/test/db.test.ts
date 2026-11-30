@@ -24,7 +24,10 @@ test('the schema is created and versioned; opening again changes nothing and ret
     assert.equal(db.pragma('user_version', { simple: true }), 3);
     assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
-    assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')), ['atlas_maps', 'catalog_entries', 'catalog_removed', 'characters', 'meta', 'roles', 'room_parts', 'rooms', 'sessions', 'users']);
+    assert.deepEqual(
+      tables.filter((t) => !t.startsWith('sqlite_')),
+      ['atlas_maps', 'catalog_entries', 'catalog_removed', 'characters', 'meta', 'roles', 'room_parts', 'rooms', 'sessions', 'users'],
+    );
     assert.equal(openDb(dir), db, 'one connection per data folder');
     closeDb(dir);
     assert.equal(openDb(dir).pragma('user_version', { simple: true }), 3, 'a reopened database is not migrated again');
@@ -47,7 +50,19 @@ test('the old JSON files are imported once: accounts and their sessions, charact
     const sheet = sanitizeBasicCharacter({ name: 'Hős' }, { id: 'c1', ownerId: 'u1', rulesetId: 'dnd5e-wow' });
     writeFileSync(path.join(dir, 'characters.json'), JSON.stringify({ characters: { c1: sheet } }));
     // a room saved long ago: no journal, atlas or rolls yet
-    writeFileSync(path.join(dir, 'rooms', 'OLD00001.json'), JSON.stringify({ code: 'OLD00001', name: 'Régi', rulesetId: 'dnd5e-wow', ownerUserId: 'u1', players: {}, battle: { cols: 4, rows: 4, terrain: {}, tokens: [], combat: { active: false, round: 0, turnTokenId: null } }, log: [], createdAt: 7 }));
+    writeFileSync(
+      path.join(dir, 'rooms', 'OLD00001.json'),
+      JSON.stringify({
+        code: 'OLD00001',
+        name: 'Régi',
+        rulesetId: 'dnd5e-wow',
+        ownerUserId: 'u1',
+        players: {},
+        battle: { cols: 4, rows: 4, terrain: {}, tokens: [], combat: { active: false, round: 0, turnTokenId: null } },
+        log: [],
+        createdAt: 7,
+      }),
+    );
     writeFileSync(path.join(dir, 'rooms', 'broken.json'), '{ not json');
 
     const acc = new Accounts(dir);
@@ -60,7 +75,10 @@ test('the old JSON files are imported once: accounts and their sessions, charact
     assert.deepEqual(room.journal, [], 'the defaults of an old room are filled in');
     assert.ok(room.atlas && room.world && Array.isArray(room.rolls));
     // the second opening does not import again, even when the files changed
-    writeFileSync(path.join(dir, 'accounts.json'), JSON.stringify({ users: [{ id: 'u2', username: 'Late', usernameLower: 'late', passwordHash: 'x', createdAt: 1 }], sessions: {} }));
+    writeFileSync(
+      path.join(dir, 'accounts.json'),
+      JSON.stringify({ users: [{ id: 'u2', username: 'Late', usernameLower: 'late', passwordHash: 'x', createdAt: 1 }], sessions: {} }),
+    );
     closeDb(dir);
     assert.equal(new Accounts(dir).userCount(), 1);
     assert.ok(existsSync(path.join(dir, 'accounts.json')), 'the files are left as the backup of that moment');
@@ -77,7 +95,10 @@ test('SqliteBook: put, replace, remove and byOwner, and everything is there afte
     const b = sanitizeBasicCharacter({ name: 'Kettő' }, { id: 'b', ownerId: 'u2', rulesetId: 'dicepool-demo' });
     book.put(a);
     book.put(b);
-    assert.deepEqual(book.byOwner('u1').map((c) => c.id), ['a']);
+    assert.deepEqual(
+      book.byOwner('u1').map((c) => c.id),
+      ['a'],
+    );
     book.put({ ...a, name: 'Egy (új)' });
     assert.equal(book.get('a')?.name, 'Egy (új)');
     closeDb(dir);
@@ -89,7 +110,11 @@ test('SqliteBook: put, replace, remove and byOwner, and everything is there afte
     assert.equal(again.get('a'), undefined);
     closeDb(dir);
     assert.equal(new SqliteBook(dir).get('a'), undefined, 'the removal is in the database');
-    assert.equal((openDb(dir).prepare('SELECT ruleset_id AS r FROM characters WHERE id = ?').get('b') as { r: string }).r, 'dicepool-demo', 'the columns of the row');
+    assert.equal(
+      (openDb(dir).prepare('SELECT ruleset_id AS r FROM characters WHERE id = ?').get('b') as { r: string }).r,
+      'dicepool-demo',
+      'the columns of the row',
+    );
   } finally {
     done(dir);
   }
@@ -102,7 +127,11 @@ test('deleting an account takes its sessions along (the foreign key), and a dupl
     const { user, token } = await acc.register('Jaina', 'frostbolt99');
     const db = openDb(dir);
     assert.equal(count(db, 'SELECT COUNT(*) AS n FROM sessions'), 1);
-    assert.throws(() => db.prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run('u9', 'JAINA', 'jaina', 'x', 1), /UNIQUE/);
+    assert.throws(
+      () =>
+        db.prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run('u9', 'JAINA', 'jaina', 'x', 1),
+      /UNIQUE/,
+    );
     db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
     assert.equal(count(db, 'SELECT COUNT(*) AS n FROM sessions'), 0);
     assert.equal(new Accounts(dir).authenticate(token), null);

@@ -73,13 +73,15 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
   image: string | null;
 }
 
-export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & { battle?: Partial<AtlasBattle> | null; crop?: AtlasCrop | null };
+export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & {
+  battle?: Partial<AtlasBattle> | null;
+  crop?: AtlasCrop | null;
+};
 export type AtlasPinPatch = Partial<Pick<AtlasPin, 'x' | 'y' | 'kind' | 'title' | 'note' | 'linkMapId'>>;
 
 export const DEFAULT_BATTLE: AtlasBattle = { cols: 40, rows: 30, feetPerHex: 5, terrain: [], entrance: { x: 0.5, y: 0.5 } };
 
-export const atlasChildren = (atlas: { maps: { id: string; parentId: string | null }[] }, id: string | null) =>
-  atlas.maps.filter((m) => m.parentId === id);
+export const atlasChildren = (atlas: { maps: { id: string; parentId: string | null }[] }, id: string | null) => atlas.maps.filter((m) => m.parentId === id);
 
 /** The chain of maps from the top level one down to `id` (inclusive); empty for an unknown id. */
 export function atlasPath<T extends { id: string; parentId: string | null }>(atlas: { maps: T[] }, id: string | null): T[] {
@@ -161,6 +163,10 @@ export const atlasImageUrl = (code: string, mapId: string, image: string, key: s
 /** A map name from an image file name: "eastern_kingdoms-01.PNG" -> "eastern kingdoms 01". */
 export function atlasNameFromFile(fileName: string): string {
   const base = fileName.replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]{2,5}$/, '');
-  const name = base.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, ATLAS_LIMITS.name);
+  const name = base
+    .replace(/[_\-.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, ATLAS_LIMITS.name);
   return name || 'Új térkép';
 }

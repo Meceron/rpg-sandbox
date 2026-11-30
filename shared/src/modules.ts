@@ -97,31 +97,61 @@ export function validateModule(raw: unknown): Module {
   if (!raw || typeof raw !== 'object') throw new ModuleError('A manifest nem objektum.');
   const r = raw as Record<string, unknown>;
   const kind = r.kind;
-  if (kind !== 'rules' && kind !== 'world' && kind !== 'lexicon' && kind !== 'preset') throw new ModuleError('A "kind" rules, world, lexicon vagy preset lehet.');
+  if (kind !== 'rules' && kind !== 'world' && kind !== 'lexicon' && kind !== 'preset')
+    throw new ModuleError('A "kind" rules, world, lexicon vagy preset lehet.');
   const id = text(r.id, 41, 'id');
   if (!ID.test(id)) throw new ModuleError(`Az azonosító (${id}) csak kisbetű, szám és kötőjel lehet.`);
-  const base = { id, name: text(r.name, 80, 'name'), description: optText(r.description, 600), ...(typeof r.version === 'string' ? { version: r.version.slice(0, 20) } : {}) };
+  const base = {
+    id,
+    name: text(r.name, 80, 'name'),
+    description: optText(r.description, 600),
+    ...(typeof r.version === 'string' ? { version: r.version.slice(0, 20) } : {}),
+  };
 
   switch (kind) {
     case 'rules': {
       const conds = Array.isArray(r.conditions) ? r.conditions : [];
       const conditions: ConditionDef[] = conds.map((c, i) => {
         const o = (c ?? {}) as Record<string, unknown>;
-        return { id: text(o.id, 40, `conditions[${i}].id`), name: text(o.name, 60, `conditions[${i}].name`), short: text(o.short, 4, `conditions[${i}].short`), icon: text(o.icon, 8, `conditions[${i}].icon`) };
+        return {
+          id: text(o.id, 40, `conditions[${i}].id`),
+          name: text(o.name, 60, `conditions[${i}].name`),
+          short: text(o.short, 4, `conditions[${i}].short`),
+          icon: text(o.icon, 8, `conditions[${i}].icon`),
+        };
       });
-      return { ...base, kind, engine: text(r.engine, 40, 'engine'), hexFeet: posNum(r.hexFeet, 'hexFeet', 5, 100), initiativeDie: posNum(r.initiativeDie, 'initiativeDie', 20, 100), conditions };
+      return {
+        ...base,
+        kind,
+        engine: text(r.engine, 40, 'engine'),
+        hexFeet: posNum(r.hexFeet, 'hexFeet', 5, 100),
+        initiativeDie: posNum(r.initiativeDie, 'initiativeDie', 20, 100),
+        conditions,
+      };
     }
     case 'lexicon': {
       const provides = Array.isArray(r.provides) ? (r.provides.filter((k): k is LexiconKind => LEXICON_KINDS.includes(k as LexiconKind)) as LexiconKind[]) : [];
       const imp = (r.import ?? null) as Record<string, unknown> | null;
       let importSpec: LexiconModule['import'];
       if (imp && typeof imp === 'object') {
-        const args = Array.isArray(imp.args) ? imp.args.filter((a): a is string => typeof a === 'string').map((a) => a.slice(0, 120)).slice(0, 20) : [];
+        const args = Array.isArray(imp.args)
+          ? imp.args
+              .filter((a): a is string => typeof a === 'string')
+              .map((a) => a.slice(0, 120))
+              .slice(0, 20)
+          : [];
         if (typeof imp.via === 'string' && ID.test(imp.via)) importSpec = { via: imp.via };
         else if (typeof imp.tool === 'string' && ID.test(imp.tool)) importSpec = { tool: imp.tool, ...(args.length ? { args } : {}) };
         else throw new ModuleError('import: "tool" vagy "via" kell');
       }
-      return { ...base, kind, source: text(r.source, 20, 'source'), provides: [...new Set(provides)], rules: ids(r.rules, 'rules'), ...(importSpec ? { import: importSpec } : {}) };
+      return {
+        ...base,
+        kind,
+        source: text(r.source, 20, 'source'),
+        provides: [...new Set(provides)],
+        rules: ids(r.rules, 'rules'),
+        ...(importSpec ? { import: importSpec } : {}),
+      };
     }
     case 'world':
       return { ...base, kind, rules: ids(r.rules, 'rules') };
@@ -215,7 +245,8 @@ export class ModuleRegistry {
         else if (lex.rules?.length && !lex.rules.includes(p.rules)) out.push(`preset ${p.id}: a "${l}" lexikon nem a "${p.rules}" szabályrendszerhez készült`);
       }
       const world = p.world ? this.get('world', p.world) : undefined;
-      if (world?.rules?.length && !world.rules.includes(p.rules)) out.push(`preset ${p.id}: a "${world.id}" világ nem játszható a "${p.rules}" szabályrendszerrel`);
+      if (world?.rules?.length && !world.rules.includes(p.rules))
+        out.push(`preset ${p.id}: a "${world.id}" világ nem játszható a "${p.rules}" szabályrendszerrel`);
     }
     return out;
   }
@@ -231,7 +262,12 @@ export class ModuleRegistry {
     const rules = p ? this.get('rules', p.rules) : undefined;
     if (!p || !rules) return null;
     // the lexicons the preset names, then the installed lexicon packs written for its rule system (a pack needs no preset of its own)
-    const refs: LexiconRef[] = [...p.lexicons, ...(this.list('lexicon') as LexiconModule[]).filter((l) => this.isPack('lexicon', l.id) && (!l.rules?.length || l.rules.includes(p.rules)) && !p.lexicons.some((r) => r.id === l.id)).map((l) => ({ id: l.id }))];
+    const refs: LexiconRef[] = [
+      ...p.lexicons,
+      ...(this.list('lexicon') as LexiconModule[])
+        .filter((l) => this.isPack('lexicon', l.id) && (!l.rules?.length || l.rules.includes(p.rules)) && !p.lexicons.some((r) => r.id === l.id))
+        .map((l) => ({ id: l.id })),
+    ];
     const books = (kinds: LexiconKind[]) => {
       const out: string[] = [];
       for (const ref of refs) {

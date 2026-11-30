@@ -12,7 +12,7 @@ beforeAll(() => {
   registerModules(mods);
 });
 
-test('the rules UI is looked up by the engine of the room\'s preset; a system without one gets the common panels only', () => {
+test("the rules UI is looked up by the engine of the room's preset; a system without one gets the common panels only", () => {
   const ui = { engine: 'engine-a', sidebar: [], tokenExtras: [] };
   registerRulesUi(ui);
   expect(rulesUiFor('preset-a')).toBe(ui);

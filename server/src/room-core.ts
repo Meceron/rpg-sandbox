@@ -67,7 +67,8 @@ let catalog: Catalog = BUILTIN_CATALOG;
 export const setCatalog = (c: Catalog) => (catalog = c);
 export const getCatalog = () => catalog;
 /** The catalog as a ruleset sees it (only its rulebooks). */
-export const catalogOf = (rulesetId: string): Catalog => catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources, getRuleset(rulesetId).spellSources);
+export const catalogOf = (rulesetId: string): Catalog =>
+  catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources, getRuleset(rulesetId).spellSources);
 
 // The account-level character library (swapped for the file-backed one at startup).
 let book: CharacterBook = new MemoryBook();
@@ -85,8 +86,7 @@ export const clampInt = (v: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, Math.round(n)));
 };
 
-export const cleanStr = (v: unknown, max: number, fallback = ''): string =>
-  typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback;
+export const cleanStr = (v: unknown, max: number, fallback = ''): string => (typeof v === 'string' ? v.trim().slice(0, max) || fallback : fallback);
 
 export function findToken(room: Room, id: unknown): Token {
   const t = room.battle.tokens.find((x) => x.id === id);

@@ -38,7 +38,8 @@ export function imageSize(buf: Buffer, ext: DetectedImage['ext']): { width: numb
         i += 1; // fill byte
         continue;
       }
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
       i += 2 + buf.readUInt16BE(i + 2);
     }
     return null;

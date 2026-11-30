@@ -9,7 +9,10 @@ const BASE = (process.env.BASE ?? 'http://localhost:3001').replace(/\/$/, '');
 const login = await fetch(`${BASE}/api/auth/login`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ username: process.env.EDITOR_USER ?? 'Atlasz_Szerkeszto', password: process.env.EDITOR_PASSWORD ?? process.env.DEMO_PASSWORD ?? 'User1234' }),
+  body: JSON.stringify({
+    username: process.env.EDITOR_USER ?? 'Atlasz_Szerkeszto',
+    password: process.env.EDITOR_PASSWORD ?? process.env.DEMO_PASSWORD ?? 'User1234',
+  }),
 });
 if (!login.ok) throw new Error('A belépés nem sikerült (futtasd a seed:demo-t, vagy add meg az EDITOR_USER / EDITOR_PASSWORD értéket).');
 const { token } = (await login.json()) as { token: string };

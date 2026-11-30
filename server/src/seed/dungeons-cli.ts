@@ -23,7 +23,11 @@ let token = '';
 async function call<T = any>(url: string, method = 'GET', body?: unknown, raw?: { data: Buffer; mime: string }): Promise<T> {
   const res = await fetch(BASE + url, {
     method,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(raw ? { 'Content-Type': raw.mime } : {}) },
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(raw ? { 'Content-Type': raw.mime } : {}),
+    },
     body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -31,7 +35,11 @@ async function call<T = any>(url: string, method = 'GET', body?: unknown, raw?: 
   return data;
 }
 
-const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: USER, password: PASSWORD }) });
+const login = await fetch(`${BASE}/api/auth/login`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ username: USER, password: PASSWORD }),
+});
 if (!login.ok) {
   console.error(`A belépés nem sikerült (${USER}). Futtasd előbb a demó adatokat (seed:demo), vagy add meg az EDITOR_USER / EDITOR_PASSWORD értéket.`);
   process.exit(1);

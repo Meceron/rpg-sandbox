@@ -43,14 +43,40 @@ function authored(dir: string) {
       backstory: 'Egy sötét erdő.',
       currentSceneId: 's1',
       scenes: [
-        { id: 's1', title: 'A tisztás', story: 'titok', readAloud: 'Felolvasható', hints: [{ id: 'h1', text: 'Nyom', revealed: true }], encounters: [{ monsterId: 'x', count: 2, hidden: false }], loot: [{ id: 'l1', name: 'Kard', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: 'char-1' }], done: true, at: null, battle: { mapId: map.id, atlas: false, opacity: 1, cols: 8, rows: 6, feetPerHex: 5, terrain: ['#######', '#'], tokens: [{ monsterId: null, name: 'Farkas', hp: 11, maxHp: 11, ac: 13, speed: 40, initBonus: 2, color: '#aa0000', hidden: false, q: 3, r: 2 }], party: { q: 1, r: 1 } } },
+        {
+          id: 's1',
+          title: 'A tisztás',
+          story: 'titok',
+          readAloud: 'Felolvasható',
+          hints: [{ id: 'h1', text: 'Nyom', revealed: true }],
+          encounters: [{ monsterId: 'x', count: 2, hidden: false }],
+          loot: [{ id: 'l1', name: 'Kard', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: 'char-1' }],
+          done: true,
+          at: null,
+          battle: {
+            mapId: map.id,
+            atlas: false,
+            opacity: 1,
+            cols: 8,
+            rows: 6,
+            feetPerHex: 5,
+            terrain: ['#######', '#'],
+            tokens: [{ monsterId: null, name: 'Farkas', hp: 11, maxHp: 11, ac: 13, speed: 40, initBonus: 2, color: '#aa0000', hidden: false, q: 3, r: 2 }],
+            party: { q: 1, r: 1 },
+          },
+        },
         { id: 's2', title: 'A barlang', story: '', readAloud: '', hints: [], encounters: [], loot: [], done: false },
       ],
     } as never,
   });
   handleMessage(room, dm, { type: 'addPin', mapId: map.id, x: 0.25, y: 0.75, kind: 'dungeon' });
   const pin = map.pins[0];
-  handleMessage(room, dm, { type: 'updatePin', mapId: map.id, pinId: pin.id, patch: { title: 'Barlang', note: 'DM jegyzet', publicNote: 'Nyilvános', revealed: true, sceneId: 's2' } });
+  handleMessage(room, dm, {
+    type: 'updatePin',
+    mapId: map.id,
+    pinId: pin.id,
+    patch: { title: 'Barlang', note: 'DM jegyzet', publicNote: 'Nyilvános', revealed: true, sceneId: 's2' },
+  });
   handleMessage(room, dm, { type: 'shareJournal', title: 'Üdvözlet', text: 'Jó utat!' });
   room.journal[0].t = 1_700_000_000_000;
   handleMessage(room, dm, { type: 'focusMap', mapId: map.id });
@@ -61,7 +87,7 @@ function authored(dir: string) {
   return { room, map, plain, file };
 }
 
-test('export and import: the DM\'s work travels (scenes, maps, pictures, pins, journal), the table and the people do not', () => {
+test("export and import: the DM's work travels (scenes, maps, pictures, pins, journal), the table and the people do not", () => {
   const dir = tmp();
   try {
     const { room, map, file } = authored(dir);
@@ -92,11 +118,17 @@ test('export and import: the DM\'s work travels (scenes, maps, pictures, pins, j
     assert.equal(copy.world.focusMapId, m1.id);
 
     // the pin, with its link to a scene
-    assert.deepEqual({ ...m1.pins[0], id: '' }, { id: '', x: 0.25, y: 0.75, kind: 'dungeon', title: 'Barlang', note: 'DM jegyzet', publicNote: 'Nyilvános', revealed: true, sceneId: 's2' });
+    assert.deepEqual(
+      { ...m1.pins[0], id: '' },
+      { id: '', x: 0.25, y: 0.75, kind: 'dungeon', title: 'Barlang', note: 'DM jegyzet', publicNote: 'Nyilvános', revealed: true, sceneId: 's2' },
+    );
 
     // the scenes: the saved battle follows the new map id, the awarded loot is free again, the rest is as written
     assert.equal(copy.adventure.title, 'Hollófa');
-    assert.deepEqual(copy.adventure.scenes.map((s) => s.id), ['s1', 's2']);
+    assert.deepEqual(
+      copy.adventure.scenes.map((s) => s.id),
+      ['s1', 's2'],
+    );
     const s1 = copy.adventure.scenes[0];
     assert.equal(s1.battle?.mapId, m1.id);
     assert.equal(s1.battle?.tokens[0].name, 'Farkas');
@@ -107,7 +139,10 @@ test('export and import: the DM\'s work travels (scenes, maps, pictures, pins, j
     assert.equal(room.adventure.scenes[0].loot[0].awardedTo, 'char-1', 'the original is untouched');
 
     // the journal keeps its time
-    assert.deepEqual(copy.journal.map((e) => [e.title, e.text, e.t]), [['Üdvözlet', 'Jó utat!', 1_700_000_000_000]]);
+    assert.deepEqual(
+      copy.journal.map((e) => [e.title, e.text, e.t]),
+      [['Üdvözlet', 'Jó utat!', 1_700_000_000_000]],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -116,11 +151,40 @@ test('export and import: the DM\'s work travels (scenes, maps, pictures, pins, j
 test('an adventure with an atlas map: linked when the world has it, left out with a note when it does not', () => {
   const dir = tmp();
   try {
-    const am = (id: string): AtlasMap => ({ id, name: 'Atlasz-térkép', parentId: null, kind: 'free', description: '', file: 'bbbbbbbbbbbbbbbb.png', pins: [], battle: null });
+    const am = (id: string): AtlasMap => ({
+      id,
+      name: 'Atlasz-térkép',
+      parentId: null,
+      kind: 'free',
+      description: '',
+      file: 'bbbbbbbbbbbbbbbb.png',
+      pins: [],
+      battle: null,
+    });
     setAtlas(() => [am('at1')]);
     const room = createRoom('ATLAS001', 'Atlaszos', 'dnd5e-wow', 'u-dm');
     handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['at1'] });
-    handleMessage(room, dm, { type: 'saveAdventure', adventure: { title: 'T', backstory: '', currentSceneId: null, scenes: [{ id: 's1', title: 'Pálya', story: '', readAloud: '', hints: [], encounters: [], loot: [], done: false, battle: { mapId: 'at1', atlas: true, opacity: 1, cols: 6, rows: 6, feetPerHex: 5, terrain: [], tokens: [], party: null } }] } as never });
+    handleMessage(room, dm, {
+      type: 'saveAdventure',
+      adventure: {
+        title: 'T',
+        backstory: '',
+        currentSceneId: null,
+        scenes: [
+          {
+            id: 's1',
+            title: 'Pálya',
+            story: '',
+            readAloud: '',
+            hints: [],
+            encounters: [],
+            loot: [],
+            done: false,
+            battle: { mapId: 'at1', atlas: true, opacity: 1, cols: 6, rows: 6, feetPerHex: 5, terrain: [], tokens: [], party: null },
+          },
+        ],
+      } as never,
+    });
     const parsed = readAdventureFile(exportAdventure(room, dir));
     assert.equal(parsed.maps[0].atlasId, 'at1');
     assert.equal(parsed.images.size, 0, 'the atlas picture is not copied: it belongs to the world');
@@ -146,7 +210,10 @@ test('a ruleset the server does not have is refused; an unknown world falls back
   try {
     const { room } = authored(dir);
     const parsed = readAdventureFile(exportAdventure(room, dir));
-    assert.throws(() => importAdventure({ ...parsed, rulesetId: 'shadowrun-x' }, 'RULE0001', 'u', dir), (e: AdventureFileError) => e.status === 409 && /shadowrun-x/.test(e.message));
+    assert.throws(
+      () => importAdventure({ ...parsed, rulesetId: 'shadowrun-x' }, 'RULE0001', 'u', dir),
+      (e: AdventureFileError) => e.status === 409 && /shadowrun-x/.test(e.message),
+    );
     const r = importAdventure({ ...parsed, worldId: 'nincs-ilyen-vilag' }, 'RULE0002', 'u', dir);
     assert.ok(r.notes.some((n) => /nincs-ilyen-vilag/.test(n)));
     assert.equal(r.room.worldId, 'azeroth');
@@ -155,8 +222,22 @@ test('a ruleset the server does not have is refused; an unknown world falls back
   }
 });
 
-const adventureDoc = (extra: object = {}) => ({ format: 1, kind: 'adventure', name: 'T', rulesetId: 'dnd5e-wow', adventure: {}, maps: [], journal: [], ...extra });
-const refuses = (files: Record<string, unknown>, match: RegExp, label: string) => assert.throws(() => readAdventureFile(zip(files)), (e: unknown) => e instanceof AdventureFileError && match.test(e.message), label);
+const adventureDoc = (extra: object = {}) => ({
+  format: 1,
+  kind: 'adventure',
+  name: 'T',
+  rulesetId: 'dnd5e-wow',
+  adventure: {},
+  maps: [],
+  journal: [],
+  ...extra,
+});
+const refuses = (files: Record<string, unknown>, match: RegExp, label: string) =>
+  assert.throws(
+    () => readAdventureFile(zip(files)),
+    (e: unknown) => e instanceof AdventureFileError && match.test(e.message),
+    label,
+  );
 
 test('a malicious or broken adventure file is refused', () => {
   const ok = { 'adventure.json': adventureDoc() };
@@ -171,15 +252,48 @@ test('a malicious or broken adventure file is refused', () => {
   refuses({ 'adventure.json': adventureDoc({ kind: 'world' }) }, /nem kaland-fájl/, 'a data pack is not an adventure');
   refuses({ 'adventure.json': adventureDoc({ format: 9 }) }, /formátum/, 'unknown format');
   refuses({ 'adventure.json': adventureDoc({ rulesetId: '' }) }, /szabálykönyv/, 'no ruleset');
-  refuses({ 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }] }) }, /kétszer/, 'duplicate map id');
+  refuses(
+    {
+      'adventure.json': adventureDoc({
+        maps: [
+          { id: 'a', name: 'A' },
+          { id: 'a', name: 'B' },
+        ],
+      }),
+    },
+    /kétszer/,
+    'duplicate map id',
+  );
   refuses({ 'adventure.json': adventureDoc({ maps: [{ id: 'a/b', name: 'A' }] }) }, /azonosító/, 'bad map id');
-  refuses({ 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }) }, /nincs a fájlban/, 'a picture that is not in the file');
-  refuses({ 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }), 'images/aaaaaaaaaaaaaaaa.png': strToU8('<html>nem kép</html>') }, /PNG, JPG/, 'not a picture');
-  refuses({ 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }), 'images/aaaaaaaaaaaaaaaa.png': png(30000, 30000) }, /túl nagy/, 'a picture too big in pixels');
+  refuses(
+    { 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }) },
+    /nincs a fájlban/,
+    'a picture that is not in the file',
+  );
+  refuses(
+    {
+      'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }),
+      'images/aaaaaaaaaaaaaaaa.png': strToU8('<html>nem kép</html>'),
+    },
+    /PNG, JPG/,
+    'not a picture',
+  );
+  refuses(
+    { 'adventure.json': adventureDoc({ maps: [{ id: 'a', name: 'A', image: 'aaaaaaaaaaaaaaaa.png' }] }), 'images/aaaaaaaaaaaaaaaa.png': png(30000, 30000) },
+    /túl nagy/,
+    'a picture too big in pixels',
+  );
   refuses({ 'adventure.json': adventureDoc({ maps: Array.from({ length: 13 }, (_, i) => ({ id: `m${i}`, name: 'M' })) }) }, /Legfeljebb 12/, 'too many maps');
-  assert.throws(() => readAdventureFile(new Uint8Array(500)), (e: unknown) => e instanceof AdventureFileError && /nem zip/.test(e.message));
+  assert.throws(
+    () => readAdventureFile(new Uint8Array(500)),
+    (e: unknown) => e instanceof AdventureFileError && /nem zip/.test(e.message),
+  );
   const big = zipSync({ 'adventure.json': json(adventureDoc()), 'images/aaaaaaaaaaaaaaaa.png': [new Uint8Array(17 * 1024 * 1024), { level: 1 }] });
-  assert.throws(() => readAdventureFile(big), (e: unknown) => e instanceof AdventureFileError && /túl nagy/.test(e.message), 'a bomb');
+  assert.throws(
+    () => readAdventureFile(big),
+    (e: unknown) => e instanceof AdventureFileError && /túl nagy/.test(e.message),
+    'a bomb',
+  );
 });
 
 test('an import that fails half way leaves no picture behind', () => {
@@ -198,13 +312,20 @@ test('an import that fails half way leaves no picture behind', () => {
   }
 });
 
-test('leaving an adventure: the player\'s characters and tokens go, the DM cannot leave, the invite key lets them back', () => {
+test("leaving an adventure: the player's characters and tokens go, the DM cannot leave, the invite key lets them back", () => {
   const room = createRoom('LEAVE001', 'Kilépés', 'dnd5e-wow', 'u-dm');
   addPlayer(room, 'Játékos', 'u-p1');
   addPlayer(room, 'Másik', 'u-p2');
   room.attached['u-p1'] = ['c1'];
-  for (const [name, owner, characterId] of [['Hős 1', 'u-p1', 'c1'], ['Kísérő', 'u-p1', undefined], ['Hős 2', 'u-p2', 'c2']] as const)
-    handleMessage(room, dm, { type: 'addToken', token: { name, kind: 'pc', ownerId: owner, ...(characterId ? { characterId } : {}), hp: 10, maxHp: 10, ac: 10, speed: 30, q: 1, r: 1 } });
+  for (const [name, owner, characterId] of [
+    ['Hős 1', 'u-p1', 'c1'],
+    ['Kísérő', 'u-p1', undefined],
+    ['Hős 2', 'u-p2', 'c2'],
+  ] as const)
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name, kind: 'pc', ownerId: owner, ...(characterId ? { characterId } : {}), hp: 10, maxHp: 10, ac: 10, speed: 30, q: 1, r: 1 },
+    });
   assert.equal(room.battle.tokens.length, 3);
 
   assert.throws(() => leaveRoom(room, 'u-dm'), /gazdája nem léphet ki/);
@@ -212,17 +333,24 @@ test('leaving an adventure: the player\'s characters and tokens go, the DM canno
   leaveRoom(room, 'u-p1');
   assert.deepEqual(Object.keys(room.players), ['u-p2']);
   assert.equal(room.attached['u-p1'], undefined);
-  assert.deepEqual(room.battle.tokens.map((t) => t.name), ['Hős 2'], 'only the other player\'s hero stays');
+  assert.deepEqual(
+    room.battle.tokens.map((t) => t.name),
+    ['Hős 2'],
+    "only the other player's hero stays",
+  );
   assert.match(room.log.at(-1)!.text, /Játékos kilépett/);
   assert.throws(() => leaveRoom(room, 'u-p1'), /Nem vagy tagja/, 'twice is no use');
   addPlayer(room, 'Játékos', 'u-p1'); // the invite key admits again
   assert.ok(room.players['u-p1']);
 });
 
-test('leaving during combat on one\'s own turn passes the turn on', () => {
+test("leaving during combat on one's own turn passes the turn on", () => {
   const room = createRoom('LEAVE002', 'Harc', 'dnd5e-wow', 'u-dm');
   addPlayer(room, 'Játékos', 'u-p1');
-  for (const [name, owner, kind, init] of [['Hős', 'u-p1', 'pc', 15], ['Ork', null, 'npc', 5]] as const)
+  for (const [name, owner, kind, init] of [
+    ['Hős', 'u-p1', 'pc', 15],
+    ['Ork', null, 'npc', 5],
+  ] as const)
     handleMessage(room, dm, { type: 'addToken', token: { name, kind, ownerId: owner, hp: 10, maxHp: 10, ac: 10, speed: 30, initiative: init, q: 2, r: 2 } });
   handleMessage(room, dm, { type: 'startCombat' });
   const hero = room.battle.tokens.find((t) => t.name === 'Hős')!;

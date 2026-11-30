@@ -99,7 +99,14 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
     [onLoggedOut],
   );
 
-  const load = useCallback(() => api.atlas().then((a) => setMaps(a.maps)).catch(fail), [fail]);
+  const load = useCallback(
+    () =>
+      api
+        .atlas()
+        .then((a) => setMaps(a.maps))
+        .catch(fail),
+    [fail],
+  );
   useEffect(() => {
     void load();
   }, [load]);
@@ -184,10 +191,19 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
         {maps && !maps.length && <p className="muted small">Még nincs térkép. Kezdd a legnagyobbal (pl. Azeroth).</p>}
         <ul className="list">
           {tree.map(({ map, depth }) => (
-            <li key={map.id} className={`init-row ${map.id === selectedId ? 'sel' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => setSelectedId(map.id)}>
+            <li
+              key={map.id}
+              className={`init-row ${map.id === selectedId ? 'sel' : ''}`}
+              style={{ paddingLeft: 8 + depth * 14 }}
+              onClick={() => setSelectedId(map.id)}
+            >
               <span title={ATLAS_KINDS[map.kind].label}>{map.kind === 'battle' ? '⬡' : '🗺'}</span>
               <span className="grow ellipsis">{map.name}</span>
-              {!map.image && <span className="muted small" title="Még nincs kép">∅</span>}
+              {!map.image && (
+                <span className="muted small" title="Még nincs kép">
+                  ∅
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -201,7 +217,10 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
         <button className="primary" disabled={busy} onClick={create}>
           + Térkép
         </button>
-        <label className="primary-btn small-btn" title="Több képfájl egyszerre: mindegyikből egy térkép lesz a fájl nevével, a kijelölt térkép alá (ugyanilyen nevű meglévőnél a kép cserélődik)">
+        <label
+          className="primary-btn small-btn"
+          title="Több képfájl egyszerre: mindegyikből egy térkép lesz a fájl nevével, a kijelölt térkép alá (ugyanilyen nevű meglévőnél a kép cserélődik)"
+        >
           📁 Több kép betöltése…
           <input
             type="file"
@@ -311,7 +330,12 @@ function MapEditor({
       <p className="muted small">{ATLAS_KINDS[map.kind].hint}</p>
       <label>
         Leírás (a DM-nek)
-        <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} onBlur={() => description !== map.description && patch({ description })} />
+        <textarea
+          rows={2}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onBlur={() => description !== map.description && patch({ description })}
+        />
       </label>
       {map.kind === 'free' && map.image && (
         <div className="row crop-row">
@@ -329,7 +353,9 @@ function MapEditor({
             </label>
           ))}
           {map.crop && <button onClick={() => patch({ crop: null })}>Teljes kép</button>}
-          <span className="muted small">A térkép csak ezt a részt mutatja (pl. a világtérképből egy kontinenst); a pinek a teljes kép koordinátáiban maradnak.</span>
+          <span className="muted small">
+            A térkép csak ezt a részt mutatja (pl. a világtérképből egy kontinenst); a pinek a teljes kép koordinátáiban maradnak.
+          </span>
         </div>
       )}
       <div className="btn-row">
@@ -340,7 +366,9 @@ function MapEditor({
         <button
           className="danger"
           disabled={busy}
-          onClick={() => confirm(`Törlöd a(z) „${map.name}” térképet? A rá mutató pinek leválnak.`) && void run(async () => (await api.deleteAtlasMap(map.id), onDeleted()))}
+          onClick={() =>
+            confirm(`Törlöd a(z) „${map.name}” térképet? A rá mutató pinek leválnak.`) && void run(async () => (await api.deleteAtlasMap(map.id), onDeleted()))
+          }
         >
           Térkép törlése
         </button>
@@ -358,7 +386,17 @@ function MapEditor({
 }
 
 /** The map picture with its pins: click empty space (in add mode) to place one, drag a pin to move it. */
-function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: AtlasMapView[]; run: (fn: () => Promise<unknown>) => Promise<void>; onReload: () => Promise<unknown> | void }) {
+function PinCanvas({
+  map,
+  maps,
+  run,
+  onReload,
+}: {
+  map: AtlasMapView;
+  maps: AtlasMapView[];
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+  onReload: () => Promise<unknown> | void;
+}) {
   const imageKey = useImageKey();
   const [adding, setAdding] = useState(false);
   const [pinId, setPinId] = useState<string | null>(null);
@@ -411,7 +449,12 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
         }}
       >
         <img src={atlasEditorImageUrl(map.id, map.image!, imageKey)} alt={map.name} draggable={false} />
-        {map.crop && <span className="crop-frame" style={{ left: `${map.crop.x * 100}%`, top: `${map.crop.y * 100}%`, width: `${map.crop.w * 100}%`, height: `${map.crop.h * 100}%` }} />}
+        {map.crop && (
+          <span
+            className="crop-frame"
+            style={{ left: `${map.crop.x * 100}%`, top: `${map.crop.y * 100}%`, width: `${map.crop.w * 100}%`, height: `${map.crop.h * 100}%` }}
+          />
+        )}
         {pins.map((p) => (
           <span
             key={p.id}
@@ -434,7 +477,11 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
           <div className="row">
             <label className="grow">
               Pin neve
-              <input value={pin.title} onChange={(e) => setPins((l) => l.map((x) => (x.id === pin.id ? { ...x, title: e.target.value } : x)))} onBlur={() => save(pin.id, { title: pin.title })} />
+              <input
+                value={pin.title}
+                onChange={(e) => setPins((l) => l.map((x) => (x.id === pin.id ? { ...x, title: e.target.value } : x)))}
+                onBlur={() => save(pin.id, { title: pin.title })}
+              />
             </label>
             <label>
               Fajtája
@@ -463,7 +510,12 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
           </div>
           <label>
             Megjegyzés (a játékosok is látják)
-            <textarea rows={2} value={pin.note} onChange={(e) => setPins((l) => l.map((x) => (x.id === pin.id ? { ...x, note: e.target.value } : x)))} onBlur={() => save(pin.id, { note: pin.note })} />
+            <textarea
+              rows={2}
+              value={pin.note}
+              onChange={(e) => setPins((l) => l.map((x) => (x.id === pin.id ? { ...x, note: e.target.value } : x)))}
+              onBlur={() => save(pin.id, { note: pin.note })}
+            />
           </label>
           <button
             className="danger"
@@ -484,22 +536,55 @@ function PinCanvas({ map, maps, run, onReload }: { map: AtlasMapView; maps: Atla
 }
 
 /** The hex grid of a dungeon: size, scale, the walkable layout (painted or recognised from the picture) and the entrance. */
-function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; battle: AtlasBattle; run: (fn: () => Promise<unknown>) => Promise<void>; onChanged: (m: AtlasMapView) => void }) {
+function BattleEditor({
+  map,
+  battle,
+  run,
+  onChanged,
+}: {
+  map: AtlasMapView;
+  battle: AtlasBattle;
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+  onChanged: (m: AtlasMapView) => void;
+}) {
   const [brush, setBrush] = useState<Terrain | null>('wall');
   const [note, setNote] = useState('');
   const imageKey = useImageKey();
   const url = atlasEditorImageUrl(map.id, map.image!, imageKey);
   const save = (b: Partial<AtlasBattle>) => run(async () => onChanged(await api.updateAtlasMap(map.id, { battle: b })));
 
-  const entranceCell = useMemo(() => fractionToCell(battle.cols, battle.rows, battle.entrance.x, battle.entrance.y), [battle.cols, battle.rows, battle.entrance.x, battle.entrance.y]);
+  const entranceCell = useMemo(
+    () => fractionToCell(battle.cols, battle.rows, battle.entrance.x, battle.entrance.y),
+    [battle.cols, battle.rows, battle.entrance.x, battle.entrance.y],
+  );
 
   const marker: TokenView = {
-    id: 'entrance', name: 'Belépés', kind: 'pc', ownerId: null, q: entranceCell.q, r: entranceCell.r, color: '#e6c14a',
-    speed: 0, initBonus: 0, initiative: null, conditions: [], hidden: false, movementUsed: 0,
+    id: 'entrance',
+    name: 'Belépés',
+    kind: 'pc',
+    ownerId: null,
+    q: entranceCell.q,
+    r: entranceCell.r,
+    color: '#e6c14a',
+    speed: 0,
+    initBonus: 0,
+    initiative: null,
+    conditions: [],
+    hidden: false,
+    movementUsed: 0,
   };
   const view: BattleView = {
-    cols: battle.cols, rows: battle.rows, feetPerHex: battle.feetPerHex, terrainRows: battle.terrain, tokens: [marker],
-    combat: { active: false, round: 0, turnTokenId: null }, background: { mapId: map.id, opacity: 1 }, backgroundImage: map.image, fog: null, zones: [], locks: {},
+    cols: battle.cols,
+    rows: battle.rows,
+    feetPerHex: battle.feetPerHex,
+    terrainRows: battle.terrain,
+    tokens: [marker],
+    combat: { active: false, round: 0, turnTokenId: null },
+    background: { mapId: map.id, opacity: 1 },
+    backgroundImage: map.image,
+    fog: null,
+    zones: [],
+    locks: {},
   };
 
   return (
@@ -524,7 +609,11 @@ function BattleEditor({ map, battle, run, onChanged }: { map: AtlasMapView; batt
               // the layout is resampled to the new grid, so the walls stay where they are on the picture
               const terrain = resampleTerrainRows(battle.terrain, battle.cols, battle.rows, g.cols, g.rows);
               onChanged(await api.updateAtlasMap(map.id, { battle: { cols: g.cols, rows: g.rows, terrain } }));
-              setNote(g.rows !== battle.rows ? `A kép olyan széles, hogy ${battle.rows} sorhoz több mint ${GRID_LIMITS.maxCols} oszlop kellene: a rács ${g.cols} × ${g.rows} lett.` : `A rács a kép arányához igazítva: ${g.cols} × ${g.rows}.`);
+              setNote(
+                g.rows !== battle.rows
+                  ? `A kép olyan széles, hogy ${battle.rows} sorhoz több mint ${GRID_LIMITS.maxCols} oszlop kellene: a rács ${g.cols} × ${g.rows} lett.`
+                  : `A rács a kép arányához igazítva: ${g.cols} × ${g.rows}.`,
+              );
             })
           }
         >
