@@ -210,3 +210,52 @@ test('sanitizers: junk in, a well-formed race or class out; not a race at all me
   );
   assert.equal(sanitizeClassDef({ name: 'Varázsló', spellcasting: 'int', caster: 'bogus' }, 'pk-v', 'S')!.caster, undefined);
 });
+
+test('the built-in fallback races and classes are only there while nothing else brings any: a pack of races or classes replaces them, a pack of monsters does not', () => {
+  const dir = tmp();
+  try {
+    // nothing installed: the fallback is the only book (the bare framework)
+    const bare = loadCatalog(dir);
+    assert.deepEqual(
+      bare.races.map((r) => r.source),
+      ['builtin', 'builtin', 'builtin', 'builtin'],
+    );
+    assert.equal(bare.classes.length, 4);
+
+    // a pack with only monsters and items: the fallback stays, so a hero can still be made
+    installPack(
+      dir,
+      readPack(
+        zip(
+          book({
+            'pack.json': { format: 1, kind: 'lexicon', id: 'racebook', name: 'Szörnyek', source: 'RCB', rules: ['dnd5e'] },
+            'catalog.json': { monsters: [{ name: 'Csak szörny', hp: 5, ac: 10 }] },
+          }),
+        ),
+      ),
+    );
+    const monstersOnly = loadCatalog(dir);
+    assert.equal(monstersOnly.races.filter((r) => r.source === 'builtin').length, 4, 'a pack of monsters has no races: the fallback is still needed');
+    assert.ok(monstersOnly.monsters.some((m) => m.name === 'Csak szörny'));
+    removePack(dir, 'lexicon', 'racebook', () => false);
+
+    // a pack with races and classes: the fallback is gone, not mixed in
+    installPack(dir, readPack(zip(book())));
+    const full = loadCatalog(dir);
+    assert.deepEqual(
+      full.races.map((r) => r.id),
+      ['pk-racebook-arnyekelf'],
+    );
+    assert.deepEqual(
+      full.classes.map((c) => c.id),
+      ['pk-racebook-arnyekvadasz'],
+    );
+    assert.ok(!full.races.some((r) => r.source === 'builtin') && !full.classes.some((c) => c.source === 'builtin'));
+
+    // taken away again: the fallback is back
+    removePack(dir, 'lexicon', 'racebook', () => false);
+    assert.equal(loadCatalog(dir).races.length, 4);
+  } finally {
+    done(dir);
+  }
+});
