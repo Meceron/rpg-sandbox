@@ -7,7 +7,7 @@ import { Home } from './Home';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
-import { BattleBackgroundTools, FogTools, battleImageUrl } from './BattleTools';
+import { BattleBackgroundTools, EntranceTools, FogTools, battleImageUrl } from './BattleTools';
 import { PartyPanel } from './Party';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap, LocationBar } from './FreeMap';
@@ -98,6 +98,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
@@ -222,6 +223,14 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               paintBrush={isDm ? brush : null}
               brushShape={brushShape}
               onDoorMenu={(q, r) => setDoorCell({ q, r })}
+              onPickCell={
+                pickingEntrance
+                  ? (q, r) => {
+                      send({ type: 'setEntrance', cell: { q, r } });
+                      setPickingEntrance(false);
+                    }
+                  : null
+              }
               onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
               onPaint={(cells) => send({ type: 'paint', cells })}
               imageUrl={battleImageUrl(session, view.battle)}
@@ -236,6 +245,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
           ))}
           {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />}
           {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
+          {isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />}
           {isDm && <FogTools view={view} send={send} />}
           <JournalPanel view={view} send={send} />
           <LogPanel view={view} send={send} />

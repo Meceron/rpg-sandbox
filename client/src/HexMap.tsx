@@ -51,6 +51,8 @@ interface Props {
   onToggleDoor?: (q: number, r: number, lock: boolean) => void;
   /** Right click on a locked door that has a lock (a player), or Alt + right click on any door (the DM): the lock dialog. */
   onDoorMenu?: (q: number, r: number) => void;
+  /** The DM is marking the entry point: the next click on a cell calls this instead of selecting or moving. */
+  onPickCell?: ((q: number, r: number) => void) | null;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
@@ -128,6 +130,7 @@ export function HexMap({
   brushShape = 'free',
   onToggleDoor,
   onDoorMenu,
+  onPickCell,
   onPaint,
   imageUrl,
 }: Props) {
@@ -267,6 +270,7 @@ export function HexMap({
       if (h && aimInRange(h)) lockAim(h);
       return;
     }
+    if (onPickCell && h) return onPickCell(h.q, h.r);
     if (!h) return onSelect(null);
     const tok = tokens.find((t) => t.q === h.q && t.r === h.r);
     if (tok) return onSelect(tok.id === selectedId ? null : tok.id);
@@ -328,7 +332,7 @@ export function HexMap({
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -393,6 +397,20 @@ export function HexMap({
           {aim && aimOut && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-out" pointerEvents="none" />}
 
           {hover && !aim && <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />}
+
+          {battle.entrance && (
+            <g pointerEvents="none" className="entrance-mark">
+              <polygon points={hoverPoints(battle.entrance)} className="hex entrance" />
+              <text
+                x={hexToPixel(battle.entrance.q, battle.entrance.r, SIZE).x}
+                y={hexToPixel(battle.entrance.q, battle.entrance.r, SIZE).y + 7}
+                textAnchor="middle"
+                fontSize={22}
+              >
+                📍
+              </text>
+            </g>
+          )}
 
           {fog && (
             <g className={`fog ${isDm ? 'fog-dm' : ''}`} pointerEvents="none">

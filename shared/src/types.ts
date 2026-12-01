@@ -120,6 +120,8 @@ export interface BattleState {
   fog?: FogState;
   /** Areas of spells that stay on the map (Spirit Guardians, Moonbeam ...). */
   zones?: Zone[];
+  /** The entry point of the battle map: where the party arrives (a marked cell). The DM sets it; heroes are put next to it. */
+  entrance?: { q: number; r: number };
   /** The locks of the locked doors ("q,r" -> lock); a locked door with no entry is bolted (only the DM opens it). */
   locks?: Record<string, DoorLock>;
 }
@@ -324,6 +326,10 @@ export type ClientMsg =
   /** Open / close a door. `lock` (DM only): lock it, or unlock a locked one, instead. */
   | { type: 'toggleDoor'; q: number; r: number; lock?: boolean }
   /** DM: put a lock (difficulty, optional key name) on a door, or take it off (null: the door stays bolted). */
+  /** DM: mark the cell where the party enters the battle map (null removes the mark). */
+  | { type: 'setEntrance'; cell: { q: number; r: number } | null }
+  /** DM: put every hero next to the entry point. */
+  | { type: 'gatherAtEntrance' }
   | { type: 'setDoorLock'; q: number; r: number; lock: { dc: number; key?: string } | null }
   /** Open a lock: with the key, by picking it (Sleight of Hand) or by breaking it (Athletics). A player's hero must stand next to the door; the DM names the token. */
   | { type: 'openLock'; q: number; r: number; method: 'key' | 'pick' | 'force'; tokenId?: string }

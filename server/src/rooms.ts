@@ -315,6 +315,7 @@ function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
     const [q, r] = k.split(',').map(Number);
     if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
   }
+  if (b.entrance && !inBounds(b.cols, b.rows, b.entrance.q, b.entrance.r)) delete b.entrance;
   for (const t of b.tokens) {
     if (!inBounds(b.cols, b.rows, t.q, t.r)) {
       const spot = freeSpot(room);
@@ -367,10 +368,14 @@ function freeSpot(room: Room): { q: number; r: number } | null {
 
 /** Put every hero next to a point of the battle picture (fractions of its width / height). */
 function gatherHeroes(room: Room, fx: number, fy: number): void {
+  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy));
+}
+
+/** Put every hero on the free cells nearest to `at`. */
+function gatherHeroesAt(room: Room, at: { q: number; r: number }): void {
   const b = room.battle;
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
   if (!heroes.length) return;
-  const at = fractionToCell(b.cols, b.rows, fx, fy);
   const spots = nearestFree(room, at.q, at.r, heroes.length, new Set(heroes.map((t) => t.id)));
   if (spots.length < heroes.length) throw new UserError('Nincs elég szabad hely ott.');
   heroes.forEach((t, i) => {
@@ -413,6 +418,7 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     for (const t of b.tokens) t.initiative = null;
     resetMovement(room);
     gatherHeroes(room, cfg.entrance.x, cfg.entrance.y);
+    b.entrance = fractionToCell(cfg.cols, cfg.rows, cfg.entrance.x, cfg.entrance.y); // marked on the map
   }
   addLog(room, `🧭 A csapat ide érkezett: ${map.name}${resume ? ' (folytatják)' : ''}.`);
 }
@@ -543,6 +549,27 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         else b.terrain[hexKey(c.q, c.r)] = c.terrain;
       }
       tidyLocks(b);
+      return;
+    }
+
+    case 'setEntrance': {
+      ensureDm(actor);
+      if (msg.cell === null || msg.cell === undefined) {
+        delete b.entrance;
+        return;
+      }
+      const cell = { q: Math.round(Number(msg.cell.q)), r: Math.round(Number(msg.cell.r)) };
+      if (!inBounds(b.cols, b.rows, cell.q, cell.r)) throw new UserError('A pályán kívül van.');
+      if (terrainAt(b.terrain, cell.q, cell.r) === 'wall') throw new UserError('Falra nem lehet belépési pontot tenni.');
+      b.entrance = cell;
+      return;
+    }
+
+    case 'gatherAtEntrance': {
+      ensureDm(actor);
+      if (!b.entrance) throw new UserError('Előbb jelöld ki a belépési pontot.');
+      gatherHeroesAt(room, b.entrance);
+      discover(room, heroCells(room));
       return;
     }
 
@@ -997,7 +1024,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         addLog(room, `📜 ${c.name} tokenje frissítve a karakterlapból.`);
         return;
       }
-      const spot = freeSpot(room);
+      const spot = (b.entrance ? nearestFree(room, b.entrance.q, b.entrance.r, 1)[0] : undefined) ?? freeSpot(room); // next to the entry point, if there is one
       if (!spot) throw new UserError('Nincs szabad hely a pályán.');
       const d = engineFor(room).characterStats(c, room);
       b.tokens.push(
@@ -1190,9 +1217,11 @@ function snapshotBattle(room: Room): SceneBattle {
   const b = room.battle;
   const bg = b.background!;
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
-  const party = heroes.length
-    ? { q: Math.round(heroes.reduce((s, t) => s + t.q, 0) / heroes.length), r: Math.round(heroes.reduce((s, t) => s + t.r, 0) / heroes.length) }
-    : null;
+  const party = b.entrance
+    ? { q: b.entrance.q, r: b.entrance.r }
+    : heroes.length
+      ? { q: Math.round(heroes.reduce((s, t) => s + t.q, 0) / heroes.length), r: Math.round(heroes.reduce((s, t) => s + t.r, 0) / heroes.length) }
+      : null;
   const snapshot = sanitizeSceneBattle({
     mapId: bg.mapId,
     atlas: !!bg.atlas,
@@ -1263,6 +1292,8 @@ function applySceneBattle(room: Room, s: SceneBattle): void {
       }),
     );
   }
+  if (s.party && inBounds(s.cols, s.rows, s.party.q, s.party.r)) b.entrance = { q: s.party.q, r: s.party.r };
+  else delete b.entrance;
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
   if (heroes.length) {
     const at = s.party && inBounds(s.cols, s.rows, s.party.q, s.party.r) ? s.party : (freeSpot(room) ?? { q: 0, r: 0 });

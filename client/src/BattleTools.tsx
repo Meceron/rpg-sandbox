@@ -232,3 +232,31 @@ export function FogTools({ view, send }: { view: RoomView; send: Send }) {
     </section>
   );
 }
+
+/** DM panel: the entry point of the battle map. Mark a cell on the map (it shows for everybody), put the party next to it, or remove it. */
+export function EntranceTools({ view, send, picking, setPicking }: { view: RoomView; send: Send; picking: boolean; setPicking: (on: boolean) => void }) {
+  const e = view.battle.entrance;
+  return (
+    <section className="panel">
+      <h3>Belépési pont</h3>
+      <p className="muted small">
+        {picking
+          ? 'Kattints egy mezőre a térképen: oda lép be a csapat.'
+          : e
+            ? 'A csapat ide lép be (📍 a térképen). Új hős is mellette jelenik meg.'
+            : 'Még nincs kijelölve: új hős a pálya bal oldalán jelenik meg.'}
+      </p>
+      <div className="btn-row">
+        <button className={picking ? 'primary' : ''} onClick={() => setPicking(!picking)} title="Kijelölés a térképen">
+          📍 {picking ? 'Mégse' : e ? 'Áthelyezés' : 'Kijelölés'}
+        </button>
+        {e && (
+          <button onClick={() => send({ type: 'gatherAtEntrance' })} title="Minden hős a belépési pont mellé kerül">
+            👥 Csapat ide
+          </button>
+        )}
+        {e && <button onClick={() => send({ type: 'setEntrance', cell: null })}>✕ Törlés</button>}
+      </div>
+    </section>
+  );
+}

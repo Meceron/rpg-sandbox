@@ -8,7 +8,7 @@
 // Running it again is safe: existing accounts, characters and the adventure are reused and not duplicated.
 import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
-import { inBounds, offsetToAxial, type ItemDef, type MonsterDef } from '@rpg/shared';
+import { distance, fractionToCell, inBounds, offsetToAxial, parseTerrainRows, terrainAt, type ItemDef, type MonsterDef } from '@rpg/shared';
 import { seedPortraits } from './portraits';
 import { ADVENTURE_NAME, BACKSTORY, DEADMINES_ENTRANCE, DEMO_USERS, HANDOUT, LEVEL, MAPS, PARTY, SCENES, XP, type CharacterSpec } from './content';
 import { deadminesMap, elwynnMap, kingdomsMap } from './maps';
@@ -400,6 +400,26 @@ async function main() {
   } else if (!dm.view.battle.terrainRows.some((l: string) => /[^.]/.test(l))) {
     await dm.send({ type: 'paint', cells: arenaCells() });
     log('  harci térkép: barlang-aréna (falak, oszlopok, víz, törmelék)');
+  }
+
+  // the entry point of the Deadmines map (where the party comes in): marked on the battle map, so the DM sees it and "Csapat ide" works
+  if (deadmines && !dm.view.battle.entrance) {
+    // the nearest walkable cell to the mine entrance of the picture (the picture's entrance point itself may be rock)
+    const b = dm.view.battle;
+    const want = fractionToCell(b.cols, b.rows, DEADMINES_ENTRANCE.x, DEADMINES_ENTRANCE.y);
+    const terrain = parseTerrainRows(b.terrainRows, b.cols, b.rows);
+    let best: { q: number; r: number } | null = null;
+    for (let row = 0; row < b.rows; row++) {
+      for (let col = 0; col < b.cols; col++) {
+        const c = offsetToAxial(col, row);
+        if (terrainAt(terrain, c.q, c.r) === 'wall') continue;
+        if (!best || distance(c, want) < distance(best, want)) best = c;
+      }
+    }
+    if (best) {
+      await dm.send({ type: 'setEntrance', cell: best });
+      log('  belépési pont a Halottbánya bejáratánál');
+    }
   }
 
   // The first fight is already on the table: the enemies of the mine entrance stand on the battle map (the scene "A bánya bejárata"), and
