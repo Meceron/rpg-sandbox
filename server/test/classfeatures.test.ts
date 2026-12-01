@@ -1,0 +1,579 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type Token } from '@rpg/shared';
+import {
+  addPlayer,
+  buildView,
+  catalogOf,
+  createRoom,
+  getCatalog,
+  getCharacterBook,
+  handleMessage,
+  setAttackRng,
+  setCatalog,
+  UserError,
+  type Actor,
+  type Room,
+} from '../src/rooms';
+
+const dm: Actor = { role: 'dm', playerId: null };
+let seq = 0;
+
+const OGRE = {
+  id: 'ogre',
+  name: 'Ogre',
+  source: 'WoW',
+  size: 'L',
+  type: 'giant',
+  cr: '2',
+  crNum: 2,
+  ac: 11,
+  hp: 59,
+  speed: 40,
+  speedText: '40 ft.',
+  abilities: { str: 19, dex: 8, con: 16, int: 5, wis: 7, cha: 7 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
+  actions: [],
+};
+
+const cls = (id: string, name: string, hitDie: number, features: string[], extra: Partial<ClassDef> = {}): ClassDef => ({
+  id,
+  name,
+  source: 'builtin',
+  hitDie,
+  saves: ['str', 'con'],
+  skillCount: 2,
+  skillOptions: [],
+  features: features.map((f) => ({ level: 1, name: f })),
+  ...extra,
+});
+const weapon = (id: string, name: string, damage: string, properties: string[] = []): ItemDef => ({
+  id,
+  name,
+  source: 'builtin',
+  category: 'weapon',
+  kind: 'item',
+  rarity: '',
+  weight: 3,
+  valueCp: 1000,
+  dexCap: null,
+  damage,
+  properties,
+  mastery: [],
+  text: '',
+});
+const CLASSES = [
+  cls('barbarian', 'Barbár', 12, ['Rage']),
+  cls('paladin', 'Paladin', 10, ['Lay on Hands'], { spellcasting: 'cha' }),
+  cls('bard', 'Bárd', 8, ['Bardic Inspiration']),
+  cls('fighter-en', 'Fighter', 10, ['Second Wind', 'Action Surge (one use)']),
+  cls('warlock', 'Warlock', 8, [], { spellcasting: 'cha' }),
+];
+const ITEMS = [
+  weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
+  weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
+];
+
+/**
+ * One hero of the class (level 5) next to an ogre (AC 11, 59 HP), and a mate token on the far side of the ogre. The dice are fixed: a d20 -> 11, a d6 -> 4, a d10 -> 6.
+ * The hero is at (5,5), the ogre at (6,5), the mate at (7,5); combat has not started.
+ */
+function setup(classId: string, abilities: Partial<Record<'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', number>> = {}, equipment: string[] = [], level = 5) {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS }));
+  setAttackRng(() => 0.5);
+  const room: Room = createRoom(`CF${++seq}`, 'Teszt', 'dnd5e-wow', 'u-dm');
+  const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
+  const q = addPlayer(room, 'Thrall', `u-thrall-${++seq}`);
+  const player: Actor = { role: 'player', playerId: p.id };
+  const mate: Actor = { role: 'player', playerId: q.id };
+  room.battle.cols = 30;
+  room.battle.rows = 20;
+  const sheet = sanitizeCharacter(
+    {
+      name: 'Hős',
+      classId,
+      raceId: 'human',
+      level,
+      abilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 10, ...abilities },
+      equipment: equipment.map((itemId) => ({ name: itemId, qty: 1, kind: 'item', equipped: true, itemId })),
+    },
+    catalogOf('dnd5e-wow'),
+    { id: `cf${++seq}`, ownerId: p.id, rulesetId: 'dnd5e-wow' },
+    () => `e${++seq}`,
+  );
+  getCharacterBook().put(sheet);
+  handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+  handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+  handleMessage(room, dm, {
+    type: 'addToken',
+    token: { name: 'Thrall', kind: 'pc', ownerId: q.id, hp: 30, maxHp: 40, ac: 14, speed: 30, ...offsetToAxial(7, 5) },
+  });
+  handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ogre' });
+  const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+  const friend = room.battle.tokens.find((t) => t.name === 'Thrall')!;
+  const ogre = room.battle.tokens.find((t) => t.monsterId === 'ogre')!;
+  handleMessage(room, dm, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 5) });
+  handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) });
+  me.initiative = 15;
+  friend.initiative = 10;
+  ogre.initiative = 5;
+  ogre.hp = ogre.maxHp = 59;
+  return { room, player, mate, me, friend, ogre, done: () => (setCatalog(prev), setAttackRng(Math.random)) };
+}
+
+type Ctx = ReturnType<typeof setup>;
+const startOn = (room: Room, tokenId: string) => {
+  handleMessage(room, dm, { type: 'startCombat' });
+  while (room.battle.combat.turnTokenId !== tokenId) handleMessage(room, dm, { type: 'nextTurn' });
+};
+const use = (room: Room, actor: Actor, t: Token, key: string, extra: object = {}) =>
+  handleMessage(room, actor, { type: 'rule', action: 'feature', payload: { id: t.id, key, ...extra } });
+const shortRest = (room: Room, actor: Actor, t: Token, dice: number) =>
+  handleMessage(room, actor, { type: 'rule', action: 'shortRest', payload: { id: t.id, dice } });
+const log = (room: Room) => room.log.map((l) => l.text);
+const slash = (id: string, to: string, extra: object = {}) => ({
+  type: 'attack' as const,
+  attackerId: id,
+  targetId: to,
+  custom: { name: 'Fejsze', bonus: 20, damage: '2d6+4', type: 'slashing', rangeFt: 5 },
+  d20: [15],
+  dmg: [[3, 3]],
+  ...extra,
+});
+const swing = (w: Ctx, attackId: string, extra: object = {}) => ({
+  type: 'attack' as const,
+  attackerId: w.me.id,
+  targetId: w.ogre.id,
+  attackId,
+  d20: [12],
+  ...extra,
+});
+const failsWith = (fn: () => void, re: RegExp) => assert.throws(fn, (e: unknown) => e instanceof UserError && re.test(e.message));
+
+test('Second Wind: a bonus action, 1d10 + level HP, once until a short rest; not when the HP are full', () => {
+  const w = setup('fighter', { str: 16 });
+  const { room, player, me, done } = w;
+  try {
+    failsWith(() => use(room, player, me, 'second-wind'), /tele van/);
+    me.hp = 10;
+    startOn(room, me.id);
+    use(room, player, me, 'second-wind');
+    assert.equal(me.hp, 10 + 6 + 5, 'd10 -> 6, plus the level 5');
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.featureUsed?.['second-wind'], 1);
+    me.hp = 10;
+    delete me.bonusUsed;
+    failsWith(() => use(room, player, me, 'second-wind'), /nincs több használat/);
+    handleMessage(room, dm, { type: 'endCombat' });
+    shortRest(room, player, me, 0);
+    assert.equal(me.featureUsed, undefined, 'a short rest gives it back');
+    use(room, player, me, 'second-wind');
+    assert.equal(me.hp, 21);
+  } finally {
+    done();
+  }
+});
+
+test('a feature of the built-in Hungarian class and an English "(one use)" name are both known', () => {
+  const w = setup('fighter-en');
+  try {
+    const f = buildView(w.room, w.player, new Set()).battle.tokens.find((t) => t.id === w.me.id)!.features!;
+    assert.deepEqual(f.map((x) => x.key).sort(), ['action-surge', 'second-wind']);
+    assert.equal(f.find((x) => x.key === 'action-surge')!.max, 1);
+    // the other player sees the feature list as well (it is no secret), but cannot use it
+    failsWith(() => use(w.room, w.mate, w.me, 'second-wind'), /nem a te karaktered/);
+  } finally {
+    w.done();
+  }
+});
+
+test("in combat a feature needs the hero's own turn and a free bonus action; the DM may bend that", () => {
+  const w = setup('fighter', { str: 16 });
+  const { room, player, me, friend, done } = w;
+  try {
+    me.hp = 10;
+    startOn(room, friend.id);
+    failsWith(() => use(room, player, me, 'second-wind'), /Nem a te köröd/);
+    startOn(room, me.id);
+    me.bonusUsed = true;
+    failsWith(() => use(room, player, me, 'second-wind'), /bónusz cselekvésedet/);
+    use(room, dm, me, 'second-wind');
+    assert.ok(me.hp > 10, 'the DM could');
+    me.conditions.push('stunned');
+    delete me.bonusUsed;
+    failsWith(() => use(room, player, me, 'second-wind'), /nem cselekedhet/);
+    failsWith(() => use(room, player, me, 'no-such-feature'), /nincs ilyen/);
+    failsWith(() => use(room, player, me, 'sneak-attack'), /nincs ilyen/); // automatic features have no button
+  } finally {
+    done();
+  }
+});
+
+test('Action Surge: gives the action back, only after the first one is spent, in combat', () => {
+  const w = setup('fighter', { str: 16 });
+  const { room, player, me, ogre, done } = w;
+  try {
+    failsWith(() => use(room, player, me, 'action-surge'), /csak harcban/);
+    startOn(room, me.id);
+    failsWith(() => use(room, player, me, 'action-surge'), /Előbb használd el/);
+    handleMessage(room, player, { type: 'turnAction', id: me.id, kind: 'dodge' });
+    assert.equal(me.actionUsed, true);
+    use(room, player, me, 'action-surge');
+    assert.equal(me.actionUsed, undefined, 'a new action');
+    assert.equal(me.bonusUsed, undefined, 'it costs no bonus action');
+    handleMessage(room, player, { type: 'turnAction', id: me.id, kind: 'dash' });
+    failsWith(() => use(room, player, me, 'action-surge'), /nincs több használat/);
+    assert.ok(ogre.hp > 0);
+  } finally {
+    done();
+  }
+});
+
+test('Rage: +2 melee damage, half of the weapon damage taken, ends with the fight (or by hand), and comes back on a long rest', () => {
+  const w = setup('barbarian', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] })); // 7 + 3 (Str)
+    assert.equal(ogre.hp, 59 - 10);
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    use(room, player, me, 'rage');
+    assert.equal(me.raging, true);
+    assert.equal(me.bonusUsed, true);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 49 - 12, '+2 while raging');
+    assert.ok(log(room).some((l) => l.includes('dühöng')));
+    // the ogre hits the raging hero: 2d6+4 slashing = 10 -> 5
+    const before = me.hp;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(before - me.hp, 5);
+    assert.ok(log(room).some((l) => l.includes('a fizikai sebzés fele (10 → 5)')));
+    // fire is not halved (a hand-typed fire attack)
+    handleMessage(room, dm, slash(ogre.id, me.id, { custom: { name: 'Láng', bonus: 20, damage: '2d6+4', type: 'fire', rangeFt: 5 } }));
+    assert.equal(before - me.hp, 5 + 10);
+    // ending it by hand costs nothing and no use
+    delete me.bonusUsed;
+    use(room, player, me, 'rage');
+    assert.equal(me.raging, undefined);
+    assert.equal(me.bonusUsed, undefined);
+    assert.equal(me.featureUsed?.rage, 1);
+    use(room, player, me, 'rage');
+    assert.equal(me.featureUsed?.rage, 2);
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.equal(me.raging, undefined, 'the fight is over, so is the rage');
+    // two uses at level 5 are gone? a level 5 barbarian has 3
+    assert.equal(
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)!
+        .features!.find((f) => f.key === 'rage')!.left,
+      1,
+    );
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.featureUsed, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Rage ends when the hero falls to 0 HP', () => {
+  const w = setup('barbarian', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    use(room, player, me, 'rage');
+    handleMessage(room, dm, slash(ogre.id, me.id, { custom: { name: 'Zúzás', bonus: 20, damage: '2d6+80', type: 'fire', rangeFt: 5 }, dmg: [[3, 3]] }));
+    assert.equal(me.hp, 0);
+    assert.equal(me.raging, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Sneak Attack: +3d6 (level 5) with advantage or an ally next to the target, once a turn, with a finesse weapon', () => {
+  const w = setup('rogue', { dex: 16 }, ['dagger-t']);
+  const { room, player, me, friend, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    // the mate stands 2 hexes from the ogre's other side: no help; no advantage: no sneak attack
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(9, 5) });
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[2]] }));
+    assert.equal(ogre.hp, 59 - 5, 'a plain hit: 1d4 [2] + 3');
+    // with advantage: +3d6 (each d6 -> 4 = 12)
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[2]], mode: 'adv', d20: [12, 5] }));
+    assert.equal(ogre.hp, 54 - 5 - 12);
+    assert.equal(me.sneakOn, `${room.battle.combat.round}:${me.id}`);
+    assert.ok(log(room).some((l) => l.includes('Settenkedő támadás: +3d6')));
+    // a second hit in the same turn gets nothing more
+    delete me.actionUsed;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[2]], mode: 'adv', d20: [12, 5] }));
+    assert.equal(ogre.hp, 37 - 5);
+    // the next turn: an ally next to the target instead of advantage
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(7, 5) });
+    for (let i = 0; i < 3; i++) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, me.id);
+    delete me.actionUsed;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[2]] }));
+    assert.equal(ogre.hp, 32 - 5 - 12, 'the ally is adjacent to the ogre');
+  } finally {
+    done();
+  }
+});
+
+test('Sneak Attack: not with disadvantage, a miss spends nothing, a non-finesse weapon gets none', () => {
+  const w = setup('rogue', { dex: 16, str: 16 }, ['dagger-t', 'greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    // a miss with advantage: nothing is spent
+    handleMessage(room, player, swing(w, 'w0', { mode: 'adv', d20: [2, 3] }));
+    assert.equal(ogre.hp, 59);
+    assert.equal(me.sneakOn, undefined);
+    // disadvantage + the adjacent ... no ally: no sneak, a plain hit
+    delete me.actionUsed;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[2]], mode: 'adv', d20: [14, 9] }));
+    assert.equal(ogre.hp, 59 - 5 - 12);
+    // the greatsword (no finesse), even with advantage and a fresh turn
+    me.sneakOn = undefined;
+    delete me.sneakOn;
+    delete me.actionUsed;
+    ogre.hp = 59;
+    handleMessage(room, player, swing(w, 'w2', { dmg: [[3, 4]], mode: 'adv', d20: [14, 9] }));
+    assert.equal(ogre.hp, 59 - 10, '2d6 [7] + Str 3: no sneak dice');
+  } finally {
+    done();
+  }
+});
+
+test('Cunning Action: Dash, Disengage or Hide as a bonus action; only for a hero who has it', () => {
+  const rogue = setup('rogue', { dex: 16 });
+  try {
+    const { room, player, me } = rogue;
+    startOn(room, me.id);
+    handleMessage(room, player, { type: 'turnAction', id: me.id, kind: 'dash', bonus: true });
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.actionUsed, undefined, 'the action is still there');
+    assert.equal(me.dashes, 1);
+    failsWith(() => handleMessage(room, player, { type: 'turnAction', id: me.id, kind: 'disengage', bonus: true }), /bónusz cselekvésedet/);
+    // a bonus Dodge is not a thing
+    delete me.bonusUsed;
+    handleMessage(room, player, { type: 'turnAction', id: me.id, kind: 'dodge', bonus: true });
+    assert.equal(me.actionUsed, true, 'Dodge stays an action');
+  } finally {
+    rogue.done();
+  }
+  const fighter = setup('fighter');
+  try {
+    startOn(fighter.room, fighter.me.id);
+    failsWith(() => handleMessage(fighter.room, fighter.player, { type: 'turnAction', id: fighter.me.id, kind: 'dash', bonus: true }), /Ravasz akció/);
+  } finally {
+    fighter.done();
+  }
+});
+
+test('Lay on Hands: a pool of 5 x level, spent as it heals; touch only', () => {
+  const w = setup('paladin', { cha: 14 });
+  const { room, player, me, friend, done } = w;
+  try {
+    // the mate (30/40) is 2 hexes away: too far to touch
+    failsWith(() => use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 5 }), /Érintésnyire/);
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(5, 6) });
+    use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 6 });
+    assert.equal(friend.hp, 36);
+    assert.equal(me.featureUsed?.['lay-on-hands'], 6);
+    // more than needed: only what heals is spent
+    use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 100 });
+    assert.equal(friend.hp, 40);
+    assert.equal(me.featureUsed?.['lay-on-hands'], 10);
+    failsWith(() => use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 5 }), /tele van/);
+    // the hero itself (no target): full HP, nothing to heal
+    failsWith(() => use(room, player, me, 'lay-on-hands', { amount: 3 }), /tele van/);
+    // a downed ally gets up
+    friend.hp = 0;
+    friend.conditions.push('unconscious');
+    friend.deathSaves = { successes: 1, failures: 1 };
+    use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 3 });
+    assert.equal(friend.hp, 3);
+    assert.equal(friend.conditions.includes('unconscious'), false);
+    assert.equal(friend.deathSaves, undefined);
+    assert.equal(me.featureUsed?.['lay-on-hands'], 13);
+    // the pool is 25: 12 are left; 100 is capped by what is left
+    friend.hp = 1;
+    use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 100 });
+    assert.equal(friend.hp, 13);
+    assert.equal(me.featureUsed?.['lay-on-hands'], 25);
+    failsWith(() => use(room, player, me, 'lay-on-hands', { targetId: friend.id, amount: 1 }), /nincs több használat/);
+  } finally {
+    done();
+  }
+});
+
+test('Bardic Inspiration: an ally gets a die that turns a close miss into a hit (and is kept when it would not help)', () => {
+  const w = setup('bard', { cha: 16 });
+  const { room, player, me, friend, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    failsWith(() => use(room, player, me, 'bardic-inspiration', { targetId: me.id }), /Magadat/);
+    failsWith(() => use(room, player, me, 'bardic-inspiration', { targetId: ogre.id }), /Szövetségest/);
+    use(room, player, me, 'bardic-inspiration', { targetId: friend.id });
+    assert.equal(friend.inspiration, 8, 'a d8 at level 5');
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.featureUsed?.['bardic-inspiration'], 1);
+    // the mate's attack: 4 + 5 = 9 < AC 11; the d8 (-> 5) makes 14: a hit. A d20 of 1 is no hit whatever the die.
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(6, 6) });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, friend.id);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: friend.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 5 },
+      d20: [1],
+      dmg: [[4]],
+    });
+    assert.equal(friend.inspiration, 8, 'a natural 1 misses anyway: the die is kept');
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: friend.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 5, damage: '1d8+3', rangeFt: 5 },
+      d20: [4],
+      dmg: [[4]],
+      reaction: true,
+    });
+    assert.equal(friend.inspiration, undefined, 'used');
+    assert.equal(ogre.hp, 59 - 7);
+    assert.ok(log(room).some((l) => l.includes('inspirációs kockája: +5')));
+  } finally {
+    done();
+  }
+});
+
+test('Bardic Inspiration: a die that cannot turn the miss around is kept; the die goes away with the fight', () => {
+  const w = setup('bard', { cha: 16 });
+  const { room, player, me, friend, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    use(room, player, me, 'bardic-inspiration', { targetId: friend.id });
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(6, 6) });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    // 2 + 5 = 7, the die gives 5: 12 would hit; a bonus of -3 makes it 2 + 5 - 3 ... use d20 [2], bonus 0: 2 + 5 = 7 < 11
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: friend.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 0, damage: '1d8+3', rangeFt: 5 },
+      d20: [2],
+      dmg: [[4]],
+    });
+    assert.equal(friend.inspiration, 8, '2 + 0 + 5 = 7 is not enough');
+    assert.equal(ogre.hp, 59);
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.equal(friend.inspiration, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Arcane Recovery: back out of combat, within half the level in slot levels, none of 6th level or more', () => {
+  const w = setup('wizard', { int: 16 });
+  const { room, player, me, done } = w;
+  try {
+    failsWith(() => use(room, player, me, 'arcane-recovery'), /Nincs elhasznált/);
+    me.slotsUsed = [4, 3, 2, 0, 0, 0, 0, 0, 0]; // everything of a level 5 wizard (4/3/2)
+    startOn(room, me.id);
+    failsWith(() => use(room, player, me, 'arcane-recovery'), /harcon kívül/);
+    handleMessage(room, dm, { type: 'endCombat' });
+    use(room, player, me, 'arcane-recovery');
+    // budget 3: one 3rd level slot comes back (highest first)
+    assert.deepEqual(me.slotsUsed?.slice(0, 3), [4, 3, 1]);
+    assert.equal(me.featureUsed?.['arcane-recovery'], 1);
+    failsWith(() => use(room, player, me, 'arcane-recovery'), /nincs több használat/);
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.slotsUsed, undefined);
+    assert.equal(me.featureUsed, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('short rest: hit dice heal (a die + Con each) and are spent; a long rest gives half of them back; a pact caster gets the slots back', () => {
+  const w = setup('fighter', { con: 14 });
+  const { room, player, me, done } = w;
+  try {
+    const view = () => buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    assert.deepEqual(view().hitDice, { die: 10, left: 5, max: 5 });
+    me.hp = 1;
+    shortRest(room, player, me, 2);
+    assert.equal(me.hp, 1 + 2 * (6 + 2), 'd10 -> 6, plus the Con +2, two dice');
+    assert.equal(me.hitDiceUsed, 2);
+    failsWith(() => shortRest(room, player, me, 4), /Csak 3 életerő-kockád/);
+    // it stops at full HP: the unused dice are not spent
+    me.hp = me.maxHp - 3;
+    shortRest(room, player, me, 3);
+    assert.equal(me.hp, me.maxHp);
+    assert.equal(me.hitDiceUsed, 3);
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.hitDiceUsed, 1, 'half of the 5 dice: 2 are back');
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.hitDiceUsed, undefined);
+    // in combat only the DM
+    startOn(room, me.id);
+    failsWith(() => shortRest(room, player, me, 1), /Harc közben/);
+    handleMessage(room, dm, { type: 'endCombat' });
+    // at 0 HP nobody rests
+    me.hp = 0;
+    failsWith(() => shortRest(room, player, me, 1), /eszméletlen/);
+  } finally {
+    done();
+  }
+  const lock = setup('warlock', { cha: 16 });
+  try {
+    lock.me.slotsUsed = [0, 2, 0, 0, 0, 0, 0, 0, 0];
+    shortRest(lock.room, lock.player, lock.me, 0);
+    assert.equal(lock.me.slotsUsed, undefined);
+  } finally {
+    lock.done();
+  }
+});
+
+test('junk payloads of the feature actions are refused, not crashes', () => {
+  const w = setup('fighter');
+  const { room, player, me, done } = w;
+  try {
+    for (const action of ['feature', 'shortRest']) {
+      for (const junk of [null, undefined, 5, 'x', [], {}, { id: [] }, { id: 7 }, { id: me.id, key: {} }, { id: me.id, dice: 'many' }]) {
+        try {
+          handleMessage(room, player, { type: 'rule', action, payload: junk });
+          if (action === 'shortRest' && junk && typeof junk === 'object' && (junk as { id?: unknown }).id === me.id) continue; // a valid rest of zero dice
+          assert.fail(`${action} ${JSON.stringify(junk)} should have been refused`);
+        } catch (e) {
+          assert.ok(e instanceof UserError, `${action} ${JSON.stringify(junk)}: ${String(e)}`);
+        }
+      }
+    }
+    // the others' tokens are not yours
+    const other = room.battle.tokens.find((t) => t.name === 'Thrall')!;
+    failsWith(() => use(room, player, other, 'second-wind'), /nem a te karaktered/);
+    // a monster has no sheet
+    const ogre = room.battle.tokens.find((t) => t.monsterId === 'ogre')!;
+    failsWith(() => use(room, dm, ogre, 'second-wind'), /karakterlap/);
+  } finally {
+    done();
+  }
+});

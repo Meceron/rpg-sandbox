@@ -42,10 +42,20 @@ import {
   parseDice,
   resolveAttack,
   type AttackOption,
+  type AttackResult,
   type DamagePart,
   type RollMode,
+  type TokenView,
+  RAGE_RESISTED,
+  arcaneRecovery,
+  casterKind,
+  featureRecharge,
+  inspirationDie,
+  rageDamage,
+  sneakDice,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
+import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
 import {
   UserError,
   addLog,
@@ -207,10 +217,50 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   } else if (asReaction) att.reactionUsed = true;
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
-  const res = resolveAttack({ bonus: opt.bonus, ac: tgt.ac, mode, damage: opt.damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
 
-  // the damage
-  const h = res.hit ? hurt(tgt, res.total) : { before: tgt.hp, dropped: false, downHit: false };
+  // the class features that shape this attack: Rage adds melee damage, Sneak Attack adds dice once a turn (they only join the roll of a hit)
+  const hero = msg.custom ? null : heroOf(room, att);
+  let damage = opt.damage;
+  const kind0 = opt.damage[0]?.type ?? '';
+  if (hero && att.raging && melee && (opt.source === 'weapon' || opt.source === 'unarmed'))
+    damage = [...damage, { dice: '', flat: rageDamage(hero.ctx.level), type: kind0 }];
+  const sneakKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  const ally = (o: Token): boolean =>
+    o.id !== att.id &&
+    o.id !== tgt.id &&
+    o.kind === att.kind &&
+    !o.dead &&
+    o.hp > 0 &&
+    !o.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+    distance({ q: o.q, r: o.r }, tgtAt) <= 1;
+  const sneak =
+    !!hero &&
+    hero.rules.some((r) => r.key === 'sneak-attack') &&
+    opt.source === 'weapon' &&
+    (!melee || !!opt.finesse) &&
+    mode !== 'dis' &&
+    !(sneakKey && att.sneakOn === sneakKey) &&
+    (mode === 'adv' || b.tokens.some(ally));
+  if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
+
+  const attackWith = (bonus: number, d20?: number[]) =>
+    resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, rng: attackRng });
+  let res = attackWith(opt.bonus);
+  // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
+  let inspired = 0;
+  if (!res.hit && !res.fumble && att.inspiration) {
+    const roll = 1 + Math.floor(attackRng() * att.inspiration);
+    if (res.toHit + roll >= tgt.ac) {
+      res = attackWith(opt.bonus + roll, res.d20);
+      inspired = roll;
+      delete att.inspiration;
+    }
+  }
+  if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
+
+  // the damage (a raging target takes half of the weapon kinds)
+  const dealt = res.hit ? resistedTotal(tgt, res) : 0;
+  const h = res.hit ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
   const before = h.before;
 
   // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
@@ -220,13 +270,16 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
   const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${tgt.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
+  if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
+  if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
+  if (res.hit && dealt < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${dealt}).`, secret);
   const notes = [
     ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
     ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
   ];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
-  if (res.hit) afterHurt(room, tgt, h, res.total, res.crit);
+  if (res.hit) afterHurt(room, tgt, h, dealt, res.crit);
 
   // the DM is told (a notification), like any throw of the table's dice
   room.rollSeq += 1;
@@ -236,8 +289,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     playerId: actor.role === 'dm' ? null : actor.playerId,
     who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
     purpose: `Támadás: ${opt.name} → ${T}`,
-    text: `${describeToHit(res)} – ${verdict}${res.hit ? `, ${res.total} sebzés` : ''}`,
-    total: res.hit ? res.total : 0,
+    text: `${describeToHit(res)} – ${verdict}${res.hit ? `, ${dealt} sebzés` : ''}`,
+    total: dealt,
     secret,
   });
   if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
@@ -250,6 +303,12 @@ function hurt(t: Token, total: number): { before: number; dropped: boolean; down
   const before = t.hp;
   t.hp = Math.max(0, before - total);
   return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
+}
+
+/** The damage of a hit as the target takes it: a raging hero takes half of the bludgeoning, piercing and slashing parts. */
+function resistedTotal(t: Token, res: AttackResult): number {
+  if (!t.raging) return res.total;
+  return res.damage.reduce((sum, d) => sum + (RAGE_RESISTED.includes(d.part.type.toLowerCase()) ? Math.floor(d.total / 2) : d.total), 0);
 }
 
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
@@ -870,9 +929,18 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
     ally = b.tokens.find((o) => o.id === msg.targetId && o.id !== t.id && o.kind === t.kind && !o.dead);
     if (!ally) throw new UserError('Válassz egy szövetségest, akit segítesz.');
   }
-  if (t.actionUsed && strict) throw new UserError('Az akciód már elhasználtad ebben a körben.');
-  t.actionUsed = true;
-  delete t.attacksLeft; // a started Attack action is over
+  // Cunning Action: Dash, Disengage or Hide as a bonus action
+  const cunning = msg.bonus === true && (msg.kind === 'dash' || msg.kind === 'disengage' || msg.kind === 'hide');
+  if (cunning) {
+    if (!heroOf(room, t)?.rules.some((r) => r.key === 'cunning-action')) throw new UserError('Ehhez nincs Ravasz akciód.');
+    if (t.bonusUsed && strict) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    t.bonusUsed = true;
+    addLog(room, `🗡 ${name}: Ravasz akció (bónusz cselekvés).`, t.hidden);
+  } else {
+    if (t.actionUsed && strict) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+    t.actionUsed = true;
+    delete t.attacksLeft; // a started Attack action is over
+  }
   switch (msg.kind) {
     case 'dash':
       t.dashes = (t.dashes ?? 0) + 1;
@@ -913,6 +981,7 @@ function addCondition(t: Token, id: string): void {
 /** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
 function fallToZero(room: Room, t: Token, overflow: number): void {
   const name = publicName(t);
+  delete t.raging; // a fallen hero cannot rage on
   if (t.kind === 'npc') {
     killToken(room, t);
     return;
@@ -1041,8 +1110,187 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
     wakeUp(room, t);
+    // the class features come back, a rage and a die of inspiration are over, and half of the hit dice (at least one) are back
+    delete t.featureUsed;
+    delete t.raging;
+    delete t.inspiration;
+    delete t.sneakOn;
+    if (t.hitDiceUsed) {
+      const hero = heroOf(room, t);
+      t.hitDiceUsed = hero ? Math.max(0, t.hitDiceUsed - Math.max(1, Math.floor(hero.ctx.level / 2))) : 0;
+      if (!t.hitDiceUsed) delete t.hitDiceUsed;
+    }
   }
-  addLog(room, `🛏 ${publicName(t)} hosszan pihent: a varázshelyek és az életerő visszatértek.`, t.hidden);
+  addLog(room, `🛏 ${publicName(t)} hosszan pihent: a varázshelyek, a képességek és az életerő visszatértek.`, t.hidden);
+}
+
+// ---------- short rest ----------
+
+/** The payload a hero's own rule actions carry: the token (the player's own, or any for the DM) and its features. */
+function heroForUse(room: Room, actor: Actor, payload: unknown) {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  const hero = heroOf(room, t);
+  if (!hero) throw new UserError('Ehhez karakterlap kell.');
+  return { t, hero, p };
+}
+
+/** Hit points back: a hero at 0 who gets above it wakes up. Says how many were really gained. */
+function healToken(room: Room, t: Token, amount: number): number {
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + Math.max(0, amount));
+  if (before === 0 && t.hp > 0) wakeUp(room, t);
+  return t.hp - before;
+}
+
+/** A short rest: the hero spends hit dice to heal (a die + the Constitution modifier each), the features of a short rest and a warlock's pact slots come back. */
+function doShortRest(room: Room, actor: Actor, payload: unknown): void {
+  const { t, hero, p } = heroForUse(room, actor, payload);
+  if (room.battle.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
+  if (t.dead || t.hp <= 0) throw new UserError(`${t.name} most nem pihenhet (eszméletlen vagy halott).`);
+  const dice = hitDiceOf(t, hero);
+  const want = clampInt(p.dice, 0, dice.max, 0);
+  if (want > dice.left) throw new UserError(`Csak ${dice.left} életerő-kockád maradt.`);
+  const rolls: number[] = [];
+  let healed = 0;
+  while (rolls.length < want && t.hp < t.maxHp) {
+    const roll = 1 + Math.floor(attackRng() * dice.die);
+    rolls.push(roll);
+    healed += healToken(room, t, Math.max(0, roll + hero.d.mods.con));
+    t.hitDiceUsed = (t.hitDiceUsed ?? 0) + 1;
+  }
+  const back: string[] = [];
+  for (const rule of hero.rules) {
+    if (featureRecharge(rule, hero.ctx) === 'short' && t.featureUsed?.[rule.key]) {
+      delete t.featureUsed[rule.key];
+      back.push(rule.names[0]);
+    }
+  }
+  if (t.featureUsed && !Object.keys(t.featureUsed).length) delete t.featureUsed;
+  const cls = hero.d.cls;
+  if (casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster) === 'pact' && t.slotsUsed) {
+    delete t.slotsUsed;
+    back.push('paktum-varázshelyek');
+  }
+  addLog(
+    room,
+    `☕ ${publicName(t)} rövid pihenőt tart${rolls.length ? `: ${rolls.length} életerő-kocka (d${dice.die} [${rolls.join(', ')}] + ${hero.d.mods.con} / kocka) → +${healed} HP` : ''}${back.length ? `; visszatért: ${back.join(', ')}` : ''}.`,
+    t.hidden,
+  );
+}
+
+// ---------- class features ----------
+
+/** Use a class feature (Second Wind, Action Surge, Rage, Lay on Hands, Bardic Inspiration, Arcane Recovery). Everything is checked before anything is spent. */
+function doFeature(room: Room, actor: Actor, payload: unknown): void {
+  const { t, hero, p } = heroForUse(room, actor, payload);
+  const b = room.battle;
+  const strict = actor.role !== 'dm'; // the DM may bend the economy of the turn, never the uses of a feature (a rest gives them back)
+  const rule = hero.rules.find((r) => r.key === p.key && !r.auto);
+  if (!rule) throw new UserError('Ennek a karakternek nincs ilyen használható képessége.');
+  if (t.dead) throw new UserError(`${t.name} halott.`);
+  const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
+  if (strict && stuck) throw new UserError(`${t.name} most nem cselekedhet.`);
+  const name = publicName(t);
+  const level = hero.ctx.level;
+  const feet = feetPerHex(room);
+  const inCombat = b.combat.active;
+  const ending = rule.key === 'rage' && !!t.raging; // ending a rage costs nothing
+  if (rule.restOnly && inCombat) throw new UserError('Ez csak harcon kívül, pihenőben használható.');
+  if (inCombat && strict && !ending && rule.cost !== 'none') {
+    if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+    if (rule.cost === 'bonus' && t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    if (rule.cost === 'action' && t.actionUsed) throw new UserError('Az akciódat már elhasználtad ebben a körben.');
+  }
+  const left = usesLeft(t, rule, hero.ctx);
+  if (!ending && left !== null && left <= 0)
+    throw new UserError(`${rule.names[0]}: nincs több használat (${featureRecharge(rule, hero.ctx) === 'short' ? 'rövid' : 'hosszú'} pihenőig).`);
+  // what the use costs in the turn (only once it is certain to happen)
+  const settle = (spent: number): void => {
+    if (inCombat && !ending) {
+      if (rule.cost === 'bonus') t.bonusUsed = true;
+      else if (rule.cost === 'action') {
+        t.actionUsed = true;
+        delete t.attacksLeft;
+      }
+    }
+    if (!ending && left !== null) spendUses(t, rule.key, spent);
+  };
+  const target = (): Token => {
+    const o = findToken(room, String(p.targetId ?? ''));
+    if (o.dead) throw new UserError(`${o.name} halott.`);
+    if (strict && o.id !== t.id && o.hidden) throw new UserError('Nem látod a célpontot.');
+    return o;
+  };
+
+  switch (rule.key) {
+    case 'second-wind': {
+      if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
+      const roll = 1 + Math.floor(attackRng() * 10);
+      const healed = healToken(room, t, roll + level);
+      settle(1);
+      addLog(room, `💚 ${name} Második szele: 1d10 [${roll}] + ${level} → +${healed} HP`, t.hidden);
+      return;
+    }
+    case 'action-surge':
+      if (!inCombat) throw new UserError('Az Akciólöket csak harcban használható.');
+      if (!t.actionUsed) throw new UserError('Előbb használd el az akciódat: az Akciólöket egy újabbat ad.');
+      settle(1);
+      delete t.actionUsed;
+      delete t.attacksLeft;
+      addLog(room, `⚡ ${name} Akciólöketet használ: még egy akciója van ebben a körben.`, t.hidden);
+      return;
+    case 'rage':
+      if (t.raging) {
+        delete t.raging;
+        addLog(room, `😮‍💨 ${name} megnyugszik: a düh véget ért.`, t.hidden);
+        return;
+      }
+      settle(1);
+      t.raging = true;
+      addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
+      return;
+    case 'lay-on-hands': {
+      const who = p.targetId === undefined || p.targetId === '' ? t : target();
+      if (who.dead) throw new UserError(`${who.name} halott.`);
+      if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) > 1) throw new UserError('Érintésnyire kell lenned a célponttól.');
+      if (who.hp >= who.maxHp) throw new UserError(`${who.name} életereje már tele van.`);
+      const amount = Math.min(clampInt(p.amount, 1, 9999, 1), left ?? 0, who.maxHp - who.hp);
+      const healed = healToken(room, who, amount);
+      settle(healed);
+      addLog(room, `💚 ${name} gyógyító érintése: ${publicName(who)} +${healed} HP (${Math.max(0, (left ?? 0) - healed)} pont maradt)`, t.hidden || who.hidden);
+      return;
+    }
+    case 'bardic-inspiration': {
+      const who = target();
+      if (who.id === t.id) throw new UserError('Magadat nem inspirálhatod.');
+      if (who.kind !== t.kind) throw new UserError('Szövetségest válassz.');
+      if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > 60) throw new UserError('A célpont túl messze van (60 láb).');
+      const die = inspirationDie(level);
+      who.inspiration = die;
+      settle(1);
+      addLog(room, `🎶 ${name} inspirálja ${publicName(who)}-t: d${die} inspirációs kocka (egy mellé ment támadást hit-té fordíthat).`, t.hidden || who.hidden);
+      return;
+    }
+    case 'arcane-recovery': {
+      const used = t.slotsUsed ?? [];
+      const back = arcaneRecovery(used, level);
+      const count = back.reduce((s, n) => s + n, 0);
+      if (!count) throw new UserError('Nincs elhasznált varázshelyed, amit visszanyerhetnél.');
+      t.slotsUsed = used.map((n, i) => n - back[i]);
+      if (t.slotsUsed.every((n) => n <= 0)) delete t.slotsUsed;
+      settle(1);
+      addLog(
+        room,
+        `📖 ${name} Arkánus helyreállítása: ${back.flatMap((n, i) => (n ? [`${n}× ${i + 1}. szint`] : [])).join(', ')} varázshely visszatért.`,
+        t.hidden,
+      );
+      return;
+    }
+    default:
+      throw new UserError('Ez a képesség még nem használható gombbal.');
+  }
 }
 
 // ---------- the engine ----------
@@ -1059,6 +1307,7 @@ function maxSlotsOf(t: Token): number[] | null {
 export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
+  actions: { feature: doFeature, shortRest: doShortRest },
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
@@ -1077,7 +1326,13 @@ export const dnd5e: RulesEngine = {
   combatEnded(room) {
     clearOpportunities(room);
     delete room.battle.zones;
-    for (const t of room.battle.tokens) resetEconomy(t);
+    for (const t of room.battle.tokens) {
+      resetEconomy(t);
+      // the effects of a fight end with it: a rage, a die of inspiration, the turn of the last Sneak Attack
+      delete t.raging;
+      delete t.inspiration;
+      delete t.sneakOn;
+    }
   },
   turnEnded(room, t) {
     clearOpportunities(room, t.id);
@@ -1108,9 +1363,16 @@ export const dnd5e: RulesEngine = {
     const s = deriveStats(c, catalogOf(c.rulesetId));
     return { maxHp: s.maxHp, ac: s.ac, speed: s.speed, initBonus: s.initiative };
   },
-  viewToken(_room, t) {
+  viewToken(room, t) {
+    const out: Partial<TokenView> = {};
     const slots = maxSlotsOf(t);
-    return slots ? { slotsMax: slots } : {};
+    if (slots) out.slotsMax = slots;
+    const hero = heroOf(room, t);
+    if (hero) {
+      if (hero.rules.length) out.features = featureViews(t, hero);
+      out.hitDice = hitDiceOf(t, hero);
+    }
+    return out;
   },
   attackOptions: attackOptionsFor,
 };

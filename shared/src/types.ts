@@ -5,6 +5,7 @@ import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
 import type { SpellArea } from './spell';
+import type { FeatureView, HitDiceView } from './features';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -85,6 +86,16 @@ export interface Token {
   slotsUsed?: number[];
   /** The spell this token is concentrating on (the Concentrating condition is on as well). */
   concentration?: string;
+  /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
+  featureUsed?: Record<string, number>;
+  /** Hit dice spent since the last long rest (a hero has as many as its level). */
+  hitDiceUsed?: number;
+  /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
+  raging?: boolean;
+  /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */
+  inspiration?: number;
+  /** The turn ("round:token") the Sneak Attack was last used in: once per turn. */
+  sneakOn?: string;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
 }
@@ -98,6 +109,10 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   down?: boolean;
   /** A caster hero: the spell slots by spell level (the part used is `slotsUsed`). */
   slotsMax?: number[];
+  /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
+  features?: FeatureView[];
+  /** A hero with a character sheet: the hit dice (the short rest spends them). */
+  hitDice?: HitDiceView;
 }
 
 export interface Combat {
@@ -405,7 +420,7 @@ export type ClientMsg =
   | { type: 'longRest'; id: string }
   /** The open channel of a rule system: its own actions without a new message type in the core. */
   | { type: 'rule'; action: string; payload?: unknown }
-  | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string }
+  | { type: 'turnAction'; id: string; kind: TurnActionKind; targetId?: string; which?: 'action' | 'bonus' | 'reaction'; note?: string; bonus?: boolean }
   /**
    * One attack: the attacker (DM: any token; player: their own, on their turn in combat) hits the target with one of its attacks
    * (`attackId`, see the token's attack list) or a hand-typed one. `d20` and `dmg` are what the 3D dice showed (the server rolls

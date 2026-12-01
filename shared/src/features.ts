@@ -1,0 +1,179 @@
+// Class features with a mechanical effect: Second Wind, Action Surge, Rage, Sneak Attack, Lay on Hands, Bardic Inspiration, Cunning Action,
+// Arcane Recovery. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
+// how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
+// dnd5e.ts), the client lists them (FeaturePanel).
+import type { Ability, Derived } from './character';
+
+/** What using the feature costs in a turn. `none` = nothing (it is automatic, or it only ends something). */
+export type FeatureCost = 'action' | 'bonus' | 'free' | 'none';
+
+export type Recharge = 'short' | 'long';
+
+/** What the rules table needs to know about a hero. */
+export interface FeatureCtx {
+  level: number;
+  mods: Record<Ability, number>;
+}
+
+export interface FeatureRule {
+  key: string;
+  /** Lower case names the feature goes by: the English name of the rulebooks, the Hungarian one of the built-in classes. */
+  names: string[];
+  cost: FeatureCost;
+  /** Who it is used on: the hero alone (default), a creature within touch (5 ft), an ally in sight (60 ft). */
+  target?: 'touch' | 'ally';
+  /** Uses between rests (for a pool, like Lay on Hands, the points). Absent = no limit. */
+  uses?: (c: FeatureCtx) => number;
+  /** When the uses come back: a short or a long rest. */
+  recharge: Recharge | ((c: FeatureCtx) => Recharge);
+  /** Only outside combat (Arcane Recovery happens in a rest). */
+  restOnly?: boolean;
+  /** Nothing to press: the engine applies it by itself (Sneak Attack in an attack, Cunning Action as a way to take an action). */
+  auto?: boolean;
+  /** One line for the button's tooltip / the list. */
+  summary: string;
+}
+
+const RAGE_USES = (level: number): number => (level >= 20 ? 99 : level >= 17 ? 6 : level >= 12 ? 5 : level >= 6 ? 4 : level >= 3 ? 3 : 2);
+
+export const FEATURE_RULES: FeatureRule[] = [
+  {
+    key: 'second-wind',
+    names: ['second wind', 'második szél'],
+    cost: 'bonus',
+    uses: () => 1,
+    recharge: 'short',
+    summary: 'Bónusz cselekvés: 1d10 + a szinted életerőt kapsz vissza.',
+  },
+  {
+    key: 'action-surge',
+    names: ['action surge', 'akciólöket'],
+    cost: 'free',
+    uses: (c) => (c.level >= 17 ? 2 : 1),
+    recharge: 'short',
+    summary: 'Még egy akciót kapsz ebben a körben (előbb használd el az elsőt).',
+  },
+  {
+    key: 'rage',
+    names: ['rage', 'dühöngés'],
+    cost: 'bonus',
+    uses: (c) => RAGE_USES(c.level),
+    recharge: 'long',
+    summary: 'Bónusz cselekvés: közelharci sebzésed nő, és fele sebzést kapsz a fizikai (zúzó, szúró, vágó) sebzésből. Harc végén véget ér.',
+  },
+  {
+    key: 'lay-on-hands',
+    names: ['lay on hands', 'gyógyító érintés'],
+    cost: 'action',
+    target: 'touch',
+    uses: (c) => 5 * c.level,
+    recharge: 'long',
+    summary: 'Akció: egy érintett lény életerejét állítod helyre a pontkészletedből (szint × 5 pont).',
+  },
+  {
+    key: 'bardic-inspiration',
+    names: ['bardic inspiration', 'bárdi inspiráció'],
+    cost: 'bonus',
+    target: 'ally',
+    uses: (c) => Math.max(1, c.mods.cha),
+    recharge: (c) => (c.level >= 5 ? 'short' : 'long'),
+    summary: 'Bónusz cselekvés: egy szövetséges egy kockát kap, amit a mellé ment támadásához adhat hozzá.',
+  },
+  {
+    key: 'arcane-recovery',
+    names: ['arcane recovery', 'arkánus helyreállítás'],
+    cost: 'none',
+    uses: () => 1,
+    recharge: 'long',
+    restOnly: true,
+    summary: 'Pihenőben visszanyersz elhasznált varázshelyeket (összesen legfeljebb a szinted fele, 6. szint alattiakat).',
+  },
+  {
+    key: 'sneak-attack',
+    names: ['sneak attack', 'settenkedő támadás'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Körönként egyszer extra sebzés, ha a támadásod előnnyel megy, vagy a célpont mellett egy szövetséged áll (finesse vagy távolsági fegyverrel).',
+  },
+  {
+    key: 'cunning-action',
+    names: ['cunning action', 'ravasz akció'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A Rohanást, Kitérést és Elbújást bónusz cselekvésként is megteheted.',
+  },
+];
+
+/** "Action Surge (one use)" -> "action surge". */
+export const normalizeFeatureName = (name: string): string =>
+  name
+    .replace(/\(.*?\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/** The rules of the features a hero has (the derived feature list of the sheet), each once. */
+export function featureRulesFor(features: Derived['features']): FeatureRule[] {
+  const found = new Map<string, FeatureRule>();
+  for (const f of features) {
+    const n = normalizeFeatureName(f.name);
+    const rule = FEATURE_RULES.find((r) => r.names.includes(n));
+    if (rule && !found.has(rule.key)) found.set(rule.key, rule);
+  }
+  return [...found.values()];
+}
+
+export const featureMax = (rule: FeatureRule, ctx: FeatureCtx): number | null => (rule.uses ? Math.max(0, Math.round(rule.uses(ctx))) : null);
+export const featureRecharge = (rule: FeatureRule, ctx: FeatureCtx): Recharge => (typeof rule.recharge === 'function' ? rule.recharge(ctx) : rule.recharge);
+
+/** The Rage damage bonus of a level (melee attacks). */
+export const rageDamage = (level: number): number => (level >= 16 ? 4 : level >= 9 ? 3 : 2);
+/** The Sneak Attack dice of a level: half the level rounded up, d6s. */
+export const sneakDice = (level: number): string => `${Math.max(1, Math.ceil(level / 2))}d6`;
+/** The Bardic Inspiration die of a level. */
+export const inspirationDie = (level: number): number => (level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6);
+
+/** The damage kinds Rage halves. */
+export const RAGE_RESISTED = ['bludgeoning', 'piercing', 'slashing'];
+
+/**
+ * What an Arcane Recovery gives back: which slots (by spell level, index 0 = 1st) are recovered, highest first, from what is `used`
+ * (a slot per level), within half the wizard's level in slot levels and none of 6th level or higher.
+ */
+export function arcaneRecovery(used: number[], level: number): number[] {
+  const back = Array<number>(9).fill(0);
+  let budget = Math.ceil(level / 2);
+  for (let lv = 5; lv >= 1; lv--) {
+    while ((used[lv - 1] ?? 0) - back[lv - 1] > 0 && budget >= lv) {
+      back[lv - 1] += 1;
+      budget -= lv;
+    }
+  }
+  return back;
+}
+
+/** A feature as the client sees it (a hero token in the view): the uses left, what it costs, when it comes back. */
+export interface FeatureView {
+  key: string;
+  name: string;
+  summary: string;
+  cost: FeatureCost;
+  target?: 'touch' | 'ally';
+  recharge: Recharge;
+  /** Uses (points) between rests, null = no limit. */
+  max: number | null;
+  left: number | null;
+  restOnly?: boolean;
+  auto?: boolean;
+  /** Rage is on / a die of inspiration is held ... for the features that have a state. */
+  active?: boolean;
+}
+
+/** The hit dice of a hero (as many as the level): the die, how many are left. */
+export interface HitDiceView {
+  die: number;
+  left: number;
+  max: number;
+}

@@ -24,6 +24,8 @@ export interface AttackOption {
   /** Ranged: normal and long range in feet (null = no ranged use). */
   range: [number, number] | null;
   source: 'monster' | 'weapon' | 'unarmed' | 'custom';
+  /** A weapon with the finesse property (a Sneak Attack may use it). */
+  finesse?: boolean;
   /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
   steps?: string[];
 }
@@ -136,6 +138,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
       reach,
       range,
       source: 'weapon',
+      ...(finesse ? { finesse: true } : {}),
     });
     if (ammo)
       out.push(

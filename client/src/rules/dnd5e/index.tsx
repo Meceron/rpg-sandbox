@@ -3,6 +3,7 @@ import { AttackPanel } from './AttackPanel';
 import { CharacterSheet } from './CharacterSheet';
 import { CharacterWizard } from './CharacterWizard';
 import { DeathSavePanel } from './DeathSavePanel';
+import { FeaturePanel } from './FeaturePanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
@@ -21,8 +22,9 @@ const Attack = ({ view, send, session, token, targeting }: RulesPanelProps) => (
 );
 const Turn = ({ view, send, token }: RulesPanelProps) => <TurnPanel view={view} send={send} token={token} />;
 const Spells = ({ view, send, token }: RulesPanelProps) => <SpellPanel view={view} send={send} token={token} />;
+const Features = ({ view, send, token }: RulesPanelProps) => <FeaturePanel view={view} send={send} token={token} />;
 /** A hero at 0 HP rolls death saves; nothing for anybody else. */
 const Dying = ({ view, send, token, canRoll }: TokenExtraProps) =>
   token.kind === 'pc' && (token.hp === 0 || token.dead) ? <DeathSavePanel view={view} send={send} token={token} canRoll={canRoll} /> : null;
 
-registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Spells], tokenExtras: [Dying], CharacterSheet, CharacterWizard });
+registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying], CharacterSheet, CharacterWizard });

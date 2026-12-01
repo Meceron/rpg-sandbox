@@ -276,6 +276,34 @@ test('a demo adventure session, from the first look at the table to the restart 
     );
   });
 
+  await t.test('class features: a paladin lays on hands, a short rest spends a hit die, and nobody uses the features of another player', async () => {
+    const mirel = tok(dm, 'Mirel Szélhárfa');
+    const grommak = tok(dm, 'Grommak Vasököl');
+    const feature = (key: string, extra: Json = {}) => ({ type: 'rule', action: 'feature', payload: { id: mirel.id, key, ...extra } }) as never;
+    const laying = () => tok(jaina, 'Mirel Szélhárfa').features.find((f: Json) => f.key === 'lay-on-hands');
+    assert.ok(laying(), "the paladin's Lay on Hands is on her token in her own view");
+    const pool = laying().left;
+    assert.ok(pool >= 5, 'a pool of 5 points per level');
+    // Grommak is hurt and stands next to her (the previous step put her there)
+    await dm.do({ type: 'updateToken', id: grommak.id, patch: { hp: 3 } });
+    await jaina.until('Grommak is hurt', () => tok(jaina, 'Grommak Vasököl').hp === 3);
+    await thrall.refused(feature('lay-on-hands', { targetId: grommak.id, amount: 4 }));
+    await jaina.do(feature('lay-on-hands', { targetId: grommak.id, amount: 4 }));
+    await thrall.until('Grommak has 7 HP', () => tok(thrall, 'Grommak Vasököl').hp === 7);
+    await jaina.until('the pool is smaller', () => laying().left === pool - 4);
+    assert.match(logText(thrall), /gyógyító érintése/);
+    // a short rest: one hit die for Grommak (his own player)
+    const dice = () => tok(thrall, 'Grommak Vasököl').hitDice;
+    const left = dice().left;
+    await thrall.do({ type: 'rule', action: 'shortRest', payload: { id: grommak.id, dice: 1 } } as never);
+    await thrall.until('a hit die is spent', () => dice().left === left - 1);
+    assert.ok(tok(thrall, 'Grommak Vasököl').hp > 7, 'the die healed him');
+    assert.match(logText(thrall), /rövid pihenőt tart/);
+    // a long rest gives the pool back
+    await dm.do({ type: 'longRest', id: mirel.id });
+    await jaina.until('the pool is full again', () => laying().left === pool);
+  });
+
   await t.test('doors and locks: the key, picking, forcing, and a bolt only the DM draws back', async () => {
     const lyra = await moveToOpenSpot(dm, 'Lyra Napfény');
     const doorA = freeNextTo(dm, lyra);

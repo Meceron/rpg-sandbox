@@ -19,7 +19,14 @@ const race = (id: string, name: string, bonus: RaceDef['abilityBonus']): RaceDef
   abilityBonus: bonus,
   traits: [{ name: 'Fajtulajdonság', text: name }],
 });
-const cls = (id: string, name: string, hitDie: number, spellcasting?: ClassDef['spellcasting'], caster?: ClassDef['caster']): ClassDef => ({
+const cls = (
+  id: string,
+  name: string,
+  hitDie: number,
+  spellcasting?: ClassDef['spellcasting'],
+  caster?: ClassDef['caster'],
+  moves: string[] = [],
+): ClassDef => ({
   id,
   name,
   source: 'WC5E',
@@ -43,7 +50,7 @@ const cls = (id: string, name: string, hitDie: number, spellcasting?: ClassDef['
   ],
   ...(spellcasting ? { spellcasting } : {}),
   ...(caster ? { caster } : {}),
-  features: [{ name: `${name} képesség`, level: 1, text: 'Alapképesség.' }],
+  features: [{ name: `${name} képesség`, level: 1, text: 'Alapképesség.' }, ...moves.map((m) => ({ name: m, level: 1, text: 'Játékszabály-képesség.' }))],
 });
 
 const monster = (name: string, cr: string, hp: number, ac: number, attack: string, text: string): MonsterDef => {
@@ -95,12 +102,12 @@ export const FIXTURE = {
     race('dwarf', 'Törpe', { con: 2 }),
   ],
   classes: [
-    cls('mage', 'Mágus', 6, 'int'),
-    cls('paladin', 'Paladin', 10, 'cha', 'half'),
+    cls('mage', 'Mágus', 6, 'int', undefined, ['Arcane Recovery']),
+    cls('paladin', 'Paladin', 10, 'cha', 'half', ['Lay on Hands']),
     cls('shaman', 'Sámán', 8, 'wis'),
     cls('priest', 'Pap', 8, 'wis'),
-    cls('rogue', 'Zsivány', 8),
-    cls('warrior', 'Harcos', 10),
+    cls('rogue', 'Zsivány', 8, undefined, undefined, ['Sneak Attack', 'Cunning Action']),
+    cls('warrior', 'Harcos', 10, undefined, undefined, ['Second Wind', 'Action Surge (one use)']),
   ],
   monsters: [
     monster("Foreman Rhahk'Zor", '2', 76, 15, 'Greatclub', 'Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) bludgeoning damage.'),

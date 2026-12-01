@@ -2083,3 +2083,21 @@ svg.map.picking {
 .initiative-bar .end-turn {
   margin-left: auto;
 }
+
+/* class features */
+.feature-row {
+  border-top: 1px solid #ffffff14;
+  padding: 6px 0;
+}
+.feature-row:first-of-type {
+  border-top: 0;
+}
+.feature-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.feature-amount {
+  width: 90px;
+}

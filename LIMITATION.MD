@@ -29,6 +29,17 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A kör befejezése **végleges**: nincs „vissza” gomb, és a DM sem tud egy befejezett kört visszavenni (a Következő ▶ csak előre lép). A játékos a körét a dobások, mozgás, támadás **ellenőrzése nélkül** fejezheti be (a ki nem használt akció elvész). A sorrend-sáv csak azokat a tokeneket mutatja, amelyeket a játékos lát: a rejtett ellenfél nem szerepel benne, és amíg az van soron, a sávban egyik token sincs kiemelve.
 - Az állapotok időzítője kör-számlálós, a „kör vége / kör eleje” finom szabályok nincsenek.
 
+## Osztályképességek
+
+- Csak a **neve alapján felismert** képességek hatnak (`shared/src/features.ts`): Második szél, Akciólöket, Düh, Gyógyító érintés, Bárdi inspiráció, Arkánus helyreállítás, Settenkedő támadás, Ravasz akció. Minden más osztály- és fajtulajdonság (Wild Shape, Channel Divinity, Ki, Metamágia, Fighting Style, Uncanny Dodge, Indomitable, a faji képességek ...) **csak szöveg** a lapon, hatás nélkül; egy új képesség a táblába és a `doFeature`-be kerül.
+- A **Düh** nem ellenőrzi a páncélt (nehézben is bekapcsol), nem ad előnyt az Erő-próbákra és -mentőkre, és **nem szűnik meg**, ha a barbár nem támadt és nem sebződött a körében; véget ér a harc végén, 0 HP-nál, pihenőnél és kézzel. A fele-sebzés csak a **támadásokra** (fegyver) hat, a varázslatok zúzó/szúró/vágó sebzését nem felezi. A közelharci pluszt a motor minden közelharci fegyverre rárakja, nem nézi, hogy az Erő számít-e.
+- A **Settenkedő támadás** a fegyver *finesse* tulajdonságát a katalógusból olvassa (a kézzel gépelt támadás nem kap), a távolsági használat (lőfegyver, dobott fegyver) minden fegyverre jár. A „szövetséges a célpont mellett” feltételt a token helyéből számolja (egy élő, cselekvésre képes szövetséges a célpont szomszédjában), a „körönként egyszer” a kör azonosítójához kötött (egy lehetőségi támadás egy másik kör).
+- A **Bárdi inspiráció** automatikus: a megkapó hős mellé ment támadása, ha a kocka a mellét találattá fordítja, a kockát elhasználja; a próbákra és mentőkre nem használható, és a harc végén elveszik (nincs 10 perces időzítő).
+- A **Gyógyító érintés** csak életerőt állít helyre (betegség, méreg nincs), és nem tesz különbséget élőholt/konstrukció között.
+- Az **Arkánus helyreállítás** automatikusan a legmagasabb szintű helyeket adja vissza (nem lehet választani), és a „naponta egyszer” a hosszú pihenőig tart.
+- A **rövid pihenő** a DM és a játékos saját harcon kívüli döntése (nincs 1 órás időmérés, nem kötelező a társaságnak együtt pihenni); a **hosszú pihenő** az életerő-kockák felét (legalább egyet) adja vissza. A mágus a rövid pihenőn nem kap helyet, a paktum-mágia (boszorkánymester) minden helyét visszakapja.
+- A képesség **használatait a token tárolja**, nem a karakterlap: egy másik kalandba átvitt hős friss tokent kap teljes használatokkal, és egy újra létrehozott token is. A használat a hosszú pihenővel, nem a kaland-váltással tér vissza.
+
 ## Biztonság
 
 - A sebesség-korlátok memóriában élnek (újraindításkor nullázódnak) és egy szerverpéldányra érvényesek.

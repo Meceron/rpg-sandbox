@@ -19,3 +19,4 @@ export * from './catalogEdit';
 export * from './area';
 export * from './brush';
 export * from './packs';
+export * from './features';

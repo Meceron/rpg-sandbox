@@ -1,0 +1,68 @@
+// What a hero's class features look like at the table: which of them do something, how many uses are left. The effects themselves are in dnd5e.ts.
+import {
+  deriveStats,
+  featureMax,
+  featureRecharge,
+  featureRulesFor,
+  normalizeFeatureName,
+  type Character,
+  type Derived,
+  type FeatureCtx,
+  type FeatureRule,
+  type FeatureView,
+  type HitDiceView,
+  type Token,
+} from '@rpg/shared';
+import { catalogOf, getCharacterBook, type Room } from '../room-core';
+
+export interface Hero {
+  c: Character;
+  d: Derived;
+  rules: FeatureRule[];
+  ctx: FeatureCtx;
+}
+
+/** The sheet of a hero token and the features of it that the engine knows; null for anything without a character sheet (a monster, a plain token). */
+export function heroOf(room: Room, t: Token): Hero | null {
+  if (t.kind !== 'pc' || !t.characterId) return null;
+  const c = getCharacterBook().get(t.characterId);
+  if (!c) return null;
+  const d = deriveStats(c, catalogOf(c.rulesetId));
+  return { c, d, rules: featureRulesFor(d.features), ctx: { level: Math.min(20, Math.max(1, c.level)), mods: d.mods } };
+}
+
+/** Uses left of a limited feature (null = no limit). */
+export function usesLeft(t: Token, rule: FeatureRule, ctx: FeatureCtx): number | null {
+  const max = featureMax(rule, ctx);
+  return max === null ? null : Math.max(0, max - (t.featureUsed?.[rule.key] ?? 0));
+}
+
+export function spendUses(t: Token, key: string, n: number): void {
+  t.featureUsed = { ...t.featureUsed, [key]: (t.featureUsed?.[key] ?? 0) + n };
+}
+
+/** The hit dice of a hero: one per level. */
+export function hitDiceOf(t: Token, hero: Hero): HitDiceView {
+  const max = hero.ctx.level;
+  return { die: hero.d.cls?.hitDie ?? 8, max, left: Math.max(0, max - (t.hitDiceUsed ?? 0)) };
+}
+
+/** The features a client lists for a hero (the automatic ones too: the list says what they do). */
+export function featureViews(t: Token, hero: Hero): FeatureView[] {
+  return hero.rules.map((rule) => {
+    const shown = hero.d.features.find((f) => rule.names.includes(normalizeFeatureName(f.name)))?.name ?? rule.names[0];
+    return {
+      key: rule.key,
+      name: shown,
+      summary: rule.summary,
+      cost: rule.cost,
+      ...(rule.target ? { target: rule.target } : {}),
+      recharge: featureRecharge(rule, hero.ctx),
+      max: featureMax(rule, hero.ctx),
+      left: usesLeft(t, rule, hero.ctx),
+      ...(rule.restOnly ? { restOnly: true } : {}),
+      ...(rule.auto ? { auto: true } : {}),
+      ...(rule.key === 'rage' && t.raging ? { active: true } : {}),
+    };
+  });
+}
