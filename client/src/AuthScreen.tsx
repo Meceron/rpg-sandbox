@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, setAuth, type AuthState } from './api';
 import { ThemePicker } from './ThemePicker';
+import { BuildFooter } from './BuildFooter';
 
 /** Login / registration. `note` explains why the user is here (e.g. they followed an invite link). */
 export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; note?: string }) {
@@ -83,6 +84,7 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
           </button>
         </form>
       </section>
+      <BuildFooter />
     </div>
   );
 }

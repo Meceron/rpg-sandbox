@@ -5,6 +5,7 @@ import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
 import { WorldEditorModal } from './WorldEditor';
 import { AccountModal } from './AccountModal';
+import { BuildFooter } from './BuildFooter';
 
 interface RulesetInfo {
   id: string;
@@ -417,6 +418,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
           }}
         />
       )}
+      <BuildFooter />
     </div>
   );
 }

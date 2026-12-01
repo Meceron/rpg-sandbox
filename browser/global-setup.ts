@@ -36,7 +36,15 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   writeFileSync(path.join(zips, world.file), world.zip);
   writeFileSync(path.join(zips, rules.file), rules.zip);
 
-  const server = await startServer(undefined, { env: { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD } });
+  const server = await startServer(undefined, {
+    env: {
+      ADMIN_USERNAME: ADMIN,
+      ADMIN_PASSWORD,
+      HEXA_BUILD_SHA: '0957e0900000000000000000000000000000abcd',
+      HEXA_BUILD_TIME: '2026-12-01T18:40:00Z',
+      HEXA_BUILD_REPO: 'Meceron/rpg-sandbox',
+    },
+  });
   const key = await runSeed(server);
   process.env.HEXA_BASE = server.base;
   process.env.HEXA_KEY = key;

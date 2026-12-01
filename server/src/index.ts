@@ -26,6 +26,7 @@ import { Worlds } from './worlds';
 import { ROLES, Roles, setRole, type Role } from './roles';
 import { ensureAdmin } from './admin';
 import { generatePassword } from './passwords';
+import { buildInfo } from './buildinfo';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
 import {
@@ -231,6 +232,11 @@ app.get('/api/auth/me', (req, res) => {
 const actorOf = (room: Room, token: string): Actor | null => actorFor(room, accounts.authenticate(token)?.id ?? null);
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
+// which build runs (the footer of the pages shows it): the commit and when the image was built, nothing secret
+app.get('/api/version', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(buildInfo());
+});
 
 // every loaded module's manifest (the client registers them before it draws anything)
 app.get('/api/modules', (_req, res) => res.json(modules.list()));

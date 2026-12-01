@@ -28,6 +28,12 @@ COPY shared shared
 COPY server server
 COPY modules modules
 COPY --from=build /app/client/dist client/dist
+# which build this is (the footer of the pages shows it): the CI passes the commit and the time; an image built by hand has none. Last, so a new
+# commit changes only the layers after it.
+ARG GIT_SHA=
+ARG BUILD_TIME=
+ARG GIT_REPO=
+ENV HEXA_BUILD_SHA=$GIT_SHA HEXA_BUILD_TIME=$BUILD_TIME HEXA_BUILD_REPO=$GIT_REPO
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
 VOLUME /data

@@ -62,12 +62,32 @@ test('a fresh install: the admin comes from the environment, installs the world 
   assert.ok(rules.counts.monsters >= 1 && rules.counts.classes >= 1 && rules.counts.races >= 1 && rules.counts.spells >= 1, 'the lexicon holds the book');
 
   // --- the bare framework: no catalog, no packs, an admin named in the environment
-  const env = { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD, HEXA_PROFILE: 'framework' }; // the profile of the production image
+  const env = {
+    ADMIN_USERNAME: ADMIN,
+    ADMIN_PASSWORD,
+    HEXA_PROFILE: 'framework', // the profile of the production image
+    HEXA_BUILD_SHA: '0957e0900000000000000000000000000000abcd', // and the build arguments the CI gives it
+    HEXA_BUILD_TIME: '2026-12-01T18:40:00Z',
+    HEXA_BUILD_REPO: 'Meceron/rpg-sandbox',
+  };
   let server = await startServer(undefined, { bare: true, env });
   try {
     let admin = await Client.login(server.base, ADMIN, ADMIN_PASSWORD);
 
     await t.test('the admin exists from the first start, with the admin role (and so the editor role), and an ordinary account has neither', async () => {
+      // which build runs: public, no sign-in needed
+      const version = (await (await fetch(`${server.base}/api/version`)).json()) as Record<string, unknown>;
+      assert.deepEqual(
+        { ...version, startedAt: typeof version.startedAt },
+        {
+          sha: '0957e0900000000000000000000000000000abcd',
+          builtAt: '2026-12-01T18:40:00.000Z',
+          repo: 'Meceron/rpg-sandbox',
+          startedAt: 'string',
+          profile: 'framework',
+        },
+      );
+      assert.match((await fetch(`${server.base}/api/version`)).headers.get('cache-control') ?? '', /no-store/);
       const me = (await admin.http('/api/auth/me')).data;
       assert.deepEqual([...me.roles].sort(), ['admin', 'worldEditor']);
       await fetch(`${server.base}/api/auth/register`, {

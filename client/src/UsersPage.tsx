@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type AdminUsers } from './api';
+import { BuildFooter } from './BuildFooter';
 
 const ROLE_LABEL: Record<string, string> = {
   worldEditor: '🌍 Világszerkesztő',
@@ -194,6 +195,7 @@ export function UsersPage({ me, onBack }: { me: string; onBack: () => void }) {
         </table>
         {data && !users.length && <p className="muted">Nincs találat.</p>}
       </section>
+      <BuildFooter />
     </div>
   );
 }
