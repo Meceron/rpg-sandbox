@@ -327,3 +327,15 @@ test('items: ids use plain names for the first source and a suffix for the other
   assert.ok(catalog.items.some((i) => i.id === 'ashbringer'));
   assert.ok(catalog.items.some((i) => i.id === 'shield-xphb'));
 });
+
+test('races: the 2014 Human has its +1 to everything in the unnamed subrace of the race', () => {
+  const races = {
+    race: [{ name: 'Human', source: 'PHB', speed: 30, size: ['M'] }],
+    subrace: [
+      { name: 'Variant', raceName: 'Human', raceSource: 'PHB', ability: [{ choose: { from: ['str', 'dex'], count: 2 } }] },
+      { raceName: 'Human', raceSource: 'PHB', ability: [{ str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }] },
+    ],
+  };
+  const { catalog } = convertCatalog({ races, classFiles: [] }, { sources: ['PHB'] });
+  assert.deepEqual(catalog.races[0].abilityBonus, { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 });
+});

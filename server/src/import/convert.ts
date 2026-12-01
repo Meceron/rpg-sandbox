@@ -163,7 +163,12 @@ export function convertRaces(raw: J, opts: ConvertOptions, report: ConvertReport
       .map((e: J) => ({ name: stripTags(e.name), text: clip(flattenEntries(e.entries ?? e.entry)) }));
     const abilityBonus: RaceDef['abilityBonus'] = {};
     // Old-style (pre-2024) races carry fixed ability bonuses; 2024-style species do not (the background grants them).
-    for (const block of full.ability ?? []) {
+    // (the 2014 Human has its +1 to everything in the unnamed subrace of the race, not on the race itself)
+    const own: J[] =
+      full.ability ??
+      (raw.subrace ?? []).find((s: J) => !s.name && s.ability && keyOf(String(s.raceName), String(s.raceSource)) === keyOf(r.name, r.source))?.ability ??
+      [];
+    for (const block of own) {
       for (const [k, v] of Object.entries<J>(block)) if (ABILITY_IDS.has(k) && typeof v === 'number') abilityBonus[k as Ability] = v;
     }
     out.push({
