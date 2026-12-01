@@ -222,7 +222,7 @@ export function CharacterSheet({
       </div>
       <p className="muted small">Bal pipa: jártas, jobb pipa: szakértő (dupla jártasság). A halványan keretezettek az osztály lehetséges választásai.</p>
 
-      <SpellBook draft={draft} onChange={patch} />
+      <SpellBook draft={draft} onChange={patch} cls={catalog.classes.find((k) => k.id === draft.classId)} />
 
       <h4>Felszerelés</h4>
       <div className="equip">

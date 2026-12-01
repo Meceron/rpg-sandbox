@@ -62,6 +62,23 @@ export interface SpellDef {
   classes?: string[];
 }
 
+const listName = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/s*[[(].*$/, '')
+    .replace(/[^a-z0-9]+/g, '');
+
+/**
+ * Is the spell on the spell list of the class (by the class name, "Wizard")? A spell that carries no class list (the 5e.tools import has none) is on
+ * every list, and so is any spell for a class with no name: the list only narrows what the rulebook itself says. The book decides the list, because
+ * the class and the spell are both of the same rulebook (the 2014 and the 2024 Paladin have different lists).
+ */
+export function spellOnClassList(spell: { classes?: string[] }, className: string | undefined): boolean {
+  if (!className || !spell.classes?.length) return true;
+  const want = listName(className);
+  return spell.classes.some((c) => listName(c) === want);
+}
+
 export const SPELL_SCHOOLS: Record<string, string> = {
   A: 'Védelem',
   C: 'Megidézés',

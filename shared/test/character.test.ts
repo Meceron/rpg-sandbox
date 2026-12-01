@@ -216,3 +216,35 @@ test('equipment picked from the catalog: armor and a shield are put on at once, 
   assert.equal(ac(), 18);
   assert.ok(base < 16);
 });
+
+test('sanitizeCharacter: a spellcaster keeps only the spells of its class list; a class that does not cast, and a spell with no list, are not narrowed', () => {
+  const spell = (id: string, classes?: string[]) => ({
+    id,
+    name: id,
+    source: 'X',
+    level: 1,
+    school: 'V',
+    castingTime: 'action',
+    castingText: '',
+    range: '',
+    components: '',
+    duration: '',
+    concentration: false,
+    ritual: false,
+    text: '',
+    ...(classes ? { classes } : {}),
+  });
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    classes: [
+      { id: 'w', name: 'Wizard', source: 'X', hitDie: 6, saves: ['int'], skillCount: 2, skillOptions: [], spellcasting: 'int' as const, features: [] },
+      { id: 'f', name: 'Fighter', source: 'X', hitDie: 10, saves: ['str'], skillCount: 2, skillOptions: [], features: [] },
+    ],
+    spells: [spell('fireball', ['Sorcerer', 'Wizard']), spell('cure', ['Cleric']), spell('plain')],
+  };
+  const make = (classId: string) =>
+    sanitizeCharacter({ classId, spells: ['fireball', 'cure', 'plain'] }, catalog as never, { id: 'c', ownerId: 'p', rulesetId: 'x' }, () => 'g').spells;
+  assert.deepEqual(make('w'), ['fireball', 'plain']);
+  assert.deepEqual(make('f'), ['fireball', 'cure', 'plain']);
+  assert.deepEqual(make(''), ['fireball', 'cure', 'plain']);
+});

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SPELL_SCHOOLS, type Character, type SpellDef } from '@rpg/shared';
+import { SPELL_SCHOOLS, spellOnClassList, type Character, type ClassDef, type SpellDef } from '@rpg/shared';
 import { api } from './api';
 
 // ---------- the spells of a ruleset (loaded once per ruleset) ----------
@@ -123,8 +123,10 @@ export function SpellPickerModal({
 }
 
 /** The spell book on a character sheet: the cantrips and spells the hero knows. */
-export function SpellBook({ draft, onChange }: { draft: Character; onChange: (p: Partial<Character>) => void }) {
-  const spells = useSpells(draft.rulesetId);
+export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange: (p: Partial<Character>) => void; cls?: ClassDef }) {
+  const all = useSpells(draft.rulesetId);
+  // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
+  const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.name)) : all), [all, cls]);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
@@ -157,7 +159,15 @@ export function SpellBook({ draft, onChange }: { draft: Character; onChange: (p:
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
         <button onClick={() => setOpen(true)}>✨ Varázslat felvétele…</button>
       </div>
-      {open && <SpellPickerModal spells={spells} title="Varázslatok" picked={known} onPick={toggle} onClose={() => setOpen(false)} />}
+      {open && (
+        <SpellPickerModal
+          spells={spells}
+          title={cls?.spellcasting ? `Varázslatok: ${cls.name}` : 'Varázslatok'}
+          picked={known}
+          onPick={toggle}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

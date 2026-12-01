@@ -34,7 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { MonsterDef } from './monster';
-import { casterKind, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
+import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -358,6 +358,12 @@ export function sanitizeCharacter(
     notes: str(i.notes, 4000),
     spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
       .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
+      // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed
+      .filter((s) => {
+        const cls = catalog.classes.find((k) => k.id === i.classId);
+        const spell = catalog.spells?.find((x) => x.id === s);
+        return !cls?.spellcasting || !spell || spellOnClassList(spell, cls.name);
+      })
       .slice(0, 120),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),

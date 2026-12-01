@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cantripTier, casterKind, spellDamage, spellHealDice, spellSlotsFor, type SpellDef } from '../src/index';
+import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellSlotsFor, type SpellDef } from '../src/index';
 
 const spell = (p: Partial<SpellDef>): SpellDef => ({
   id: 's',
@@ -60,4 +60,14 @@ test('spellHealDice: healing grows with the slot', () => {
   assert.equal(spellHealDice(cure, 1), '2d8');
   assert.equal(spellHealDice(cure, 3), '6d8');
   assert.equal(spellHealDice(spell({}), 1), null);
+});
+
+test('spellOnClassList: a spell is on the list of the classes it names (by class name); no list data narrows nothing', () => {
+  assert.equal(spellOnClassList({ classes: ['Sorcerer', 'Wizard'] }, 'Wizard'), true);
+  assert.equal(spellOnClassList({ classes: ['Sorcerer', 'Wizard'] }, 'wizard'), true, 'case does not matter');
+  assert.equal(spellOnClassList({ classes: ['Paladin [Death Knight]'] }, 'Paladin'), true, 'a bracketed note is not part of the name');
+  assert.equal(spellOnClassList({ classes: ['Sorcerer', 'Wizard'] }, 'Cleric'), false);
+  assert.equal(spellOnClassList({}, 'Cleric'), true, 'the 5e.tools import has no class lists');
+  assert.equal(spellOnClassList({ classes: [] }, 'Cleric'), true);
+  assert.equal(spellOnClassList({ classes: ['Wizard'] }, undefined), true, 'a sheet with no class yet');
 });

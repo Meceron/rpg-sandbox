@@ -4,7 +4,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Varázslatok és területek
 
-- A varázslatok osztálylistája nincs szűrve: a játékos bármelyik felvett varázslatot kasztolhatja, a katalógus nem ellenőrzi, hogy az osztálya tudja-e.
+- A varázslatok osztálylistája a **karakterlapon** szűr (a varázsló csak a saját osztálya listájáról vehet fel varázslatot, a lista a könyvé), de csak ahol a varázslatnak van `classes` mezője: a wiki-importé és a csomagoké igen, az 5e.tools importé nem (az nem szűkül). A nem varázsló osztály (Harcos, Zsivány) nem szűkül, ezért az **alosztály-varázslók** (Eldritch Knight, Arcane Trickster) bármelyik varázslatot felvehetik; a DM kasztolhat bármit a tokenből.
 - A hex-rácson a kocka és a kúp közelítés (a kúp félszöge ~27°, a kocka hexa-korongként közelít). A ferde vonal kissé szaggatott lehet.
 - A **fal és a zárt ajtó megállítja a sablont** (és a zónát): egy mező csak akkor kerül a hatásterületbe, ha az eredet-pontból (a kasztoló vagy a kijelölt pont) hozzá húzott egyenes nem megy át falon vagy zárt ajtón; a fal mezője sosem, a zárt ajtó mezője igen. Ez az általános szabály egyenes vonalú kiterjedése: a **Fireball** és a többi, kanyarban is terjedő gömb a falsarkon **nem** kanyarodik át (az 5e szerint igen). A **fedezék** (félfal, bútor) nem áll meg, és az ellenfél nem kap mentő-bónuszt a fedezéktől. A sablonban álló rejtett vagy ködben lévő lényt is eltalálja (ez szándékos).
 - A Magic Missile egy lövés, nem három külön dart.
