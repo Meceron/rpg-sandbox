@@ -7,6 +7,10 @@ import { LEXICON_KINDS } from '@rpg/shared';
 export const IMPORT_TOOLS: Record<string, { script: string; description: string }> = {
   '5etools': { script: 'cli.ts', description: '5e.tools adatok (races, classes, monsters, items, spells) a nyilvános GitHub-tükörből' },
   wc5e: { script: 'wc5e-cli.ts', description: 'a Warcraft 5E bestiary (wc5etools, MIT) markdown statblockjai' },
+  wikidot: {
+    script: 'wikidot-cli.ts',
+    description: 'a két D&D 5e wiki (dnd5e.wikidot.com: 2014, dnd2024.wikidot.com: 2024): varázslatok, tárgyak, felszerelés',
+  },
 };
 
 export interface ImportStep {

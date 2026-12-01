@@ -20,11 +20,12 @@ test('the old rulesets are now presets and read exactly as before', () => {
   assert.equal(wow.initiativeDie, 20);
   assert.equal(wow.conditions.length, 15);
   assert.deepEqual(wow.sources, ['WoW', 'WC5E']);
-  assert.deepEqual(wow.itemSources, ['WoW', 'XPHB']);
+  assert.deepEqual(wow.itemSources, ['WoW', 'XPHB', 'XDMG']); // the 2024 DMG brings magic items (the DM's rewards)
   assert.deepEqual(wow.spellSources, ['WoW', 'XPHB']);
   const base = getRuleset('dnd5e');
   assert.deepEqual(base.sources, ['XPHB', 'PHB']);
-  assert.deepEqual(base.itemSources, ['XPHB', 'PHB']);
+  assert.deepEqual(base.itemSources, ['XPHB', 'PHB', 'XDMG', 'DMG', 'XGE', 'TCE']);
+  assert.deepEqual(base.spellSources, ['XPHB', 'PHB', 'XGE', 'TCE']);
   assert.equal(getRuleset('nincs-ilyen').id, 'dnd5e-wow', 'an unknown id falls back to the default preset');
   assert.ok(hasRuleset('dnd5e') && !hasRuleset('nincs-ilyen'));
   assert.deepEqual(
@@ -64,17 +65,27 @@ import { lexiconStatus, planImports } from '../src/import/tools';
 const lexOf = (id: string, source: string, extra: object = {}) =>
   validateModule({ kind: 'lexicon', id, name: id, source, provides: ['monsters', 'items'], ...extra });
 
-test('planImports: the built-in lexicons give one 5etools step and one wc5e step; "via" is covered by its book', () => {
+test('planImports: the built-in lexicons give one 5etools, one wc5e and one wikidot step per edition; "via" is covered by its book', () => {
   const { steps, notes } = planImports(modules);
   assert.deepEqual(
     steps.map((s) => [s.lexicon, s.tool]),
     [
+      ['dmg', 'wikidot'],
       ['wc5e', 'wc5e'],
       ['wow', '5etools'],
+      ['xdmg', 'wikidot'],
+    ],
+  );
+  // the 2014 books (PHB, DMG, XGE, TCE) all ask for the very same wiki import: it runs once
+  assert.deepEqual(
+    steps.filter((s) => s.tool === 'wikidot').map((s) => s.args),
+    [
+      ['--edition', '2014'],
+      ['--edition', '2024'],
     ],
   );
   assert.deepEqual(steps.find((s) => s.tool === '5etools')!.args, ['--source', 'WoW', '--items', 'WoW,XPHB', '--spells', 'WoW,XPHB']);
-  assert.ok(notes.some((n) => /phb: nincs importere/.test(n)));
+  assert.deepEqual(notes, [], 'every built-in lexicon has an importer');
   // asking for the XPHB book alone runs the WoW importer that brings it
   assert.deepEqual(
     planImports(modules, ['xphb']).steps.map((s) => s.lexicon),

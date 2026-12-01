@@ -1,0 +1,14 @@
+{
+  "kind": "lexicon",
+  "profiles": ["full"],
+  "id": "xdmg",
+  "name": "Dungeon Master's Guide (2024)",
+  "description": "A 2024-es Mesterkalauz mágikus tárgyai (jutalmak a DM-nek). Import: a dnd2024.wikidot.com oldalairól, npm run import:wikidot.",
+  "source": "XDMG",
+  "provides": ["items"],
+  "rules": ["dnd5e"],
+  "import": {
+    "tool": "wikidot",
+    "args": ["--edition", "2024"]
+  }
+}

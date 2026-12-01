@@ -1,0 +1,14 @@
+{
+  "kind": "lexicon",
+  "profiles": ["full"],
+  "id": "tce",
+  "name": "Tasha's Cauldron of Everything",
+  "description": "Tasha küstje: varázslatok és mágikus tárgyak. Import: a dnd5e.wikidot.com oldalairól, npm run import:wikidot.",
+  "source": "TCE",
+  "provides": ["items", "spells"],
+  "rules": ["dnd5e"],
+  "import": {
+    "tool": "wikidot",
+    "args": ["--edition", "2014"]
+  }
+}

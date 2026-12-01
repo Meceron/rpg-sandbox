@@ -1,0 +1,14 @@
+{
+  "kind": "lexicon",
+  "profiles": ["full"],
+  "id": "dmg",
+  "name": "Dungeon Master's Guide (2014)",
+  "description": "A 2014-es Mesterkalauz mágikus tárgyai (jutalmak a DM-nek). Import: a dnd5e.wikidot.com oldalairól, npm run import:wikidot.",
+  "source": "DMG",
+  "provides": ["items"],
+  "rules": ["dnd5e"],
+  "import": {
+    "tool": "wikidot",
+    "args": ["--edition", "2014"]
+  }
+}

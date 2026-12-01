@@ -6,5 +6,24 @@
   "description": "Alap D&D 5e szabályok.",
   "rules": "dnd5e",
   "world": "azeroth",
-  "lexicons": [{ "id": "xphb" }, { "id": "phb" }]
+  "lexicons": [
+    {
+      "id": "xphb"
+    },
+    {
+      "id": "phb"
+    },
+    {
+      "id": "xdmg"
+    },
+    {
+      "id": "dmg"
+    },
+    {
+      "id": "xge"
+    },
+    {
+      "id": "tce"
+    }
+  ]
 }
