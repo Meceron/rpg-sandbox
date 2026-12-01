@@ -188,7 +188,9 @@ export function presetFor(parsed: Pick<ParsedAdventure, 'rulesetId' | 'rules'>):
   if (hasRuleset(parsed.rulesetId)) return { id: parsed.rulesetId, fallback: false };
   const rules = parsed.rules ?? parsed.rulesetId.split('-')[0];
   const like = listRulesets().filter((r) => r.rulesModule === rules);
-  const pick = like.find((r) => r.id === defaultRulesetId()) ?? like[0];
+  // the open twin of the preset ("dnd5e-wow" -> "dnd5e-wow-open") when it has books installed to play with, else the default one
+  const twin = like.find((r) => r.id === `${parsed.rulesetId}-open` && r.lexicons.length > 0);
+  const pick = twin ?? like.find((r) => r.id === defaultRulesetId()) ?? like[0];
   return pick ? { id: pick.id, fallback: true } : null;
 }
 

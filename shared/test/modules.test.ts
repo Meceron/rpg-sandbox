@@ -112,5 +112,10 @@ test('a preset with a packPrefix offers only the installed packs of its edition 
   r.registerPack(validateModule({ kind: 'lexicon', id: 'my-pack', name: 'm', source: 'MY', provides: ['spells'], rules: ['dnd5e'] }));
   assert.deepEqual(r.ruleset('pall')!.spellSources, ['PHB24', 'MY'], 'an unclaimed pack is offered to the general preset');
   assert.deepEqual(r.ruleset('p2014')!.spellSources, ['PHB14']);
+  // a preset that shares its packs (the WoW door to packs an older table plays with) does not take them away from the general preset
+  r.register(validateModule({ kind: 'preset', id: 'pwow', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: 'wow-', sharePacks: true }));
+  r.registerPack(validateModule({ kind: 'lexicon', id: 'wow-rules', name: 'w', source: 'WOW5', provides: ['spells'], rules: ['dnd5e'] }));
+  assert.deepEqual(r.ruleset('pwow')!.spellSources, ['WOW5']);
+  assert.deepEqual(r.ruleset('pall')!.spellSources, ['PHB24', 'MY', 'WOW5']);
   assert.throws(() => validateModule({ kind: 'preset', id: 'bad', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: '../x' }), ModuleError);
 });

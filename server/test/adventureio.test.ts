@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { defaultRulesetId, mergeCatalogs, modules, sanitizeMonsterDef, type AtlasMap } from '@rpg/shared';
+import { defaultRulesetId, mergeCatalogs, modules, sanitizeMonsterDef, validateModule, type AtlasMap } from '@rpg/shared';
 import { uploadsDir } from '../src/images';
 import { AdventureFileError, exportAdventure, importAdventure, presetFor, readAdventureFile } from '../src/adventure-io';
 import { type Actor, addMap, addPlayer, createRoom, getCatalog, handleMessage, leaveRoom, setAtlas, setCatalog } from '../src/rooms';
@@ -558,5 +558,25 @@ test('a world pack that stands for the world of another server (its alias) is th
     modules.remove('world', 'copy-world');
     modules.remove('world', 'other-world');
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('presetFor: a file of "dnd5e-wow" lands in the open twin "dnd5e-wow-open" when it has packs to play with, else in the default preset', () => {
+  modules.register(
+    validateModule({ kind: 'preset', id: 'dnd5e-wow-open', name: 'WoW', rules: 'dnd5e', world: null, lexicons: [], packPrefix: 'wow-', sharePacks: true }),
+  );
+  try {
+    assert.equal(presetFor({ rulesetId: 'dnd5e-gone', rules: 'dnd5e' })?.id, defaultRulesetId());
+    // the preset the file names is not here (a bare framework) and the twin has no pack yet: the default one
+    const ask = { rulesetId: 'dnd5e-wow', rules: 'dnd5e' };
+    const before = presetFor(ask);
+    assert.equal(before?.fallback, false, 'in the full profile the preset itself is there');
+    modules.remove('preset', 'dnd5e-wow'); // the bare framework has no such preset
+    assert.equal(presetFor(ask)?.id, defaultRulesetId(), 'no WoW pack installed: nothing to play the WoW tables with');
+    modules.registerPack(validateModule({ kind: 'lexicon', id: 'wow-dnd-5e-rules', name: 'w', source: 'WoW5e', provides: ['monsters'], rules: ['dnd5e'] }));
+    assert.deepEqual(presetFor(ask), { id: 'dnd5e-wow-open', fallback: true });
+  } finally {
+    modules.remove('lexicon', 'wow-dnd-5e-rules');
+    modules.remove('preset', 'dnd5e-wow-open');
   }
 });

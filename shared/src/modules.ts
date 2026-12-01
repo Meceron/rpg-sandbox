@@ -85,6 +85,11 @@ export interface PresetModule extends Base {
    * (so the general "D&D 5e" does not mix the 2014 and the 2024 books: a rulebook has its own spells, items, races and classes).
    */
   packPrefix?: string;
+  /**
+   * The packs the prefix names stay offered to the other presets too (not claimed): a preset that is a second door to packs an older table
+   * already plays with (the WoW rules zip: the tables made under the general "D&D 5e" keep their races, classes and monsters).
+   */
+  sharePacks?: boolean;
 }
 
 export type Module = RulesModule | LexiconModule | WorldModule | PresetModule;
@@ -187,7 +192,15 @@ export function validateModule(raw: unknown): Module {
       const prefix = typeof r.packPrefix === 'string' ? r.packPrefix.trim() : '';
       if (prefix && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(prefix))
         throw new ModuleError('A preset "packPrefix" mezője azonosító-elő kell legyen (kisbetű, szám, kötőjel).');
-      return { ...base, kind, rules, world, lexicons, ...(prefix ? { packPrefix: prefix } : {}) };
+      return {
+        ...base,
+        kind,
+        rules,
+        world,
+        lexicons,
+        ...(prefix ? { packPrefix: prefix } : {}),
+        ...(prefix && r.sharePacks === true ? { sharePacks: true } : {}),
+      };
     }
   }
 }
@@ -282,7 +295,7 @@ export class ModuleRegistry {
     const rules = p ? this.get('rules', p.rules) : undefined;
     if (!p || !rules) return null;
     // the lexicons the preset names, then the installed lexicon packs written for its rule system (a pack needs no preset of its own)
-    const claimed = (this.list('preset') as PresetModule[]).filter((o) => o.id !== p.id && o.packPrefix).map((o) => o.packPrefix!);
+    const claimed = (this.list('preset') as PresetModule[]).filter((o) => o.id !== p.id && o.packPrefix && !o.sharePacks).map((o) => o.packPrefix!);
     const refs: LexiconRef[] = [
       ...p.lexicons,
       ...(this.list('lexicon') as LexiconModule[])

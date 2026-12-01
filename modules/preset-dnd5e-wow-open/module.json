@@ -1,0 +1,12 @@
+{
+  "kind": "preset",
+  "profiles": ["framework"],
+  "id": "dnd5e-wow-open",
+  "name": "D&D 5e – World of Warcraft",
+  "description": "A WoW-témájú 5e a csupasz keretrendszeren: a fajokat, osztályokat, szörnyeket, tárgyakat és varázslatokat a telepített WoW szabályok csomag (wow-...) adja, a világot a WoW világ csomag (a világválasztóban Azeroth). Telepítsd a két WoW zipet a Csomagok fülön.",
+  "rules": "dnd5e",
+  "world": "sandbox",
+  "lexicons": [],
+  "packPrefix": "wow-",
+  "sharePacks": true
+}

@@ -33,8 +33,8 @@ test('the full profile loads the WoW descriptors and the importer books, never t
     'world:sandbox',
   ])
     assert.ok(all.includes(want), `${want} is part of the full set`);
-  assert.ok(!all.includes('preset:dnd5e-open'));
-  assert.deepEqual(r.hidden, ['preset:dnd5e-open']);
+  assert.ok(!all.includes('preset:dnd5e-open') && !all.includes('preset:dnd5e-wow-open'));
+  assert.deepEqual(r.hidden, ['preset:dnd5e-open', 'preset:dnd5e-wow-open']);
   assert.deepEqual(r.skipped, []);
 });
 
@@ -45,6 +45,7 @@ test('the framework profile is the bare framework: the rule systems, the empty s
     'preset:dnd5e-2014',
     'preset:dnd5e-2024',
     'preset:dnd5e-open',
+    'preset:dnd5e-wow-open',
     'rules:dicepool',
     'rules:dnd5e',
     'world:sandbox',
