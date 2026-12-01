@@ -1,5 +1,6 @@
 {
   "kind": "lexicon",
+  "profiles": ["full"],
   "id": "wow",
   "name": "World of Warcraft (5e.tools homebrew)",
   "description": "A WoW-témájú 5e könyv: 17 faj, 13 osztály, 86 szörny, varázslatok és tárgyak. Import: npm run import:5etools.",

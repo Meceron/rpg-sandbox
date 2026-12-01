@@ -24,9 +24,18 @@ const EMPTY: Ruleset = {
   lexicons: [],
 };
 
+/**
+ * The preset a table starts with when nothing is chosen: the WoW one when the server has it, else the open D&D 5e one of the bare
+ * framework (which offers whatever packs are installed), else the first preset there is.
+ */
+export function defaultRulesetId(): string {
+  for (const id of [DEFAULT_RULESET, 'dnd5e-open', 'dnd5e']) if (modules.ruleset(id)) return id;
+  return modules.list('preset')[0]?.id ?? DEFAULT_RULESET;
+}
+
 /** The view of a preset; an unknown id gives the default preset (and, before any module is loaded, an empty one). */
 export function getRuleset(id: string): Ruleset {
-  return modules.ruleset(id) ?? modules.ruleset(DEFAULT_RULESET) ?? { ...EMPTY, id: String(id) };
+  return modules.ruleset(id) ?? modules.ruleset(defaultRulesetId()) ?? { ...EMPTY, id: String(id) };
 }
 
 export const hasRuleset = (id: string): boolean => modules.ruleset(id) !== null;

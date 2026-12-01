@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  DEFAULT_RULESET,
+  defaultRulesetId,
   PACK_KINDS,
   PACK_LIMITS,
   getRuleset,
@@ -234,12 +234,12 @@ app.get('/api/rulesets', (_req, res) => res.json(listRulesets().map((r) => ({ id
 // Races/classes for the character sheet; the (large) bestiary is served separately.
 // ?ruleset= limits it to that rulebook's races and classes (default: the default ruleset).
 app.get('/api/catalog', (req, res) => {
-  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
   res.json({ ...catalogOf(ruleset.id), monsters: [], items: [], spells: [] });
 });
 // The spells of a ruleset (for the spell book of a sheet and for casting); a separate list: it is big, and only the casters need it.
 app.get('/api/spells', (req, res) => {
-  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
   res.json(catalogOf(ruleset.id).spells);
 });
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
@@ -271,7 +271,7 @@ app.post('/api/rooms', (req, res) => {
     return res.status(400).json({ error: `Legfeljebb ${MAX_ROOMS_PER_USER} kalandot vezethetsz egyszerre; törölj régieket.` });
   let code = newCode();
   while (store.get(code)) code = newCode();
-  const rulesetId = String(req.body?.rulesetId ?? DEFAULT_RULESET);
+  const rulesetId = String(req.body?.rulesetId ?? defaultRulesetId());
   const worldId = typeof req.body?.worldId === 'string' && req.body.worldId ? req.body.worldId : undefined;
   if (worldId && !modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === worldId))
     return res.status(400).json({ error: 'Ezzel a szabálykönyvvel ez a világ nem játszható.' });
@@ -312,7 +312,7 @@ app.post('/api/characters', (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
   if (characterBook.byOwner(user.id).length >= 30) return res.status(400).json({ error: 'Legfeljebb 30 karaktered lehet.' });
-  const rulesetId = hasRuleset(String(req.body?.rulesetId)) ? String(req.body.rulesetId) : DEFAULT_RULESET;
+  const rulesetId = hasRuleset(String(req.body?.rulesetId)) ? String(req.body.rulesetId) : defaultRulesetId();
   const c = engineFor({ rulesetId }).sanitizeCharacter(req.body?.character ?? {}, { id: newId(4), ownerId: user.id, rulesetId });
   characterBook.put(c);
   res.json(c);
@@ -705,7 +705,7 @@ app.get('/api/rooms/:code/items', (req, res) => {
 // Items for the account's character sheets (outside any adventure): the mundane gear of a ruleset, for logged-in users.
 app.get('/api/items', (req, res) => {
   if (!accounts.authenticate(bearerToken(req))) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
-  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : DEFAULT_RULESET);
+  const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
   res.json(catalogOf(ruleset.id).items.filter(isMundane));
 });
 

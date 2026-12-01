@@ -1,5 +1,6 @@
 {
   "kind": "preset",
+  "profiles": ["full"],
   "id": "dnd5e",
   "name": "D&D 5e (alap)",
   "description": "Alap D&D 5e szabályok.",

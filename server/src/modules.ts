@@ -7,6 +7,8 @@ import { ModuleError, modules, registerModules, validateModule, type Module } fr
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const MODULES_DIR = process.env.MODULES_DIR ?? path.resolve(here, '../../modules');
+/** Which modules this server loads (see `profiles` of a manifest): "full" (everything, the default) or "framework" (the bare framework: the production image). */
+export const PROFILE = process.env.HEXA_PROFILE?.trim() || 'full';
 
 export interface LoadReport {
   loaded: Module[];
@@ -14,11 +16,13 @@ export interface LoadReport {
   skipped: { folder: string; reason: string }[];
   /** Broken references between loaded modules (presets that name something that is missing). */
   problems: string[];
+  /** Modules left out because they belong to another profile. */
+  hidden: string[];
 }
 
-/** Read every module folder under `dir`; a broken manifest is skipped with a reason, never fatal. */
-export function readModules(dir: string): LoadReport {
-  const report: LoadReport = { loaded: [], skipped: [], problems: [] };
+/** Read every module folder under `dir`; a broken manifest is skipped with a reason, never fatal. A module of another profile is left out. */
+export function readModules(dir: string, profile: string = PROFILE): LoadReport {
+  const report: LoadReport = { loaded: [], skipped: [], problems: [], hidden: [] };
   if (!existsSync(dir)) return report;
   const seen = new Set<string>();
   for (const folder of readdirSync(dir).sort()) {
@@ -27,6 +31,10 @@ export function readModules(dir: string): LoadReport {
     try {
       const m = validateModule(JSON.parse(readFileSync(manifest, 'utf8')));
       const key = `${m.kind}:${m.id}`;
+      if (m.profiles && !m.profiles.includes(profile)) {
+        report.hidden.push(key);
+        continue;
+      }
       if (seen.has(key)) throw new ModuleError(`kétszer szerepel: ${key}`);
       seen.add(key);
       report.loaded.push(m);
@@ -42,6 +50,7 @@ export function loadModules(dir = MODULES_DIR): LoadReport {
   const report = readModules(dir);
   registerModules(report.loaded);
   report.problems = modules.problems();
+  if (report.hidden.length) console.log(`[modul] profil: ${PROFILE}, nem betöltött (más profil): ${report.hidden.join(', ')}`);
   for (const s of report.skipped) console.warn(`[modul] kihagyva: ${s.folder}: ${s.reason}`);
   for (const p of report.problems) console.warn(`[modul] hiba: ${p}`);
   return report;

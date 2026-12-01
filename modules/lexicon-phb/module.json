@@ -1,5 +1,6 @@
 {
   "kind": "lexicon",
+  "profiles": ["full"],
   "id": "phb",
   "name": "Player's Handbook (2014)",
   "description": "A 2014-es Játékos Kézikönyv (még nincs importálva).",

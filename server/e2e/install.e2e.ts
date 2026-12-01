@@ -54,7 +54,7 @@ test('a fresh install: the admin comes from the environment, installs the world 
   assert.ok(rules.counts.monsters >= 1 && rules.counts.classes >= 1 && rules.counts.races >= 1 && rules.counts.spells >= 1, 'the lexicon holds the book');
 
   // --- the bare framework: no catalog, no packs, an admin named in the environment
-  const env = { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD };
+  const env = { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD, HEXA_PROFILE: 'framework' }; // the profile of the production image
   let server = await startServer(undefined, { bare: true, env });
   try {
     let admin = await Client.login(server.base, ADMIN, ADMIN_PASSWORD);
@@ -78,6 +78,21 @@ test('a fresh install: the admin comes from the environment, installs the world 
     await t.test('nothing of the game system is there yet; the admin installs the world and the rules', async () => {
       const before = (await admin.http('/api/modules')).data as Json[];
       assert.ok(!before.some((m) => m.id === 'e2e-world' || m.id === 'e2e-rules'));
+      // the bare framework: no trace of the WoW descriptors, the rule systems, the empty world and the open presets are there
+      assert.deepEqual(before.map((m) => `${m.kind}:${m.id}`).sort(), [
+        'preset:dicepool-demo',
+        'preset:dnd5e-open',
+        'rules:dicepool',
+        'rules:dnd5e',
+        'world:sandbox',
+      ]);
+      const presets = ((await admin.http('/api/rulesets')).data as Json[]).map((r) => r.id).sort();
+      assert.deepEqual(presets, ['dicepool-demo', 'dnd5e-open']);
+      // a request that names no rule set gets the open 5e one (the WoW preset the default used to be is not there)
+      assert.deepEqual(
+        (await admin.http('/api/catalog')).data.races.map((r: Json) => r.id).sort(),
+        (await admin.http('/api/catalog?ruleset=dnd5e-open')).data.races.map((r: Json) => r.id).sort(),
+      );
       assert.deepEqual((await admin.http('/api/packs')).data.packs, []);
 
       const w = await post(server, admin.token, '/api/packs', Buffer.from(world.zip));
@@ -89,7 +104,7 @@ test('a fresh install: the admin comes from the environment, installs the world 
       assert.ok(after.some((m) => m.kind === 'lexicon' && m.id === 'e2e-rules'));
       assert.deepEqual(((await admin.http('/api/packs')).data.packs as Json[]).map((p) => p.id).sort(), ['e2e-rules', 'e2e-world']);
       // the rules zip is offered to the rule set it was written for, with no preset of its own
-      const catalog = (await admin.http('/api/catalog?ruleset=dnd5e')).data;
+      const catalog = (await admin.http('/api/catalog?ruleset=dnd5e-open')).data;
       assert.ok(
         catalog.classes.some((c: Json) => /^pk-e2e-rules-/.test(c.id)),
         'the classes of the rules zip',
@@ -101,7 +116,7 @@ test('a fresh install: the admin comes from the environment, installs the world 
     });
 
     await t.test('an adventure in the installed world, with a monster and a class from the installed rules', async () => {
-      const room = await admin.http<{ code: string }>('/api/rooms', { name: 'Első kaland', rulesetId: 'dnd5e', worldId: 'e2e-world' });
+      const room = await admin.http<{ code: string }>('/api/rooms', { name: 'Első kaland', rulesetId: 'dnd5e-open', worldId: 'e2e-world' });
       assert.equal(room.status, 200, JSON.stringify(room.data));
       await admin.open(room.data.code);
       const monsters = (await admin.http(`/api/rooms/${room.data.code}/monsters`)).data as Json[];
@@ -160,7 +175,9 @@ test('a fresh install: the admin comes from the environment, installs the world 
 
     await t.test('the server logged no error', () => {
       const bad = server.logs.filter((l) =>
-        /handler error|Save failed|Szerverhiba|Unhandled|TypeError|ReferenceError|SqliteError|\[admin\] a\(z\) .* nem állítható/i.test(l),
+        /\[modul\] (hiba|kihagyva)|handler error|Save failed|Szerverhiba|Unhandled|TypeError|ReferenceError|SqliteError|\[admin\] a\(z\) .* nem állítható/i.test(
+          l,
+        ),
       );
       assert.deepEqual(bad, []);
     });

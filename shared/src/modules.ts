@@ -29,6 +29,11 @@ interface Base {
   name: string;
   description: string;
   version?: string;
+  /**
+   * The profiles of the server this module belongs to (HEXA_PROFILE: "full" for a development / full install, "framework" for the bare
+   * framework image). Absent = every profile. A module of another profile is not loaded at all.
+   */
+  profiles?: string[];
 }
 
 export interface RulesModule extends Base {
@@ -106,6 +111,7 @@ export function validateModule(raw: unknown): Module {
     name: text(r.name, 80, 'name'),
     description: optText(r.description, 600),
     ...(typeof r.version === 'string' ? { version: r.version.slice(0, 20) } : {}),
+    ...(ids(r.profiles, 'profiles').length ? { profiles: ids(r.profiles, 'profiles') } : {}),
   };
 
   switch (kind) {

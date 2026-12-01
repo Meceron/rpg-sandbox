@@ -1,0 +1,10 @@
+{
+  "kind": "preset",
+  "profiles": ["framework"],
+  "id": "dnd5e-open",
+  "name": "D&D 5e",
+  "description": "Alap D&D 5e szabályok. A fajokat, osztályokat, szörnyeket, tárgyakat és varázslatokat a telepített lexikon-csomagok adják, a világot a telepített világ-csomagok (az admin zipből telepíti).",
+  "rules": "dnd5e",
+  "world": "sandbox",
+  "lexicons": []
+}

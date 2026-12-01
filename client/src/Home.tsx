@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getRuleset, modules, type Character } from '@rpg/shared';
+import { defaultRulesetId, getRuleset, modules, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
@@ -25,7 +25,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
 
   // new adventure form
   const [advName, setAdvName] = useState('');
-  const [advRuleset, setAdvRuleset] = useState('dnd5e-wow');
+  const [advRuleset, setAdvRuleset] = useState(() => defaultRulesetId());
   const [advWorld, setAdvWorld] = useState(''); // '' = the world of the chosen preset
   // invite box
   const [inviteCode, setInviteCode] = useState('');

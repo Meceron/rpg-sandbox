@@ -16,7 +16,8 @@ RUN npm run build
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production PORT=3001 DATA_DIR=/data
+# HEXA_PROFILE=framework: the bare framework (no WoW descriptors); the admin installs the game system from zip packs. "full" loads every module of the repo.
+ENV NODE_ENV=production PORT=3001 DATA_DIR=/data HEXA_PROFILE=framework
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/

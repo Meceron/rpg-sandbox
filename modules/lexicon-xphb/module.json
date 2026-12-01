@@ -1,5 +1,6 @@
 {
   "kind": "lexicon",
+  "profiles": ["full"],
   "id": "xphb",
   "name": "Player's Handbook (2024)",
   "description": "A 2024-es Játékos Kézikönyv: alap felszerelés és varázslatok (az importer a WoW könyv mellé tölti).",
