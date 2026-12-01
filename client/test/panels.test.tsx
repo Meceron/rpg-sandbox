@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
-import { DoorDialog } from '../src/DoorDialog';
+import { DoorDialog, LockDialog } from '../src/DoorDialog';
 import { InitiativeBar } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
 import { featureBlock, type FeatureState } from '../src/rules/dnd5e/featureBlock';
@@ -247,4 +247,19 @@ test('FeaturePanel: the ki moves are listed by their own names (one pool), and a
   expect(out).toContain('Türelmes védekezés');
   expect(out).toContain('4/5');
   expect(out).toContain('még 1 ütés');
+});
+
+test('LockDialog (the world editor): a plain door offers placing a lock, a locked one shows its lock and can drop it, a bolt has nothing to drop', () => {
+  const plain = html(createElement(LockDialog, { terrain: 'door', lock: undefined, onSet: noop, onClose: noop }));
+  expect(plain).toContain('Nincs zárva');
+  expect(plain).toContain('Zár ráhelyezése');
+  expect(plain).not.toContain('Zár levétele');
+  expect(plain).toContain('value="15"'); // the default difficulty
+  const locked = html(createElement(LockDialog, { terrain: 'lockeddoor', lock: { dc: 22, key: 'Vaskulcs' }, onSet: noop, onClose: noop }));
+  expect(locked).toContain('nehézség 22, kulcs: Vaskulcs');
+  expect(locked).toContain('Zár módosítása');
+  expect(locked).toContain('Zár levétele');
+  const bolt = html(createElement(LockDialog, { terrain: 'lockeddoor', lock: undefined, onSet: noop, onClose: noop }));
+  expect(bolt).toContain('Reteszelve');
+  expect(bolt).not.toContain('Zár levétele');
 });

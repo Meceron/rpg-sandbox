@@ -12,11 +12,13 @@ import {
   fractionToCell,
   parseTerrainRows,
   resampleTerrainRows,
+  terrainAt,
   terrainToRows,
   type AtlasBattle,
   type AtlasMapView,
   type AtlasPin,
   type BattleView,
+  type DoorLock,
   type PinKind,
   type Terrain,
   type TokenView,
@@ -25,6 +27,7 @@ import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth } fro
 import { HexMap } from './HexMap';
 import { NumInput } from './Panels';
 import { loadImage, terrainFromPicture } from './BattleTools';
+import { LockDialog } from './DoorDialog';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
 import { useImageKey } from './imageKey';
@@ -549,6 +552,7 @@ function BattleEditor({
 }) {
   const [brush, setBrush] = useState<Terrain | null>('wall');
   const [note, setNote] = useState('');
+  const [lockCell, setLockCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door (Alt + right click)
   const imageKey = useImageKey();
   const url = atlasEditorImageUrl(map.id, map.image!, imageKey);
   const save = (b: Partial<AtlasBattle>) => run(async () => onChanged(await api.updateAtlasMap(map.id, { battle: b })));
@@ -584,7 +588,19 @@ function BattleEditor({
     backgroundImage: map.image,
     fog: null,
     zones: [],
-    locks: {},
+    locks: battle.locks ?? {},
+  };
+  const terrainMap = useMemo(() => parseTerrainRows(battle.terrain, battle.cols, battle.rows), [battle.terrain, battle.cols, battle.rows]);
+  // a lock makes the door a locked one; taking it off leaves it bolted (a locked door with no lock)
+  const setLock = (cell: { q: number; r: number }, lock: DoorLock | null) => {
+    const k = `${cell.q},${cell.r}`;
+    const next = { ...terrainMap };
+    const locks = { ...(battle.locks ?? {}) };
+    if (lock) {
+      next[k] = 'lockeddoor';
+      locks[k] = lock;
+    } else delete locks[k];
+    void save({ terrain: terrainToRows(next, battle.cols, battle.rows), locks });
   };
 
   return (
@@ -646,6 +662,10 @@ function BattleEditor({
         ))}
         {note && <span className="muted small">{note}</span>}
       </div>
+      <p className="muted small">
+        Zár: <b>Alt + jobb klikk</b> egy ajtón (a zárt ajtó ecsettel teheted le): nehézség és kulcs. Zár nélküli zárt ajtó reteszelt: csak a DM nyithatja. Az
+        ajtó fölé festett más terep leveszi a zárat.
+      </p>
       <div className="grid-editor">
         <HexMap
           battle={view}
@@ -659,6 +679,7 @@ function BattleEditor({
             void save({ entrance: { x: f.x, y: f.y } });
           }}
           paintBrush={brush}
+          onDoorMenu={(q, r) => setLockCell({ q, r })}
           onPaint={(cells) => {
             const next = parseTerrainRows(battle.terrain, battle.cols, battle.rows);
             for (const c of cells) {
@@ -671,6 +692,14 @@ function BattleEditor({
           imageUrl={url}
         />
       </div>
+      {lockCell && (
+        <LockDialog
+          terrain={terrainAt(terrainMap, lockCell.q, lockCell.r)}
+          lock={battle.locks?.[`${lockCell.q},${lockCell.r}`]}
+          onSet={(l) => setLock(lockCell, l)}
+          onClose={() => setLockCell(null)}
+        />
+      )}
     </div>
   );
 }

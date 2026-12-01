@@ -208,3 +208,30 @@ test('a world pack carries the locks of its battle maps (installed, and exported
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the world editor puts a lock on a plain door in one save (terrain and lock together), and takes it off again leaving the door bolted', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hexa-lockp-'));
+  try {
+    const atlas = new AtlasStore(dir, 'lockworld2');
+    const map = atlas.create({ name: 'Kazamata', kind: 'battle' });
+    const open = Array.from({ length: 8 }, () => '........');
+    open[3] = "...'....";
+    atlas.update(map.id, { battle: { cols: 8, rows: 8, feetPerHex: 5, terrain: open, entrance: { x: 0.1, y: 0.1 } } });
+    const cell = offsetToAxial(3, 3);
+    const k = hexKey(cell.q, cell.r);
+    // what the editor sends: the door becomes a locked one and gets its lock, in one patch
+    const locked = [...open];
+    locked[3] = '...L....';
+    atlas.update(map.id, { battle: { terrain: locked, locks: { [k]: { dc: 18, key: 'Vaskulcs' } } } });
+    assert.equal(atlas.get(map.id)!.battle!.terrain[3], '...L....');
+    assert.deepEqual(atlas.get(map.id)!.battle!.locks, { [k]: { dc: 18, key: 'Vaskulcs' } });
+    // taking the lock off: the empty lock list; the door stays a locked (bolted) one
+    atlas.update(map.id, { battle: { locks: {} } });
+    assert.equal(atlas.get(map.id)!.battle!.terrain[3], '...L....');
+    assert.equal(atlas.get(map.id)!.battle!.locks, undefined);
+    atlas.flush();
+  } finally {
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
