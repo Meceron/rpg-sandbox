@@ -20,7 +20,12 @@ export interface User {
   usernameLower: string; // uniqueness key
   passwordHash: string; // scrypt$<salt hex>$<hash hex>
   createdAt: number;
+  /** The address the person gave ("" = none). Not checked by a mail: it is information until the Google sign-in brings a verified one. */
+  email: string;
 }
+
+/** A short, sane e-mail address (name@domain.tld): no proof that the address exists or is theirs, only that it is not junk. */
+export const EMAIL = /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,189}\.[A-Za-z]{2,24}$/;
 
 export interface PublicUser {
   id: string;
@@ -70,7 +75,7 @@ export class Accounts {
   ) {
     this.db = openDb(dataDir);
     const rows = this.db
-      .prepare('SELECT id, username, username_lower AS usernameLower, password_hash AS passwordHash, created_at AS createdAt FROM users')
+      .prepare('SELECT id, username, username_lower AS usernameLower, password_hash AS passwordHash, created_at AS createdAt, email FROM users')
       .all() as User[];
     for (const u of rows) {
       this.byId.set(u.id, u);
@@ -93,10 +98,27 @@ export class Accounts {
   }
 
   /** Every account, by name (for the admin's list): no password data. */
-  listUsers(): { id: string; username: string; createdAt: number }[] {
+  listUsers(): { id: string; username: string; createdAt: number; email: string }[] {
     return [...this.byId.values()]
-      .map((u) => ({ id: u.id, username: u.username, createdAt: u.createdAt }))
+      .map((u) => ({ id: u.id, username: u.username, createdAt: u.createdAt, email: u.email }))
       .sort((a, b) => a.username.localeCompare(b.username));
+  }
+
+  /** The e-mail address of an account ("" = none). Only the person and an admin may be shown it: it is not part of PublicUser on purpose. */
+  emailOf(userId: string): string {
+    return this.byId.get(userId)?.email ?? '';
+  }
+
+  /** Set (or, with an empty string, remove) the address of an account. Returns what was stored. */
+  setEmail(userId: string, email: unknown): string {
+    const user = this.byId.get(userId);
+    if (!user) throw new AuthError('Nincs ilyen fiók.', 404);
+    if (email !== undefined && email !== null && typeof email !== 'string') throw new AuthError('Az e-mail cím szöveg legyen.');
+    const value = typeof email === 'string' ? email.trim() : '';
+    if (value && (value.length > 254 || !EMAIL.test(value))) throw new AuthError('Ez nem tűnik érvényes e-mail címnek (név@domain.hu).');
+    user.email = value;
+    this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(value, userId);
+    return value;
   }
 
   getUser(id: string): PublicUser | null {
@@ -117,6 +139,7 @@ export class Accounts {
       usernameLower: lower,
       passwordHash: await hashPassword(password),
       createdAt: this.now(),
+      email: '',
     };
     // the name might have been taken while hashing
     if (this.byName.has(lower)) throw new AuthError('Ez a felhasználónév már foglalt.', 409);

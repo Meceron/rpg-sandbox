@@ -156,6 +156,23 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+// the person's own e-mail address (information for now: nothing is sent; the Google sign-in will bring a verified one)
+app.get('/api/auth/profile', (req, res) => {
+  const user = accounts.authenticate(bearerToken(req));
+  if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+  res.json({ email: accounts.emailOf(user.id) });
+});
+
+app.put('/api/auth/email', (req, res) => {
+  try {
+    const user = accounts.authenticate(bearerToken(req));
+    if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+    res.json({ email: accounts.setEmail(user.id, req.body?.email) });
+  } catch (e) {
+    authFail(res, e);
+  }
+});
+
 app.post('/api/auth/password', async (req, res) => {
   try {
     const token = bearerToken(req);

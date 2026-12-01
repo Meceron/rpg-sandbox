@@ -119,6 +119,7 @@ test('the migration cuts the old whole-document rooms into parts, and a whole-do
     const db = openDb(dir);
     // go back to how it was before: version 2, the whole room in rooms.data, no parts table
     db.exec('DROP TABLE room_parts');
+    db.exec('ALTER TABLE users DROP COLUMN email'); // (the column of step 4 did not exist then either)
     db.pragma('user_version = 2');
     db.prepare('INSERT INTO rooms (code, owner_user_id, name, ruleset_id, world_id, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
       room.code,
@@ -133,7 +134,7 @@ test('the migration cuts the old whole-document rooms into parts, and a whole-do
     closeDb(dir);
 
     const migrated = openDb(dir); // runs step 3
-    assert.equal(migrated.pragma('user_version', { simple: true }), 3);
+    assert.equal(migrated.pragma('user_version', { simple: true }), 4);
     assert.equal((migrated.prepare('SELECT COUNT(*) AS n FROM room_parts WHERE code = ?').get(room.code) as { n: number }).n, ROOM_PARTS.length);
     assert.equal((migrated.prepare('SELECT data FROM rooms WHERE code = ?').get(room.code) as { data: string }).data, '');
     closeDb(dir);

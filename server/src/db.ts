@@ -99,6 +99,8 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
       }
     }
   },
+  // 4: the e-mail address of an account (the person may give one; nothing is checked by sending a mail yet: see accounts.ts)
+  `ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** Cut a room document (as loaded from JSON) into the text of its parts. Old rooms may lack some fields: those become empty parts. */

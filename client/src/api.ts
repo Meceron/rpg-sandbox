@@ -21,7 +21,7 @@ export interface Session {
 
 /** The admin's list of accounts: who was given which role (an admin is a world editor as well). */
 export interface AdminUsers {
-  users: { id: string; username: string; createdAt: number; roles: string[] }[];
+  users: { id: string; username: string; createdAt: number; email: string; roles: string[] }[];
   roles: string[];
 }
 
@@ -124,6 +124,8 @@ export const api = {
   login: (username: string, password: string) => call<AuthState>('/api/auth/login', { body: { username, password }, auth: false }),
   logout: () => call<{ ok: true }>('/api/auth/logout', { body: {} }),
   me: () => call<AuthState['user']>('/api/auth/me'),
+  profile: () => call<{ email: string }>('/api/auth/profile'),
+  setEmail: (email: string) => call<{ email: string }>('/api/auth/email', { method: 'PUT', body: { email } }),
 
   // rules
   modules: () => call<Module[]>('/api/modules', { auth: false }),

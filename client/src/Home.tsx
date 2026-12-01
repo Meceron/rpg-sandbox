@@ -4,6 +4,7 @@ import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, typ
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
 import { WorldEditorModal } from './WorldEditor';
+import { AccountModal } from './AccountModal';
 
 interface RulesetInfo {
   id: string;
@@ -19,6 +20,7 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const [error, setError] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [roles, setRoles] = useState<string[]>(auth.user.roles ?? []);
 
   // new adventure form
@@ -217,9 +219,9 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
           </button>
         )}
         <ThemePicker />
-        <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
+        <button className="chip user" title="Ezzel a fiókkal vagy bejelentkezve: a fiókod adatai (e-mail cím)" onClick={() => setAccountOpen(true)}>
           👤 {auth.user.username}
-        </span>
+        </button>
         <button onClick={logout}>Kilépés</button>
       </div>
       {error && <p className="error">{error}</p>}
@@ -397,6 +399,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         </section>
       )}
 
+      {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} />}
       {editorOpen && (
         <WorldEditorModal
           onClose={() => setEditorOpen(false)}

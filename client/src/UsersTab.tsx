@@ -55,6 +55,7 @@ export function UsersTab({ me }: { me: string }) {
         <thead>
           <tr>
             <th>Név</th>
+            <th>E-mail</th>
             {(data?.roles ?? []).map((r) => (
               <th key={r}>{ROLE_LABEL[r] ?? r}</th>
             ))}
@@ -67,6 +68,7 @@ export function UsersTab({ me }: { me: string }) {
                 {u.username}
                 {u.username.toLowerCase() === me.toLowerCase() ? ' (te)' : ''}
               </td>
+              <td className="muted small">{u.email || '–'}</td>
               {(data?.roles ?? []).map((r) => (
                 <td key={r}>
                   <input
