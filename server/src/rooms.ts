@@ -704,8 +704,14 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     }
 
     case 'nextTurn': {
-      ensureDm(actor);
       if (!b.combat.active) throw new UserError('Nincs aktív harc.');
+      // the DM passes the turn on at any time; a player only ends their own: the token whose turn it is must be theirs
+      if (actor.role !== 'dm') {
+        const current = b.tokens.find((t) => t.id === b.combat.turnTokenId);
+        if (!current || current.kind !== 'pc' || !actor.playerId || current.ownerId !== actor.playerId)
+          throw new UserError('Csak a saját körödet fejezheted be.');
+        addLog(room, `⏭ ${publicName(current)} befejezte a körét.`);
+      }
       advanceTurn(room, b.combat.turnTokenId);
       return;
     }

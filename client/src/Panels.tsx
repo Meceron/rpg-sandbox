@@ -76,6 +76,7 @@ export function InitiativePanel({
   const waiting = tokens.filter((t) => t.initiative === null);
   const mine = tokens.filter((t) => t.ownerId === view.you.playerId);
   const canEdit = (t: TokenView) => isDm || t.ownerId === view.you.playerId;
+  const myTurn = combat.active && tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === view.you.playerId);
 
   const row = (t: TokenView) => (
     <li
@@ -122,7 +123,14 @@ export function InitiativePanel({
             )}
           </>
         ) : (
-          mine.length > 0 && <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Kezdeményezés dobás</button>
+          <>
+            {mine.length > 0 && <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Kezdeményezés dobás</button>}
+            {myTurn && (
+              <button className="primary" onClick={() => send({ type: 'nextTurn' })}>
+                ⏭ Kör befejezése
+              </button>
+            )}
+          </>
         )}
       </div>
       {combat.active && <p className="muted small">{combat.round}. kör</p>}
@@ -469,5 +477,40 @@ export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
         <button className="primary">Dobás</button>
       </form>
     </section>
+  );
+}
+
+/**
+ * The turn order above the map, for the players while a combat runs: who is next, whose turn it is now (▶), and the button to end your
+ * own turn. (The DM has the initiative panel with its controls.) A click on a token selects it.
+ */
+export function InitiativeBar({ view, send, selectedId, onSelect }: { view: RoomView; send: Send; selectedId: string | null; onSelect: (id: string) => void }) {
+  const { combat, tokens } = view.battle;
+  if (!combat.active) return null;
+  const order = initiativeOrder([...tokens]);
+  const myTurn = tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === view.you.playerId);
+  return (
+    <div className="initiative-bar" role="list" aria-label="Kezdeményezési sorrend">
+      <span className="round">⚔ {combat.round}. kör</span>
+      {order.map((t) => (
+        <button
+          key={t.id}
+          role="listitem"
+          className={`init-chip ${combat.turnTokenId === t.id ? 'turn' : ''} ${selectedId === t.id ? 'sel' : ''} ${t.down ? 'down' : ''}`}
+          onClick={() => onSelect(t.id)}
+          title={`${t.name}${t.initiative !== null ? ' · kezdeményezés ' + t.initiative : ''}${t.down ? ' · földön' : ''}`}
+        >
+          <span className="dot" style={{ background: t.color }} />
+          {combat.turnTokenId === t.id && '▶ '}
+          {t.name}
+          <b>{t.initiative ?? '–'}</b>
+        </button>
+      ))}
+      {myTurn && (
+        <button className="primary end-turn" onClick={() => send({ type: 'nextTurn' })}>
+          ⏭ Kör befejezése
+        </button>
+      )}
+    </div>
   );
 }

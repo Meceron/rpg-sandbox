@@ -5,7 +5,7 @@ import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } f
 import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
 import { HexMap } from './HexMap';
-import { DmTools, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { DmTools, InitiativeBar, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { BattleBackgroundTools, EntranceTools, FogTools, battleImageUrl } from './BattleTools';
 import { PartyPanel } from './Party';
@@ -202,6 +202,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         {isDm && <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
         <div className="center-col">
           <LocationBar view={view} send={send} />
+          {!isDm && view.atlas.location?.kind !== 'free' && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
           {view.atlas.location?.kind === 'free' ? (
             <FreeMap view={view} send={send} session={session} />
           ) : (

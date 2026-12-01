@@ -349,6 +349,7 @@ export type ClientMsg =
   /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
   | { type: 'setFog'; enabled?: boolean; visionFt?: number; reveal?: 'all' | 'none' }
   | { type: 'startCombat' }
+  /** Pass the turn on: the DM any time; a player only when it is the turn of their own token. */
   | { type: 'nextTurn' }
   | { type: 'endCombat' }
   | { type: 'rollInitiative'; ids?: string[] }

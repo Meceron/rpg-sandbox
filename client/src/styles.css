@@ -2033,3 +2033,53 @@ svg.map.has-bg .hex.t-opendoor {
 svg.map.picking {
   cursor: crosshair;
 }
+
+/* the turn order above the map (players, during a combat) */
+.initiative-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+.initiative-bar .round {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.init-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.init-chip b {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.init-chip .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.init-chip.turn {
+  border-color: var(--gold);
+  background: var(--primary);
+}
+.init-chip.sel {
+  outline: 1px solid var(--accent-line);
+}
+.init-chip.down {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.initiative-bar .end-turn {
+  margin-left: auto;
+}
