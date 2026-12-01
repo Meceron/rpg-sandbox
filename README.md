@@ -86,6 +86,22 @@ Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:cli
 
 A **HexaRPG** telepíthető **játékrendszer nélkül**: egy Docker-példány, ami csak a keretrendszert tartalmazza, és egy **főadmint**, aki a világot és a szabályokat **zipből** telepíti (pl. `wow-dnd-5e-world.zip` és `wow-dnd-5e-rules.zip`, vagy bármilyen más világ).
 
+**Egy paranccsal (script):** a kész image-et (`ghcr.io/meceron/rpg-sandbox:latest`, a CI minden zöld `main` után publikálja) tölti le, a forráskód nem kell hozzá.
+
+```powershell
+.\scripts\install.ps1                                   # Windows (PowerShell): rákérdez a főadmin nevére és jelszavára
+.\scripts\install.ps1 -Dir C:\hexarpg -Admin Mester -GeneratePassword -Port 8080
+```
+
+```bash
+./scripts/install.sh                                    # Linux / macOS / Git Bash
+./scripts/install.sh --dir ~/hexarpg --admin Mester --generate-password --port 8080
+```
+
+A script megnézi a Dockert, megírja a `docker-compose.yml`-t és a `.env`-et a telepítési mappába (alapból `./hexarpg`), elindítja a szervert, megvárja, és **ellenőrzi, hogy a főadmin be tud lépni**; utána a jelszót **kiveszi a `.env`-ből** (a szervernek az admin létrejötte után nincs rá szüksége). Jelszó nélkül rákérdez (üresen hagyva generál egyet, és egyszer kiírja). **Újrafuttatva frissít**: új image-et tölt, újraindít, az adat a `rpg-data` kötetben megmarad. Segítség: `Get-Help .\scripts\install.ps1 -Full` / `./scripts/install.sh --help`.
+
+**Forrásból** (ha az image-et te építed):
+
 ```powershell
 copy .env.example .env     # töltsd ki: ADMIN_USERNAME, ADMIN_PASSWORD
 docker compose -f docker-compose.prod.yml up --build -d     # -> http://localhost:3001 (HEXA_PORT-tal más port)
