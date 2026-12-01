@@ -79,7 +79,13 @@ npm install
 npm run dev
 ```
 
-Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:client` (kliens, vitest), `npm run typecheck`, `npm run lint` (ESLint), `npm run format` / `npm run format:check` (Prettier). Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
+Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:client` (kliens, vitest), `npm run typecheck`, `npm run lint` (ESLint), `npm run format` / `npm run format:check` (Prettier), `npm run test:e2e` (végigjátszás egy valódi szerveren, lásd lent). Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
+
+## Végpontok közötti teszt: egy teljes játékülés
+
+`npm run test:e2e` (`server/e2e/`): **valódi szerverfolyamatot** indít üres adatmappával és szabad porton, lefuttatja rajta a **demó-seedet**, majd egy DM és két játékos (Jaina: Lyra és Mirel, Thrall: Grommak) játszik végig egy ülést a böngésző módján (HTTP + WebSocket, egyszer használatos jeggyel). Nem importál szerverkódot: ha itt működik, a játékosnak is. A lépései: az asztal (ki mit lát: az ellenfél életereje a DM titka, a kaland a DM-é), a jogosultságok, a belépési pont, egy **harc** körről körre (kezdeményezés, mozgás, támadás, varázslat, a játékos befejezi a saját körét), egy hős elesése és a **halálmentő**, majd a **gyógyítás**, **zárak** (kulcs, feltörés, betörés, retesz), zsákmány és útinapló, egy **jelenet** mentése és újraindítása, kilépés és **eltávolítás**, a kaland **kivitele és betöltése**, a szerver **újraindítása** a történet közepén (minden megvan-e), és **hibás, ellenséges üzenetek** (ezek nem dobhatnak kivételt, nem módosíthatják az asztalt), a képek kulcsa, a jegy egyszer használhatósága. A végén ellenőrzi, hogy a szerver **egyetlen hibát sem naplózott**. A rendszer-adatot (fajok, osztályok, szörnyek, varázslatok) egy kis saját katalógus adja (`server/e2e/fixtures.ts`), mert a valódi katalógust a 5etools-ból kell importálni, amit egy teszt nem tölthet le; a hivatalos Warcraft-térképképek sincsenek meg, ezért a Halottbánya-térkép helyett a seed barlang-arénája áll.
+
+Az `e2e` a `SIGNUP_BURST=50`-nel indítja a szervert: a demó-seed **hat fiókot** regisztrál egymás után egy friss szerveren, ami az alap 5 fiók / óra / IP korláton elakadt (a seed ezzel az első futásnál elbukott). Éles szerveren hagyd az alapot; egy friss fejlesztői szerveren a seed előtt `SIGNUP_BURST=20`-at állíts be.
 
 ## Felépítés
 

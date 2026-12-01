@@ -511,6 +511,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!spot) throw new UserError('Nincs szabad hely a pályán.');
       if (b.tokens.length >= 200) throw new UserError('Túl sok token.');
       const input = msg.token;
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new UserError('Érvénytelen token.');
       const placeOk =
         Number.isInteger(input.q) &&
         Number.isInteger(input.r) &&
@@ -546,6 +547,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       ensureDm(actor);
       if (!Array.isArray(msg.cells) || msg.cells.length > 8000) throw new UserError('Érvénytelen festés.');
       for (const c of msg.cells) {
+        if (!c || typeof c !== 'object' || !Number.isInteger(c.q) || !Number.isInteger(c.r)) continue; // junk in the list is skipped
         if (!TERRAIN_IDS.includes(c.terrain) || !inBounds(b.cols, b.rows, c.q, c.r)) continue;
         if (c.terrain === 'floor') delete b.terrain[hexKey(c.q, c.r)];
         else b.terrain[hexKey(c.q, c.r)] = c.terrain;

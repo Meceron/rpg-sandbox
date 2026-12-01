@@ -1,6 +1,6 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["src", "test", "../modules"],
+  "include": ["src", "test", "e2e", "../modules"],
   "exclude": ["../modules/*/ui"],
   "compilerOptions": { "types": ["node"] }
 }
