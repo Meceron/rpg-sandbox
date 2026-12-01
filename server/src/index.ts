@@ -71,9 +71,10 @@ import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdven
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { backupData, backupDue } from './backup';
 import { openDb } from './db';
+import { deletePortrait, readPortrait, savePortrait } from './portraits';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, imageProblem, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, imageProblem, isSafeImageName, pruneUploads, uploadsDir } from './images';
 
 await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
 const PORT = Number(process.env.PORT ?? 3001);
@@ -351,10 +352,10 @@ app.post('/api/characters/:id/portrait', express.raw({ type: () => true, limit: 
     if (bad) return res.status(400).json({ error: bad });
   }
   const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-  writeFileSync(path.join(portraitsDir(DATA_DIR), file), body);
+  savePortrait(DATA_DIR, file, body);
   const old = existing.portrait;
   characterBook.put({ ...existing, portrait: file });
-  if (old && isSafeImageName(old)) rmSync(path.join(portraitsDir(DATA_DIR), old), { force: true });
+  deletePortrait(DATA_DIR, old);
   propagateCharacter(existing.id);
   res.json({ portrait: file });
 });
@@ -364,7 +365,7 @@ app.delete('/api/characters/:id/portrait', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  if (existing.portrait && isSafeImageName(existing.portrait)) rmSync(path.join(portraitsDir(DATA_DIR), existing.portrait), { force: true });
+  deletePortrait(DATA_DIR, existing.portrait);
   const { portrait: _gone, ...rest } = existing;
   characterBook.put(rest);
   propagateCharacter(existing.id);
@@ -374,13 +375,12 @@ app.delete('/api/characters/:id/portrait', (req, res) => {
 // Pictures are for logged-in users (the file names are random; the image key may come as ?k= because <img> cannot send headers).
 app.get('/api/portraits/:file', (req, res) => {
   if (!imageUser(req)) return res.status(401).end();
-  if (!isSafeImageName(req.params.file)) return res.status(404).end();
-  const full = path.join(portraitsDir(DATA_DIR), req.params.file);
-  if (!existsSync(full)) return res.status(404).end();
-  res.setHeader('Content-Type', MIME_BY_EXT[req.params.file.split('.')[1]] ?? 'application/octet-stream');
+  const picture = readPortrait(DATA_DIR, req.params.file);
+  if (!picture) return res.status(404).end();
+  res.setHeader('Content-Type', picture.mime);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes with every new picture
-  res.sendFile(full);
+  res.send(picture.data);
 });
 
 app.delete('/api/characters/:id', (req, res) => {
@@ -388,8 +388,7 @@ app.delete('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  characterBook.remove(existing.id);
-  if (existing.portrait && isSafeImageName(existing.portrait)) rmSync(path.join(portraitsDir(DATA_DIR), existing.portrait), { force: true });
+  characterBook.remove(existing.id); // (the book takes the picture with it)
   for (const r of store.all()) {
     if (removeCharacterFromRoom(r, existing.id)) {
       store.touch(r);

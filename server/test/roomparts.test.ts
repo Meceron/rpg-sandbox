@@ -134,7 +134,7 @@ test('the migration cuts the old whole-document rooms into parts, and a whole-do
     closeDb(dir);
 
     const migrated = openDb(dir); // runs step 3
-    assert.equal(migrated.pragma('user_version', { simple: true }), 4);
+    assert.equal(migrated.pragma('user_version', { simple: true }), 5);
     assert.equal((migrated.prepare('SELECT COUNT(*) AS n FROM room_parts WHERE code = ?').get(room.code) as { n: number }).n, ROOM_PARTS.length);
     assert.equal((migrated.prepare('SELECT data FROM rooms WHERE code = ?').get(room.code) as { data: string }).data, '');
     closeDb(dir);

@@ -2,7 +2,7 @@
 // deletes an account (with its adventures, when asked) and downloads a backup. Everything that must be refused is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Client, startServer, type TestServer } from './harness';
+import { Client, restartServer, startServer, type TestServer } from './harness';
 
 const ADMIN = 'Hexa_Admin';
 const ADMIN_PASSWORD = 'Admin-passw0rd-for-e2e';
@@ -21,7 +21,7 @@ async function register(server: TestServer, name: string, password: string): Pro
 const del = (c: Client, url: string, body: object) => c.http(url, body, 'DELETE');
 
 test('accounts: email, password change, deletion, the admin’s reset, delete and backup', async (t) => {
-  const server = await startServer(undefined, { bare: true, env: { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD } });
+  let server = await startServer(undefined, { bare: true, env: { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD } });
   try {
     const admin = await Client.login(server.base, ADMIN, ADMIN_PASSWORD);
     let anna = await register(server, 'Anna', 'Annas-passw0rd');
@@ -131,6 +131,59 @@ test('accounts: email, password change, deletion, the admin’s reset, delete an
       assert.ok(bytes.length > 4096);
       assert.ok(bytes.includes(Buffer.from('Dani')), 'it holds the accounts');
     });
+
+    await t.test(
+      'a character picture is stored in the database: upload, serve with an image key, replace, restart, delete; it goes with the character and with the account',
+      async () => {
+        const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+        const eva = await register(server, 'Eva', 'Evas-passw0rd');
+        const upload = async (c: Client, id: string, body: Buffer) => {
+          const r = await fetch(`${server.base}/api/characters/${id}/portrait`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}` }, body });
+          return { status: r.status, data: (await r.json().catch(() => ({}))) as Json };
+        };
+        const picture = async (c: Client, file: string) => {
+          const key = (await c.http<{ key: string }>('/api/auth/image-key', {})).data.key;
+          return fetch(`${server.base}/api/portraits/${file}?k=${encodeURIComponent(key)}`);
+        };
+        const hero = (await eva.http('/api/characters', { character: { name: 'Képes Hős' } })).data as Json;
+
+        // refused: junk, a script, somebody else's character
+        assert.equal((await upload(eva, hero.id, Buffer.from('nem kep, csak szoveg'))).status, 400);
+        assert.equal((await upload(eva, hero.id, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'))).status, 400);
+        const stranger = await register(server, 'Fanni', 'Fannis-passw0rd');
+        assert.equal((await upload(stranger, hero.id, PNG)).status, 404);
+
+        const first = (await upload(eva, hero.id, PNG)).data.portrait as string;
+        assert.match(first, /^[a-f0-9]{16}\.png$/);
+        const served = await picture(stranger, first); // any signed-in player's key shows it (it is on the table for everybody)
+        assert.equal(served.status, 200);
+        assert.equal(served.headers.get('content-type'), 'image/png');
+        assert.ok(Buffer.from(await served.arrayBuffer()).equals(PNG), 'byte for byte');
+        assert.equal((await fetch(`${server.base}/api/portraits/${first}`)).status, 401, 'no key, no picture');
+
+        // a new picture replaces the old one (which is gone)
+        const second = (await upload(eva, hero.id, PNG)).data.portrait as string;
+        assert.notEqual(second, first);
+        assert.equal((await picture(eva, first)).status, 404, 'the replaced picture is deleted');
+        assert.equal((await picture(eva, second)).status, 200);
+
+        // it survives a restart of the server (it is in the database, not in a folder)
+        server = await restartServer(server, { env: { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD } });
+        assert.equal((await picture(eva, second)).status, 200);
+
+        // deleting the picture, then the character, then the account
+        assert.equal((await eva.http(`/api/characters/${hero.id}/portrait`, undefined, 'DELETE')).status, 200);
+        assert.equal((await picture(eva, second)).status, 404);
+        const again = (await upload(eva, hero.id, PNG)).data.portrait as string;
+        assert.equal((await eva.http(`/api/characters/${hero.id}`, undefined, 'DELETE')).status, 200);
+        assert.equal((await picture(eva, again)).status, 404, 'a deleted character takes its picture');
+        const hero2 = (await eva.http('/api/characters', { character: { name: 'Második' } })).data as Json;
+        const last = (await upload(eva, hero2.id, PNG)).data.portrait as string;
+        assert.equal((await picture(admin, last)).status, 200);
+        assert.equal((await del(eva, '/api/auth/account', { password: 'Evas-passw0rd', confirm: 'Eva' })).status, 200);
+        assert.equal((await picture(admin, last)).status, 404, 'and so does a deleted account');
+      },
+    );
 
     await t.test('the server logged no error', () => {
       const bad = server.logs.filter((l) =>

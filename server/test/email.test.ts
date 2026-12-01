@@ -71,7 +71,7 @@ test('a database made before the address existed gets the column (and empty addr
     const again = new Accounts(dir);
     assert.equal(again.emailOf(user.id), '');
     assert.equal(again.setEmail(user.id, 'regi@pelda.hu'), 'regi@pelda.hu');
-    assert.equal(openDb(dir).pragma('user_version', { simple: true }), 4);
+    assert.equal(openDb(dir).pragma('user_version', { simple: true }), 5);
   } finally {
     closeDb(dir);
     rmSync(dir, { recursive: true, force: true });

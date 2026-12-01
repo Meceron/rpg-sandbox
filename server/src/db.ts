@@ -101,6 +101,13 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
   },
   // 4: the e-mail address of an account (the person may give one; nothing is checked by sending a mail yet: see accounts.ts)
   `ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';`,
+  // 5: the pictures of the characters live in the database (a backup of the database holds them; no orphan files)
+  `CREATE TABLE IF NOT EXISTS portraits (
+    file TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
 ];
 
 /** Cut a room document (as loaded from JSON) into the text of its parts. Old rooms may lack some fields: those become empty parts. */
@@ -144,6 +151,7 @@ export function openDb(dataDir: string): Db {
   handles.set(file, db);
   importLegacyJson(db, dataDir);
   importLegacyDocuments(db, dataDir);
+  importPortraitFiles(db, dataDir);
   return db;
 }
 
@@ -227,6 +235,51 @@ function importLegacyJson(db: Db, dataDir: string): void {
   })();
   if (counts.users || counts.characters || counts.rooms)
     console.log(`[db] a JSON-fájlok átvéve: ${counts.users} fiók, ${counts.sessions} munkamenet, ${counts.characters} karakter, ${counts.rooms} szoba`);
+}
+
+const PORTRAIT_FILE = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
+const PORTRAIT_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+/**
+ * The pictures of the characters used to be files in DATA_DIR/portraits. The first time the database is opened next to them, the ones a
+ * character still uses are copied into the `portraits` table, once (a flag in `meta`). The files stay where they are (a backup of that
+ * moment, never read again): the folder can be deleted by hand. Files no character points to (left over from deleted characters) are not copied.
+ */
+function importPortraitFiles(db: Db, dataDir: string): void {
+  if (meta(db, 'portraits_imported')) return;
+  const dir = path.join(dataDir, 'portraits');
+  let copied = 0;
+  let skipped = 0;
+  db.transaction(() => {
+    if (existsSync(dir)) {
+      const used = new Set<string>();
+      for (const row of db.prepare('SELECT data FROM characters').all() as { data: string }[]) {
+        try {
+          const file = (JSON.parse(row.data) as { portrait?: unknown }).portrait;
+          if (typeof file === 'string') used.add(file);
+        } catch {
+          /* a character that cannot be read has no picture to keep */
+        }
+      }
+      for (const file of readdirSync(dir)) {
+        if (!PORTRAIT_FILE.test(file)) continue;
+        if (!used.has(file)) {
+          skipped++;
+          continue;
+        }
+        db.prepare('INSERT OR IGNORE INTO portraits (file, mime, data, created_at) VALUES (?, ?, ?, ?)').run(
+          file,
+          PORTRAIT_MIME[file.split('.')[1]],
+          readFileSync(path.join(dir, file)),
+          Date.now(),
+        );
+        copied++;
+      }
+    }
+    db.prepare("INSERT INTO meta (key, value) VALUES ('portraits_imported', ?)").run(new Date().toISOString());
+  })();
+  if (copied || skipped)
+    console.log(`[db] a karakterképek átvéve az adatbázisba: ${copied} kép${skipped ? `, ${skipped} árva fájl kihagyva` : ''} (a portraits mappa törölhető)`);
 }
 
 /**

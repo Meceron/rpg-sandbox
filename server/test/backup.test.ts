@@ -16,7 +16,7 @@ function dataDir() {
   put('characters.json', '[]');
   put('worlds/sandbox/atlas.json', '{"maps":[]}');
   put('uploads/AAAA1111/pic.webp', 'IMAGE');
-  put('portraits/p.png', 'PORTRAIT');
+  put('portraits/p.png', 'OLD PORTRAIT FILE'); // an old file: not copied any more (the pictures of characters are in the database)
   put('import-cache/big.json', 'NOT BACKED UP'); // downloaded books: can be fetched again
   return { dir, put };
 }
@@ -38,7 +38,7 @@ test('backupData: with images; a backup never copies the backups; two in a minut
   const { dir } = dataDir();
   const first = backupData(dir, { images: true, now: new Date('2026-11-27T10:00:00Z'), keep: 2 });
   assert.equal(readFileSync(path.join(first.dir, 'uploads/AAAA1111/pic.webp'), 'utf8'), 'IMAGE');
-  assert.ok(existsSync(path.join(first.dir, 'portraits/p.png')));
+  assert.ok(!existsSync(path.join(first.dir, 'portraits')), 'the pictures of characters are in the database snapshot, not copied as files');
   backupData(dir, { now: new Date('2026-11-28T10:00:00Z'), keep: 2 });
   backupData(dir, { now: new Date('2026-11-28T10:00:30Z'), keep: 2 }); // the same minute: replaces
   assert.deepEqual(listBackups(dir), ['2026-11-27-1000', '2026-11-28-1000']);

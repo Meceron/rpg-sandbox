@@ -7,12 +7,12 @@ import { DB_FILE, openDb } from './db';
 
 /** The data of the time before the database (JSON files): only copied when there is no database (otherwise they are an old, stale copy). */
 const LEGACY = ['rooms', 'accounts.json', 'characters.json', 'roles.json', 'world-catalog.json', 'atlas.json'];
-const PICTURES = ['uploads', 'portraits', 'atlas', 'catalog-images'];
+const PICTURES = ['uploads', 'atlas', 'catalog-images']; // (the pictures of the characters are in the database)
 
 export interface BackupOptions {
   /** How many dated backups to keep (the newest). */
   keep?: number;
-  /** Also copy the pictures (uploads, portraits, atlas and catalog images). */
+  /** Also copy the pictures that are files (uploads, atlas and catalog images; the characters' pictures are in the database). */
   images?: boolean;
   now?: Date;
 }
