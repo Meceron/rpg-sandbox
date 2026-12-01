@@ -1,4 +1,4 @@
-// Grant / revoke account roles:  npm run roles -w server -- grant <felhasználónév> worldEditor
+// Grant / revoke account roles:  npm run roles -w server -- grant <felhasználónév> worldEditor|admin
 //                                npm run roles -w server -- revoke <felhasználónév> worldEditor
 import path from 'node:path';
 import { ROLES, listRoles, setRole, type Role } from './roles';
@@ -12,7 +12,7 @@ if (cmd === 'list') {
   process.exit(0);
 }
 if ((cmd !== 'grant' && cmd !== 'revoke') || !user) {
-  console.error('Használat: roles grant|revoke <felhasználónév> [worldEditor]   |   roles list');
+  console.error('Használat: roles grant|revoke <felhasználónév> [worldEditor|admin]   |   roles list');
   process.exit(1);
 }
 try {

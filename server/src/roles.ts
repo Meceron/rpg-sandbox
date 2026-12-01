@@ -1,7 +1,8 @@
 import { openDb, type Db } from './db';
 
-export type Role = 'worldEditor';
-export const ROLES: Role[] = ['worldEditor'];
+/** worldEditor: installs packs and edits the world and the catalog. admin: everything a world editor can, and gives roles to others. */
+export type Role = 'worldEditor' | 'admin';
+export const ROLES: Role[] = ['worldEditor', 'admin'];
 
 /**
  * Account roles, kept in the database (table roles). Whoever can run a command next to the data folder can grant a role
@@ -15,9 +16,16 @@ export class Roles {
     this.db = openDb(dataDir);
   }
 
-  rolesOf(username: string): Role[] {
+  /** The roles the account was given (an admin is not listed as a world editor here). */
+  granted(username: string): Role[] {
     const rows = this.db.prepare('SELECT role FROM roles WHERE username_lower = ?').all(username.toLowerCase()) as { role: string }[];
     return ROLES.filter((r) => rows.some((x) => x.role === r));
+  }
+
+  /** The roles the account has: the granted ones, and an admin is a world editor too. */
+  rolesOf(username: string): Role[] {
+    const own = this.granted(username);
+    return own.includes('admin') && !own.includes('worldEditor') ? ['worldEditor', ...own] : own;
   }
 
   has(username: string, role: Role): boolean {

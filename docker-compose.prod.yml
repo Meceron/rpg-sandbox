@@ -1,10 +1,16 @@
 # Éles / felhős futtatás: docker compose -f docker-compose.prod.yml up --build -d  ->  http://localhost:3001
+# Tiszta telepítés: csak a keretrendszer (HexaRPG), semmilyen játékrendszer adata. A fő admint a .env adja (lásd .env.example):
+#   ADMIN_USERNAME / ADMIN_PASSWORD -> az első indításkor létrejön a fiók, admin szerepet kap. Ő telepíti a zipeket
+#   (pl. wow-dnd-5e-world.zip, wow-dnd-5e-rules.zip) a 🌍 Világszerkesztő → 📦 Csomagok fülön, és ő ad szerepet másoknak.
 # Felhőben tedd HTTPS reverse proxy (Caddy/Traefik/Cloudflare Tunnel) mögé; a WebSocket (/ws) ugyanazon a porton megy.
 services:
   app:
     build: .
     restart: unless-stopped
-    ports: ['3001:3001']
+    ports: ['${HEXA_PORT:-3001}:3001']
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - rpg-data:/data
 volumes:

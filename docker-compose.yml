@@ -8,6 +8,8 @@ services:
       PORT: 3001
       DATA_DIR: /data
       CHOKIDAR_USEPOLLING: 'true'
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - ./shared:/app/shared
       - ./modules:/app/modules

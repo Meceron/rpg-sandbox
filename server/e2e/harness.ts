@@ -44,13 +44,20 @@ function run(script: string, env: Record<string, string>, logs: string[]): Child
   return child;
 }
 
-/** Start the server on a free port with an empty data folder and wait until it answers. */
-export async function startServer(again?: { dataDir: string; port: number; logs: string[] }): Promise<TestServer> {
+/** Start the server on a free port with an empty data folder and wait until it answers. `bare`: no catalog is written (a fresh install); `env`: more environment (ADMIN_USERNAME ...). */
+export async function startServer(
+  again?: { dataDir: string; port: number; logs: string[] },
+  opts: { bare?: boolean; env?: Record<string, string> } = {},
+): Promise<TestServer> {
   const port = again?.port ?? (await freePort());
   const dataDir = again?.dataDir ?? mkdtempSync(path.join(tmpdir(), 'hexa-e2e-'));
   const logs = again?.logs ?? [];
-  if (!again) writeCatalog(dataDir);
-  const child = run('src/index.ts', { PORT: String(port), DATA_DIR: dataDir, BACKUP_DISABLED: '1', NODE_ENV: 'development', SIGNUP_BURST: '50' }, logs);
+  if (!again && !opts.bare) writeCatalog(dataDir);
+  const child = run(
+    'src/index.ts',
+    { PORT: String(port), DATA_DIR: dataDir, BACKUP_DISABLED: '1', NODE_ENV: 'development', SIGNUP_BURST: '50', ...opts.env },
+    logs,
+  );
   const base = `http://127.0.0.1:${port}`;
   const started = Date.now();
   for (;;) {
@@ -112,11 +119,11 @@ export class Client {
     readonly userId: string,
   ) {}
 
-  static async login(base: string, name: string): Promise<Client> {
+  static async login(base: string, name: string, password = PASSWORD): Promise<Client> {
     const res = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: name, password: PASSWORD }),
+      body: JSON.stringify({ username: name, password }),
     });
     const data = (await res.json()) as { token?: string; user?: { id: string }; error?: string };
     if (!res.ok || !data.token) throw new Error(`${name} bejelentkezése: ${data.error ?? res.status}`);
@@ -234,8 +241,8 @@ export class Client {
 }
 
 /** Stop the server and start it again on the same port with the same data folder (what a restart of the process does). */
-export async function restartServer(server: TestServer): Promise<TestServer> {
+export async function restartServer(server: TestServer, opts: { env?: Record<string, string> } = {}): Promise<TestServer> {
   await server.stop(true);
   await sleep(500); // the database file is released a moment after the process ends
-  return startServer({ dataDir: server.dataDir, port: server.port, logs: server.logs });
+  return startServer({ dataDir: server.dataDir, port: server.port, logs: server.logs }, opts);
 }

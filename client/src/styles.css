@@ -2101,3 +2101,20 @@ svg.map.picking {
 .feature-amount {
   width: 90px;
 }
+
+/* the admin's user list */
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+.users-table th,
+.users-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #ffffff14;
+}
+.users-table th + th,
+.users-table td + td {
+  text-align: center;
+}

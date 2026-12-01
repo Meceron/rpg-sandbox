@@ -44,6 +44,14 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A **rövid pihenő** a DM és a játékos saját harcon kívüli döntése (nincs 1 órás időmérés, nem kötelező a társaságnak együtt pihenni); a **hosszú pihenő** az életerő-kockák felét (legalább egyet) adja vissza. A mágus a rövid pihenőn nem kap helyet, a paktum-mágia (boszorkánymester) minden helyét visszakapja.
 - A képesség **használatait a token tárolja**, nem a karakterlap: egy másik kalandba átvitt hős friss tokent kap teljes használatokkal, és egy újra létrehozott token is. A használat a hosszú pihenővel, nem a kaland-váltással tér vissza.
 
+## Tiszta telepítés és az admin
+
+- A `docker-compose.prod.yml` image-e **még tartalmazza a repó összes modulját** (a WoW-hoz tartozó `world-azeroth`, `lexicon-wow/wc5e/phb/xphb` és `preset-dnd5e-wow` leíróit is): a tiszta telepítés adatot nem hoz (üres katalógus, üres Azeroth-atlasz), de a kalandlétrehozás listáin az „Azeroth” és a „D&D 5e – World of Warcraft” megjelenik, a telepített zip-világ mellett. Egy modulkészlet-szűrés (pl. egy `MODULES_DIR` a csak-keretrendszer modulokkal) kézzel megoldható, de nincs kész, és a `preset-dnd5e` is az Azeroth-ra mutat.
+- A főadmin **csak létrejön** az env-ből: nincs „admin jelszó-visszaállítás” és nincs fiók-törlés vagy -átnevezés a felületen; elfelejtett admin-jelszót a `roles` parancs nem old meg (új admin fiók: egy másik fiókra `roles grant <név> admin`, vagy egy új `ADMIN_USERNAME` új jelszóval). A `ADMIN_PASSWORD` az env-ben (és a `.env`-ben) sima szövegben áll: az a gép védelmén múlik.
+- A szerepek: `worldEditor` és `admin`; nincs finomabb jog (pl. „csak csomagot telepíthet”), és az admin látja az **összes** fiók nevét (jelszavát és kalandját nem).
+- A `pack:build` a **jelenlegi állapotot** csomagolja: az Azeroth atlaszt (minden térkép, kép) és a `dnd5e-wow` szabálykönyv bejegyzéseit; a szörny- és tárgyképek csak akkor kerülnek a rules zipbe, ha a bejegyzésnek van képe (az importált könyveknél nincs: 0 kép). A verzió és a szerző kézzel adható meg (`--version`, `--author`); egy frissebb zip a **Frissítés** gombbal (`PUT`) telepíthető a régi helyére. A zipek id-je rögzített (`wow-dnd-5e-world`, `wow-dnd-5e-rules`), a forrásuk kódja `WoW5e`.
+- A telepített rules zip bejegyzései **új azonosítót** kapnak (`pk-<csomag>-...`): a már létező karakterek és kalandok, amelyek a repó importált könyveinek azonosítóit használták (`goblin|wow`), nem találják a zip megfelelőjét; tiszta telepítésnél ez nem számít, egy meglévő szerveren igen.
+
 ## Biztonság
 
 - A sebesség-korlátok memóriában élnek (újraindításkor nullázódnak) és egy szerverpéldányra érvényesek.

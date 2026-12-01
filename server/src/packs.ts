@@ -72,7 +72,7 @@ interface PackMap {
   pins: { key: string; x: unknown; y: unknown; kind: unknown; title: unknown; note: unknown; link: string | null }[];
 }
 
-interface CleanCatalog {
+export interface CleanCatalog {
   races: RaceDef[];
   classes: ClassDef[];
   monsters: MonsterDef[];
@@ -667,8 +667,18 @@ export function removePack(dataDir: string, kind: PackKind, id: string, worldInU
 
 // ---------- exporting ----------
 
+/** What an export may say about itself instead of what the module says (a repo world becomes a pack of its own: another id, name, version). */
+export interface ExportAs {
+  id?: string;
+  name?: string;
+  description?: string;
+  version?: string;
+  author?: string;
+  license?: string;
+}
+
 /** A world (any one) or an installed lexicon pack as a pack zip. `atlasOf` gives the live atlas of the world. */
-export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf: (worldId: string) => AtlasStore): Buffer {
+export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf: (worldId: string) => AtlasStore, as: ExportAs = {}): Buffer {
   const mod = modules.get(kind, id) as WorldModule | LexiconModule | undefined;
   if (!mod) throw new PackError('Nincs ilyen modul.', 404);
   const meta = readMeta(dataDir, id);
@@ -684,6 +694,7 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     ...(mod.rules?.length ? { rules: mod.rules } : {}),
     ...(mod.kind === 'lexicon' ? { source: mod.source } : {}),
   };
+  for (const [k, v] of Object.entries(as)) if (typeof v === 'string' && v.trim()) manifest[k] = v.trim();
   const zip: Zippable = { 'pack.json': strToU8(JSON.stringify(manifest, null, 2)) };
   if (kind === 'world') {
     const atlas = atlasOf(id);

@@ -22,7 +22,8 @@ import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
 import { Worlds } from './worlds';
-import { Roles } from './roles';
+import { ROLES, Roles, setRole, type Role } from './roles';
+import { ensureAdmin } from './admin';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
 import {
@@ -124,6 +125,7 @@ app.use(express.json({ limit: '96kb' })); // a 150 x 150 terrain is ~23 KB of te
 const accounts = new Accounts(DATA_DIR);
 const roles = new Roles(DATA_DIR);
 accounts.rolesOf = (username) => roles.rolesOf(username);
+await ensureAdmin(accounts, DATA_DIR); // ADMIN_USERNAME / ADMIN_PASSWORD: the main administrator of a fresh install
 const bearerToken = (req: express.Request): string => (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
 
 const authFail = (res: express.Response, e: unknown) => {
@@ -701,6 +703,20 @@ function requireEditor(req: express.Request, res: express.Response, image = fals
   return user;
 }
 
+/** The logged-in admin, or a 401/403 answer. */
+function requireAdmin(req: express.Request, res: express.Response) {
+  const user = accounts.authenticate(tokenOf(req));
+  if (!user) {
+    res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+    return null;
+  }
+  if (!user.roles.includes('admin')) {
+    res.status(403).json({ error: 'Ehhez admin jog kell.' });
+    return null;
+  }
+  return user;
+}
+
 /** Run an atlas edit: AtlasErrors become their HTTP status, everything else a 500. */
 function atlasCall(res: express.Response, fn: () => unknown): void {
   try {
@@ -802,6 +818,28 @@ function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string |
 }
 
 // ---------- data packs: worlds and lexicons from .zip files (world editors) ----------
+
+// ---------- the admin: who has which role ----------
+
+app.get('/api/admin/users', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ users: accounts.listUsers().map((u) => ({ ...u, roles: roles.granted(u.username) })), roles: ROLES });
+});
+
+app.put('/api/admin/roles', (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const { username, role, on } = (req.body ?? {}) as { username?: unknown; role?: unknown; on?: unknown };
+  if (typeof username !== 'string' || !accounts.hasUser(username)) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
+  if (typeof role !== 'string' || !ROLES.includes(role as Role)) return res.status(400).json({ error: 'Ismeretlen szerep.' });
+  if (typeof on !== 'boolean') return res.status(400).json({ error: 'Add meg, hogy adod vagy veszed a szerepet (on).' });
+  if (!on && role === 'admin' && listAdmins().length <= 1 && roles.granted(username).includes('admin'))
+    return res.status(409).json({ error: 'Az utolsó admint nem veheted le: utána senki nem adhatna szerepet.' });
+  setRole(DATA_DIR, username, role as Role, on);
+  console.log(`Szerep: ${username} ${on ? '+' : '-'}${role} (${admin.username})`);
+  res.json({ users: accounts.listUsers().map((u) => ({ ...u, roles: roles.granted(u.username) })), roles: ROLES });
+});
+const listAdmins = () => accounts.listUsers().filter((u) => roles.granted(u.username).includes('admin'));
 
 const packLimit = limit(new RateLimiter(6, 6 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors)
 let packBusy = false; // one install at a time (reading a pack is synchronous work)

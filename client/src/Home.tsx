@@ -397,7 +397,13 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         </section>
       )}
 
-      {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
+      {editorOpen && (
+        <WorldEditorModal
+          onClose={() => setEditorOpen(false)}
+          onLoggedOut={onLoggedOut}
+          admin={roles.includes('admin') ? { username: auth.user.username } : undefined}
+        />
+      )}
       {libraryOpen && (
         <CharacterLibraryModal
           characters={characters ?? []}

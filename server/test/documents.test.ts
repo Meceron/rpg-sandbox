@@ -60,13 +60,13 @@ test('the JSON documents of the old data folder are copied into the database onc
       wc.monsters.map((m) => m.id),
       ['wx-orc-1'],
     );
-    assert.deepEqual(listRoles(dir), { worldEditor: ['atlasz', 'masik'] });
+    assert.deepEqual(listRoles(dir), { worldEditor: ['atlasz', 'masik'], admin: [] });
     assert.equal(new Roles(dir).has('ATLASZ', 'worldEditor'), true);
 
     // once: the files are not read again, whatever happens to them
     put(dir, 'roles.json', { worldEditor: ['valaki-uj'] });
     closeDb(dir);
-    assert.deepEqual(listRoles(dir), { worldEditor: ['atlasz', 'masik'] });
+    assert.deepEqual(listRoles(dir), { worldEditor: ['atlasz', 'masik'], admin: [] });
   } finally {
     done(dir);
   }

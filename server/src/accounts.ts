@@ -87,6 +87,18 @@ export class Accounts {
     return this.byId.size;
   }
 
+  /** Is there an account with this name (the case does not count)? */
+  hasUser(username: string): boolean {
+    return this.byName.has(username.trim().toLowerCase());
+  }
+
+  /** Every account, by name (for the admin's list): no password data. */
+  listUsers(): { id: string; username: string; createdAt: number }[] {
+    return [...this.byId.values()]
+      .map((u) => ({ id: u.id, username: u.username, createdAt: u.createdAt }))
+      .sort((a, b) => a.username.localeCompare(b.username));
+  }
+
   getUser(id: string): PublicUser | null {
     const u = this.byId.get(id);
     return u ? this.pub(u) : null;

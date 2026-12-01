@@ -20,8 +20,8 @@ test('roles: granting and revoking goes through the database, names are case-ins
     assert.equal(roles.has('someone', 'worldEditor'), false);
     setRole(dir, 'Atlasz', 'worldEditor', false);
     assert.deepEqual(roles.rolesOf('atlasz'), []);
-    assert.deepEqual(listRoles(dir), { worldEditor: [] });
-    assert.throws(() => setRole(dir, 'x', 'admin' as never, true), /Ismeretlen szerep/);
+    assert.deepEqual(listRoles(dir), { worldEditor: [], admin: [] });
+    assert.throws(() => setRole(dir, 'x', 'owner' as never, true), /Ismeretlen szerep/);
   } finally {
     closeDb(dir);
     rmSync(dir, { recursive: true, force: true });

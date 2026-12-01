@@ -19,6 +19,12 @@ export interface Session {
   token: string;
 }
 
+/** The admin's list of accounts: who was given which role (an admin is a world editor as well). */
+export interface AdminUsers {
+  users: { id: string; username: string; createdAt: number; roles: string[] }[];
+  roles: string[];
+}
+
 export interface AuthState {
   token: string;
   user: { id: string; username: string; roles?: string[] };
@@ -183,6 +189,8 @@ export const api = {
   deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
+  adminUsers: () => call<AdminUsers>('/api/admin/users'),
+  adminSetRole: (username: string, role: string, on: boolean) => call<AdminUsers>('/api/admin/roles', { method: 'PUT', body: { username, role, on } }),
   installPack: async (file: File): Promise<PackInfo> => {
     const res = await fetch('/api/packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
     const data = await res.json().catch(() => ({}));

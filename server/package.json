@@ -9,6 +9,7 @@
     "import:5etools": "tsx src/import/cli.ts",
     "seed:demo": "tsx src/seed/demo.ts",
     "seed:players": "tsx src/seed/players.ts",
+    "pack:build": "tsx src/pack-build-cli.ts",
     "seed:portraits": "tsx src/seed/portraits-cli.ts",
     "import:maps": "tsx src/import/maps-cli.ts",
     "roles": "tsx src/roles-cli.ts",
