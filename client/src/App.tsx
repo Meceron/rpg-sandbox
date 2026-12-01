@@ -4,6 +4,7 @@ import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
+import { UsersPage } from './UsersPage';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativeBar, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
@@ -51,6 +52,8 @@ export function App() {
       />
     );
   if (!keysReady) return <div className="landing muted">Betöltés…</div>;
+  // the user management page (admins; the server refuses everybody else)
+  if (location.pathname.replace(/\/+$/, '') === '/admin/users') return <UsersPage me={auth.user.username} onBack={() => location.assign('/')} />;
   if (code) return <RoomGate key={code + auth.token} code={code} auth={auth} onLeave={leave} onLoggedOut={loggedOut} />;
   return <Home auth={auth} onOpenRoom={open} onLoggedOut={loggedOut} />;
 }

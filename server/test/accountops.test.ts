@@ -34,6 +34,29 @@ test('an admin can set a password without the old one: every session ends, the o
   }
 });
 
+test('createUser makes an account without a session, with an optional checked address; a refused one leaves nothing', async () => {
+  const dir = tmp();
+  try {
+    const accounts = new Accounts(dir);
+    const user = await accounts.createUser('Anna', 'Annas-passw0rd', { email: ' anna@pelda.hu ' });
+    assert.equal(user.username, 'Anna');
+    assert.equal(accounts.emailOf(user.id), 'anna@pelda.hu');
+    assert.equal((await accounts.login('Anna', 'Annas-passw0rd')).user.id, user.id);
+    await assert.rejects(accounts.createUser('Bela', 'Belas-passw0rd', { email: 'nem-cim' }), AuthError);
+    await assert.rejects(accounts.createUser('Bela', 'Belas-passw0rd', { email: 5 }), /szöveg/);
+    await assert.rejects(accounts.createUser('anna', 'Masik-passw0rd'), /már foglalt/);
+    assert.equal(accounts.hasUser('Bela'), false, 'the refused address made no account');
+    assert.equal((await accounts.createUser('Bela', 'Belas-passw0rd')).username, 'Bela');
+    assert.equal(accounts.emailOf(accounts.userIdOf('Bela')!), '');
+    // register is the same plus a session
+    const reg = await accounts.register('Cili', 'Cilis-passw0rd');
+    assert.equal(accounts.authenticate(reg.token)?.id, reg.user.id);
+  } finally {
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('deleting an account removes the user and its sessions, frees the name, and leaves the others alone; it survives a restart', async () => {
   const dir = tmp();
   try {

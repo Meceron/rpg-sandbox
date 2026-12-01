@@ -32,13 +32,12 @@ import { loadImage, terrainFromPicture } from './BattleTools';
 import { LockDialog } from './DoorDialog';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
-import { UsersTab } from './UsersTab';
 import { useImageKey } from './imageKey';
 
-type Tab = 'maps' | 'items' | 'monsters' | 'packs' | 'users';
+type Tab = 'maps' | 'items' | 'monsters' | 'packs';
 
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
-export function WorldEditorModal({ onClose, onLoggedOut, admin }: { onClose: () => void; onLoggedOut: () => void; admin?: { username: string } }) {
+export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>('maps');
   const [, setModulesVersion] = useState(0); // a pack was installed or removed: the lists below are read again
   // the maps belong to a world (a module): with several worlds the editor picks which atlas it works on
@@ -67,7 +66,6 @@ export function WorldEditorModal({ onClose, onLoggedOut, admin }: { onClose: () 
                 ['items', '🎒 Tárgyak'],
                 ['monsters', '👹 Bestiary'],
                 ['packs', '📦 Csomagok'],
-                ...(admin ? ([['users', '👥 Felhasználók']] as [Tab, string][]) : []),
               ] as [Tab, string][]
             ).map(([id, label]) => (
               <button key={id} className={tab === id ? 'primary' : ''} onClick={() => setTab(id)}>
@@ -81,7 +79,6 @@ export function WorldEditorModal({ onClose, onLoggedOut, admin }: { onClose: () 
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
         {tab === 'packs' && <PacksTab onChanged={() => setModulesVersion((v) => v + 1)} />}
-        {tab === 'users' && admin && <UsersTab me={admin.username} />}
       </div>
     </div>
   );

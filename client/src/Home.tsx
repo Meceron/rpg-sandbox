@@ -213,6 +213,11 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
       <div className="home-head">
         <h1>⬡ Hexa RPG</h1>
         <span className="grow" />
+        {roles.includes('admin') && (
+          <button onClick={() => location.assign('/admin/users')} title="Felhasználók létrehozása és törlése, szerepek, jelszó-visszaállítás, mentés">
+            👥 Felhasználók
+          </button>
+        )}
         {roles.includes('worldEditor') && (
           <button className="primary" onClick={() => setEditorOpen(true)} title="Globális térképek, tárgyak és bestiary szerkesztése">
             🌍 Világszerkesztő
@@ -400,13 +405,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
       )}
 
       {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} onDeleted={onLoggedOut} />}
-      {editorOpen && (
-        <WorldEditorModal
-          onClose={() => setEditorOpen(false)}
-          onLoggedOut={onLoggedOut}
-          admin={roles.includes('admin') ? { username: auth.user.username } : undefined}
-        />
-      )}
+      {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
       {libraryOpen && (
         <CharacterLibraryModal
           characters={characters ?? []}

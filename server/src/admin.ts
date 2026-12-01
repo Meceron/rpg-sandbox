@@ -15,8 +15,7 @@ export async function ensureAdmin(accounts: Accounts, dataDir: string, env: Node
         console.error(`[admin] ADMIN_USERNAME=${name} még nincs, és az ADMIN_PASSWORD nincs megadva: az admin fiók nem jött létre.`);
         return null;
       }
-      const made = await accounts.register(name, password);
-      accounts.logout(made.token); // no session is needed: the admin logs in like anybody
+      await accounts.createUser(name, password); // no session is started: the admin logs in like anybody
       console.log(`[admin] a(z) ${name} fiók létrejött.`);
     } else console.log(`[admin] a(z) ${name} fiók már létezik, a jelszava nem változik.`);
     setRole(dataDir, name, 'admin', true);

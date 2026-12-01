@@ -185,6 +185,48 @@ test('accounts: email, password change, deletion, the admin’s reset, delete an
       },
     );
 
+    await t.test('the admin creates accounts: a given or a generated password, an optional e-mail and roles; each refusal leaves nothing behind', async () => {
+      const plain = await register(server, 'Gabi', 'Gabis-passw0rd');
+      assert.equal((await plain.http('/api/admin/users', { username: 'Hanna' })).status, 403, 'a player cannot');
+      assert.equal(
+        (await fetch(`${server.base}/api/admin/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status,
+        401,
+      );
+      const count = async () => ((await admin.http('/api/admin/users')).data.users as Json[]).length;
+      const before = await count();
+
+      // a given password, an address and a role
+      const given = await admin.http('/api/admin/users', { username: 'Hanna', password: 'Hannas-passw0rd', email: ' hanna@pelda.hu ', roles: ['worldEditor'] });
+      assert.equal(given.status, 200, JSON.stringify(given.data));
+      assert.deepEqual(given.data.created, { username: 'Hanna' }, 'no password is sent back for one the admin chose');
+      const row = (given.data.users as Json[]).find((u) => u.username === 'Hanna');
+      assert.deepEqual([row.email, row.roles, row.adventures, row.characters], ['hanna@pelda.hu', ['worldEditor'], 0, 0]);
+      const hanna = await Client.login(server.base, 'Hanna', 'Hannas-passw0rd');
+      assert.deepEqual((await hanna.http('/api/auth/me')).data.roles, ['worldEditor']);
+      assert.equal((await hanna.http('/api/auth/profile')).data.email, 'hanna@pelda.hu');
+
+      // a generated password, shown once, and an admin role
+      const made = await admin.http('/api/admin/users', { username: 'Ibolya', roles: ['admin'] });
+      assert.equal(made.status, 200);
+      assert.match(made.data.created.password, /^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
+      const ibolya = await Client.login(server.base, 'Ibolya', made.data.created.password);
+      assert.deepEqual([...(await ibolya.http('/api/auth/me')).data.roles].sort(), ['admin', 'worldEditor']);
+      assert.equal((await ibolya.http('/api/admin/users')).status, 200, 'the new admin is one');
+
+      // refused: a taken name (the case does not count), a bad name, a short password, a bad address, a bad role
+      const after = await count();
+      assert.equal(after, before + 2);
+      assert.equal((await admin.http('/api/admin/users', { username: 'hanna', password: 'Masik-passw0rd' })).status, 409);
+      assert.equal((await admin.http('/api/admin/users', { username: 'x', password: 'Masik-passw0rd' })).status, 400);
+      assert.equal((await admin.http('/api/admin/users', { username: 'Jolan', password: 'rovid' })).status, 400);
+      assert.equal((await admin.http('/api/admin/users', { username: 'Jolan', password: 'Jolans-passw0rd', email: 'nem-cim' })).status, 400);
+      assert.equal((await admin.http('/api/admin/users', { username: 'Jolan', password: 'Jolans-passw0rd', roles: ['owner'] })).status, 400);
+      assert.equal((await admin.http('/api/admin/users', { password: 'Jolans-passw0rd' })).status, 400, 'no name');
+      assert.equal(await count(), after, 'nothing was made by the refused ones');
+      // ... so the name is still free
+      assert.equal((await admin.http('/api/admin/users', { username: 'Jolan', password: 'Jolans-passw0rd' })).status, 200);
+    });
+
     await t.test('the server logged no error', () => {
       const bad = server.logs.filter((l) =>
         /handler error|Save failed|Szerverhiba|Unhandled|TypeError|ReferenceError|SqliteError|backup download failed/i.test(l),

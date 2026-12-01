@@ -126,11 +126,15 @@ export class Accounts {
     return u ? this.pub(u) : null;
   }
 
-  async register(username: string, password: string): Promise<{ user: PublicUser; token: string }> {
+  /** Make an account (the registration form and an admin's "new user" both end here); no session is started. The e-mail address is optional and checked first. */
+  async createUser(username: string, password: string, opts: { email?: unknown } = {}): Promise<PublicUser> {
     const name = typeof username === 'string' ? username.trim() : '';
     if (!USERNAME.test(name)) throw new AuthError('A felhasználónév 3–24 karakter lehet: betű, szám, pont, kötőjel vagy alsóvonás.');
     if (typeof password !== 'string' || password.length < 8) throw new AuthError('A jelszó legalább 8 karakter legyen.');
     if (password.length > 128) throw new AuthError('A jelszó legfeljebb 128 karakter lehet.');
+    if (opts.email !== undefined && opts.email !== null && typeof opts.email !== 'string') throw new AuthError('Az e-mail cím szöveg legyen.');
+    const email = typeof opts.email === 'string' ? opts.email.trim() : '';
+    if (email && (email.length > 254 || !EMAIL.test(email))) throw new AuthError('Ez nem tűnik érvényes e-mail címnek (név@domain.hu).');
     const lower = name.toLowerCase();
     if (this.byName.has(lower)) throw new AuthError('Ez a felhasználónév már foglalt.', 409);
     const user: User = {
@@ -139,17 +143,21 @@ export class Accounts {
       usernameLower: lower,
       passwordHash: await hashPassword(password),
       createdAt: this.now(),
-      email: '',
+      email,
     };
     // the name might have been taken while hashing
     if (this.byName.has(lower)) throw new AuthError('Ez a felhasználónév már foglalt.', 409);
     this.db
-      .prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(user.id, user.username, user.usernameLower, user.passwordHash, user.createdAt);
+      .prepare('INSERT INTO users (id, username, username_lower, password_hash, created_at, email) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(user.id, user.username, user.usernameLower, user.passwordHash, user.createdAt, user.email);
     this.byId.set(user.id, user);
     this.byName.set(lower, user.id);
-    const token = this.newSession(user.id);
-    return { user: this.pub(user), token };
+    return this.pub(user);
+  }
+
+  async register(username: string, password: string): Promise<{ user: PublicUser; token: string }> {
+    const user = await this.createUser(username, password);
+    return { user, token: this.newSession(user.id) };
   }
 
   async login(username: string, password: string, ip = ''): Promise<{ user: PublicUser; token: string }> {

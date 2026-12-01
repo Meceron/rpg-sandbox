@@ -21,7 +21,7 @@ export interface Session {
 
 /** The admin's list of accounts: who was given which role (an admin is a world editor as well). */
 export interface AdminUsers {
-  users: { id: string; username: string; createdAt: number; email: string; roles: string[]; adventures: number }[];
+  users: { id: string; username: string; createdAt: number; email: string; roles: string[]; adventures: number; characters: number }[];
   roles: string[];
 }
 
@@ -194,6 +194,8 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) => call<{ ok: true }>('/api/auth/password', { body: { oldPassword, newPassword } }),
   deleteAccount: (password: string, confirm: string) => call<{ ok: true }>('/api/auth/account', { method: 'DELETE', body: { password, confirm } }),
   adminUsers: () => call<AdminUsers>('/api/admin/users'),
+  adminCreateUser: (body: { username: string; password?: string; email?: string; roles: string[] }) =>
+    call<AdminUsers & { created: { username: string; password?: string } }>('/api/admin/users', { body }),
   adminResetPassword: (username: string) => call<{ password: string }>(`/api/admin/users/${enc(username)}/password`, { body: {} }),
   adminDeleteUser: (username: string, withAdventures: boolean) =>
     call<AdminUsers>(`/api/admin/users/${enc(username)}`, { method: 'DELETE', body: { withAdventures } }),

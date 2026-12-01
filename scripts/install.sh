@@ -165,7 +165,7 @@ fi
 cat <<EOF
 
  Következő lépés: lépj be adminként, és a "Világszerkesztő" -> "Csomagok" fülön telepítsd a zipeket
- (pl. wow-dnd-5e-world.zip, wow-dnd-5e-rules.zip), a "Felhasználók" fülön adj szerepet másoknak.
+ (pl. wow-dnd-5e-world.zip, wow-dnd-5e-rules.zip), a "Felhasználók" oldalon (/admin/users) hozz létre fiókokat, és adj szerepet.
 
  Mappa:     $DIR
  Leállítás: docker compose stop     Indítás: docker compose up -d     Napló: docker compose logs -f

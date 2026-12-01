@@ -203,7 +203,7 @@ if ($update) {
 }
 Write-Host ''
 Write-Host ' Következő lépés: lépj be adminként, és a "Világszerkesztő" -> "Csomagok" fülön telepítsd a zipeket'
-Write-Host ' (pl. wow-dnd-5e-world.zip, wow-dnd-5e-rules.zip), a "Felhasználók" fülön adj szerepet másoknak.'
+Write-Host ' (pl. wow-dnd-5e-world.zip, wow-dnd-5e-rules.zip), a "Felhasználók" oldalon (/admin/users) hozz létre fiókokat, és adj szerepet.'
 Write-Host ''
 Write-Host " Mappa:     $Dir"
 Write-Host ' Leállítás: docker compose stop     Indítás: docker compose up -d     Napló: docker compose logs -f'

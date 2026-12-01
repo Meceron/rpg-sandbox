@@ -2150,3 +2150,13 @@ svg.map.picking {
   border-radius: 6px;
   padding: 8px 12px;
 }
+
+/* the user management page */
+.users-page {
+  max-width: 1100px;
+}
+.user-create {
+  display: grid;
+  gap: 8px;
+  max-width: 460px;
+}
