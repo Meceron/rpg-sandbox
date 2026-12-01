@@ -27,6 +27,7 @@
     "seed:players": "npm run seed:players -w server --",
     "pack:build": "npm run pack:build -w server --",
     "pack:build-books": "npm run pack:build-books -w server --",
+    "pack:install": "npm run pack:install -w server --",
     "theme:assets": "node scripts/fetch-theme-assets.mjs"
   },
   "devDependencies": {
