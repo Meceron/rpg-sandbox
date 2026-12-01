@@ -144,6 +144,15 @@ docker compose exec server npm run import:dungeons -w server   # a 6 dungeon har
 docker compose exec server npm run seed:demo -w server
 ```
 
+**Valódi játékosoknak: öt fiók saját jelszóval** (a demó fiókok jelszava nyilvános, ezért éles játékhoz nem való):
+
+```powershell
+docker compose exec server npm run seed:players -w server
+docker compose exec server npm run seed:players -w server -- Anna Bela Cili Dani Emma
+```
+
+Névvel nem megadva `Jatekos1`–`Jatekos5` lesz; névvel pontosan ötöt kell megadni (3–24 karakter: betű, szám, pont, kötőjel, alsóvonás). Mindegyik **egyedi, véletlen jelszót** kap (`Kx7m-Qp3R-w9Tz` alakút), amit a script **egyszer kiír**, és a `/data/seed-players.txt` fájlba is ment (csak a tulajdonosa olvashatja; add át a sorokat a játékosoknak, aztán töröld: `docker compose exec server rm /data/seed-players.txt`). Egy már létező fiókot **nem módosít** (a jelszavát nem ismeri). Az új fiókokra óránként 5 / IP korlát van: ha a szerver az imént hozott létre fiókokat (a demó-seed), a script „túl sok új fiók” üzenettel kihagyja őket; várj, vagy indítsd újra a szervert (a korlát memóriában él). A játékosok az ismert módon, **meghívó-kulccsal** lépnek be a kalandba, és a saját karakterüket a **Karaktereim**-ben készítik.
+
 A `import:maps` a WoW könyv 8 térképét (Azeroth, Halottbánya, Azjol-Nerub, Blackfathom Deeps, Dire Maul, Onyxia's Lair, Scarlet Monastery, Shadowfang Keep; DM és játékos változat, ~9 MB) tölti le a nyilvános 5etools képtükörből a `DATA_DIR/import-cache/img` mappába. **Ezek Blizzard/Wizards művei, csak a saját gépeden maradnak** (a Git nem követi őket, a tárba nem kerülnek); a demó nélkülük generált térképekkel indul. Már létező demó kalandnál: `seed:demo -- --update`.
 
 Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térképként** teszi az atlaszba a játékos-változat képével: a megfelelő zóna alá (Ashenvale, Feralas, Dustwallow Marsh, Tirisfal Glades, Silverpine Forest; az Azjol-Nerub a világtérkép alá), 10 láb / mező rácson (a térképek kinyomtatott lépték szerint), a képből felismert fal/padló rajzzal (`seed/dungeon-terrain.ts`, kép nélkül a tárban), bejárattal és a zóna pinjéről ide vezető hivatkozással. Újrafuttatható: a már megfestett terepet nem írja felül (`-- --update`: visszaállítja). A bejáratok becslések, a világszerkesztőben áthúzhatók. A `import:zones` újrafuttatása is megtartja a dungeon-hivatkozásokat.
