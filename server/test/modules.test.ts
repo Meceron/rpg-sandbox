@@ -32,7 +32,7 @@ test('the old rulesets are now presets and read exactly as before', () => {
     listRulesets()
       .map((r) => r.id)
       .sort(),
-    ['dicepool-demo', 'dnd5e', 'dnd5e-wow'],
+    ['dicepool-demo', 'dnd5e', 'dnd5e-2014', 'dnd5e-2024', 'dnd5e-wow'],
   );
 });
 

@@ -109,13 +109,15 @@ test('a fresh install: the admin comes from the environment, installs the world 
       // the bare framework: no trace of the WoW descriptors, the rule systems, the empty world and the open presets are there
       assert.deepEqual(before.map((m) => `${m.kind}:${m.id}`).sort(), [
         'preset:dicepool-demo',
+        'preset:dnd5e-2014',
+        'preset:dnd5e-2024',
         'preset:dnd5e-open',
         'rules:dicepool',
         'rules:dnd5e',
         'world:sandbox',
       ]);
       const presets = ((await admin.http('/api/rulesets')).data as Json[]).map((r) => r.id).sort();
-      assert.deepEqual(presets, ['dicepool-demo', 'dnd5e-open']);
+      assert.deepEqual(presets, ['dicepool-demo', 'dnd5e-2014', 'dnd5e-2024', 'dnd5e-open']);
       // a request that names no rule set gets the open 5e one (the WoW preset the default used to be is not there)
       assert.deepEqual(
         (await admin.http('/api/catalog')).data.races.map((r: Json) => r.id).sort(),

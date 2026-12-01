@@ -79,6 +79,11 @@ export interface PresetModule extends Base {
   rules: string;
   world: string | null;
   lexicons: LexiconRef[];
+  /**
+   * Only the installed lexicon packs whose id starts with this are offered besides the named lexicons (a preset of one edition of the rules:
+   * "dnd5e-2014-"). Absent: every installed pack written for the preset's rule system.
+   */
+  packPrefix?: string;
 }
 
 export type Module = RulesModule | LexiconModule | WorldModule | PresetModule;
@@ -178,7 +183,10 @@ export function validateModule(raw: unknown): Module {
         const only = Array.isArray(o.only) ? (o.only.filter((k): k is LexiconKind => LEXICON_KINDS.includes(k as LexiconKind)) as LexiconKind[]) : undefined;
         return only?.length ? { id: lid, only } : { id: lid };
       });
-      return { ...base, kind, rules, world, lexicons };
+      const prefix = typeof r.packPrefix === 'string' ? r.packPrefix.trim() : '';
+      if (prefix && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(prefix))
+        throw new ModuleError('A preset "packPrefix" mezője azonosító-elő kell legyen (kisbetű, szám, kötőjel).');
+      return { ...base, kind, rules, world, lexicons, ...(prefix ? { packPrefix: prefix } : {}) };
     }
   }
 }
@@ -276,7 +284,13 @@ export class ModuleRegistry {
     const refs: LexiconRef[] = [
       ...p.lexicons,
       ...(this.list('lexicon') as LexiconModule[])
-        .filter((l) => this.isPack('lexicon', l.id) && (!l.rules?.length || l.rules.includes(p.rules)) && !p.lexicons.some((r) => r.id === l.id))
+        .filter(
+          (l) =>
+            this.isPack('lexicon', l.id) &&
+            (!l.rules?.length || l.rules.includes(p.rules)) &&
+            (!p.packPrefix || l.id.startsWith(p.packPrefix)) &&
+            !p.lexicons.some((r) => r.id === l.id),
+        )
         .map((l) => ({ id: l.id })),
     ];
     const books = (kinds: LexiconKind[]) => {

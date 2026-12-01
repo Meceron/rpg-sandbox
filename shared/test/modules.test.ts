@@ -95,3 +95,18 @@ test("cleanExt: only a plain JSON object of limited size gets through; sanitizeB
   assert.equal(c.classId, '');
   assert.equal(c.portrait, 'p.png');
 });
+
+test('a preset with a packPrefix offers only the installed packs of its edition (the others stay out of its sources); without it, every pack for its rules', () => {
+  const r = new ModuleRegistry();
+  r.register(validateModule({ kind: 'rules', id: 'dnd5e', name: 'r', engine: 'dnd5e', hexFeet: 5, initiativeDie: 20, conditions: [] }));
+  r.register(validateModule({ kind: 'preset', id: 'p2014', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: 'dnd5e-2014-' }));
+  r.register(validateModule({ kind: 'preset', id: 'pall', name: 'p', rules: 'dnd5e', world: null, lexicons: [] }));
+  for (const [id, source] of [
+    ['dnd5e-2014-phb', 'PHB14'],
+    ['dnd5e-2024-phb', 'PHB24'],
+  ])
+    r.registerPack(validateModule({ kind: 'lexicon', id, name: id, source, provides: ['spells'], rules: ['dnd5e'] }));
+  assert.deepEqual(r.ruleset('p2014')!.spellSources, ['PHB14']);
+  assert.deepEqual(r.ruleset('pall')!.spellSources, ['PHB14', 'PHB24']);
+  assert.throws(() => validateModule({ kind: 'preset', id: 'bad', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: '../x' }), ModuleError);
+});

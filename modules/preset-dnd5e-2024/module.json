@@ -1,0 +1,10 @@
+{
+  "kind": "preset",
+  "id": "dnd5e-2024",
+  "name": "D&D 5e – 2024 szabályok",
+  "description": "A 2024-es D&D 5e: a telepített 2024-es könyvek (Játékos Kézikönyv, Mesterkalauz) csomagjai adják a varázslatokat és a tárgyakat.",
+  "rules": "dnd5e",
+  "world": "sandbox",
+  "lexicons": [],
+  "packPrefix": "dnd5e-2024-"
+}

@@ -51,7 +51,7 @@ A `source` kódot viselik az elemek (`catalog/*.json`-ban); a preset `sources`/`
 }
 ```
 
-A `only` egy lexikont egy-két fajtára szűkít. Bármelyik modul megnevezheti a **profiljait**: `"profiles": ["full"]` (az összes modullal futó fejlesztői szerver) vagy `["framework"]` (a csupasz keretrendszer, a Docker image); a szerver a `HEXA_PROFILE` környezeti változóval választ (alapból `full`), és a más profilú modult **be sem tölti**. Profil nélküli modul minden profilban betöltődik. A repó WoW-modulja `full`, az általános `dnd5e-open` preset `framework`. A preset azonosítója kerül a szoba `rulesetId` mezőjébe, ezért a régi azonosítók (`dnd5e-wow`) érvényesek maradnak.
+A preset `packPrefix` mezője (nem kötelező, pl. `"dnd5e-2014-"`) azt mondja, hogy a **telepített lexikon-csomagok** közül csak azokat kínálja fel, amelyek azonosítója ezzel kezdődik (enélkül az összeset, amit a szabályrendszeréhez írtak): így lehet a 2014-es és a 2024-es D&D 5e két külön „Szabálykönyv” az új kaland űrlapján (`preset-dnd5e-2014`, `preset-dnd5e-2024`; a csomagok a `pack:build-books` parancsból jönnek). A `only` egy lexikont egy-két fajtára szűkít. Bármelyik modul megnevezheti a **profiljait**: `"profiles": ["full"]` (az összes modullal futó fejlesztői szerver) vagy `["framework"]` (a csupasz keretrendszer, a Docker image); a szerver a `HEXA_PROFILE` környezeti változóval választ (alapból `full`), és a más profilú modult **be sem tölti**. Profil nélküli modul minden profilban betöltődik. A repó WoW-modulja `full`, az általános `dnd5e-open` preset `framework`. A preset azonosítója kerül a szoba `rulesetId` mezőjébe, ezért a régi azonosítók (`dnd5e-wow`) érvényesek maradnak.
 
 ## Új szabályrendszer
 
