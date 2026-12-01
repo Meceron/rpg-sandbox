@@ -21,7 +21,7 @@ export interface Session {
 
 /** The admin's list of accounts: who was given which role (an admin is a world editor as well). */
 export interface AdminUsers {
-  users: { id: string; username: string; createdAt: number; email: string; roles: string[] }[];
+  users: { id: string; username: string; createdAt: number; email: string; roles: string[]; adventures: number }[];
   roles: string[];
 }
 
@@ -191,7 +191,13 @@ export const api = {
   deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
+  changePassword: (oldPassword: string, newPassword: string) => call<{ ok: true }>('/api/auth/password', { body: { oldPassword, newPassword } }),
+  deleteAccount: (password: string, confirm: string) => call<{ ok: true }>('/api/auth/account', { method: 'DELETE', body: { password, confirm } }),
   adminUsers: () => call<AdminUsers>('/api/admin/users'),
+  adminResetPassword: (username: string) => call<{ password: string }>(`/api/admin/users/${enc(username)}/password`, { body: {} }),
+  adminDeleteUser: (username: string, withAdventures: boolean) =>
+    call<AdminUsers>(`/api/admin/users/${enc(username)}`, { method: 'DELETE', body: { withAdventures } }),
+  adminBackup: (): Promise<void> => download('/api/admin/backup', 'hexarpg-mentes.sqlite'),
   adminSetRole: (username: string, role: string, on: boolean) => call<AdminUsers>('/api/admin/roles', { method: 'PUT', body: { username, role, on } }),
   installPack: async (file: File): Promise<PackInfo> => {
     const res = await fetch('/api/packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });

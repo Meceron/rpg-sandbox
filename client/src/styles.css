@@ -2118,3 +2118,28 @@ svg.map.picking {
 .users-table td + td {
   text-align: center;
 }
+
+/* the account window: sections, and the danger zone */
+.account-section {
+  margin-top: 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 6px;
+  padding: 8px 12px 12px;
+}
+.account-section.danger {
+  border-color: #b4474755;
+}
+.account-section legend {
+  padding: 0 6px;
+  font-size: 13px;
+}
+.users-table .user-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.notice {
+  background: #2d4a2d55;
+  border: 1px solid #4a8a4a77;
+  border-radius: 6px;
+  padding: 8px 12px;
+}

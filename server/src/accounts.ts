@@ -185,6 +185,41 @@ export class Accounts {
     })();
   }
 
+  /** The id of the account with this name (the case does not count), or null. */
+  userIdOf(username: string): string | null {
+    return this.byName.get(username.trim().toLowerCase()) ?? null;
+  }
+
+  /** Is this the account's password? (For the actions that ask for it again: deleting the account.) */
+  async verifyUserPassword(userId: string, password: unknown): Promise<boolean> {
+    const user = this.byId.get(userId);
+    return !!user && (await verifyPassword(typeof password === 'string' ? password : '', user.passwordHash));
+  }
+
+  /** An admin sets a new password without the old one; every session of the account ends. */
+  async adminSetPassword(userId: string, newPassword: string): Promise<void> {
+    const user = this.byId.get(userId);
+    if (!user) throw new AuthError('Nincs ilyen fiók.', 404);
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) throw new AuthError('A jelszó 8–128 karakter legyen.');
+    user.passwordHash = await hashPassword(newPassword);
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(user.passwordHash, userId);
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    })();
+  }
+
+  /** Remove the account and its sessions. What belongs to it elsewhere (characters, adventures, roles) is the caller's to clean up first. */
+  deleteUser(userId: string): void {
+    const user = this.byId.get(userId);
+    if (!user) return;
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    })();
+    this.byId.delete(userId);
+    this.byName.delete(user.usernameLower);
+  }
+
   /** The server's secret for signing image keys (made once, kept in the database). */
   private imageSecret(): string {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'image_secret'").get() as { value: string } | undefined;

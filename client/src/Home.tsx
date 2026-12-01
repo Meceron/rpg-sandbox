@@ -399,7 +399,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         </section>
       )}
 
-      {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} onDeleted={onLoggedOut} />}
       {editorOpen && (
         <WorldEditorModal
           onClose={() => setEditorOpen(false)}

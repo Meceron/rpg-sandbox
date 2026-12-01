@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -24,6 +25,7 @@ import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atla
 import { Worlds } from './worlds';
 import { ROLES, Roles, setRole, type Role } from './roles';
 import { ensureAdmin } from './admin';
+import { generatePassword } from './passwords';
 import { CatalogError, WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
 import {
@@ -68,6 +70,7 @@ import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { backupData, backupDue } from './backup';
+import { openDb } from './db';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
 import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, imageProblem, isSafeImageName, portraitsDir, pruneUploads, uploadsDir } from './images';
@@ -168,6 +171,24 @@ app.put('/api/auth/email', (req, res) => {
     const user = accounts.authenticate(bearerToken(req));
     if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
     res.json({ email: accounts.setEmail(user.id, req.body?.email) });
+  } catch (e) {
+    authFail(res, e);
+  }
+});
+
+// the person deletes their own account: the password again and the name typed in; an account that runs adventures first deletes those
+app.delete('/api/auth/account', async (req, res) => {
+  try {
+    const user = accounts.authenticate(bearerToken(req));
+    if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
+    if (typeof req.body?.confirm !== 'string' || req.body.confirm.trim().toLowerCase() !== user.username.toLowerCase())
+      return res.status(400).json({ error: 'A megerősítéshez írd be a felhasználóneved.' });
+    if (!(await accounts.verifyUserPassword(user.id, req.body?.password))) return res.status(401).json({ error: 'A jelszó hibás.' });
+    const block = accountBlock(user.id, user.username, false);
+    if (block) return res.status(409).json({ error: block });
+    removeAccount(user.id, user.username);
+    console.log(`Fiók törölve: ${user.username} (maga)`);
+    res.json({ ok: true });
   } catch (e) {
     authFail(res, e);
   }
@@ -402,14 +423,7 @@ app.delete('/api/rooms/:code', (req, res) => {
   const room = store.get(req.params.code);
   if (!room) return res.status(404).json({ error: 'Nincs ilyen kaland.' });
   if (room.ownerUserId !== user.id) return res.status(403).json({ error: 'Csak a kaland gazdája (a DM) törölheti.' });
-  store.delete(room.code);
-  rmSync(path.join(DATA_DIR, 'uploads', room.code), { recursive: true, force: true });
-  // whoever is still in the room is told and let go
-  for (const c of conns.get(room.code) ?? []) {
-    send(c.ws, { type: 'error', message: 'Ezt a kalandot törölték.' });
-    c.ws.close(4001, 'deleted');
-  }
-  conns.delete(room.code);
+  dropRoom(room);
   res.json({ ok: true });
 });
 
@@ -836,11 +850,18 @@ function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string |
 
 // ---------- data packs: worlds and lexicons from .zip files (world editors) ----------
 
-// ---------- the admin: who has which role ----------
+// ---------- the admin: roles, accounts, backup ----------
+
+/** What the admin screen shows: every account with its roles and how many adventures it runs. */
+const adminView = () => ({
+  users: accounts.listUsers().map((u) => ({ ...u, roles: roles.granted(u.username), adventures: store.all().filter((r) => r.ownerUserId === u.id).length })),
+  roles: ROLES,
+});
+const listAdmins = () => accounts.listUsers().filter((u) => roles.granted(u.username).includes('admin'));
 
 app.get('/api/admin/users', (req, res) => {
   if (!requireAdmin(req, res)) return;
-  res.json({ users: accounts.listUsers().map((u) => ({ ...u, roles: roles.granted(u.username) })), roles: ROLES });
+  res.json(adminView());
 });
 
 app.put('/api/admin/roles', (req, res) => {
@@ -854,9 +875,111 @@ app.put('/api/admin/roles', (req, res) => {
     return res.status(409).json({ error: 'Az utolsó admint nem veheted le: utána senki nem adhatna szerepet.' });
   setRole(DATA_DIR, username, role as Role, on);
   console.log(`Szerep: ${username} ${on ? '+' : '-'}${role} (${admin.username})`);
-  res.json({ users: accounts.listUsers().map((u) => ({ ...u, roles: roles.granted(u.username) })), roles: ROLES });
+  res.json(adminView());
 });
-const listAdmins = () => accounts.listUsers().filter((u) => roles.granted(u.username).includes('admin'));
+
+/** Tell the open connections of an account to go (its account is gone, or its password was reset). */
+function dropConnections(userId: string, message: string): void {
+  for (const set of conns.values())
+    for (const c of [...set]) {
+      if (c.actor.playerId !== userId) continue;
+      send(c.ws, { type: 'error', message });
+      c.ws.close(4003, 'account');
+    }
+}
+
+/** Delete an adventure for good: the DM's delete route and the removal of an account use it. */
+function dropRoom(room: Room): void {
+  store.delete(room.code);
+  rmSync(path.join(DATA_DIR, 'uploads', room.code), { recursive: true, force: true });
+  // whoever is still in the room is told and let go
+  for (const c of conns.get(room.code) ?? []) {
+    send(c.ws, { type: 'error', message: 'Ezt a kalandot törölték.' });
+    c.ws.close(4001, 'deleted');
+  }
+  conns.delete(room.code);
+}
+
+/** Why this account may not be removed now (null = it may): the last admin stays, and an account that runs adventures keeps them unless told to take them along. */
+function accountBlock(userId: string, username: string, withAdventures: boolean): string | null {
+  if (roles.granted(username).includes('admin') && listAdmins().length <= 1)
+    return 'Az utolsó admin fiókot nem lehet törölni: előbb adj admin szerepet másnak.';
+  const owned = store.all().filter((r) => r.ownerUserId === userId).length;
+  if (owned && !withAdventures) return `A fiók még ${owned} kaland DM-je: előbb töröld ezeket a kalandokat.`;
+  return null;
+}
+
+/**
+ * Remove an account for good, and what belongs to it: the adventures it runs (only when asked: see accountBlock), its seat in the adventures
+ * it plays in, its characters, its roles and its sessions.
+ */
+function removeAccount(userId: string, username: string): void {
+  for (const room of store.all().filter((r) => r.ownerUserId === userId)) dropRoom(room);
+  for (const room of store.all()) {
+    if (!room.players[userId]) continue;
+    try {
+      leaveRoom(room, userId);
+    } catch {
+      /* not a member after all */
+    }
+    store.touch(room);
+    broadcast(room);
+  }
+  for (const c of characterBook.byOwner(userId)) characterBook.remove(c.id);
+  for (const r of roles.granted(username)) setRole(DATA_DIR, username, r, false);
+  dropConnections(userId, 'A fiókot törölték.');
+  accounts.deleteUser(userId);
+}
+
+// the admin sets a new (generated) password for somebody who lost theirs: it is shown once, every session of the account ends
+app.post('/api/admin/users/:username/password', async (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const id = accounts.userIdOf(req.params.username);
+  if (!id) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
+  const password = generatePassword();
+  try {
+    await accounts.adminSetPassword(id, password);
+  } catch (e) {
+    return authFail(res, e);
+  }
+  dropConnections(id, 'A jelszavadat az admin visszaállította: lépj be újra.');
+  console.log(`Jelszó visszaállítva: ${req.params.username} (${admin.username})`);
+  res.json({ password });
+});
+
+// the admin removes an account (and, when asked, the adventures it runs)
+app.delete('/api/admin/users/:username', (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const id = accounts.userIdOf(req.params.username);
+  const user = id ? accounts.getUser(id) : null;
+  if (!id || !user) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
+  const block = accountBlock(id, user.username, req.body?.withAdventures === true);
+  if (block) return res.status(409).json({ error: block });
+  removeAccount(id, user.username);
+  console.log(`Fiók törölve: ${user.username} (${admin.username})`);
+  res.json(adminView());
+});
+
+// a snapshot of the database (accounts, characters, adventures, atlases, roles ...): the admin keeps it OFF the server. The pictures are
+// not in it (they come back from the zip packs and the uploads); a restore is copying the file over data/rpg.db with the server stopped.
+app.get('/api/admin/backup', (req, res) => {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const file = path.join(tmpdir(), `hexarpg-backup-${randomBytes(6).toString('hex')}.sqlite`);
+  try {
+    flushAll();
+    openDb(DATA_DIR).exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    const when = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+    console.log(`Adatbázis-mentés letöltve (${admin.username})`);
+    res.download(file, `hexarpg-${when}.sqlite`, () => rmSync(file, { force: true }));
+  } catch (e) {
+    rmSync(file, { force: true });
+    console.error('backup download failed', e);
+    res.status(500).json({ error: 'A mentés nem sikerült.' });
+  }
+});
 
 const packLimit = limit(new RateLimiter(6, 6 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors)
 let packBusy = false; // one install at a time (reading a pack is synchronous work)
