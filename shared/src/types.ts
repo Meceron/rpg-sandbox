@@ -96,6 +96,8 @@ export interface Token {
   inspiration?: number;
   /** The turn ("round:token") the Sneak Attack was last used in: once per turn. */
   sneakOn?: string;
+  /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
+  flurry?: number;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
 }
@@ -436,6 +438,8 @@ export type ClientMsg =
       mode?: 'adv' | 'dis';
       d20?: number[];
       dmg?: number[][];
+      /** Divine Smite: the level (1-9) of the spell slot spent on a melee hit for extra radiant damage. */
+      smite?: number;
     }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }

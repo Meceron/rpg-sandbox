@@ -43,10 +43,11 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   return (
     <section className="panel feature-panel">
       <h3>⚔ Képességek</h3>
-      {(token.raging || token.inspiration) && (
+      {(token.raging || token.inspiration || token.flurry) && (
         <p className="small">
           {token.raging ? '😡 Dühöng  ' : ''}
-          {token.inspiration ? `🎶 Inspirációs kocka: d${token.inspiration}` : ''}
+          {token.inspiration ? `🎶 Inspirációs kocka: d${token.inspiration}  ` : ''}
+          {token.flurry ? `👊 Ütéssorozat: még ${token.flurry} ütés` : ''}
         </p>
       )}
       {features

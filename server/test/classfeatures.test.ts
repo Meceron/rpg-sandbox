@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type Token } from '@rpg/shared';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -76,10 +76,15 @@ const weapon = (id: string, name: string, damage: string, properties: string[] =
 });
 const CLASSES = [
   cls('barbarian', 'Barbár', 12, ['Rage']),
-  cls('paladin', 'Paladin', 10, ['Lay on Hands'], { spellcasting: 'cha' }),
+  cls('paladin', 'Paladin', 10, ['Lay on Hands', 'Divine Smite'], { spellcasting: 'cha' }),
+  cls('monk', 'Szerzetes', 8, ['Ki', 'Martial Arts']),
+  cls('dodger', 'Kitérő', 8, ['Uncanny Dodge']),
   cls('bard', 'Bárd', 8, ['Bardic Inspiration']),
   cls('fighter-en', 'Fighter', 10, ['Second Wind', 'Action Surge (one use)']),
   cls('warlock', 'Warlock', 8, [], { spellcasting: 'cha' }),
+];
+const RACES: RaceDef[] = [
+  { id: 'halforc', name: 'Félork', source: 'builtin', speed: 30, abilityBonus: {}, traits: [{ name: 'Relentless Endurance' }, { name: 'Savage Attacks' }] },
 ];
 const ITEMS = [
   weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
@@ -90,9 +95,15 @@ const ITEMS = [
  * One hero of the class (level 5) next to an ogre (AC 11, 59 HP), and a mate token on the far side of the ogre. The dice are fixed: a d20 -> 11, a d6 -> 4, a d10 -> 6.
  * The hero is at (5,5), the ogre at (6,5), the mate at (7,5); combat has not started.
  */
-function setup(classId: string, abilities: Partial<Record<'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', number>> = {}, equipment: string[] = [], level = 5) {
+function setup(
+  classId: string,
+  abilities: Partial<Record<'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', number>> = {},
+  equipment: string[] = [],
+  level = 5,
+  raceId = 'human',
+) {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS }));
+  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS, races: RACES }));
   setAttackRng(() => 0.5);
   const room: Room = createRoom(`CF${++seq}`, 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -105,7 +116,7 @@ function setup(classId: string, abilities: Partial<Record<'str' | 'dex' | 'con' 
     {
       name: 'Hős',
       classId,
-      raceId: 'human',
+      raceId,
       level,
       abilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 10, ...abilities },
       equipment: equipment.map((itemId) => ({ name: itemId, qty: 1, kind: 'item', equipped: true, itemId })),
@@ -575,5 +586,183 @@ test('junk payloads of the feature actions are refused, not crashes', () => {
     failsWith(() => use(room, dm, ogre, 'second-wind'), /karakterlap/);
   } finally {
     done();
+  }
+});
+
+test('Ki: Flurry of Blows gives two unarmed strikes without the action; Martial Arts is a die and the better of Str / Dex', () => {
+  const w = setup('monk', { dex: 16 });
+  const { room, player, me, ogre, done } = w;
+  try {
+    const view = () => buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    assert.deepEqual(
+      view()
+        .features!.map((f) => f.key)
+        .sort(),
+      ['flurry-of-blows', 'patient-defense', 'step-dash', 'step-disengage'],
+    );
+    assert.equal(view().features![0].max, 5, 'the ki points are the level');
+    failsWith(() => use(room, player, me, 'flurry-of-blows'), /csak harcban/);
+    startOn(room, me.id);
+    use(room, player, me, 'flurry-of-blows');
+    assert.equal(me.flurry, 2);
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.featureUsed?.ki, 1);
+    // 1d6 (level 5) + Dex 3 = 4 + 3; the d20 12 + 3 + 3 = 18 hits
+    handleMessage(room, player, swing(w, 'unarmed', { dmg: [[4]] }));
+    handleMessage(room, player, swing(w, 'unarmed', { dmg: [[4]] }));
+    assert.equal(ogre.hp, 59 - 14);
+    assert.equal(me.actionUsed, undefined, 'the strikes cost no action');
+    assert.equal(me.flurry, undefined);
+    handleMessage(room, player, swing(w, 'unarmed', { dmg: [[4]] }));
+    assert.equal(me.actionUsed, true, 'the third one is the Attack action');
+    handleMessage(room, player, swing(w, 'unarmed', { dmg: [[4]] })); // Extra Attack at level 5
+    failsWith(() => handleMessage(room, player, swing(w, 'unarmed', { dmg: [[4]] })), /akciód már elhasználtad/);
+  } finally {
+    done();
+  }
+});
+
+test('Ki: Patient Defense and Step of the Wind take a bonus action and a point of the same pool; a short rest gives the points back', () => {
+  const w = setup('monk', { dex: 16 });
+  const { room, player, me, done } = w;
+  try {
+    startOn(room, me.id);
+    use(room, player, me, 'patient-defense');
+    assert.equal(me.dodging, true);
+    failsWith(() => use(room, player, me, 'step-dash'), /bónusz cselekvésedet/);
+    delete me.bonusUsed;
+    use(room, player, me, 'step-dash');
+    assert.equal(me.dashes, 1);
+    delete me.bonusUsed;
+    use(room, player, me, 'step-disengage');
+    assert.equal(me.disengaged, true);
+    assert.equal(me.featureUsed?.ki, 3, 'one pool for the three');
+    for (let i = 0; i < 2; i++) {
+      delete me.bonusUsed;
+      use(room, player, me, 'step-dash');
+    }
+    delete me.bonusUsed;
+    failsWith(() => use(room, player, me, 'patient-defense'), /nincs több használat/);
+    handleMessage(room, dm, { type: 'endCombat' });
+    shortRest(room, player, me, 0);
+    assert.equal(me.featureUsed, undefined, 'a short rest: the ki points are back');
+  } finally {
+    done();
+  }
+});
+
+test('Divine Smite: a slot on a melee weapon hit adds radiant dice and is spent only on a hit; it needs a slot, the feature and a melee weapon', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500; // it has to survive all of this
+    startOn(room, me.id);
+    // a level 5 paladin has 4 first level and 2 second level slots. A 2nd level slot: 3d8 (each d8 -> 5 = 15)
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smite: 2 }));
+    assert.equal(ogre.hp, 500 - 10 - 15);
+    assert.deepEqual(me.slotsUsed?.slice(0, 2), [0, 1]);
+    assert.ok(log(room).some((l) => l.includes('Isteni sújtás (2. szintű hely): +3d8')));
+    // a miss spends nothing
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    handleMessage(room, player, swing(w, 'w0', { smite: 2, d20: [2] }));
+    assert.deepEqual(me.slotsUsed?.slice(0, 2), [0, 1], 'a miss: the slot is not spent');
+    // the second 2nd level slot goes, then none is left
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smite: 2 }));
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { smite: 2 })), /Nincs szabad 2\. szintű/);
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { smite: 3 })), /Nincs szabad 3\. szintű/);
+    assert.equal(me.actionUsed, undefined, 'a refused attack spends no action');
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smite: 1 }));
+    assert.deepEqual(me.slotsUsed?.slice(0, 2), [1, 2]);
+    // unarmed is no weapon
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    failsWith(() => handleMessage(room, player, swing(w, 'unarmed', { smite: 1 })), /fegyveres/);
+  } finally {
+    done();
+  }
+  const fighter = setup('fighter', { str: 16 }, ['greatsword-t']);
+  try {
+    startOn(fighter.room, fighter.me.id);
+    failsWith(() => handleMessage(fighter.room, fighter.player, swing(fighter, 'w0', { smite: 1 })), /nincs Isteni sújtásod/);
+  } finally {
+    fighter.done();
+  }
+});
+
+test('Uncanny Dodge: the reaction halves one hit; with no reaction left, or out of combat, it does nothing', () => {
+  const w = setup('dodger');
+  const { room, me, ogre, done } = w;
+  try {
+    // out of combat: nothing happens
+    const before = me.hp;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(before - me.hp, 10);
+    me.hp = me.maxHp;
+    startOn(room, ogre.id);
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(me.maxHp - me.hp, 5, '10 -> 5');
+    assert.equal(me.reactionUsed, true);
+    assert.ok(log(room).some((l) => l.includes('Rendkívüli kitérése')));
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(me.maxHp - me.hp, 15, 'no reaction left: the full 10');
+  } finally {
+    done();
+  }
+});
+
+test('Relentless Endurance: one HP instead of falling, once; massive damage and a DM edit are not covered', () => {
+  const w = setup('fighter', { con: 14 }, [], 5, 'halforc');
+  const { room, me, ogre, done } = w;
+  try {
+    me.hp = 5;
+    handleMessage(room, dm, slash(ogre.id, me.id)); // 10 damage
+    assert.equal(me.hp, 1);
+    assert.equal(me.conditions.includes('unconscious'), false);
+    assert.equal(me.featureUsed?.['relentless-endurance'], 1);
+    assert.ok(log(room).some((l) => l.includes('Kitartása')));
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(me.hp, 0);
+    assert.equal(me.conditions.includes('unconscious'), true, 'the second time it falls');
+    // after a long rest the feature is back; massive damage kills at once, the feature or not
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    handleMessage(room, dm, slash(ogre.id, me.id, { custom: { name: 'Zúzás', bonus: 20, damage: '2d6+90', type: 'bludgeoning', rangeFt: 5 } }));
+    assert.equal(me.dead, true);
+  } finally {
+    done();
+  }
+  const edit = setup('fighter', { con: 14 }, [], 5, 'halforc');
+  try {
+    handleMessage(edit.room, dm, { type: 'updateToken', id: edit.me.id, patch: { hp: 0 } });
+    assert.equal(edit.me.hp, 0, 'the DM set it to 0 by hand');
+    assert.equal(edit.me.conditions.includes('unconscious'), true);
+  } finally {
+    edit.done();
+  }
+});
+
+test('Savage Attacks: a melee weapon critical hit rolls one more weapon die', () => {
+  const w = setup('barbarian', { str: 16 }, ['greatsword-t'], 5, 'halforc');
+  const { room, player, me, ogre, done } = w;
+  try {
+    startOn(room, me.id);
+    // 2d6 [3, 4] + 3, doubled dice on a critical hit (each d6 -> 4: 8), and the half-orc's extra 2d6 (8)
+    handleMessage(room, player, swing(w, 'w0', { d20: [20], dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 59 - (7 + 8 + 3 + 8));
+    assert.ok(log(room).some((l) => l.includes('Vad támadás')));
+  } finally {
+    done();
+  }
+  const human = setup('barbarian', { str: 16 }, ['greatsword-t']);
+  try {
+    startOn(human.room, human.me.id);
+    handleMessage(human.room, human.player, swing(human, 'w0', { d20: [20], dmg: [[3, 4]] }));
+    assert.equal(human.ogre.hp, 59 - (7 + 8 + 3), 'a human gets no extra die');
+  } finally {
+    human.done();
   }
 });

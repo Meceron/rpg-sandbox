@@ -53,6 +53,7 @@ import {
   inspirationDie,
   rageDamage,
   sneakDice,
+  usageKey,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
 import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
@@ -136,7 +137,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
     if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
-    if (ownTurn && !att.attacksLeft && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+    if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     // what a player cannot see, they cannot target: hidden tokens, and (with fog of war) what is out of sight
     if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r))))
       throw new UserError('Nem látod a célpontot.');
@@ -203,10 +204,28 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   } catch (e) {
     throw new UserError((e as Error).message);
   }
+  // the class features that shape this attack
+  const hero = msg.custom ? null : heroOf(room, att);
+  const fist = opt.source === 'unarmed' && !!att.flurry; // a strike of the Flurry of Blows: no action
+  if (actor.role !== 'dm' && ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  // Divine Smite: a spell slot on a melee weapon hit (checked now, spent only if the attack hits)
+  let smite = 0;
+  if (msg.smite !== undefined && msg.smite !== null) {
+    smite = clampInt(msg.smite, 0, 9, 0);
+    if (smite) {
+      if (!hero?.rules.some((r) => r.key === 'divine-smite')) throw new UserError('Ehhez nincs Isteni sújtásod.');
+      if (!melee || opt.source !== 'weapon') throw new UserError('Az Isteni sújtás közelharci fegyveres találatra jár.');
+      const slots = maxSlotsOf(att) ?? [];
+      if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
+    }
+  }
   // the turn's economy is spent now that the attack is certain to happen
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (ownTurn) {
-    if (att.attacksLeft) {
+    if (fist) {
+      att.flurry! -= 1;
+      if (att.flurry! <= 0) delete att.flurry;
+    } else if (att.attacksLeft) {
       att.attacksLeft -= 1;
       if (att.attacksLeft <= 0) delete att.attacksLeft;
     } else {
@@ -218,8 +237,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
 
-  // the class features that shape this attack: Rage adds melee damage, Sneak Attack adds dice once a turn (they only join the roll of a hit)
-  const hero = msg.custom ? null : heroOf(room, att);
+  // Rage adds melee damage, Sneak Attack and Divine Smite add dice (they only join the roll of a hit)
   let damage = opt.damage;
   const kind0 = opt.damage[0]?.type ?? '';
   if (hero && att.raging && melee && (opt.source === 'weapon' || opt.source === 'unarmed'))
@@ -242,6 +260,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     !(sneakKey && att.sneakOn === sneakKey) &&
     (mode === 'adv' || b.tokens.some(ally));
   if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
+  const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
+  if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
 
   const attackWith = (bonus: number, d20?: number[]) =>
     resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, rng: attackRng });
@@ -257,9 +277,28 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     }
   }
   if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
+  if (res.hit && smite) {
+    att.slotsUsed ??= Array(9).fill(0);
+    att.slotsUsed[smite - 1] += 1;
+  }
 
-  // the damage (a raging target takes half of the weapon kinds)
-  const dealt = res.hit ? resistedTotal(tgt, res) : 0;
+  // the damage: a raging target takes half of the weapon kinds, a half-orc's critical hit adds a die, a rogue may dodge the half of a hit
+  const resisted = res.hit ? resistedTotal(tgt, res) : 0;
+  let dealt = resisted;
+  let savage = 0;
+  const weaponDie = opt.damage[0]?.dice ? parseDice(opt.damage[0].dice) : null;
+  if (res.hit && res.crit && melee && opt.source === 'weapon' && weaponDie && hero?.rules.some((r) => r.key === 'savage-attacks')) {
+    for (let i = 0; i < weaponDie.count; i++) savage += 1 + Math.floor(attackRng() * weaponDie.sides);
+    dealt += savage;
+  }
+  let dodged = false;
+  if (res.hit && b.combat.active && !att.hidden && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c))) {
+    if (heroOf(room, tgt)?.rules.some((r) => r.key === 'uncanny-dodge')) {
+      dealt = Math.floor(dealt / 2);
+      tgt.reactionUsed = true;
+      dodged = true;
+    }
+  }
   const h = res.hit ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
   const before = h.before;
 
@@ -272,7 +311,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   addLog(room, shown, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
-  if (res.hit && dealt < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${dealt}).`, secret);
+  if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
+  if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
+  if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
+  if (dodged) addLog(room, `   🤸 ${T} Rendkívüli kitérése (reakció): a sebzés fele (→ ${dealt}).`, secret);
   const notes = [
     ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
     ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
@@ -823,6 +865,7 @@ function describeParts(parts: { part: DamagePart; values: number[]; extra: numbe
 
 /** A new turn (or a new combat): the token's action, bonus action, reaction and the turn's states start over. */
 function resetEconomy(t: Token): void {
+  delete t.flurry;
   delete t.actionUsed;
   delete t.bonusUsed;
   delete t.reactionUsed;
@@ -979,7 +1022,7 @@ function addCondition(t: Token, id: string): void {
 }
 
 /** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
-function fallToZero(room: Room, t: Token, overflow: number): void {
+function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
   delete t.raging; // a fallen hero cannot rage on
   if (t.kind === 'npc') {
@@ -988,6 +1031,15 @@ function fallToZero(room: Room, t: Token, overflow: number): void {
   }
   if (massiveDamage(overflow, t.maxHp)) {
     killToken(room, t, 'a sebzés megölte egy csapásra');
+    return;
+  }
+  // a half-orc's Relentless Endurance: one HP instead of falling (not when the DM set the hit points by hand)
+  const hero = endurable ? heroOf(room, t) : null;
+  const endure = hero?.rules.find((r) => r.key === 'relentless-endurance');
+  if (hero && endure && (usesLeft(t, endure, hero.ctx) ?? 0) > 0) {
+    t.hp = 1;
+    spendUses(t, endure, 1);
+    addLog(room, `🪨 ${name} Kitartása: 0 HP helyett 1 HP-val áll talpon.`, t.hidden);
     return;
   }
   addCondition(t, 'unconscious');
@@ -1162,9 +1214,10 @@ function doShortRest(room: Room, actor: Actor, payload: unknown): void {
   }
   const back: string[] = [];
   for (const rule of hero.rules) {
-    if (featureRecharge(rule, hero.ctx) === 'short' && t.featureUsed?.[rule.key]) {
-      delete t.featureUsed[rule.key];
-      back.push(rule.names[0]);
+    const key = usageKey(rule);
+    if (featureRecharge(rule, hero.ctx) === 'short' && t.featureUsed?.[key]) {
+      delete t.featureUsed[key];
+      if (!back.includes(rule.names[0])) back.push(rule.names[0]);
     }
   }
   if (t.featureUsed && !Object.keys(t.featureUsed).length) delete t.featureUsed;
@@ -1215,7 +1268,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         delete t.attacksLeft;
       }
     }
-    if (!ending && left !== null) spendUses(t, rule.key, spent);
+    if (!ending && left !== null) spendUses(t, rule, spent);
   };
   const target = (): Token => {
     const o = findToken(room, String(p.targetId ?? ''));
@@ -1271,6 +1324,27 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       who.inspiration = die;
       settle(1);
       addLog(room, `🎶 ${name} inspirálja ${publicName(who)}-t: d${die} inspirációs kocka (egy mellé ment támadást hit-té fordíthat).`, t.hidden || who.hidden);
+      return;
+    }
+    case 'flurry-of-blows':
+    case 'patient-defense':
+    case 'step-dash':
+    case 'step-disengage': {
+      if (!inCombat) throw new UserError('A ki lépései csak harcban használhatók.');
+      settle(1);
+      if (rule.key === 'flurry-of-blows') {
+        t.flurry = 2;
+        addLog(room, `👊 ${name} Ütéssorozatot indít: két fegyvertelen ütés az akciója nélkül.`, t.hidden);
+      } else if (rule.key === 'patient-defense') {
+        t.dodging = true;
+        addLog(room, `🌀 ${name} türelmesen védekezik (ki): a támadások ellene hátránnyal mennek a következő köréig.`, t.hidden);
+      } else if (rule.key === 'step-dash') {
+        t.dashes = (t.dashes ?? 0) + 1;
+        addLog(room, `🏃 ${name} a szél lépteivel rohan (ki): még ${t.speed} láb mozgás.`, t.hidden);
+      } else {
+        t.disengaged = true;
+        addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
+      }
       return;
     }
     case 'arcane-recovery': {
@@ -1355,7 +1429,7 @@ export const dnd5e: RulesEngine = {
     }
   },
   hpChanged(room, t, before) {
-    if (before > 0 && t.hp === 0) fallToZero(room, t, 0);
+    if (before > 0 && t.hp === 0) fallToZero(room, t, 0, false);
     else if (before === 0 && t.hp > 0) wakeUp(room, t);
   },
   sanitizeCharacter: (input, base) => sanitizeCharacter(input, catalogOf(base.rulesetId), base, () => randomBytes(3).toString('hex')),

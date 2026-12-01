@@ -149,11 +149,18 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
       if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
     }
   }
+  // a monk's Martial Arts: the Dexterity or Strength modifier, and a die that grows with the level instead of a flat 1
+  const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
+  const fist = martial ? Math.max(str, dex) : str;
   out.push({
     id: 'unarmed',
     name: 'Ütés (fegyvertelen)',
-    bonus: str + d.proficiency,
-    damage: [{ dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }],
+    bonus: fist + d.proficiency,
+    damage: [
+      martial
+        ? { dice: `1d${c.level >= 17 ? 10 : c.level >= 11 ? 8 : c.level >= 5 ? 6 : 4}`, flat: fist, type: 'bludgeoning' }
+        : { dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' },
+    ],
     reach: 5,
     range: null,
     source: 'unarmed',

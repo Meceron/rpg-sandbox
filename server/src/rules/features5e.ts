@@ -12,6 +12,7 @@ import {
   type FeatureView,
   type HitDiceView,
   type Token,
+  usageKey,
 } from '@rpg/shared';
 import { catalogOf, getCharacterBook, type Room } from '../room-core';
 
@@ -34,10 +35,11 @@ export function heroOf(room: Room, t: Token): Hero | null {
 /** Uses left of a limited feature (null = no limit). */
 export function usesLeft(t: Token, rule: FeatureRule, ctx: FeatureCtx): number | null {
   const max = featureMax(rule, ctx);
-  return max === null ? null : Math.max(0, max - (t.featureUsed?.[rule.key] ?? 0));
+  return max === null ? null : Math.max(0, max - (t.featureUsed?.[usageKey(rule)] ?? 0));
 }
 
-export function spendUses(t: Token, key: string, n: number): void {
+export function spendUses(t: Token, rule: FeatureRule, n: number): void {
+  const key = usageKey(rule);
   t.featureUsed = { ...t.featureUsed, [key]: (t.featureUsed?.[key] ?? 0) + n };
 }
 
@@ -50,7 +52,7 @@ export function hitDiceOf(t: Token, hero: Hero): HitDiceView {
 /** The features a client lists for a hero (the automatic ones too: the list says what they do). */
 export function featureViews(t: Token, hero: Hero): FeatureView[] {
   return hero.rules.map((rule) => {
-    const shown = hero.d.features.find((f) => rule.names.includes(normalizeFeatureName(f.name)))?.name ?? rule.names[0];
+    const shown = rule.label ?? hero.d.features.find((f) => rule.names.includes(normalizeFeatureName(f.name)))?.name ?? rule.names[0];
     return {
       key: rule.key,
       name: shown,

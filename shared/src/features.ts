@@ -1,5 +1,5 @@
 // Class features with a mechanical effect: Second Wind, Action Surge, Rage, Sneak Attack, Lay on Hands, Bardic Inspiration, Cunning Action,
-// Arcane Recovery. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
+// Arcane Recovery, Divine Smite, Uncanny Dodge, the Ki moves of the monk, Relentless Endurance and Savage Attacks of the half-orc. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
 import type { Ability, Derived } from './character';
@@ -17,6 +17,10 @@ export interface FeatureCtx {
 
 export interface FeatureRule {
   key: string;
+  /** What the list shows instead of the feature's own name (one catalog feature, like Ki, gives several buttons). */
+  label?: string;
+  /** Rules with the same pool spend the same uses (the Ki points of the monk's three moves). */
+  pool?: string;
   /** Lower case names the feature goes by: the English name of the rulebooks, the Hungarian one of the built-in classes. */
   names: string[];
   cost: FeatureCost;
@@ -97,6 +101,80 @@ export const FEATURE_RULES: FeatureRule[] = [
     summary: 'Körönként egyszer extra sebzés, ha a támadásod előnnyel megy, vagy a célpont mellett egy szövetséged áll (finesse vagy távolsági fegyverrel).',
   },
   {
+    key: 'divine-smite',
+    names: ['divine smite'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'Közelharci találatnál egy varázshely elköltésével sugárzó extra sebzés (2d8, szintenként +1d8, legfeljebb 5d8): a támadásnál jelöld a hely szintjét.',
+  },
+  {
+    key: 'uncanny-dodge',
+    names: ['uncanny dodge'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Ha egy látott támadó eltalál, és a reakciód megvan, a reakciód elhasználásával a sebzés fele.',
+  },
+  {
+    key: 'flurry-of-blows',
+    label: 'Ütéssorozat (Flurry of Blows)',
+    names: ['ki', "monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 ki pont, bónusz cselekvés: két fegyvertelen ütés (a támadás panelen), az akciód nélkül.',
+  },
+  {
+    key: 'patient-defense',
+    label: 'Türelmes védekezés (Patient Defense)',
+    names: ['ki', "monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 ki pont, bónusz cselekvés: Védekezés (Dodge).',
+  },
+  {
+    key: 'step-dash',
+    label: 'Szél lépte: rohanás (Step of the Wind)',
+    names: ['ki', "monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 ki pont, bónusz cselekvés: Rohanás.',
+  },
+  {
+    key: 'step-disengage',
+    label: 'Szél lépte: kitérés (Step of the Wind)',
+    names: ['ki', "monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 ki pont, bónusz cselekvés: Kitérés (Disengage).',
+  },
+  {
+    key: 'relentless-endurance',
+    names: ['relentless endurance'],
+    cost: 'none',
+    uses: () => 1,
+    recharge: 'long',
+    auto: true,
+    summary: 'Ha 0 HP-ra esnél (és nem öl meg azonnal a sebzés), 1 HP-val állsz talpon; hosszú pihenőnként egyszer.',
+  },
+  {
+    key: 'savage-attacks',
+    names: ['savage attacks'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Közelharci fegyverrel kritikus találatnál még egy fegyver-sebzéskocka.',
+  },
+  {
     key: 'cunning-action',
     names: ['cunning action', 'ravasz akció'],
     cost: 'none',
@@ -119,11 +197,13 @@ export function featureRulesFor(features: Derived['features']): FeatureRule[] {
   const found = new Map<string, FeatureRule>();
   for (const f of features) {
     const n = normalizeFeatureName(f.name);
-    const rule = FEATURE_RULES.find((r) => r.names.includes(n));
-    if (rule && !found.has(rule.key)) found.set(rule.key, rule);
+    for (const rule of FEATURE_RULES) if (rule.names.includes(n) && !found.has(rule.key)) found.set(rule.key, rule);
   }
   return [...found.values()];
 }
+
+/** The key the uses of a rule are counted under (`featureUsed`): the rule's own, or its pool's. */
+export const usageKey = (rule: FeatureRule): string => rule.pool ?? rule.key;
 
 export const featureMax = (rule: FeatureRule, ctx: FeatureCtx): number | null => (rule.uses ? Math.max(0, Math.round(rule.uses(ctx))) : null);
 export const featureRecharge = (rule: FeatureRule, ctx: FeatureCtx): Recharge => (typeof rule.recharge === 'function' ? rule.recharge(ctx) : rule.recharge);

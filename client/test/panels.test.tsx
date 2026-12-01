@@ -229,3 +229,22 @@ test('DoorDialog: the DM sees the lock (difficulty, key) and can change or remov
   html(createElement(DoorDialog, { view: doorView('dm'), send: (m) => sent.push(m), cell: door, onClose: noop }));
   expect(sent).toEqual([]); // rendering sends nothing
 });
+
+test('FeaturePanel: the ki moves are listed by their own names (one pool), and a started Flurry of Blows shows how many strikes are left', () => {
+  const ki = { cost: 'bonus' as const, recharge: 'short' as const, max: 5, left: 4 };
+  const monk = token({
+    id: 'k',
+    name: 'Mei',
+    ownerId: 'p1',
+    flurry: 1,
+    features: [
+      feature({ key: 'flurry-of-blows', name: 'Ütéssorozat (Flurry of Blows)', ...ki }),
+      feature({ key: 'patient-defense', name: 'Türelmes védekezés (Patient Defense)', ...ki }),
+    ],
+  });
+  const out = html(createElement(FeaturePanel, { view: view('player', [monk]), send: noop, token: monk }));
+  expect(out).toContain('Ütéssorozat (Flurry of Blows)');
+  expect(out).toContain('Türelmes védekezés');
+  expect(out).toContain('4/5');
+  expect(out).toContain('még 1 ütés');
+});

@@ -45,6 +45,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [manual, setManual] = useState<RollMode>('normal');
   const [busy, setBusy] = useState(false);
   const [reaction, setReaction] = useState(false); // an attack out of turn: a reaction
+  const [smite, setSmite] = useState(0); // Divine Smite: the level of the slot to spend on the next hit (0 = none)
   const [note, setNote] = useState('');
   const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
@@ -134,7 +135,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const ownTurn = inCombat && view.battle.combat.turnTokenId === token.id;
   // out of turn an attack is a reaction (an opportunity attack): the player has to say so
   const asReaction = inCombat && !ownTurn && reaction;
-  const spent = ownTurn && !token.attacksLeft && !!token.actionUsed;
+  const fist = !!token.flurry && opt?.source === 'unarmed'; // a strike of the Flurry of Blows costs no action
+  const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed;
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
@@ -178,9 +180,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         : { attackId: o.id }),
       ...(manual !== 'normal' ? { mode: manual } : {}),
       ...(asReact ? { reaction: true } : {}),
+      ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       d20,
       dmg,
     });
+    if (smite) setSmite(0); // it belongs to this one attack
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
     for (let i = 0; i < 40; i++) {
       await new Promise((r2) => window.setTimeout(r2, 100));
@@ -320,6 +324,20 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           </button>
         ))}
       </div>
+      {token.features?.some((f) => f.key === 'divine-smite') && (
+        <label
+          className="inline small"
+          title="Közelharci fegyveres találatnál a hely elhasználódik, és sugárzó extra sebzést kapsz (2d8, szintenként +1d8, legfeljebb 5d8)"
+        >
+          ✨ Isteni sújtás:{' '}
+          <select value={smite} onChange={(e) => setSmite(Number(e.target.value))}>
+            <option value={0}>nincs</option>
+            {(token.slotsMax ?? []).flatMap((max, i) =>
+              (token.slotsUsed?.[i] ?? 0) < max ? [<option key={i} value={i + 1}>{`${i + 1}. szintű hely (${Math.min(5, i + 2)}d8)`}</option>] : [],
+            )}
+          </select>
+        </label>
+      )}
       {rules && !rules.problem && (
         <p className="muted small">
           {ft} láb · {rules.melee ? 'közelharc' : 'távolsági'} · <b>{rules.mode === 'adv' ? 'ELŐNY' : rules.mode === 'dis' ? 'HÁTRÁNY' : 'normál dobás'}</b>
@@ -332,7 +350,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
           {busy
             ? 'Gurul…'
-            : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : ownTurn ? ' (akció)' : '') : ''}`}
+            : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
         {inCombat && !ownTurn && (
           <label className="inline small" title="Lehetőségi támadás vagy más körön kívüli támadás: a reakciódat használja">
