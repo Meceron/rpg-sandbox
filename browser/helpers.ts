@@ -1,0 +1,56 @@
+import { expect, type Browser, type Page } from '@playwright/test';
+
+/** The address of the test server and what the global setup made (the demo adventure, its players, the zips). */
+export const env = () => ({
+  base: process.env.HEXA_BASE!,
+  inviteKey: process.env.HEXA_KEY!,
+  demoPassword: process.env.HEXA_DEMO_PASSWORD!,
+  zips: process.env.HEXA_ZIPS!,
+});
+
+export const DEMO_DM = 'Tirion_DM';
+export const ADVENTURE = 'A Defias Testvériség árnyékában';
+
+/** A name nobody had before in this run (3-24 characters). */
+export const uniqueName = (prefix: string): string => `${prefix}_${Date.now().toString(36).slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
+
+/** A second person at the table: a page of its own browser context with the same window and language as the others (browser.newPage() would not). */
+export async function otherPerson(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ baseURL: process.env.HEXA_BASE, viewport: { width: 1400, height: 900 }, locale: 'hu-HU' });
+  return context.newPage();
+}
+
+/** The token of a hero on the map (a player selects theirs there: only the DM has the party list). The map shows the end of a long name, so the last word finds it. */
+export const mapToken = (page: Page, hero: string) => page.locator('g.token', { hasText: hero.split(' ').pop()! });
+
+/** Click a hero's token: the map takes the click itself (the tokens do not receive pointer events), so the click goes to the middle of the token's disc. */
+export const clickToken = (page: Page, hero: string) => mapToken(page, hero).locator('circle').first().click({ force: true });
+
+/** Select a hero in the party list (the left column, the DM's). */
+export const party = (page: Page, hero: string) => page.locator('.party-card', { hasText: hero });
+
+/** Sign in through the form and wait for the home page. */
+export async function login(page: Page, name: string, password: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Felhasználónév').fill(name);
+  await page.getByLabel('Jelszó', { exact: true }).fill(password);
+  await page.locator('form').getByRole('button', { name: 'Belépés' }).click();
+  await expect(page.getByRole('heading', { name: 'Kalandjaim (DM)' })).toBeVisible();
+}
+
+/** Make an account through the registration form and wait for the home page. */
+export async function register(page: Page, name: string, password: string): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Regisztráció' }).click();
+  await page.getByLabel('Felhasználónév').fill(name);
+  await page.getByLabel('Jelszó', { exact: true }).fill(password);
+  await page.getByLabel('Jelszó újra').fill(password);
+  await page.getByRole('button', { name: 'Fiók létrehozása' }).click();
+  await expect(page.getByRole('heading', { name: 'Kalandjaim (DM)' })).toBeVisible();
+}
+
+/** Open an adventure of the home page by its name and wait for the map. */
+export async function openAdventure(page: Page, name: string): Promise<void> {
+  await page.locator('li.init-row', { hasText: name }).first().click();
+  await expect(page.locator('svg.map')).toBeVisible();
+}

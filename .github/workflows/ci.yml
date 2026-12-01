@@ -1,4 +1,4 @@
-# CI: type check, lint, formatting, tests (including the end-to-end session on a real server) (server, shared, client) and the production build on every push and pull request.
+# CI: type check, lint, formatting, tests (including the end-to-end session on a real server and the browser tests) (server, shared, client) and the production build on every push and pull request.
 name: CI
 on:
   push:
@@ -21,6 +21,19 @@ jobs:
       - run: npm run test:client
       - run: npm run test:e2e
       - run: npm run build
+      # the browser tests: a real server, the real client build, Chromium (installed here; locally your own Chrome is used)
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+        env:
+          CI: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-report
+          path: |
+            browser/report
+            browser/test-results
+          retention-days: 7
   docker:
     runs-on: ubuntu-latest
     needs: check

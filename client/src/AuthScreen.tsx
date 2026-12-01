@@ -72,8 +72,8 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
                 <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
               </label>
               <p className="muted small">
-                Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. E-mail nincs, ezért elfelejtett jelszót a
-                szerver üzemeltetője tud visszaállítani.
+                Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. Elfelejtett jelszót a szerver adminja tud
+                visszaállítani (az e-mail címedet később a fiókodnál adhatod meg).
               </p>
             </>
           )}

@@ -17,3 +17,7 @@ client/public/theme-assets/
 
 # local screenshots for review
 screenshots/
+
+# Playwright
+browser/test-results/
+browser/report/

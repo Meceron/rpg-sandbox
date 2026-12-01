@@ -81,7 +81,7 @@ npm install
 npm run dev
 ```
 
-Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:client` (kliens, vitest), `npm run typecheck`, `npm run lint` (ESLint), `npm run format` / `npm run format:check` (Prettier), `npm run test:e2e` (végigjátszás egy valódi szerveren, lásd lent). Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
+Tesztek és ellenőrzés: `npm test` (szerver és megosztott), `npm run test:client` (kliens, vitest), `npm run typecheck`, `npm run lint` (ESLint), `npm run format` / `npm run format:check` (Prettier), `npm run test:e2e` (végigjátszás egy valódi szerveren, lásd lent), `npm run test:browser` (**Playwright**: valódi böngésző egy valódi szerver ellen; helyben a saját Chrome-odat használja, előtte megépíti a klienst). Végpontok közötti füst-teszt futó szerverre: `$env:BASE='http://localhost:3001'; npx tsx server/test/smoke.ts`
 
 ## Tiszta telepítés: a keretrendszer, a főadmin és a zipek
 

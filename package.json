@@ -17,8 +17,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:client": "vitest run --root client",
+    "test:browser": "npm run build && playwright test --config browser/playwright.config.ts",
     "test:e2e": "tsx --test --test-timeout=600000 server/e2e/playthrough.e2e.ts server/e2e/install.e2e.ts server/e2e/accounts.e2e.ts",
-    "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit",
+    "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p browser --noEmit",
     "import:5etools": "npm run import:5etools -w server --",
     "import:module": "npm run import:module -w server --",
     "backup": "npm run backup -w server --",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "concurrently": "^9.0.0",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
