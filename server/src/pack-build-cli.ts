@@ -38,6 +38,7 @@ try {
   built.push(
     buildWorldPack(DATA_DIR, world, (id) => new AtlasStore(DATA_DIR, id), {
       id: 'wow-dnd-5e-world',
+      aliases: [world], // adventure files made on this server (world "azeroth") find the world pack by that id
       name: 'World of Warcraft – világ (D&D 5e)',
       description: 'A Warcraft világa: Azeroth, a zónák és a dungeonok térképei, pinekkel és hexa harctérképekkel.',
       version,

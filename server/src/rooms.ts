@@ -99,6 +99,8 @@ export const worldOf = (room: { worldId?: string; rulesetId: string }): string =
 let atlasOf: (worldId: string) => AtlasMap[] = () => [];
 /** The server tells the rooms where the atlas of a world is (a function of the world id). */
 export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
+/** The maps of the atlas of a world (the adventure files look for the maps they were made on). */
+export const atlasMapsOf = (worldId: string): AtlasMap[] => atlasOf(worldId);
 const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
 const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
 /** Does anything in this adventure refer to this map of the world's atlas (its location, a linked map, the battle background, a scene)? */

@@ -10,6 +10,8 @@ import { AtlasStore } from '../src/atlas';
 import { loadCatalog } from '../src/catalog';
 import { buildLexiconPack, buildWorldPack } from '../src/pack-build';
 import { closeDb } from '../src/db';
+import { exportAdventure } from '../src/adventure-io';
+import { createRoom, handleMessage } from '../src/rooms';
 import { writeCatalog } from './fixtures';
 import { Client, restartServer, startServer, type TestServer } from './harness';
 
@@ -40,7 +42,13 @@ test('a fresh install: the admin comes from the environment, installs the world 
   const pin = atlas.addPin(land.id, { x: 0.4, y: 0.4, kind: 'place' });
   atlas.updatePin(land.id, pin.id, { title: 'A bejárat', linkMapId: cave.id });
   atlas.flush();
-  const world = buildWorldPack(src, 'azeroth', () => atlas, { id: 'e2e-world', name: 'Teszt-világ', description: 'Két térkép.', version: '1.0' });
+  const world = buildWorldPack(src, 'azeroth', () => atlas, {
+    id: 'e2e-world',
+    aliases: ['azeroth'],
+    name: 'Teszt-világ',
+    description: 'Két térkép.',
+    version: '1.0',
+  });
   const rules = buildLexiconPack(src, loadCatalog(src), 'dnd5e-wow', {
     id: 'e2e-rules',
     name: 'Teszt-szabályok',
@@ -49,7 +57,7 @@ test('a fresh install: the admin comes from the environment, installs the world 
     rules: ['dnd5e'],
   });
   closeDb(src);
-  rmSync(src, { recursive: true, force: true });
+  const srcForAdventure = src; // (the catalog files stay until the test is over: an adventure file is made from them)
   assert.deepEqual([world.counts.maps, world.counts.pins], [2, 1]);
   assert.ok(rules.counts.monsters >= 1 && rules.counts.classes >= 1 && rules.counts.races >= 1 && rules.counts.spells >= 1, 'the lexicon holds the book');
 
@@ -165,6 +173,58 @@ test('a fresh install: the admin comes from the environment, installs the world 
       );
     });
 
+    await t.test(
+      'an adventure file made on a server with the full books opens here: the rule book of the same system, the world pack, the monsters by name',
+      async () => {
+        // the file: an adventure of the "dnd5e-wow" preset in the world "azeroth", with an encounter of a monster of the source catalog
+        const source = loadCatalog(srcForAdventure).monsters[0];
+        const dir = mkdtempSync(path.join(tmpdir(), 'hexa-adv-e2e-'));
+        let file: Buffer;
+        try {
+          const made = createRoom('E2EADV01', 'Hozott kaland', 'dnd5e-wow', 'u-dm');
+          handleMessage(
+            made,
+            { role: 'dm', playerId: null },
+            {
+              type: 'saveAdventure',
+              adventure: {
+                title: 'Hozott',
+                backstory: '',
+                currentSceneId: null,
+                scenes: [
+                  {
+                    id: 's1',
+                    title: 'Harc',
+                    story: '',
+                    readAloud: '',
+                    hints: [],
+                    encounters: [{ monsterId: source.id, count: 1, hidden: false }],
+                    loot: [],
+                    done: false,
+                  },
+                ],
+              } as never,
+            },
+          );
+          file = exportAdventure(made, dir);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+        const res = await post(server, admin.token, '/api/rooms/import', file);
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const notes = (res.data.notes as string[]).join(' | ');
+        assert.match(notes, /dnd5e-wow szabálykönyv nincs a szerveren.*dnd5e-open.*ugyanaz a szabályrendszer/);
+        assert.match(notes, /azeroth világ nincs a szerveren.*Teszt-világ.*mása/);
+        assert.match(notes, /1 szörny-hivatkozás/);
+        await admin.open(res.data.code);
+        assert.equal(admin.view.rulesetId, 'dnd5e-open');
+        const monsterId = admin.view.adventure.scenes[0].encounters[0].monsterId as string;
+        assert.match(monsterId, /^pk-e2e-rules-/, 'the monster of the installed pack');
+        const monsters = (await admin.http(`/api/rooms/${res.data.code}/monsters`)).data as Json[];
+        assert.equal(monsters.find((m) => m.id === monsterId)?.name, source.name);
+      },
+    );
+
     await t.test('after a restart the zips are still installed, and the admin variables change nothing (the password stays)', async () => {
       server = await restartServer(server, { env: { ...env, ADMIN_PASSWORD: 'A-different-passw0rd' } });
       admin = await Client.login(server.base, ADMIN, ADMIN_PASSWORD); // the old password still works: an existing account is not touched
@@ -183,5 +243,6 @@ test('a fresh install: the admin comes from the environment, installs the world 
     });
   } finally {
     await server.stop();
+    rmSync(src, { recursive: true, force: true });
   }
 });

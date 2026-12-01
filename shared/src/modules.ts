@@ -61,6 +61,11 @@ export interface WorldModule extends Base {
   kind: 'world';
   /** The rule systems the setting can be played with (empty = any). */
   rules?: string[];
+  /**
+   * Ids this world is known by on other servers: a world pack made from another server's world (azeroth) lists that id, so an adventure
+   * file made there finds its world here.
+   */
+  aliases?: string[];
 }
 
 /** A lexicon a preset offers; `only` limits it to some entry kinds (the WoW book builds on the 2024 PHB's gear and spells, not its races). */
@@ -160,7 +165,7 @@ export function validateModule(raw: unknown): Module {
       };
     }
     case 'world':
-      return { ...base, kind, rules: ids(r.rules, 'rules') };
+      return { ...base, kind, rules: ids(r.rules, 'rules'), ...(ids(r.aliases, 'aliases').length ? { aliases: ids(r.aliases, 'aliases') } : {}) };
     case 'preset': {
       const rules = text(r.rules, 41, 'rules');
       if (!ID.test(rules)) throw new ModuleError('A preset "rules" mezője azonosító kell.');

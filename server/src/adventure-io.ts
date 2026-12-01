@@ -11,9 +11,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
-import { ADVENTURE_LIMITS, PIN_KINDS, WORLD_LIMITS, getRuleset, hasRuleset, modules, type Adventure } from '@rpg/shared';
+import { ADVENTURE_LIMITS, PIN_KINDS, WORLD_LIMITS, defaultRulesetId, getRuleset, hasRuleset, listRulesets, modules, type Adventure } from '@rpg/shared';
 import { MAX_IMAGE_BYTES, detectImage, imageProblem, isSafeImageName, uploadsDir } from './images';
-import { type Actor, type Room, UserError, addMap, atlasHasMap, createRoom, handleMessage, newId } from './rooms';
+import { type Actor, type Room, UserError, addMap, atlasHasMap, atlasMapsOf, catalogOf, createRoom, handleMessage, newId, worldOf } from './rooms';
 import { readZip, type ZipLimits } from './zipread';
 
 export const ADVENTURE_FORMAT = 1;
@@ -79,6 +79,7 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
     kind: 'adventure',
     name: room.name,
     rulesetId: room.rulesetId,
+    rules: getRuleset(room.rulesetId).rulesModule || null,
     worldId: room.worldId ?? null,
     exportedAt: new Date().toISOString(),
     adventure,
@@ -95,6 +96,8 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
 export interface ParsedAdventure {
   name: string;
   rulesetId: string;
+  /** The rule system (module id, "dnd5e") the preset belongs to; older files do not say. */
+  rules: string | null;
   worldId: string | null;
   adventure: unknown;
   journal: { t: number; title: string; text: string }[];
@@ -164,6 +167,7 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
   return {
     name: typeof raw.name === 'string' ? raw.name : '',
     rulesetId: raw.rulesetId,
+    rules: typeof raw.rules === 'string' && /^[a-z0-9][a-z0-9-]{0,40}$/.test(raw.rules) ? raw.rules : null,
     worldId: typeof raw.worldId === 'string' && raw.worldId ? raw.worldId : null,
     adventure: raw.adventure,
     journal,
@@ -174,6 +178,92 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
 }
 
 const DM: Actor = { role: 'dm', playerId: null };
+
+/**
+ * The preset an adventure file is played with HERE: its own when this server has it, else one of the same rule system (the file says which:
+ * `rules`; an older file only has the preset id, whose first word names the system: dnd5e-wow -> dnd5e). A bare framework server has no
+ * "dnd5e-wow", but its open D&D 5e preset plays the same rules, with the entries of the installed packs. Null when there is nothing like it.
+ */
+export function presetFor(parsed: Pick<ParsedAdventure, 'rulesetId' | 'rules'>): { id: string; fallback: boolean } | null {
+  if (hasRuleset(parsed.rulesetId)) return { id: parsed.rulesetId, fallback: false };
+  const rules = parsed.rules ?? parsed.rulesetId.split('-')[0];
+  const like = listRulesets().filter((r) => r.rulesModule === rules);
+  const pick = like.find((r) => r.id === defaultRulesetId()) ?? like[0];
+  return pick ? { id: pick.id, fallback: true } : null;
+}
+
+/** The book codes some bestiary ids start with ("wc5e-fel-imp"): not part of the name. */
+const SOURCE_PREFIX = /^(wc5e|wow|xphb|phb|xmm|mm)-/;
+
+const nameKey = (s: string): string =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 30);
+
+/**
+ * The monsters of a file may be ones this server's bestiary does not have under that id (the file came from a server with the imported
+ * books; this one has them from a pack, with ids of its own). They are found again by NAME: the old id is the slug of the name ("fel-imp",
+ * "wc5e-fel-imp"), a pack entry's name slugs to the same. Changes the copy of the adventure in place; returns how many references were
+ * pointed at a new entry, and the ids that were not found.
+ */
+function remapMonsters(
+  adv: { scenes?: { encounters?: { monsterId?: string }[]; battle?: { tokens?: { monsterId?: string | null }[] } }[] },
+  ruleset: string,
+): { changed: number; missing: string[] } {
+  const monsters = catalogOf(ruleset).monsters;
+  const have = new Set(monsters.map((m) => m.id));
+  const byName = new Map<string, string>();
+  for (const m of monsters) if (!byName.has(nameKey(m.name))) byName.set(nameKey(m.name), m.id);
+  const result = { changed: 0, missing: new Set<string>() };
+  const fix = (holder: { monsterId?: string | null }): void => {
+    const id = holder.monsterId;
+    if (!id || have.has(id)) return;
+    const found = byName.get(nameKey(id.replace(SOURCE_PREFIX, '').split('|')[0]));
+    if (found) {
+      holder.monsterId = found;
+      result.changed++;
+    } else result.missing.add(id);
+  };
+  for (const s of Array.isArray(adv.scenes) ? adv.scenes : []) {
+    for (const e of Array.isArray(s?.encounters) ? s.encounters : []) fix(e);
+    for (const tk of Array.isArray(s?.battle?.tokens) ? s.battle!.tokens! : []) fix(tk);
+  }
+  return { changed: result.changed, missing: [...result.missing] };
+}
+
+/**
+ * The atlas maps a file was made on are found in an installed world by the KEY they were packed with: a world pack made from the server
+ * the file came from keeps each map's old id as its key (`packKey`). Picks the world (of this rule system) that has most of them and says
+ * which local map each old id is now; null when no world has any.
+ */
+function findAtlasWorld(refs: Set<string>, rulesModule: string): { worldId: string; ids: Map<string, string> } | null {
+  let best: { worldId: string; ids: Map<string, string> } | null = null;
+  for (const w of modules.worldsFor(rulesModule)) {
+    const maps = atlasMapsOf(w.id);
+    const ids = new Map<string, string>();
+    for (const ref of refs) {
+      const m = maps.find((x) => x.id === ref) ?? maps.find((x) => x.packKey === ref);
+      if (m) ids.set(ref, m.id);
+    }
+    if (ids.size && (!best || ids.size > best.ids.size)) best = { worldId: w.id, ids };
+  }
+  return best;
+}
+
+/** The atlas map ids an adventure file points at (its maps, the scenes' linked maps and their battle backgrounds). */
+function atlasRefs(parsed: ParsedAdventure, adv: { scenes?: { atlasMapId?: string | null; battle?: { atlas?: boolean; mapId?: string } }[] }): Set<string> {
+  const refs = new Set<string>();
+  for (const m of parsed.maps) if (m.atlasId) refs.add(m.atlasId);
+  for (const s of Array.isArray(adv.scenes) ? adv.scenes : []) {
+    if (s?.atlasMapId) refs.add(s.atlasMapId);
+    if (s?.battle?.atlas && s.battle.mapId) refs.add(s.battle.mapId);
+  }
+  return refs;
+}
 
 /**
  * Make a new adventure of the file, owned by `ownerUserId` (the importer is its DM). Returns the room (not stored: the caller puts
@@ -187,24 +277,74 @@ export function importAdventure(
   dataDir: string,
   forceWorld?: string,
 ): { room: Room; notes: string[] } {
-  if (!hasRuleset(parsed.rulesetId)) throw new AdventureFileError(`A kaland szabálykönyve (${parsed.rulesetId}) nincs telepítve ezen a szerveren.`, 409);
+  const use = presetFor(parsed);
+  if (!use)
+    throw new AdventureFileError(
+      `A kaland szabálykönyve (${parsed.rulesetId}) nincs telepítve ezen a szerveren, és azonos szabályrendszerű (${parsed.rules ?? parsed.rulesetId.split('-')[0]}) szabálykönyv sincs.`,
+      409,
+    );
   const notes: string[] = [];
-  const preset = getRuleset(parsed.rulesetId);
+  const preset = getRuleset(use.id);
+  if (use.fallback)
+    notes.push(
+      `A(z) ${parsed.rulesetId} szabálykönyv nincs a szerveren: a kaland a(z) „${preset.name}” (${use.id}) szabálykönyvvel jött létre (ugyanaz a szabályrendszer). A fajokat, osztályokat és szörnyeket a telepített csomagok adják.`,
+    );
+  const adv = isObj(parsed.adventure)
+    ? (JSON.parse(JSON.stringify(parsed.adventure)) as {
+        scenes?: {
+          atlasMapId?: string | null;
+          encounters?: { monsterId?: string }[];
+          battle?: { atlas?: boolean; mapId?: string; tokens?: { monsterId?: string | null }[] };
+        }[];
+      })
+    : {};
+  // the world: the file's own when this server has it; else the one that holds the maps the file was made on (a world pack made from the same atlas); else the preset's
   let worldId: string | undefined = forceWorld;
+  const atlasIds = new Map<string, string>(); // the old atlas map id -> the id of the same map in this world
+  const refs = atlasRefs(parsed, adv);
   if (parsed.worldId && !forceWorld) {
-    if (modules.worldsFor(preset.rulesModule).some((w) => w.id === parsed.worldId)) worldId = parsed.worldId;
-    else
-      notes.push(
-        `A(z) ${parsed.worldId} világ nincs a szerveren (vagy ezzel a szabálykönyvvel nem játszható): a szabálykönyv alapvilága lett. A hozzá kötött térkép-hivatkozások kimaradtak.`,
-      );
+    const worlds = modules.worldsFor(preset.rulesModule);
+    const named = worlds.find((w) => w.id === parsed.worldId);
+    const alias = named ? undefined : worlds.find((w) => (w as { aliases?: string[] }).aliases?.includes(parsed.worldId!));
+    if (named) worldId = named.id;
+    else if (alias) {
+      worldId = alias.id;
+      notes.push(`A(z) ${parsed.worldId} világ nincs a szerveren: a kaland a(z) „${alias.name}” világban jött létre (az a csomag ennek a világnak a mása).`);
+    } else {
+      const found = refs.size ? findAtlasWorld(refs, preset.rulesModule) : null;
+      if (found) {
+        worldId = found.worldId;
+        notes.push(
+          `A(z) ${parsed.worldId} világ nincs a szerveren: a kaland térképeit a(z) „${modules.get('world', found.worldId)?.name ?? found.worldId}” világban találtam (a csomag térkép-kulcsai egyeznek), ezt használja.`,
+        );
+      } else
+        notes.push(
+          `A(z) ${parsed.worldId} világ nincs a szerveren (vagy ezzel a szabálykönyvvel nem játszható): a szabálykönyv alapvilága lett.${refs.size ? ' A hozzá kötött térkép-hivatkozások kimaradtak.' : ''}`,
+        );
+    }
   }
-  const room = createRoom(code, parsed.name, parsed.rulesetId, ownerUserId, worldId);
+  const room = createRoom(code, parsed.name, use.id, ownerUserId, worldId);
+  // the atlas maps of the file that this world has under another id (a pack's)
+  if (refs.size) {
+    const here = atlasMapsOf(worldOf(room));
+    for (const ref of refs) {
+      const m = here.find((x) => x.id === ref) ?? here.find((x) => x.packKey === ref);
+      if (m && m.id !== ref) atlasIds.set(ref, m.id);
+    }
+  }
+  const monsters = remapMonsters(adv, use.id);
+  if (monsters.changed) notes.push(`${monsters.changed} szörny-hivatkozás a telepített szabálycsomag megfelelő szörnyére cserélődött (név alapján).`);
+  if (monsters.missing.length)
+    notes.push(
+      `Nem találtam meg a bestiaryban: ${monsters.missing.slice(0, 8).join(', ')}${monsters.missing.length > 8 ? ' …' : ''} (a jelenet indításakor hiányozni fog).`,
+    );
   const written: string[] = [];
   try {
     // 1. the maps (ids of the file -> ids of the new adventure)
     const idMap = new Map<string, string>();
     const stored = new Map<string, string>();
-    for (const m of parsed.maps) {
+    for (const m0 of parsed.maps) {
+      const m = m0.atlasId && atlasIds.has(m0.atlasId) ? { ...m0, atlasId: atlasIds.get(m0.atlasId)! } : m0;
       let created;
       if (m.atlasId) {
         if (!atlasHasMap(room, m.atlasId)) {
@@ -238,12 +378,11 @@ export function importAdventure(
     }
 
     // 2. the adventure: scenes whose saved battle is drawn on one of the adventure's own maps follow the new map ids
-    const adv = isObj(parsed.adventure)
-      ? (JSON.parse(JSON.stringify(parsed.adventure)) as { scenes?: { battle?: { atlas?: boolean; mapId?: string } }[] })
-      : {};
     let lostBattles = 0;
     for (const s of Array.isArray(adv.scenes) ? adv.scenes : []) {
+      if (s?.atlasMapId && atlasIds.has(s.atlasMapId)) s.atlasMapId = atlasIds.get(s.atlasMapId)!;
       const b = s?.battle;
+      if (b?.atlas && b.mapId && atlasIds.has(b.mapId)) b.mapId = atlasIds.get(b.mapId)!;
       if (!b) continue;
       if (b.atlas) {
         if (!b.mapId || !atlasHasMap(room, b.mapId)) {
@@ -319,7 +458,8 @@ export function mergeAdventure(
   dataDir: string,
   tempCode: string,
 ): { notes: string[]; added: { scenes: number; maps: number; journal: number } } {
-  if (parsed.rulesetId !== target.rulesetId)
+  const use = presetFor(parsed);
+  if (!use || getRuleset(use.id).rulesModule !== getRuleset(target.rulesetId).rulesModule)
     throw new AdventureFileError(`A fájl kalandja másik szabálykönyvhöz készült (${parsed.rulesetId}), ez a kaland: ${target.rulesetId}.`, 409);
   const targetWorld = target.worldId ?? undefined;
   const { room: temp, notes } = importAdventure(parsed, tempCode, target.ownerUserId ?? '', dataDir, targetWorld);

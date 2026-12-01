@@ -4,10 +4,10 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import type { AtlasMap } from '@rpg/shared';
+import { defaultRulesetId, mergeCatalogs, modules, sanitizeMonsterDef, type AtlasMap } from '@rpg/shared';
 import { uploadsDir } from '../src/images';
-import { AdventureFileError, exportAdventure, importAdventure, readAdventureFile } from '../src/adventure-io';
-import { type Actor, addMap, addPlayer, createRoom, handleMessage, leaveRoom, setAtlas } from '../src/rooms';
+import { AdventureFileError, exportAdventure, importAdventure, presetFor, readAdventureFile } from '../src/adventure-io';
+import { type Actor, addMap, addPlayer, createRoom, getCatalog, handleMessage, leaveRoom, setAtlas, setCatalog } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'hexa-adv-'));
@@ -96,7 +96,8 @@ test("export and import: the DM's work travels (scenes, maps, pictures, pins, jo
     assert.deepEqual([...parsed.images.keys()], [`images/${file}`]);
 
     const { room: copy, notes } = importAdventure(parsed, 'IMPORT01', 'u-new', dir);
-    assert.deepEqual(notes, []);
+    // the scene's encounter names a monster the test catalog does not have: that is told (and nothing else)
+    assert.deepEqual(notes, ['Nem találtam meg a bestiaryban: x (a jelenet indításakor hiányozni fog).']);
     assert.equal(copy.ownerUserId, 'u-new', 'the importer is the DM');
     assert.equal(copy.name, 'A Hollófa-erdő');
     assert.equal(copy.rulesetId, room.rulesetId);
@@ -211,7 +212,7 @@ test('a ruleset the server does not have is refused; an unknown world falls back
     const { room } = authored(dir);
     const parsed = readAdventureFile(exportAdventure(room, dir));
     assert.throws(
-      () => importAdventure({ ...parsed, rulesetId: 'shadowrun-x' }, 'RULE0001', 'u', dir),
+      () => importAdventure({ ...parsed, rulesetId: 'shadowrun-x', rules: 'shadowrun' }, 'RULE0001', 'u', dir),
       (e: AdventureFileError) => e.status === 409 && /shadowrun-x/.test(e.message),
     );
     const r = importAdventure({ ...parsed, worldId: 'nincs-ilyen-vilag' }, 'RULE0002', 'u', dir);
@@ -357,4 +358,205 @@ test("leaving during combat on one's own turn passes the turn on", () => {
   assert.equal(room.battle.combat.turnTokenId, hero.id, 'the hero is first');
   leaveRoom(room, 'u-p1');
   assert.equal(room.battle.combat.turnTokenId, room.battle.tokens[0].id, 'the turn moved to the ork');
+});
+
+// A file made on a server with the imported books, opened on a bare framework server (no "dnd5e-wow" preset, the monsters come from a pack).
+
+test('a file whose rule book this server lacks is played with the rule book of the same system, with a note; a system it has nothing of is refused', () => {
+  const dir = tmp();
+  try {
+    const { room } = authored(dir);
+    const parsed = readAdventureFile(exportAdventure(room, dir));
+    assert.equal(parsed.rules, 'dnd5e', 'the file names its rule system');
+    // the preset is gone, the system is not
+    const r = importAdventure({ ...parsed, rulesetId: 'dnd5e-gone' }, 'FALL0001', 'u', dir);
+    assert.equal(r.room.rulesetId, defaultRulesetId());
+    assert.ok(r.notes.some((n) => /dnd5e-gone/.test(n) && /ugyanaz a szabályrendszer/.test(n)));
+    // an older file does not say: the first word of the preset id does
+    const old = importAdventure({ ...parsed, rulesetId: 'dnd5e-gone', rules: null }, 'FALL0002', 'u', dir);
+    assert.equal(old.room.rulesetId, defaultRulesetId());
+    assert.equal(presetFor({ rulesetId: 'dnd5e-wow', rules: null })?.fallback, false, 'a preset the server has is used as it is');
+    // a system with no preset here at all
+    for (const rules of [null, 'shadowrun']) {
+      assert.throws(
+        () => importAdventure({ ...parsed, rulesetId: 'shadowrun-x', rules }, 'FALL0003', 'u', dir),
+        (e: AdventureFileError) => e.status === 409 && /shadowrun-x/.test(e.message) && /azonos szabályrendszerű/.test(e.message),
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the monsters of a file are found again by name when the bestiary here has them under other ids (a pack)', () => {
+  const dir = tmp();
+  const prev = getCatalog();
+  try {
+    const mon = (id: string, name: string) => ({ ...sanitizeMonsterDef({ name, source: 'WoW', cr: '1/4', hp: 9, ac: 11 }, null, () => 'x'), id });
+    setCatalog(
+      mergeCatalogs(prev, {
+        monsters: [mon('pk-wow-fel-imp', 'Fel Imp'), mon('pk-wow-murloc-forager', 'Murloc Forager'), mon('pk-wow-sneed-s-shredder', "Sneed's Shredder")],
+      }),
+    );
+    const room = createRoom('MONS0001', 'T', 'dnd5e-wow', 'u-dm');
+    const map = addMap(room, 'Pálya', null);
+    handleMessage(room, dm, {
+      type: 'saveAdventure',
+      adventure: {
+        title: 'T',
+        backstory: '',
+        currentSceneId: null,
+        scenes: [
+          {
+            id: 's1',
+            title: 'Harc',
+            story: '',
+            readAloud: '',
+            hints: [],
+            encounters: [
+              { monsterId: 'fel-imp', count: 1, hidden: false },
+              { monsterId: 'wc5e-murloc-forager', count: 2, hidden: false },
+              { monsterId: 'sneed-s-shredder|wow', count: 1, hidden: false },
+              { monsterId: 'pk-wow-fel-imp', count: 1, hidden: false }, // already right
+              { monsterId: 'unknown-thing', count: 1, hidden: false },
+            ],
+            loot: [],
+            done: false,
+            battle: {
+              mapId: map.id,
+              atlas: false,
+              opacity: 1,
+              cols: 6,
+              rows: 6,
+              feetPerHex: 5,
+              terrain: [],
+              tokens: [
+                { monsterId: 'fel-imp', name: 'Fel Imp', hp: 21, maxHp: 21, ac: 13, speed: 30, initBonus: 2, color: '#aa0000', hidden: false, q: 2, r: 2 },
+                { monsterId: null, name: 'Kézzel rakott', hp: 5, maxHp: 5, ac: 10, speed: 30, initBonus: 0, color: '#aa0000', hidden: false, q: 3, r: 2 },
+              ],
+              party: null,
+            },
+          },
+        ],
+      } as never,
+    });
+    const parsed = readAdventureFile(exportAdventure(room, dir));
+    const { room: made, notes } = importAdventure(parsed, 'MONS0002', 'u', dir);
+    const scene = made.adventure.scenes[0];
+    assert.deepEqual(
+      scene.encounters.map((e) => e.monsterId),
+      ['pk-wow-fel-imp', 'pk-wow-murloc-forager', 'pk-wow-sneed-s-shredder', 'pk-wow-fel-imp', 'unknown-thing'],
+    );
+    assert.deepEqual(
+      scene.battle?.tokens.map((t) => t.monsterId),
+      ['pk-wow-fel-imp', null],
+    );
+    assert.ok(
+      notes.some((n) => /4 szörny-hivatkozás/.test(n)),
+      notes.join(' | '),
+    );
+    assert.ok(notes.some((n) => /unknown-thing/.test(n) && /Nem találtam meg/.test(n)));
+  } finally {
+    setCatalog(prev);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the atlas maps of a file are found in an installed world by the key they were packed with, and the adventure is made in that world', () => {
+  const dir = tmp();
+  try {
+    const atlasMap = (id: string, packKey?: string): AtlasMap => ({
+      id,
+      name: 'Halottbánya',
+      parentId: null,
+      kind: 'free',
+      description: '',
+      file: 'bbbbbbbbbbbbbbbb.png',
+      pins: [],
+      battle: null,
+      ...(packKey ? { packKey } : {}),
+    });
+    setAtlas(() => [atlasMap('old-at1')]);
+    const room = createRoom('PACKW001', 'Atlaszos', 'dnd5e-wow', 'u-dm');
+    handleMessage(room, dm, { type: 'importAtlasMaps', atlasIds: ['old-at1'] });
+    handleMessage(room, dm, {
+      type: 'saveAdventure',
+      adventure: {
+        title: 'T',
+        backstory: '',
+        currentSceneId: null,
+        scenes: [
+          {
+            id: 's1',
+            title: 'Pálya',
+            story: '',
+            readAloud: '',
+            hints: [],
+            encounters: [],
+            loot: [],
+            done: false,
+            atlasMapId: 'old-at1',
+            battle: { mapId: 'old-at1', atlas: true, opacity: 1, cols: 6, rows: 6, feetPerHex: 5, terrain: [], tokens: [], party: null },
+          },
+        ],
+      } as never,
+    });
+    const parsed = { ...readAdventureFile(exportAdventure(room, dir)), worldId: 'gone-world' };
+
+    // another server: the world pack made from that atlas holds the same map, with a new id and the old one as its key
+    modules.register({ kind: 'world', id: 'pack-world', name: 'A csomag világa', description: '', rules: ['dnd5e'] } as never);
+    setAtlas((w) => (w === 'pack-world' ? [atlasMap('new-1', 'old-at1')] : []));
+    const r = importAdventure(parsed, 'PACKW002', 'u', dir);
+    assert.equal(r.room.worldId, 'pack-world');
+    assert.equal(r.room.world.maps[0].atlasId, 'new-1', 'the map of the world, not the old id');
+    assert.equal(r.room.adventure.scenes[0].battle?.mapId, 'new-1');
+    assert.equal(r.room.adventure.scenes[0].atlasMapId, 'new-1');
+    assert.ok(
+      r.notes.some((n) => /gone-world/.test(n) && /A csomag világa/.test(n)),
+      r.notes.join(' | '),
+    );
+
+    // no world has it: the old behaviour (fallback world, the links left out)
+    setAtlas(() => []);
+    const none = importAdventure(parsed, 'PACKW003', 'u', dir);
+    assert.notEqual(none.room.worldId, 'pack-world');
+    assert.equal(none.room.world.maps.length, 0);
+    assert.equal(none.room.adventure.scenes[0].battle, undefined);
+  } finally {
+    setAtlas(() => []);
+    modules.remove('world', 'pack-world');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a world pack that stands for the world of another server (its alias) is the world of a file made there; a note says so, and no map link is claimed lost', () => {
+  const dir = tmp();
+  try {
+    const { room } = authored(dir);
+    const parsed = { ...readAdventureFile(exportAdventure(room, dir)), worldId: 'azeroth-elsewhere' };
+    modules.register({ kind: 'world', id: 'copy-world', name: 'A mása', description: '', rules: ['dnd5e'], aliases: ['azeroth-elsewhere'] } as never);
+    const r = importAdventure(parsed, 'ALIAS001', 'u', dir);
+    assert.equal(r.room.worldId, 'copy-world');
+    assert.ok(r.notes.some((n) => /azeroth-elsewhere/.test(n) && /A mása/.test(n) && /mása/.test(n)));
+    // a world that does not play with the file's rule system is not taken for it
+    modules.remove('world', 'copy-world');
+    modules.register({
+      kind: 'world',
+      id: 'other-world',
+      name: 'Más rendszeré',
+      description: '',
+      rules: ['dicepool'],
+      aliases: ['azeroth-elsewhere'],
+    } as never);
+    const no = importAdventure(parsed, 'ALIAS002', 'u', dir);
+    assert.notEqual(no.room.worldId, 'other-world');
+    assert.ok(
+      no.notes.some((n) => /azeroth-elsewhere/.test(n) && /alapvilága lett/.test(n) && !/térkép-hivatkozások kimaradtak/.test(n)),
+      'no map was linked, so none is said to be lost',
+    );
+  } finally {
+    modules.remove('world', 'copy-world');
+    modules.remove('world', 'other-world');
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

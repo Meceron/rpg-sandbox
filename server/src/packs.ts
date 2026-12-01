@@ -675,6 +675,8 @@ export interface ExportAs {
   version?: string;
   author?: string;
   license?: string;
+  /** Ids the world is known by on the server it was made on (a world pack of "azeroth" lists it: adventure files made there find this world). */
+  aliases?: string[];
 }
 
 /** A world (any one) or an installed lexicon pack as a pack zip. `atlasOf` gives the live atlas of the world. */
@@ -692,9 +694,13 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     ...(meta.author ? { author: meta.author } : {}),
     ...(meta.license ? { license: meta.license } : {}),
     ...(mod.rules?.length ? { rules: mod.rules } : {}),
+    ...(mod.kind === 'world' && mod.aliases?.length ? { aliases: mod.aliases } : {}),
     ...(mod.kind === 'lexicon' ? { source: mod.source } : {}),
   };
-  for (const [k, v] of Object.entries(as)) if (typeof v === 'string' && v.trim()) manifest[k] = v.trim();
+  for (const [k, v] of Object.entries(as)) {
+    if (typeof v === 'string' && v.trim()) manifest[k] = v.trim();
+    else if (Array.isArray(v) && v.length) manifest[k] = v;
+  }
   const zip: Zippable = { 'pack.json': strToU8(JSON.stringify(manifest, null, 2)) };
   if (kind === 'world') {
     const atlas = atlasOf(id);

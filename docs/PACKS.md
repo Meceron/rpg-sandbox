@@ -34,6 +34,7 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 - `format`: most `1`.
 - `kind`: `world` vagy `lexicon` (a `rules` és a `preset` nem lehet).
 - `id`: kisbetű, szám, kötőjel; nem egyezhet meg létező modul azonosítójával, és az `azeroth` foglalt.
+- `aliases` (csak világnál, nem kötelező): azok az azonosítók, amelyeken a világot **egy másik szerveren** ismerik. Az Azeroth-ból épített csomag (`npm run pack:build`) `["azeroth"]`-t ír ide, így az ott készült kaland-fájl (amelynek világa `azeroth`) ebben a világban jön létre, nem az üres homokozóban.
 - `rules`: mely szabályrendszerekkel játszható / melyikhez készült (üres = bármelyik).
 - lexikonnál `source` is kell: a bejegyzések forráskódja (pl. `"SHD"`), egyedi kell legyen (kis-nagybetűt nem számítva), `builtin` nem lehet. Az `import` mező (importer-eszköz neve) és a `provides` mező figyelmen kívül marad: a lexikon azt „adja”, ami a `catalog.json`-ban van.
 
