@@ -411,6 +411,8 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     b.rows = cfg.rows;
     b.feetPerHex = cfg.feetPerHex;
     b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
+    if (cfg.locks) b.locks = structuredClone(cfg.locks);
+    else delete b.locks;
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
     b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
     b.tokens = b.tokens.filter((t) => t.kind === 'pc');
@@ -1236,6 +1238,7 @@ function snapshotBattle(room: Room): SceneBattle {
     rows: b.rows,
     feetPerHex: feetPerHex(room),
     terrain: terrainToRows(b.terrain, b.cols, b.rows),
+    locks: b.locks,
     tokens: b.tokens
       .filter((t) => t.kind === 'npc')
       .map((t) => ({
@@ -1269,6 +1272,8 @@ function applySceneBattle(room: Room, s: SceneBattle): void {
   b.rows = s.rows;
   b.feetPerHex = s.feetPerHex;
   b.terrain = parseTerrainRows(s.terrain, s.cols, s.rows);
+  if (s.locks) b.locks = structuredClone(s.locks);
+  else delete b.locks;
   b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}) };
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
   b.tokens = b.tokens.filter((t) => t.kind === 'pc');

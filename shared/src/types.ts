@@ -1,4 +1,4 @@
-import { hexKey, offsetToAxial } from './hex';
+import { hexKey, inBounds, offsetToAxial } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -130,6 +130,27 @@ export interface BattleState {
 export interface DoorLock {
   dc: number;
   key?: string;
+}
+
+/**
+ * The locks of a saved map (a scene's battle, an atlas battle map) cleaned: only cells that are locked doors inside the grid keep a lock,
+ * the difficulty is 5..30, the key name is trimmed. Undefined when nothing is left. `terrain` is the parsed terrain of the same map.
+ */
+export function sanitizeLocks(input: unknown, terrain: Record<string, Terrain>, cols: number, rows: number): Record<string, DoorLock> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const out: Record<string, DoorLock> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>).slice(0, 200)) {
+    const m = /^(-?\d{1,4}),(-?\d{1,4})$/.exec(k);
+    if (!m || !v || typeof v !== 'object') continue;
+    const q = Number(m[1]);
+    const r = Number(m[2]);
+    if (!inBounds(cols, rows, q, r) || terrainAt(terrain, q, r) !== 'lockeddoor') continue;
+    const o = v as { dc?: unknown; key?: unknown };
+    const dc = Math.min(30, Math.max(5, Math.round(Number(o.dc))));
+    const key = typeof o.key === 'string' ? o.key.trim().slice(0, 40) : '';
+    out[k] = { dc: Number.isFinite(dc) ? dc : 15, ...(key ? { key } : {}) };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** A spell area that stays: it hurts whoever starts a turn in it (or enters it) until it runs out, or its caster loses concentration. */

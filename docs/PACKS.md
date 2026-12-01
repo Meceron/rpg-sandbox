@@ -53,7 +53,7 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 ```
 
 - `key`: a térkép neve a csomagon belül (1-40 betű, szám, `-`, `_`), egyedi. A `parentKey` és a pinek `link` mezője erre mutat; a sorrend nem számít (a gyerek állhat a szülő előtt). A telepítéskor a kulcsok új azonosítókat kapnak.
-- `kind`: `free` (nagy kép, hexa nélkül) vagy `battle` (hexa rács, `battle` blokkal: terep-sorok a `# . ~ , + ' L` jelekkel: fal, padló, víz, nehéz terep, zárt, nyitott, reteszelt ajtó, bejárat).
+- `kind`: `free` (nagy kép, hexa nélkül) vagy `battle` (hexa rács, `battle` blokkal; a `locks` opcionális mező a reteszelt ajtók zárait adja: `"locks": { "<q>,<r>": { "dc": 15, "key": "Vaskulcs" } }`, ahol a `<q>,<r>` a mező tengelyes koordinátája, és csak `L` jelű mezőn marad meg; a kivitel kiírja; terep-sorok a `# . ~ , + ' L` jelekkel: fal, padló, víz, nehéz terep, zárt, nyitott, reteszelt ajtó, bejárat).
 - A **pinek** `key` mezője (opcionális, ugyanaz a forma) azonosítja a pint a térképén belül, hogy egy újabb verzió megtalálja; ha nincs, a pin a listabeli helye (`pin-1`, `pin-2`, ...). Két pinnek egy térképen nem lehet azonos a kulcsa.
 - `image`: az `images/` mappabeli fájlnév. Ugyanazt a képet több térkép is használhatja (egyszer tárolódik).
 - Korlátok: 300 térkép, 100 pin térképenként; a többi érték ugyanúgy szűkül, mint a szerkesztőben (a terep a rács méretére vágódik, a nem ismert terep-jel padló lesz, a pin 0..1 közé kerül).

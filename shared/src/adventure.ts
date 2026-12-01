@@ -2,7 +2,7 @@
 // The adventure is DM-only; the DM shares pieces of it with the players through journal entries.
 import type { EquipmentKind } from './character';
 import { GRID_LIMITS } from './hex';
-import { TERRAIN_CHARS } from './types';
+import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 export interface Hint {
   id: string;
@@ -61,6 +61,8 @@ export interface SceneBattle {
   tokens: SceneToken[];
   /** A cell next to which the heroes are put (the middle of where the party stood when it was saved). */
   party: { q: number; r: number } | null;
+  /** The locks of the locked doors of the map ("q,r" -> lock); a locked door with no lock is bolted. */
+  locks?: Record<string, DoorLock>;
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -172,6 +174,10 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     terrain,
     tokens,
     party,
+    ...((): { locks?: Record<string, DoorLock> } => {
+      const locks = sanitizeLocks(b.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
+      return locks ? { locks } : {};
+    })(),
   };
 }
 

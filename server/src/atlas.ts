@@ -6,6 +6,8 @@ import {
   DEFAULT_BATTLE,
   PIN_KINDS,
   TERRAIN_CHARS,
+  parseTerrainRows,
+  sanitizeLocks,
   atlasChildren,
   atlasWouldLoop,
   type Atlas,
@@ -53,12 +55,16 @@ export function normalizeTerrainRows(rows: unknown, cols: number, rowCount: numb
 function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: AtlasBattle): AtlasBattle {
   const cols = clampInt(input?.cols, 4, ATLAS_LIMITS.terrainCols, base.cols);
   const rows = clampInt(input?.rows, 4, ATLAS_LIMITS.terrainRows, base.rows);
+  const terrain = normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows);
+  // the locks follow the terrain: a lock only stays on a cell that is still a locked door
+  const locks = sanitizeLocks(input && 'locks' in input ? input.locks : base.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
   return {
     cols,
     rows,
     feetPerHex: clampInt(input?.feetPerHex, 1, 100, base.feetPerHex),
-    terrain: normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows),
+    terrain,
     entrance: { x: clampNum(input?.entrance?.x, 0, 1, base.entrance.x), y: clampNum(input?.entrance?.y, 0, 1, base.entrance.y) },
+    ...(locks ? { locks } : {}),
   };
 }
 

@@ -3,6 +3,7 @@
 // (a dungeon / encounter area played on a hex grid with terrain and fog of war).
 import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
+import type { DoorLock } from './types';
 
 export type AtlasKind = 'free' | 'battle';
 
@@ -33,6 +34,8 @@ export interface AtlasBattle {
   terrain: string[];
   /** Where the party arrives: fractions of the picture's width / height. */
   entrance: { x: number; y: number };
+  /** The locks of the locked doors ("q,r" -> lock); a locked door with no lock is bolted. */
+  locks?: Record<string, DoorLock>;
 }
 
 /** A zoomed part of a map's picture (fractions of its width / height): the map shows only this region. Pins stay in picture coordinates. */
