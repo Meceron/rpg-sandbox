@@ -6,7 +6,7 @@
 // their line, then delete the file. An account that already exists is left alone (its password is not known and is not changed).
 // New accounts are limited to 5 an hour per address: a server that has just made accounts (the demo seed) answers "too many";
 // wait, or restart the server (the limit is kept in memory), or start it with a bigger SIGNUP_BURST.
-import { chmodSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { generatePassword, playerNames } from './players-lib';
 
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
     const file = path.join(DATA_DIR, 'seed-players.txt');
     const text = `Hexa RPG játékos-fiókok (${new Date().toISOString()})\n\n${created.map((l) => `${l.name}\t${l.password}`).join('\n')}\n`;
     try {
-      writeFileSync(file, text, { mode: 0o600 });
+      appendFileSync(file, text, { mode: 0o600 }); // appended: a second run must not wipe the passwords of the first
       chmodSync(file, 0o600);
       console.log(`\nA jelszavak a ${file} fájlban is megvannak (adj mindenkinek egy sort, aztán töröld a fájlt).`);
     } catch (e) {
