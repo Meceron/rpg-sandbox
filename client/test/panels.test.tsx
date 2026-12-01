@@ -1,0 +1,231 @@
+// The panels of the room screen, rendered to markup (react-dom/server, no browser): what is shown to whom, and which buttons are greyed out.
+// Clicks are not covered here (the e2e session drives the same messages through a real server); the logic that decides a button is a plain function.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement } from 'react';
+import { expect, test } from 'vitest';
+import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
+import { DoorDialog } from '../src/DoorDialog';
+import { InitiativeBar } from '../src/Panels';
+import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
+import { featureBlock, type FeatureState } from '../src/rules/dnd5e/featureBlock';
+
+const token = (p: Partial<TokenView> & { id: string; name: string }): TokenView =>
+  ({
+    kind: 'pc',
+    ownerId: null,
+    q: 0,
+    r: 0,
+    color: '#fff',
+    hp: 20,
+    maxHp: 20,
+    ac: 12,
+    speed: 30,
+    initBonus: 0,
+    initiative: null,
+    conditions: [],
+    hidden: false,
+    movementUsed: 0,
+    ...p,
+  }) as TokenView;
+
+const feature = (p: Partial<FeatureView> & { key: string }): FeatureView => ({
+  name: p.key,
+  summary: 'Leírás.',
+  cost: 'bonus',
+  recharge: 'short',
+  max: 1,
+  left: 1,
+  ...p,
+});
+
+const view = (role: 'dm' | 'player', tokens: TokenView[], extra: Partial<RoomView['battle']> = {}, playerId = 'p1'): RoomView =>
+  ({
+    code: 'TEST0001',
+    you: { role, playerId: role === 'dm' ? null : playerId, name: 'Teszt' },
+    battle: { cols: 10, rows: 10, terrainRows: [], locks: {}, tokens, combat: { active: false, round: 1, turnTokenId: null }, ...extra },
+  }) as unknown as RoomView;
+
+const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
+const noop = () => undefined;
+
+// ---------- featureBlock ----------
+
+const idle: FeatureState = { isDm: false, stuck: false, combatActive: false, ownTurn: false, bonusUsed: false, actionUsed: false };
+
+test('featureBlock: outside combat a feature with uses left is free to use', () => {
+  expect(featureBlock(feature({ key: 'second-wind' }), idle)).toBe('');
+});
+
+test('featureBlock: no uses left names the rest that gives them back', () => {
+  expect(featureBlock(feature({ key: 'second-wind', left: 0 }), idle)).toMatch(/rövid pihenőig/);
+  expect(featureBlock(feature({ key: 'rage', left: 0, recharge: 'long' }), idle)).toMatch(/hosszú pihenőig/);
+  expect(featureBlock(feature({ key: 'lay-on-hands', left: null, max: null }), idle)).toBe('');
+});
+
+test('featureBlock: in combat a player needs their own turn and a free bonus action / action; the DM bends it', () => {
+  const fight = { ...idle, combatActive: true };
+  expect(featureBlock(feature({ key: 'second-wind' }), fight)).toBe('Nem a te köröd.');
+  expect(featureBlock(feature({ key: 'second-wind' }), { ...fight, ownTurn: true })).toBe('');
+  expect(featureBlock(feature({ key: 'second-wind' }), { ...fight, ownTurn: true, bonusUsed: true })).toMatch(/bónusz/);
+  expect(featureBlock(feature({ key: 'lay-on-hands', cost: 'action' }), { ...fight, ownTurn: true, actionUsed: true })).toMatch(/akciód/);
+  expect(featureBlock(feature({ key: 'second-wind' }), { ...fight, isDm: true, bonusUsed: true })).toBe('');
+});
+
+test('featureBlock: a held hero cannot act, Rage can always be ended, Arcane Recovery is for rests, Action Surge needs a spent action', () => {
+  expect(featureBlock(feature({ key: 'second-wind' }), { ...idle, stuck: true })).toMatch(/nem cselekedhetsz/);
+  expect(featureBlock(feature({ key: 'rage', active: true, left: 0 }), { ...idle, stuck: true, combatActive: true })).toBe('');
+  expect(featureBlock(feature({ key: 'arcane-recovery', cost: 'none', restOnly: true }), { ...idle, combatActive: true, isDm: true })).toMatch(/harcon kívül/);
+  const surge = feature({ key: 'action-surge', cost: 'free' });
+  expect(featureBlock(surge, idle)).toBe('Csak harcban.');
+  expect(featureBlock(surge, { ...idle, combatActive: true, ownTurn: true })).toMatch(/Előbb használd el/);
+  expect(featureBlock(surge, { ...idle, combatActive: true, ownTurn: true, actionUsed: true })).toBe('');
+});
+
+// ---------- FeaturePanel ----------
+
+test("FeaturePanel: the owner and the DM see a hero's features; another player, a monster and a hero without features see nothing", () => {
+  const hero = token({
+    id: 'h',
+    name: 'Mirel',
+    ownerId: 'p1',
+    features: [feature({ key: 'second-wind', name: 'Második szél' })],
+    hitDice: { die: 10, left: 3, max: 5 },
+  });
+  const mine = html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }));
+  expect(mine).toContain('Képességek');
+  expect(mine).toContain('Második szél');
+  expect(mine).toContain('3/5');
+  expect(html(createElement(FeaturePanel, { view: view('dm', [hero]), send: noop, token: hero }))).toContain('Második szél');
+  expect(html(createElement(FeaturePanel, { view: view('player', [hero], {}, 'p2'), send: noop, token: hero }))).toBe('');
+  const monster = token({ id: 'm', name: 'Ogre', kind: 'npc', features: hero.features });
+  expect(html(createElement(FeaturePanel, { view: view('dm', [monster]), send: noop, token: monster }))).toBe('');
+  const bare = token({ id: 'b', name: 'Bárd', ownerId: 'p1' });
+  expect(html(createElement(FeaturePanel, { view: view('player', [bare]), send: noop, token: bare }))).toBe('');
+  expect(html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: null }))).toBe('');
+});
+
+test('FeaturePanel: the button of a spent feature is greyed out with the reason; automatic features are only listed; the state shows', () => {
+  const hero = token({
+    id: 'h',
+    name: 'Vex',
+    ownerId: 'p1',
+    raging: true,
+    inspiration: 8,
+    features: [
+      feature({ key: 'second-wind', name: 'Second Wind', left: 0 }),
+      feature({ key: 'sneak-attack', name: 'Sneak Attack', cost: 'none', max: null, left: null, auto: true }),
+      feature({ key: 'cunning-action', name: 'Cunning Action', cost: 'none', max: null, left: null, auto: true }),
+    ],
+  });
+  const out = html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }));
+  expect(out).toMatch(/Nincs több használat/);
+  expect(out).toContain('disabled');
+  expect(out).toContain('Dühöng');
+  expect(out).toContain('d8');
+  expect(out).toContain('Sneak Attack');
+  expect(out).toContain('(automatikus)');
+  // the Cunning Action buttons only exist in combat
+  expect(out).not.toContain('Rohanás');
+  const fight = view('player', [hero], { combat: { active: true, round: 1, turnTokenId: 'h' } });
+  expect(html(createElement(FeaturePanel, { view: fight, send: noop, token: hero }))).toContain('Rohanás');
+});
+
+test('FeaturePanel: a target is asked for Bardic Inspiration (the button waits for it) and Lay on Hands lists who is within touch', () => {
+  const bard = token({
+    id: 'b',
+    name: 'Bárd',
+    ownerId: 'p1',
+    q: 5,
+    r: 5,
+    features: [feature({ key: 'bardic-inspiration', name: 'Bardic Inspiration', target: 'ally', max: 3, left: 3 })],
+  });
+  const mate = token({ id: 'm', name: 'Thrall', q: 6, r: 5 });
+  const out = html(createElement(FeaturePanel, { view: view('player', [bard, mate]), send: noop, token: bard }));
+  expect(out).toContain('Thrall');
+  expect(out).toMatch(/<button[^>]*disabled[^>]*>Használom/);
+  const paladin = token({
+    id: 'p',
+    name: 'Mirel',
+    ownerId: 'p1',
+    q: 5,
+    r: 5,
+    features: [feature({ key: 'lay-on-hands', name: 'Lay on Hands', cost: 'action', target: 'touch', max: 25, left: 25, recharge: 'long' })],
+  });
+  const near = token({ id: 'n', name: 'Közel', q: 6, r: 5 });
+  const far = token({ id: 'f', name: 'Messze', q: 9, r: 5 });
+  const lay = html(createElement(FeaturePanel, { view: view('player', [paladin, near, far]), send: noop, token: paladin }));
+  expect(lay).toContain('Közel');
+  expect(lay).not.toContain('Messze');
+  expect(lay).toContain('25/25 pont');
+});
+
+test('FeaturePanel: the short rest is for the DM in combat only', () => {
+  const hero = token({ id: 'h', name: 'Brom', ownerId: 'p1', hitDice: { die: 10, left: 2, max: 4 } });
+  const fight = { combat: { active: true, round: 1, turnTokenId: 'h' } };
+  expect(html(createElement(FeaturePanel, { view: view('player', [hero], fight), send: noop, token: hero }))).toMatch(/<button[^>]*disabled[^>]*>☕/);
+  expect(html(createElement(FeaturePanel, { view: view('dm', [hero], fight), send: noop, token: hero }))).not.toMatch(/<button[^>]*disabled[^>]*>☕/);
+  expect(html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }))).not.toMatch(/<button[^>]*disabled[^>]*>☕/);
+});
+
+// ---------- InitiativeBar ----------
+
+test('InitiativeBar: nothing outside combat; in combat the order, the turn marker and the end-turn button of the one whose turn it is', () => {
+  const a = token({ id: 'a', name: 'Lyra', ownerId: 'p1', initiative: 12 });
+  const b = token({ id: 'b', name: 'Ogre', kind: 'npc', initiative: 17 });
+  const c = token({ id: 'c', name: 'Thrall', ownerId: 'p2', initiative: 9, hp: 0, down: true });
+  expect(html(createElement(InitiativeBar, { view: view('player', [a, b, c]), send: noop, selectedId: null, onSelect: noop }))).toBe('');
+  const on = (id: string, role: 'dm' | 'player' = 'player', pid = 'p1') =>
+    html(
+      createElement(InitiativeBar, {
+        view: view(role, [a, b, c], { combat: { active: true, round: 3, turnTokenId: id } }, pid),
+        send: noop,
+        selectedId: 'a',
+        onSelect: noop,
+      }),
+    );
+  const bar = on('b');
+  expect(bar).toContain('3. kör');
+  expect(bar.indexOf('Ogre')).toBeLessThan(bar.indexOf('Lyra'));
+  expect(bar.indexOf('Lyra')).toBeLessThan(bar.indexOf('Thrall'));
+  expect(bar).toContain('▶ Ogre');
+  expect(bar).toContain('sel'); // the selected chip
+  expect(bar).toContain('down');
+  expect(bar).not.toContain('Kör befejezése'); // an enemy's turn: nobody has the button
+  expect(on('a')).toContain('Kör befejezése');
+  expect(on('a', 'player', 'p2')).not.toContain('Kör befejezése'); // somebody else's hero
+  expect(on('a', 'dm')).not.toContain('Kör befejezése'); // the DM has their own controller
+});
+
+// ---------- DoorDialog ----------
+
+const door = offsetToAxial(2, 1);
+const doorView = (role: 'dm' | 'player', locks: RoomView['battle']['locks'] = {}) => {
+  const rows = ['..........', '..L.......'];
+  return view(role, [], { terrainRows: rows, locks });
+};
+
+test('DoorDialog: a player is offered the key, picking and forcing', () => {
+  const out = html(createElement(DoorDialog, { view: doorView('player', { [`${door.q},${door.r}`]: {} as never }), send: noop, cell: door, onClose: noop }));
+  expect(out).toContain('Zárt ajtó');
+  expect(out).toContain('Kulcs használata');
+  expect(out).toContain('Zár feltörése');
+  expect(out).toContain('Betörés');
+  expect(out).not.toContain('Nehézség (DC');
+});
+
+test('DoorDialog: the DM sees the lock (difficulty, key) and can change or remove it; a bolt has no lock to remove', () => {
+  const locked = html(
+    createElement(DoorDialog, { view: doorView('dm', { [`${door.q},${door.r}`]: { dc: 18, key: 'Vaskulcs' } }), send: noop, cell: door, onClose: noop }),
+  );
+  expect(locked).toContain('nehézség 18, kulcs: Vaskulcs');
+  expect(locked).toContain('Zár módosítása');
+  expect(locked).toContain('Zár levétele');
+  expect(locked).toContain('value="Vaskulcs"');
+  const bolt = html(createElement(DoorDialog, { view: doorView('dm'), send: noop, cell: door, onClose: noop }));
+  expect(bolt).toContain('Reteszelve');
+  expect(bolt).toContain('Zár ráhelyezése');
+  expect(bolt).not.toContain('Zár levétele');
+  const sent: ClientMsg[] = [];
+  html(createElement(DoorDialog, { view: doorView('dm'), send: (m) => sent.push(m), cell: door, onClose: noop }));
+  expect(sent).toEqual([]); // rendering sends nothing
+});

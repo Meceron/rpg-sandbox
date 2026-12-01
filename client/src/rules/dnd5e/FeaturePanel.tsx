@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { distance, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 
+import { featureBlock } from './featureBlock';
+
 type Send = (m: ClientMsg) => void;
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
@@ -25,20 +27,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === 'pc' && !t.dead);
   const touch = view.battle.tokens.filter((t) => t.kind === 'pc' && !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) <= 1);
 
-  /** Why a feature cannot be used right now ('' = it can). */
-  const block = (f: FeatureView): string => {
-    if (f.active) return ''; // ending a rage is free
-    if (stuck) return 'Most nem cselekedhetsz.';
-    if (f.left !== null && f.left <= 0) return `Nincs több használat (${f.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
-    if (f.restOnly && combat.active) return 'Csak harcon kívül.';
-    if (combat.active && !isDm && f.cost !== 'none') {
-      if (!ownTurn) return 'Nem a te köröd.';
-      if (f.cost === 'bonus' && token.bonusUsed) return 'A bónusz cselekvésed már elhasználtad.';
-      if (f.cost === 'action' && token.actionUsed) return 'Az akciód már elhasználtad.';
-    }
-    if (f.key === 'action-surge' && (!combat.active || !token.actionUsed)) return combat.active ? 'Előbb használd el az akciódat.' : 'Csak harcban.';
-    return '';
-  };
+  const block = (f: FeatureView): string =>
+    featureBlock(f, { isDm, stuck, combatActive: combat.active, ownTurn, bonusUsed: !!token.bonusUsed, actionUsed: !!token.actionUsed });
   const run = (key: string, extra: Record<string, unknown> = {}) => send({ type: 'rule', action: 'feature', payload: { id: token.id, key, ...extra } });
   const rest = () => send({ type: 'rule', action: 'shortRest', payload: { id: token.id, dice } });
   const cunning = (kind: 'dash' | 'disengage' | 'hide') => send({ type: 'turnAction', id: token.id, kind, bonus: true });
