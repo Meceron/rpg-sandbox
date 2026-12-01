@@ -113,10 +113,16 @@ app.use(securityHeaders());
 
 // rate limits: a loose one for everything under /api, tight ones where abuse is cheap and expensive for us
 const apiLimit = limit(new RateLimiter(240, 12)); // a burst of 240 (many pictures load at once), then 12 a second
-// new accounts: SIGNUP_BURST (default 5) at once, then as many an hour for one IP. The demo seed makes six accounts in a row on a fresh server
-// (and an end-to-end test many more): start the server with a bigger SIGNUP_BURST for those; on a public server leave it.
-const SIGNUP_BURST = Math.max(1, Number(process.env.SIGNUP_BURST ?? 5) || 5);
-const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600));
+// new accounts: SIGNUP_BURST (default 10) at once, then as many an hour for one IP: a group of friends at one home network can all sign up on
+// one evening, a script that makes accounts cannot. The demo seed makes six accounts in a row on a fresh server (and an end-to-end test many
+// more): start the server with a bigger SIGNUP_BURST for those. Behind a reverse proxy set TRUST_PROXY, or everybody is one address.
+const SIGNUP_BURST = Math.max(1, Number(process.env.SIGNUP_BURST ?? 10) || 10);
+const minutes = (sec: number): string => (sec < 90 ? 'egy-két perc' : `kb. ${Math.ceil(sec / 60)} perc`);
+const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600), undefined, (wait, req) => {
+  // the log says which address the server saw: behind a proxy without TRUST_PROXY that is the proxy's, the same for every player
+  console.warn(`[limit] új fiók korlátozva: ${req.ip ?? '?'} (TRUST_PROXY=${process.env.TRUST_PROXY || 'nincs'}, óránként ${SIGNUP_BURST})`);
+  return `Erről a hálózati címről túl sok új fiók készült az elmúlt órában (óránként legfeljebb ${SIGNUP_BURST}). Próbáld újra ${minutes(wait)} múlva, vagy kérd meg az admint, hogy hozza létre a fiókodat.`;
+});
 const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
 const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);

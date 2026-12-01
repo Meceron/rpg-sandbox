@@ -19,6 +19,10 @@
   Melyik porton érhető el a gépen (alapból 3001).
 .PARAMETER Image
   Melyik image-et használja (alapból: ghcr.io/meceron/rpg-sandbox:latest).
+.PARAMETER TrustProxy
+  Reverse proxy (Caddy, Cloudflare Tunnel ...) mögött: hány proxy van a játék előtt (általában 1). Nélküle minden játékos egy IP-nek számít, és a korlátok (új fiók, kérések) mindenkinek közösek. Hiányában rákérdez.
+.PARAMETER SignupBurst
+  Óránként hány új fiók készülhet egy IP-ről (alapból 10).
 .PARAMETER NoStart
   Csak a fájlokat írja meg, nem indítja el.
 
@@ -34,6 +38,8 @@ param(
   [switch]$GeneratePassword,
   [int]$Port = 3001,
   [string]$Image = 'ghcr.io/meceron/rpg-sandbox:latest',
+  [string]$TrustProxy = '',
+  [string]$SignupBurst = '',
   [switch]$NoStart
 )
 
@@ -87,6 +93,8 @@ Step ($(if ($update) { "Meglévő telepítés frissítése: $Dir" } else { "Új 
 if (-not $PSBoundParameters.ContainsKey('Port') -and $existing.ContainsKey('HEXA_PORT')) { $Port = [int]$existing['HEXA_PORT'] }
 if (-not $PSBoundParameters.ContainsKey('Image') -and $existing.ContainsKey('HEXA_IMAGE')) { $Image = $existing['HEXA_IMAGE'] }
 if (-not $Admin -and $existing.ContainsKey('ADMIN_USERNAME')) { $Admin = $existing['ADMIN_USERNAME'] }
+if (-not $TrustProxy -and $existing.ContainsKey('TRUST_PROXY')) { $TrustProxy = $existing['TRUST_PROXY'] }
+if (-not $SignupBurst -and $existing.ContainsKey('SIGNUP_BURST')) { $SignupBurst = $existing['SIGNUP_BURST'] }
 if (-not $Admin) {
   $Admin = Read-Host 'Főadmin felhasználóneve [admin]'
   if (-not $Admin) { $Admin = 'admin' }
@@ -95,6 +103,11 @@ if ($Admin -notmatch '^[\p{L}\p{N}_.-]{3,24}$') { Fail 'A felhasználónév 3-24
 
 $generated = $false
 if (-not $update) {
+  # a reverse proxy mögött minden játékos egy IP-nek látszik, ha ezt nem mondjuk meg (korlátok: új fiók, kérések): rákérdezünk
+  if (-not $TrustProxy -and -not $GeneratePassword -and [Environment]::UserInteractive) {
+    $answer = Read-Host 'Reverse proxy (Caddy, Cloudflare Tunnel, nginx...) mögött fut a játék? [i/N]'
+    if ($answer -match '^[iIyY]') { $TrustProxy = '1' }
+  }
   if (-not $Password -and -not $GeneratePassword) {
     $secure = Read-Host 'Főadmin jelszava (legalább 8 karakter; üresen hagyva generálok egyet)' -AsSecureString
     $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
@@ -126,6 +139,8 @@ services:
     environment:
       ADMIN_USERNAME: `${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: `${ADMIN_PASSWORD:-}
+      TRUST_PROXY: `${TRUST_PROXY:-}
+      SIGNUP_BURST: `${SIGNUP_BURST:-}
     volumes:
       - rpg-data:/data
 volumes:
@@ -134,13 +149,15 @@ volumes:
 [System.IO.File]::WriteAllText($composePath, ($compose -replace "`r`n", "`n"), $utf8)
 
 if (-not $update) {
-  $envText = "ADMIN_USERNAME=$Admin`nADMIN_PASSWORD=$Password`nHEXA_PORT=$Port`nHEXA_IMAGE=$Image`n"
+  $envText = "ADMIN_USERNAME=$Admin`nADMIN_PASSWORD=$Password`nHEXA_PORT=$Port`nHEXA_IMAGE=$Image`nTRUST_PROXY=$TrustProxy`nSIGNUP_BURST=$SignupBurst`n"
   [System.IO.File]::WriteAllText($envPath, $envText, $utf8)
 } else {
   # frissítésnél a jelszót nem írjuk újra (az első indítás után kikerül a fájlból); a port és az image igen, ha megadták
   $keep = $existing.Clone()
   $keep['HEXA_PORT'] = "$Port"
   $keep['HEXA_IMAGE'] = $Image
+  $keep['TRUST_PROXY'] = $TrustProxy
+  $keep['SIGNUP_BURST'] = $SignupBurst
   $envText = ($keep.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
   [System.IO.File]::WriteAllText($envPath, $envText + "`n", $utf8)
 }

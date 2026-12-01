@@ -12,6 +12,8 @@
 #   --generate-password   nem kérdez jelszót: generál egyet, és egyszer kiírja (felügyelet nélküli telepítéshez)
 #   --port                melyik porton érhető el a gépen (alapból 3001)
 #   --image               melyik image-et használja (alapból ghcr.io/meceron/rpg-sandbox:latest)
+#   --trust-proxy N       reverse proxy (Caddy, Cloudflare Tunnel ...) mögött: hány proxy van a játék előtt (általában 1); nélküle minden játékos egy IP-nek számít
+#   --signup-burst N      óránként hány új fiók készülhet egy IP-ről (alapból 10)
 #   --no-start            csak a fájlokat írja meg, nem indítja el
 set -euo pipefail
 
@@ -22,6 +24,8 @@ GENERATE=0
 PORT=""
 IMAGE=""
 NO_START=0
+TRUST_PROXY=""
+SIGNUP_BURST=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -31,6 +35,8 @@ while [ $# -gt 0 ]; do
     --generate-password) GENERATE=1; shift ;;
     --port) PORT="$2"; shift 2 ;;
     --image) IMAGE="$2"; shift 2 ;;
+    --trust-proxy) TRUST_PROXY="$2"; shift 2 ;;
+    --signup-burst) SIGNUP_BURST="$2"; shift 2 ;;
     --no-start) NO_START=1; shift ;;
     -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Ismeretlen kapcsoló: $1 (súgó: --help)" >&2; exit 1 ;;
@@ -62,6 +68,8 @@ env_get() { [ -f "$ENV_FILE" ] && grep -E "^$1=" "$ENV_FILE" | head -n1 | cut -d
 
 [ -n "$PORT" ] || PORT="$(env_get HEXA_PORT)"; [ -n "$PORT" ] || PORT=3001
 [ -n "$IMAGE" ] || IMAGE="$(env_get HEXA_IMAGE)"; [ -n "$IMAGE" ] || IMAGE='ghcr.io/meceron/rpg-sandbox:latest'
+[ -n "$TRUST_PROXY" ] || TRUST_PROXY="$(env_get TRUST_PROXY)"
+[ -n "$SIGNUP_BURST" ] || SIGNUP_BURST="$(env_get SIGNUP_BURST)"
 [ -n "$ADMIN" ] || ADMIN="$(env_get ADMIN_USERNAME)"
 if [ -z "$ADMIN" ]; then
   read -r -p 'Főadmin felhasználóneve [admin]: ' ADMIN || true
@@ -72,6 +80,11 @@ case "$PORT" in ''|*[!0-9]*) fail 'A port egy szám legyen.' ;; esac
 
 GENERATED=0
 if [ "$UPDATE" = 0 ]; then
+  # a reverse proxy mögött minden játékos egy IP-nek látszik, ha ezt nem mondjuk meg (korlátok: új fiók, kérések): rákérdezünk
+  if [ -z "$TRUST_PROXY" ] && [ -t 0 ] && [ "$GENERATE" = 0 ]; then
+    read -r -p 'Reverse proxy (Caddy, Cloudflare Tunnel, nginx...) mögött fut a játék? [i/N]: ' ANSWER || true
+    case "$ANSWER" in [iIyY]*) TRUST_PROXY=1 ;; esac
+  fi
   if [ -z "$PASSWORD" ] && [ "$GENERATE" = 0 ]; then
     read -r -s -p 'Főadmin jelszava (legalább 8 karakter; üresen hagyva generálok egyet): ' PASSWORD || true
     echo
@@ -104,6 +117,8 @@ services:
     environment:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SIGNUP_BURST: ${SIGNUP_BURST:-}
     volumes:
       - rpg-data:/data
 volumes:
@@ -112,10 +127,10 @@ YAML
 
 umask 077   # a .env csak a tulajdonosé
 if [ "$UPDATE" = 0 ]; then
-  printf 'ADMIN_USERNAME=%s\nADMIN_PASSWORD=%s\nHEXA_PORT=%s\nHEXA_IMAGE=%s\n' "$ADMIN" "$PASSWORD" "$PORT" "$IMAGE" > "$ENV_FILE"
+  printf 'ADMIN_USERNAME=%s\nADMIN_PASSWORD=%s\nHEXA_PORT=%s\nHEXA_IMAGE=%s\nTRUST_PROXY=%s\nSIGNUP_BURST=%s\n' "$ADMIN" "$PASSWORD" "$PORT" "$IMAGE" "$TRUST_PROXY" "$SIGNUP_BURST" > "$ENV_FILE"
 else
   # frissítésnél a jelszót nem írjuk újra (az első indítás után kikerül a fájlból); a port és az image igen, ha megadták
-  printf 'ADMIN_USERNAME=%s\nADMIN_PASSWORD=\nHEXA_PORT=%s\nHEXA_IMAGE=%s\n' "$ADMIN" "$PORT" "$IMAGE" > "$ENV_FILE"
+  printf 'ADMIN_USERNAME=%s\nADMIN_PASSWORD=\nHEXA_PORT=%s\nHEXA_IMAGE=%s\nTRUST_PROXY=%s\nSIGNUP_BURST=%s\n' "$ADMIN" "$PORT" "$IMAGE" "$TRUST_PROXY" "$SIGNUP_BURST" > "$ENV_FILE"
 fi
 chmod 600 "$ENV_FILE" 2>/dev/null || true
 echo "Megírtam: $COMPOSE_FILE, $ENV_FILE"

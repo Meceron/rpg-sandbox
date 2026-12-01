@@ -52,7 +52,7 @@ test('limit(): answers 429 with Retry-After over the limit, counted per client k
     assert.equal((await hit('one')).status, 200);
     const refused = await hit('one');
     assert.equal(refused.status, 429);
-    assert.equal(refused.headers.get('retry-after'), '30');
+    assert.equal(refused.headers.get('retry-after'), '3600', 'the real wait (capped at an hour): a token takes 10000 s here');
     assert.match(((await refused.json()) as { error: string }).error, /Túl sok kérés/);
     assert.equal((await hit('two')).status, 200, 'somebody else is not affected');
     // the headers
@@ -77,4 +77,37 @@ test('room codes: 8 characters of the readable alphabet, no confusable letters, 
   // every character of the alphabet shows up (the draw has no dead spots)
   const seen = new Set(codes.join(''));
   assert.equal(seen.size, 31);
+});
+
+test('RateLimiter.retryAfter: the seconds until a token is back, nothing taken; limit() says it in Retry-After and can word the refusal itself', async () => {
+  let now = 0;
+  const l = new RateLimiter(2, 0.5, () => now); // 2 at once, one every 2 seconds
+  assert.equal(l.retryAfter('a'), 0, 'an unknown key is let through at once');
+  l.take('a');
+  l.take('a');
+  assert.equal(l.retryAfter('a'), 2, 'the bucket is empty: one token takes 2 seconds');
+  assert.equal(l.retryAfter('a'), 2, 'asking takes nothing');
+  now = 1000;
+  assert.equal(l.retryAfter('a'), 1);
+  now = 2000;
+  assert.equal(l.retryAfter('a'), 0);
+  assert.equal(l.retryAfter('a', 2), 2, 'two tokens need two more seconds');
+
+  const app = express();
+  app.use(limit(new RateLimiter(1, 1 / 600), undefined, (wait) => `várj ${wait} mp-et`));
+  app.get('/', (_req, res) => res.json({ ok: true }));
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    assert.equal((await fetch(url)).status, 200);
+    const refused = await fetch(url);
+    assert.equal(refused.status, 429);
+    const wait = Number(refused.headers.get('retry-after'));
+    assert.ok(wait > 500 && wait <= 600, `Retry-After is the real wait (${wait})`);
+    assert.equal(((await refused.json()) as { error: string }).error, `várj ${wait} mp-et`);
+  } finally {
+    server.close();
+  }
 });

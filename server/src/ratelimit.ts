@@ -24,6 +24,14 @@ export class RateLimiter {
     return ok;
   }
 
+  /** Seconds until `cost` tokens are back for the key (0 = it would be let through now). Takes nothing. */
+  retryAfter(key: string, cost = 1): number {
+    const b = this.buckets.get(key);
+    if (!b || this.refillPerSec <= 0) return 0;
+    const tokens = Math.min(this.burst, b.tokens + ((this.now() - b.at) / 1000) * this.refillPerSec);
+    return tokens >= cost ? 0 : Math.ceil((cost - tokens) / this.refillPerSec);
+  }
+
   /** Forget the buckets that are full again (they behave like new ones). */
   sweep(): void {
     const t = this.now();
@@ -35,12 +43,21 @@ export class RateLimiter {
   }
 }
 
-/** Express middleware: 429 when the caller (by `keyOf`, the client IP by default) is over the limit. */
-export function limit(limiter: RateLimiter, keyOf: (req: express.Request) => string = (req) => req.ip ?? 'unknown'): express.RequestHandler {
+/**
+ * Express middleware: 429 when the caller (by `keyOf`, the client IP by default) is over the limit. `refuse` words the refusal for a
+ * route that wants its own message (it gets the seconds until the caller may try again); `Retry-After` says the same to a program.
+ */
+export function limit(
+  limiter: RateLimiter,
+  keyOf: (req: express.Request) => string = (req) => req.ip ?? 'unknown',
+  refuse?: (retryAfterSec: number, req: express.Request) => string,
+): express.RequestHandler {
   return (req, res, next) => {
-    if (limiter.take(keyOf(req))) return next();
-    res.setHeader('Retry-After', '30');
-    res.status(429).json({ error: 'Túl sok kérés, várj egy kicsit.' });
+    const key = keyOf(req);
+    if (limiter.take(key)) return next();
+    const wait = Math.min(3600, Math.max(1, limiter.retryAfter(key)));
+    res.setHeader('Retry-After', String(wait));
+    res.status(429).json({ error: refuse ? refuse(wait, req) : 'Túl sok kérés, várj egy kicsit.' });
   };
 }
 

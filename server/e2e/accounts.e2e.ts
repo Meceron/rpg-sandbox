@@ -237,3 +237,33 @@ test('accounts: email, password change, deletion, the admin’s reset, delete an
     await server.stop();
   }
 });
+
+test('the sign-up limit: over it the player is told why and for how long, and an admin can still make accounts', async () => {
+  const server = await startServer(undefined, { bare: true, env: { ADMIN_USERNAME: ADMIN, ADMIN_PASSWORD, SIGNUP_BURST: '2' } });
+  try {
+    const signUp = (name: string) =>
+      fetch(`${server.base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: name, password: 'Passw0rd-for-e2e' }),
+      });
+    assert.equal((await signUp('Egy_Jatekos')).status, 200);
+    assert.equal((await signUp('Ket_Jatekos')).status, 200);
+    const third = await signUp('Har_Jatekos');
+    assert.equal(third.status, 429);
+    const wait = Number(third.headers.get('retry-after'));
+    assert.ok(wait >= 1500 && wait <= 3600, `the real wait is told (${wait} s): 2 an hour = 30 minutes a piece`);
+    const message = ((await third.json()) as { error: string }).error;
+    assert.match(message, /túl sok új fiók/);
+    assert.match(message, /óránként legfeljebb 2/);
+    assert.match(message, /kb\. \d+ perc/);
+    assert.match(message, /kérd meg az admint/);
+    assert.ok(server.logs.join('').includes('[limit] új fiók korlátozva'), 'the log names the address the server saw and TRUST_PROXY');
+    // the admin is not held by it, and the refused name was not made
+    const admin = await Client.login(server.base, ADMIN, ADMIN_PASSWORD);
+    assert.equal((await admin.http('/api/admin/users', { username: 'Har_Jatekos', password: 'Passw0rd-for-e2e' })).status, 200);
+    assert.equal((await Client.login(server.base, 'Har_Jatekos', 'Passw0rd-for-e2e')).name, 'Har_Jatekos');
+  } finally {
+    await server.stop();
+  }
+});

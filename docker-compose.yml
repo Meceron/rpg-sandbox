@@ -10,6 +10,7 @@ services:
       CHOKIDAR_USEPOLLING: 'true'
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SIGNUP_BURST: ${SIGNUP_BURST:-}
     volumes:
       - ./shared:/app/shared
       - ./modules:/app/modules

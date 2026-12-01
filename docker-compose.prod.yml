@@ -11,6 +11,10 @@ services:
     environment:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Reverse proxy (Caddy, Traefik, Cloudflare Tunnel...) mögött: hány proxy van a játék előtt (1). Nélküle minden játékos egy IP-nek számít, és hamar
+      # "túl sok kérés" / "túl sok új fiók" hibát kap. SIGNUP_BURST: óránként hány új fiók készülhet egy IP-ről (alapból 10).
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SIGNUP_BURST: ${SIGNUP_BURST:-}
     volumes:
       - rpg-data:/data
 volumes:
