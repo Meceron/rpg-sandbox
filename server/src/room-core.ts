@@ -19,6 +19,8 @@ import {
   type DiceRollEntry,
   terrainAt,
   blocksSight,
+  cleanArc,
+  type VisionArc,
 } from '@rpg/shared';
 import { type CharacterBook, MemoryBook } from './characters';
 
@@ -97,19 +99,30 @@ export function findToken(room: Room, id: unknown): Token {
 /** Feet per hex on this battle map: the map's own scale, else the ruleset's. */
 export const feetPerHex = (room: Room): number => room.battle.feetPerHex ?? getRuleset(room.rulesetId).hexFeet;
 
-/** Cells the heroes (player tokens) stand on. */
-export const heroCells = (room: Room): { q: number; r: number }[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r }));
+/** A hero's place and the way it looks (see Token.facing). */
+export interface Viewpoint {
+  q: number;
+  r: number;
+  facing?: number;
+}
+
+/** The heroes (player tokens): where they stand and which way they look. */
+export const heroCells = (room: Room): Viewpoint[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r, facing: t.facing ?? 0 }));
+
+/** The field of view of the heroes on this battle map: 360 = all around, 180 / 120 = the cone they face. */
+export const visionArc = (room: Room): VisionArc => cleanArc(room.battle.fog?.arc);
 
 /** Everything the heroes at `origins` can see right now (walls included as the edge of the view). */
-export function sightFrom(room: Room, origins: { q: number; r: number }[]): Set<string> {
+export function sightFrom(room: Room, origins: Viewpoint[]): Set<string> {
   const b = room.battle;
+  const arc = visionArc(room);
   const radius = Math.min(40, Math.max(1, Math.floor((b.fog?.visionFt ?? FOG_LIMITS.defaultFt) / feetPerHex(room))));
   const opts = {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
     opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
   };
   const seen = new Set<string>();
-  for (const o of origins) for (const k of visibleFrom(o, radius, opts)) seen.add(k);
+  for (const o of origins) for (const k of visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined)) seen.add(k);
   return seen;
 }
 

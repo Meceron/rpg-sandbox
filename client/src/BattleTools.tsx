@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getImageKey } from './imageKey';
-import { GRID_LIMITS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { GRID_LIMITS, VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
@@ -210,6 +210,19 @@ export function FogTools({ view, send }: { view: RoomView; send: Send }) {
                 }}
               />{' '}
               láb
+            </label>
+            <label
+              className="inline"
+              title="360°: mindenki körbelát. 180° / 120°: a kalandozó csak abba a kúpba lát, amerre néz (a tokenjén nyíl mutatja, és a tokenjét el lehet fordítani)."
+            >
+              Látószög{' '}
+              <select value={fog.arc} onChange={(e) => send({ type: 'setFog', arc: Number(e.target.value) })}>
+                {VISION_ARCS.map((a) => (
+                  <option key={a} value={a}>
+                    {a === 360 ? '360° (körbelát)' : `${a}°`}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
           <p className="muted small">

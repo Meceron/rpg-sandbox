@@ -141,3 +141,19 @@ test('atlas: a dungeon may be 150 x 150 (and not more)', () => {
     assert.deepEqual([a.get(m.id)!.battle!.cols, a.get(m.id)!.battle!.rows], [150, 150]);
   });
 });
+
+test('atlas: the field of view of a battle map is 360 (not stored), 180 or 120', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Dungeon', kind: 'battle' });
+    assert.equal(a.get(m.id)!.battle!.arc, undefined, 'by default the heroes see all around');
+    a.update(m.id, { battle: { arc: 120 } });
+    assert.equal(a.get(m.id)!.battle!.arc, 120);
+    a.update(m.id, { battle: { feetPerHex: 10 } });
+    assert.equal(a.get(m.id)!.battle!.arc, 120, 'another change keeps it');
+    a.update(m.id, { battle: { arc: 90 as never } });
+    assert.equal(a.get(m.id)!.battle!.arc, undefined, 'anything that is not one of the three means all around');
+    a.update(m.id, { battle: { arc: 180 } });
+    a.update(m.id, { battle: { arc: 360 } });
+    assert.equal(a.get(m.id)!.battle!.arc, undefined, '360 is the default and is left out');
+  });
+});

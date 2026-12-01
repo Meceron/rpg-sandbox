@@ -20,6 +20,13 @@ import {
   reachable,
   rollDice,
   initiativeOrder,
+  DIRECTIONS,
+  cleanArc,
+  cleanFacing,
+  facingAngle,
+  facingToward,
+  inArc,
+  turnedFacing,
 } from '../src/index';
 
 test('offset <-> axial roundtrip', () => {
@@ -321,4 +328,54 @@ test('summarizeDiceRoll: adds the 3D dice up, advantage keeps the highest, bad t
   ]) {
     assert.throws(() => summarizeDiceRoll(bad, 0), /Érvénytelen|Ilyen|Üres|Túl/, JSON.stringify(bad).slice(0, 30));
   }
+});
+
+// ---------- facing ----------
+
+test('facing: a facing is a hex direction; turning wraps; the arrow angle runs clockwise on the screen', () => {
+  const o = { q: 0, r: 0 };
+  for (let f = 0; f < 6; f++) assert.equal(facingToward(o, DIRECTIONS[f]), f, `the neighbour in direction ${f} is straight ahead of facing ${f}`);
+  assert.equal(facingToward(o, o, 4), 4, 'no direction: the fallback');
+  assert.equal(facingToward(o, { q: 5, r: 0 }), 0, 'far away is nearest to a direction too');
+  assert.equal(turnedFacing(0, 1), 5, 'clockwise from east on the screen is south-east');
+  assert.equal(turnedFacing(0, -1), 1, 'counter-clockwise is north-east');
+  assert.equal(turnedFacing(2, 6), 2);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(facingAngle), [0, 300, 240, 180, 120, 60]);
+  assert.equal(cleanFacing(8), 2);
+  assert.equal(cleanFacing(-1), 5);
+  assert.equal(cleanFacing(1.5, 3), 3, 'not a whole number: the fallback');
+  assert.equal(cleanFacing('x', 3), 3);
+  assert.equal(cleanArc(180), 180);
+  assert.equal(cleanArc(120), 120);
+  for (const junk of [90, 0, 361, '180', null, undefined, NaN]) assert.equal(cleanArc(junk), 360);
+});
+
+test('facing: the cone of a field of view (the edge counts, the origin always does)', () => {
+  const o = { q: 0, r: 0 };
+  const ahead = { q: 3, r: 0 }; // east
+  const behind = { q: -3, r: 0 };
+  const down = { q: -3, r: 6 }; // straight down on the screen: 90° from east
+  assert.ok(inArc(o, ahead, 0, 120) && inArc(o, ahead, 0, 180) && inArc(o, ahead, 0, 360));
+  assert.ok(!inArc(o, behind, 0, 180) && !inArc(o, behind, 0, 120), 'behind is out of both cones');
+  assert.ok(inArc(o, behind, 0, 360));
+  assert.ok(inArc(o, down, 0, 180), 'the edge of a 180° view is in');
+  assert.ok(!inArc(o, down, 0, 120));
+  assert.ok(inArc(o, { q: 2, r: -1 }, 0, 120), 'the diagonal neighbours of the facing are the edge of a 120° view');
+  assert.ok(inArc(o, o, 3, 120), 'the origin is always in');
+  assert.ok(inArc(o, behind, 3, 120), 'turned west, west is ahead');
+  assert.ok(!inArc(o, ahead, 3, 120));
+});
+
+test('facing: visibleFrom with a cone sees a part of what all around sees', () => {
+  const opts = { inBounds: () => true, opaque: () => false };
+  const all = visibleFrom({ q: 0, r: 0 }, 6, opts);
+  const half = visibleFrom({ q: 0, r: 0 }, 6, opts, { facing: 0, arc: 180 });
+  const third = visibleFrom({ q: 0, r: 0 }, 6, opts, { facing: 0, arc: 120 });
+  assert.ok(third.size < half.size && half.size < all.size, `${third.size} < ${half.size} < ${all.size}`);
+  for (const k of third) assert.ok(half.has(k), 'the narrow cone lies inside the wide one');
+  for (const k of half) assert.ok(all.has(k));
+  assert.ok(half.has('0,0') && third.has('0,0'), 'the origin is always seen');
+  assert.ok(half.has('4,0') && !half.has('-4,0'), 'east is seen, west is not');
+  const wide = visibleFrom({ q: 0, r: 0 }, 6, opts, { facing: 0, arc: 360 });
+  assert.equal(wide.size, all.size, '360 is all around');
 });

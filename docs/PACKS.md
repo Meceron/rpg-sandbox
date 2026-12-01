@@ -47,7 +47,7 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
       "pins": [ { "x": 0.3, "y": 0.4, "kind": "place", "title": "Város", "note": "…", "link": "varos" } ] },
     { "key": "varos", "name": "A város", "parentKey": "videk", "kind": "free", "image": "varos.png", "pins": [] },
     { "key": "pince", "name": "Pince", "parentKey": "varos", "kind": "battle",
-      "battle": { "cols": 8, "rows": 6, "feetPerHex": 5, "terrain": ["########", "#......#", "…"], "entrance": { "x": 0.2, "y": 0.8 } } }
+      "battle": { "cols": 8, "rows": 6, "feetPerHex": 5, "terrain": ["########", "#......#", "…"], "entrance": { "x": 0.2, "y": 0.8 }, "arc": 180 } }
   ]
 }
 ```

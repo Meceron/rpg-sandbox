@@ -27,6 +27,7 @@ import {
   reachable,
   terrainAt,
   portraitUrl,
+  facingAngle,
 } from '@rpg/shared';
 
 const SIZE = 32;
@@ -296,6 +297,9 @@ export function HexMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, selected?.dashes, combat, terrain, tokens, cols, rows]);
 
+  // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
+  const showFacing = !!battle.fog && battle.fog.arc < 360;
+
   // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (cells are row by row).
   // keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does
   const fogKey = battle.fog ? battle.fog.rows.join('\n') : '';
@@ -429,6 +433,7 @@ export function HexMap({
               combat={combat.active}
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
+              facing={showFacing && t.kind === 'pc' ? (t.facing ?? 0) : null}
             />
           ))}
 
@@ -484,6 +489,7 @@ function TokenGlyph({
   turn,
   combat,
   conditions,
+  facing,
 }: {
   t: TokenView;
   selected: boolean;
@@ -492,6 +498,8 @@ function TokenGlyph({
   turn: boolean;
   combat: boolean;
   conditions: { id: string; short: string; name: string; icon: string }[];
+  /** The way the token looks (a hex direction), null = no arrow (a full field of view, or not a hero). */
+  facing: number | null;
 }) {
   const { x, y } = hexToPixel(t.q, t.r, SIZE);
   const R = SIZE * 0.68;
@@ -514,6 +522,13 @@ function TokenGlyph({
       {turn && <circle r={R + 6} className="ring-turn" />}
       {selected && <circle r={R + 3} className="ring-sel" />}
       {target && <circle r={R + 8} className="ring-target" />}
+      {/* the way the hero looks: an arrowhead just outside the token, pointing where it faces */}
+      {facing !== null && (
+        <g transform={`rotate(${facingAngle(facing)})`} className="facing-arrow">
+          <title>Ebbe néz</title>
+          <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
+        </g>
+      )}
       <circle r={R} fill={t.color} className={`body ${t.kind}`} />
       {t.portrait && imageKey && (
         <>

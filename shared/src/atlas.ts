@@ -4,6 +4,7 @@
 import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
 import type { DoorLock } from './types';
+import type { VisionArc } from './vision';
 
 export type AtlasKind = 'free' | 'battle';
 
@@ -36,6 +37,8 @@ export interface AtlasBattle {
   entrance: { x: number; y: number };
   /** The locks of the locked doors ("q,r" -> lock); a locked door with no lock is bolted. */
   locks?: Record<string, DoorLock>;
+  /** The heroes' field of view on this map in degrees: 360 (absent) = they see all around, 180 / 120 = each sees only the way it faces. */
+  arc?: VisionArc;
 }
 
 /** A zoomed part of a map's picture (fractions of its width / height): the map shows only this region. Pins stay in picture coordinates. */

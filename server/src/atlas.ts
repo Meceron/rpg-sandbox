@@ -10,6 +10,7 @@ import {
   sanitizeLocks,
   atlasChildren,
   atlasWouldLoop,
+  cleanArc,
   type Atlas,
   type AtlasBattle,
   type AtlasCrop,
@@ -58,6 +59,7 @@ function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: At
   const terrain = normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows);
   // the locks follow the terrain: a lock only stays on a cell that is still a locked door
   const locks = sanitizeLocks(input && 'locks' in input ? input.locks : base.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
+  const arc = cleanArc(input && 'arc' in input ? input.arc : base.arc);
   return {
     cols,
     rows,
@@ -65,6 +67,7 @@ function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: At
     terrain,
     entrance: { x: clampNum(input?.entrance?.x, 0, 1, base.entrance.x), y: clampNum(input?.entrance?.y, 0, 1, base.entrance.y) },
     ...(locks ? { locks } : {}),
+    ...(arc < 360 ? { arc } : {}), // 360 is the default: left out
   };
 }
 

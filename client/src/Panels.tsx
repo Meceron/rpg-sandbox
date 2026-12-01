@@ -10,6 +10,7 @@ import {
   TERRAINS,
   getRuleset,
   initiativeOrder,
+  turnedFacing,
 } from '@rpg/shared';
 
 import { StatBlock } from './Bestiary';
@@ -216,6 +217,19 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         Sebesség: {token.speed} láb
         {view.battle.combat.active && ` · ebben a körben elhasznált: ${used} láb`}
       </p>
+
+      {/* the field of view is narrower than 360 on this map: the hero looks one way, and can turn (free; walking turns it too) */}
+      {canEdit && token.kind === 'pc' && view.battle.fog && view.battle.fog.arc < 360 && (
+        <div className="btn-row facing-row">
+          <span className="muted small">Merre néz ({view.battle.fog.arc}°)</span>
+          <button title="Fordulj balra (60°)" onClick={() => send({ type: 'faceToken', id: token.id, facing: turnedFacing(token.facing ?? 0, -1) })}>
+            ↶ Balra
+          </button>
+          <button title="Fordulj jobbra (60°)" onClick={() => send({ type: 'faceToken', id: token.id, facing: turnedFacing(token.facing ?? 0, 1) })}>
+            Jobbra ↷
+          </button>
+        </div>
+      )}
 
       <div className="chips">
         {ruleset.conditions.map((c) => {

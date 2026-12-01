@@ -6,6 +6,7 @@ import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
 import type { SpellArea } from './spell';
 import type { FeatureView, HitDiceView } from './features';
+import type { VisionArc } from './vision';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -100,6 +101,8 @@ export interface Token {
   flurry?: number;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
+  /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */
+  facing?: number;
 }
 
 /** What a client may see. NPC stats are hidden from players. */
@@ -207,6 +210,8 @@ export interface FogState {
   enabled?: boolean;
   /** How far the heroes see, in feet (walls block the view). */
   visionFt: number;
+  /** The heroes' field of view in degrees (360 / 180 / 120): narrower than 360 and each hero sees only the cone it faces. Absent = 360. */
+  arc?: VisionArc;
   /** Discovered cells: rows of '1' (seen) and '0', like the terrain rows. */
   explored: string[];
 }
@@ -215,6 +220,8 @@ export interface FogState {
 export interface FogView {
   enabled: boolean;
   visionFt: number;
+  /** The field of view in degrees; under 360 the heroes' tokens show an arrow with the way they look. */
+  arc: VisionArc;
   rows: string[];
 }
 
@@ -385,7 +392,9 @@ export type ClientMsg =
   /** Move the party marker on the free map the party is on (everybody at the table may). */
   | { type: 'moveMarker'; mapId: string; x: number; y: number }
   /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
-  | { type: 'setFog'; enabled?: boolean; visionFt?: number; reveal?: 'all' | 'none' }
+  | { type: 'setFog'; enabled?: boolean; visionFt?: number; arc?: number; reveal?: 'all' | 'none' }
+  /** Turn a token to look another way (its owner or the DM): a hex direction, see FACINGS. */
+  | { type: 'faceToken'; id: string; facing: number }
   | { type: 'startCombat' }
   /** Pass the turn on: the DM any time; a player only when it is the turn of their own token. */
   | { type: 'nextTurn' }

@@ -509,6 +509,13 @@ label.inline {
   stroke-width: 3;
   animation: pulse 1.4s ease-in-out infinite;
 }
+/* the arrowhead of a hero's facing (only when the map's field of view is narrower than 360) */
+.facing-arrow path {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
 .bloodied {
   stroke: #e0524d;
   stroke-width: 3;

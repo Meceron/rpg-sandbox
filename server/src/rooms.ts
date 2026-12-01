@@ -31,6 +31,9 @@ import {
   initiativeOrder,
   offsetToAxial,
   FOG_LIMITS,
+  cleanArc,
+  cleanFacing,
+  facingToward,
   GRID_LIMITS,
   terrainToRows,
   atlasPath,
@@ -76,6 +79,7 @@ import {
   heroCells,
   openCells,
   sightFrom,
+  visionArc,
   publicName,
   type Actor,
   type Player,
@@ -415,6 +419,9 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     else delete b.locks;
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
     b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
+    // the field of view is the map's own: 360 (all around) unless the map's editor narrowed it
+    if (cfg.arc && cleanArc(cfg.arc) < 360) b.fog.arc = cleanArc(cfg.arc);
+    else delete b.fog.arc;
     b.tokens = b.tokens.filter((t) => t.kind === 'pc');
     b.combat = { active: false, round: 0, turnTokenId: null };
     for (const t of b.tokens) t.initiative = null;
@@ -473,6 +480,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role === 'dm') {
         t.q = msg.q;
         t.r = msg.r;
+        t.facing = facingToward(from, msg);
         engineFor(room).afterMove(room, t, from);
         return;
       }
@@ -497,7 +505,15 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       });
       if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
       for (const c of walk.path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
-      discover(room, walk.path); // walking reveals what is seen all along the way, not only at the end
+      // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
+      let prev: { q: number; r: number } = from;
+      const along = walk.path.map((c) => {
+        const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0) };
+        prev = c;
+        return here;
+      });
+      discover(room, along);
+      t.facing = along[along.length - 1]?.facing ?? t.facing;
       t.q = msg.q;
       t.r = msg.r;
       if (b.combat.active) t.movementUsed += walk.cost;
@@ -649,6 +665,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const f = (b.fog ??= { visionFt: FOG_LIMITS.defaultFt, explored: [] });
       if (msg.enabled !== undefined) f.enabled = !!msg.enabled;
       if (msg.visionFt !== undefined) f.visionFt = clampInt(msg.visionFt, FOG_LIMITS.minFt, FOG_LIMITS.maxFt, f.visionFt);
+      if (msg.arc !== undefined) {
+        const arc = cleanArc(msg.arc);
+        if (arc < 360) f.arc = arc;
+        else delete f.arc;
+      }
       if (msg.reveal === 'none') f.explored = [];
       if (msg.reveal === 'all') {
         const all = new Set<string>();
@@ -659,6 +680,15 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
           }
         f.explored = cellsToRows(all, b.cols, b.rows);
       }
+      return;
+    }
+
+    case 'faceToken': {
+      // turning to look another way is free (it is not an action): the token's owner or the DM
+      const t = findToken(room, msg.id);
+      if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (!Number.isInteger(msg.facing)) throw new UserError('Érvénytelen irány.');
+      t.facing = cleanFacing(msg.facing);
       return;
     }
 
@@ -1524,7 +1554,12 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
         .map(([k, l]) => [k, dm ? l : {}]),
     ),
     fog: foggy
-      ? { enabled: true, visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt, rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')) } // a missing cell = never seen
+      ? {
+          enabled: true,
+          visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt,
+          arc: visionArc(room),
+          rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')),
+        } // a missing cell = never seen
       : null,
     backgroundImage: bgFile,
     zones: (b.zones ?? []).flatMap((z) => {

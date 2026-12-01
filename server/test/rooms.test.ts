@@ -1148,3 +1148,96 @@ test('3D dice: a throw is checked, logged and announced; secret throws are for t
   assert.equal(room.rolls.length, 30);
   assert.equal(room.rolls.at(-1)!.id, 38);
 });
+
+// ---------- facing: the field of view of the heroes ----------
+
+/** A fogged room with the hero in the middle of the grid (the default one is 20 x 14) looking east: `rel(dq, dr)` is the cell dq / dr away from it. */
+function facingSetup() {
+  const s = fogSetup();
+  const base = offsetToAxial(10, 7);
+  handleMessage(s.room, dm, { type: 'moveToken', id: s.pc.id, ...base });
+  handleMessage(s.room, dm, { type: 'faceToken', id: s.pc.id, facing: 0 });
+  const rel = (dq: number, dr = 0) => ({ q: base.q + dq, r: base.r + dr });
+  return { ...s, rel };
+}
+
+test('facing: a 180° field of view shows only the way the hero looks, and turning changes the view', () => {
+  const { room, player, pc, rel, playerView, fogChar } = facingSetup();
+  assert.equal(playerView().battle.fog!.arc, 360, 'by default the heroes see all around');
+  handleMessage(room, dm, { type: 'setFog', arc: 180 });
+  handleMessage(room, dm, { type: 'setFog', reveal: 'none' }); // forget what was seen all around
+  assert.equal(playerView().battle.fog!.arc, 180);
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Ahead', kind: 'npc', ...rel(3) } });
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Behind', kind: 'npc', ...rel(-3) } });
+  let names = playerView().battle.tokens.map((t) => t.name);
+  assert.ok(names.includes('Ahead') && !names.includes('Behind'), 'the hero looks east: the enemy behind is not seen');
+  assert.equal(fogChar(rel(2)), '2');
+  assert.equal(fogChar(rel(-2)), '0', 'what is behind was never seen');
+  // turn around (west)
+  handleMessage(room, player, { type: 'faceToken', id: pc.id, facing: 3 });
+  names = playerView().battle.tokens.map((t) => t.name);
+  assert.ok(names.includes('Behind') && !names.includes('Ahead'), 'now the other one is');
+  assert.equal(fogChar(rel(-2)), '2');
+  assert.equal(fogChar(rel(2)), '1', 'what was seen stays remembered');
+  assert.equal(playerView().battle.tokens.find((t) => t.id === pc.id)!.facing, 3, 'the arrow of the client reads the facing from the token');
+});
+
+test('facing: 120° is narrower than 180°, and 360° (or anything else) means all around', () => {
+  const { room, rel, playerView } = facingSetup();
+  /** The cell straight "down" from the hero on the screen: 90° off the east-looking hero, inside a 180° view and outside a 120° one. */
+  const side = rel(-1, 2);
+  const seesSide = () => {
+    handleMessage(room, dm, { type: 'setFog', reveal: 'none' });
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Side', kind: 'npc', ...side } });
+    const seen = playerView().battle.tokens.some((t) => t.name === 'Side');
+    handleMessage(room, dm, { type: 'removeToken', id: room.battle.tokens.find((t) => t.name === 'Side')!.id });
+    return seen;
+  };
+  handleMessage(room, dm, { type: 'setFog', arc: 180 });
+  assert.equal(room.battle.fog!.arc, 180);
+  assert.equal(seesSide(), true, 'the edge of a 180° view is inside');
+  handleMessage(room, dm, { type: 'setFog', arc: 120 });
+  assert.equal(seesSide(), false, 'but not of a 120° one');
+  handleMessage(room, dm, { type: 'setFog', arc: 90 }); // not one of the three: all around
+  assert.equal(room.battle.fog!.arc, undefined);
+  assert.equal(playerView().battle.fog!.arc, 360);
+  assert.equal(seesSide(), true);
+});
+
+test('facing: walking turns the hero the way it walks; the owner or the DM may turn it, nobody else', () => {
+  const { room, player, pc, rel } = facingSetup();
+  const stranger: Actor = { role: 'player', playerId: join(room, 'Jaina').id };
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, ...rel(-1) });
+  assert.equal(pc.facing, 3, 'one step west: looks west');
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, ...rel(0) });
+  assert.equal(pc.facing, 0, 'and back east');
+  handleMessage(room, player, { type: 'moveToken', id: pc.id, ...rel(2) });
+  assert.equal(pc.facing, 0, 'a walk of several steps ends facing the last step');
+  assert.throws(() => handleMessage(room, stranger, { type: 'faceToken', id: pc.id, facing: 2 }), /nem a te/);
+  handleMessage(room, dm, { type: 'faceToken', id: pc.id, facing: 2 });
+  assert.equal(pc.facing, 2);
+  handleMessage(room, player, { type: 'faceToken', id: pc.id, facing: 9 }); // wraps around the six directions
+  assert.equal(pc.facing, 3);
+  assert.throws(() => handleMessage(room, player, { type: 'faceToken', id: pc.id, facing: 1.5 }), UserError);
+  assert.throws(() => handleMessage(room, player, { type: 'faceToken', id: pc.id, facing: 'x' as never }), UserError);
+  assert.throws(() => handleMessage(room, player, { type: 'faceToken', id: 'nope', facing: 1 }), UserError);
+});
+
+test('facing: a map brings its own field of view when the party travels there', () => {
+  setAtlas(() => {
+    const maps = fakeAtlas();
+    maps.find((m) => m.id === 'dm')!.battle!.arc = 120; // the editor narrowed this map
+    return maps;
+  });
+  const { room, player, playerView } = (() => {
+    const s = setup();
+    return { ...s, playerView: () => buildView(s.room, s.player, new Set()) };
+  })();
+  handleMessage(room, dm, { type: 'travel', mapId: 'dm' });
+  assert.equal(room.battle.fog!.arc, 120);
+  assert.equal(playerView().battle.fog!.arc, 120);
+  handleMessage(room, dm, { type: 'travel', mapId: 'wc' }); // a map with no setting: all around again
+  assert.equal(room.battle.fog!.arc, undefined);
+  assert.equal(playerView().battle.fog!.arc, 360);
+  assert.throws(() => handleMessage(room, player, { type: 'setFog', arc: 180 }), UserError, 'only the DM sets it');
+});

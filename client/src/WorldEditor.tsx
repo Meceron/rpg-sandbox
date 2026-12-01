@@ -14,6 +14,8 @@ import {
   resampleTerrainRows,
   terrainAt,
   terrainToRows,
+  VISION_ARCS,
+  type VisionArc,
   type AtlasBattle,
   type AtlasMapView,
   type AtlasPin,
@@ -618,6 +620,19 @@ function BattleEditor({
         </label>
         <label className="inline">
           láb / mező <NumInput width={56} value={battle.feetPerHex} min={1} max={100} onCommit={(n) => save({ feetPerHex: n })} />
+        </label>
+        <label
+          className="inline"
+          title="360°: a kalandozók körbelátnak (nincs irány, nincs nyíl). 180° / 120°: mindegyik csak abba a kúpba lát, amerre néz; a tokenjén nyíl mutatja, és el lehet fordítani."
+        >
+          Látószög{' '}
+          <select value={battle.arc ?? 360} onChange={(e) => void save({ arc: Number(e.target.value) as VisionArc })}>
+            {VISION_ARCS.map((a) => (
+              <option key={a} value={a}>
+                {a === 360 ? '360° (körbelát, irány nélkül)' : `${a}°`}
+              </option>
+            ))}
+          </select>
         </label>
         <button
           title="Az oszlopszámot a kép arányához igazítja a megadott sorszámmal"
