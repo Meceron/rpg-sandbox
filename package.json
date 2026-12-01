@@ -26,6 +26,7 @@
     "seed:demo": "npm run seed:demo -w server",
     "seed:players": "npm run seed:players -w server --",
     "pack:build": "npm run pack:build -w server --",
+    "pack:build-books": "npm run pack:build-books -w server --",
     "theme:assets": "node scripts/fetch-theme-assets.mjs"
   },
   "devDependencies": {

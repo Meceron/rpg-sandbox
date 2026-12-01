@@ -35,13 +35,19 @@ export function buildLexiconPack(
   const own = catalogFor(catalog, rs.sources, rs.itemSources, rs.spellSources);
   const mine = <T extends { id: string; source: string }>(list: T[]): T[] =>
     list.filter((e) => e.source.toLowerCase() !== 'builtin' && !e.id.startsWith('pk-'));
-  const clean: CleanCatalog = {
-    races: mine(own.races),
-    classes: mine(own.classes),
-    monsters: mine(own.monsters),
-    items: mine(own.items),
-    spells: mine(own.spells),
-  };
+  return buildLexiconPackFrom(
+    dataDir,
+    { races: mine(own.races), classes: mine(own.classes), monsters: mine(own.monsters), items: mine(own.items), spells: mine(own.spells) },
+    info,
+  );
+}
+
+/** A lexicon pack of exactly these entries (their `source` and `id` are replaced at install time by the pack's own). */
+export function buildLexiconPackFrom(
+  dataDir: string,
+  clean: CleanCatalog,
+  info: { id: string; name: string; description: string; source: string; version?: string; author?: string; license?: string; rules: string[] },
+): BuiltPack {
   const manifest: Record<string, unknown> = {
     format: PACK_FORMAT,
     kind: 'lexicon',

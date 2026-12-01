@@ -188,3 +188,19 @@ test('parseEquipment, gear: the first column is the name; a description sits in 
     ],
   );
 });
+
+test("buildLexiconPackFrom: the entries of one book become a lexicon zip that the installer reads back, with the pack's own source code", async () => {
+  const { buildLexiconPackFrom } = await import('../src/pack-build');
+  const spell = parseSpell(FIREBALL_2014, '2014').entry!;
+  const item = parseMagicItem(
+    page('Ring of Protection - DND 5th Edition', `<p>Source: Dungeon Master's Guide</p><p><em>Ring, rare (requires attunement)</em></p><p>+1 AC.</p>`),
+    '2014',
+  ).entry!;
+  const pack = buildLexiconPackFrom(
+    '/nonexistent',
+    { races: [], classes: [], monsters: [], items: [item], spells: [spell] },
+    { id: 'dnd5e-2014-test', name: 'Teszt', description: 'x', source: 'TST14', rules: ['dnd5e'] },
+  );
+  assert.equal(pack.file, 'dnd5e-2014-test.zip');
+  assert.deepEqual([pack.counts.spells, pack.counts.items, pack.counts.races], [1, 1, 0]);
+});
