@@ -81,7 +81,8 @@ export interface PresetModule extends Base {
   lexicons: LexiconRef[];
   /**
    * Only the installed lexicon packs whose id starts with this are offered besides the named lexicons (a preset of one edition of the rules:
-   * "dnd5e-2014-"). Absent: every installed pack written for the preset's rule system.
+   * "dnd5e-2014-"). Absent: every installed pack written for the preset's rule system, except the ones another preset claims with its prefix
+   * (so the general "D&D 5e" does not mix the 2014 and the 2024 books: a rulebook has its own spells, items, races and classes).
    */
   packPrefix?: string;
 }
@@ -281,6 +282,7 @@ export class ModuleRegistry {
     const rules = p ? this.get('rules', p.rules) : undefined;
     if (!p || !rules) return null;
     // the lexicons the preset names, then the installed lexicon packs written for its rule system (a pack needs no preset of its own)
+    const claimed = (this.list('preset') as PresetModule[]).filter((o) => o.id !== p.id && o.packPrefix).map((o) => o.packPrefix!);
     const refs: LexiconRef[] = [
       ...p.lexicons,
       ...(this.list('lexicon') as LexiconModule[])
@@ -288,7 +290,7 @@ export class ModuleRegistry {
           (l) =>
             this.isPack('lexicon', l.id) &&
             (!l.rules?.length || l.rules.includes(p.rules)) &&
-            (!p.packPrefix || l.id.startsWith(p.packPrefix)) &&
+            (p.packPrefix ? l.id.startsWith(p.packPrefix) : !claimed.some((c) => l.id.startsWith(c))) &&
             !p.lexicons.some((r) => r.id === l.id),
         )
         .map((l) => ({ id: l.id })),
