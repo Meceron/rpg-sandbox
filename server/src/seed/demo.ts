@@ -56,7 +56,15 @@ class Conn {
   private constructor(private ws: WebSocket) {}
 
   static async open(code: string, token: string): Promise<Conn> {
-    const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws?code=${code}&token=${token}`);
+    // the WebSocket takes a one-time ticket (the session token never goes into an address)
+    const res = await fetch(`${BASE}/api/rooms/${code}/ws-ticket`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const ticket = ((await res.json()) as { ticket?: string }).ticket;
+    if (!res.ok || !ticket) throw new Error(`ws-jegy (${code}): ${res.status}`);
+    const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws?code=${code}&ticket=${encodeURIComponent(ticket)}`);
     const c = new Conn(ws);
     const first = new Promise<void>((resolve, reject) => {
       c.waiter = resolve;
@@ -77,7 +85,13 @@ class Conn {
     return c;
   }
 
-  send(msg: object): Promise<void> {
+  /** The server limits a connection to ~20 messages a second after a burst of 40: the seed sends slower than that. */
+  private lastSent = 0;
+
+  async send(msg: object): Promise<void> {
+    const wait = this.lastSent + 60 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.lastSent = Date.now();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`timeout: ${JSON.stringify(msg).slice(0, 80)}`)), 8000);
       this.error = null;
@@ -204,8 +218,8 @@ async function main() {
   } catch (e) {
     log(`  a szerkesztő jogot add meg kézzel: npm run roles -w server -- grant ${EDITOR} (${(e as Error).message})`);
   }
-  await new Promise((r) => setTimeout(r, 1200)); // the server looks at roles.json once a second
-  const atlasIds = await seedAtlas({ base: BASE, token: editorToken, dataDir: DATA_DIR, update: UPDATE, log });
+  await new Promise((r) => setTimeout(r, 300)); // the roles are in the database: a short pause lets the server see the new role
+  await seedAtlas({ base: BASE, token: editorToken, dataDir: DATA_DIR, update: UPDATE, log });
 
   // the adventure
   const mine = await must<any[]>('kalandok', http('/api/me/rooms', dmToken));
@@ -388,10 +402,15 @@ async function main() {
     log('  harci térkép: barlang-aréna (falak, oszlopok, víz, törmelék)');
   }
 
-  // the party starts in the atlas, on the Elwynn Forest map (the DM travels on from there through the pins)
-  if (atlasIds.elwynn && !dm.view.atlas.locationId) {
-    await dm.send({ type: 'travel', mapId: atlasIds.elwynn });
-    log('  a csapat az Elwynn-erdő atlasz-térképén áll (innen vezethet az út Westfallba és a Halottbányába)');
+  // The first fight is already on the table: the enemies of the mine entrance stand on the battle map (the scene "A bánya bejárata"), and
+  // the table is saved into that scene too, so "Pálya betöltése" brings the fight back. The party therefore starts on the battle map
+  // (no atlas location is set); the DM travels to the atlas maps from the map window whenever the story calls for it.
+  const entrance = dm.view.adventure.scenes.find((s: any) => s.id === 'sc-bejarat');
+  if (entrance?.encounters.length && !dm.view.battle.tokens.some((t: any) => t.kind === 'npc')) {
+    await dm.send({ type: 'spawnEncounter', sceneId: 'sc-bejarat' });
+    if (dm.view.battle.background) await dm.send({ type: 'saveSceneBattle', sceneId: 'sc-bejarat' });
+    const enemies = dm.view.battle.tokens.filter((t: any) => t.kind === 'npc').map((t: any) => t.name);
+    log(`  ellenfelek a pályán (${enemies.length}): ${enemies.join(', ')}`);
   }
 
   if (!dm.view.journal.length) {
