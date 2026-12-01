@@ -10,6 +10,7 @@ import {
   type EquipmentItem,
   type ItemDef,
   deriveStats,
+  equipmentFromItem,
   fmtMod,
   levelForXp,
 } from '@rpg/shared';
@@ -316,23 +317,7 @@ export function CharacterSheet({
           items={items}
           title="Tárgy a felszerelésbe"
           onClose={() => setPickerOpen(false)}
-          onPick={(i) =>
-            patch({
-              equipment: [
-                ...draft.equipment,
-                {
-                  id: Math.random().toString(36).slice(2, 8),
-                  name: i.name,
-                  qty: 1,
-                  kind: i.kind,
-                  equipped: false,
-                  ac: i.ac ?? 0,
-                  dexCap: i.dexCap,
-                  itemId: i.id,
-                },
-              ],
-            })
-          }
+          onPick={(i) => patch({ equipment: [...draft.equipment, equipmentFromItem(i, draft.equipment, Math.random().toString(36).slice(2, 8))] })}
         />
       )}
     </>

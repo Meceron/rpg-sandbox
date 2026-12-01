@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_CATALOG, deriveStats, emptyCharacter, levelForXp, mergeCatalogs, modifier, proficiencyBonus, sanitizeCharacter } from '../src/index';
+import {
+  BUILTIN_CATALOG,
+  deriveStats,
+  emptyCharacter,
+  equipmentFromItem,
+  levelForXp,
+  mergeCatalogs,
+  modifier,
+  proficiencyBonus,
+  sanitizeCharacter,
+  type EquipmentItem,
+} from '../src/index';
 
 test('modifier / proficiency / xp', () => {
   assert.equal(modifier(10), 0);
@@ -166,4 +177,42 @@ test('rolled ability pool: six scores, 3..18, sorted, lowest die dropped', async
     [...pool].sort((a, b) => b - a),
     pool,
   );
+});
+
+test('equipment picked from the catalog: armor and a shield are put on at once, so the AC counts them (the reported bug: they were only carried)', () => {
+  const chain = { id: 'chain-mail|xphb', name: 'Chain Mail', kind: 'armor' as const, ac: 16, dexCap: 0 };
+  const shield = { id: 'shield|xphb', name: 'Shield', kind: 'shield' as const, ac: 2, dexCap: null };
+  const rope = { id: 'rope|xphb', name: 'Rope', kind: 'item' as const, ac: null, dexCap: null };
+  const c = emptyCharacter('c1', null);
+  Object.assign(c, { raceId: 'human', classId: 'fighter', level: 1 });
+  c.abilities = { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 10 };
+  const ac = () => deriveStats(c, BUILTIN_CATALOG).ac;
+  const add = (item: Parameters<typeof equipmentFromItem>[0]): EquipmentItem => {
+    const e = equipmentFromItem(item, c.equipment, `e${c.equipment.length}`);
+    c.equipment = [...c.equipment, e];
+    return e;
+  };
+  assert.equal(ac(), 12, 'no armor: 10 + Dex 2');
+  const base = ac();
+
+  const mail = add(chain);
+  assert.equal(mail.equipped, true);
+  assert.deepEqual([mail.ac, mail.dexCap, mail.itemId, mail.qty], [16, 0, 'chain-mail|xphb', 1]);
+  assert.equal(ac(), 16, 'chain mail: 16, no Dex (heavy armor)');
+  assert.equal(add(shield).equipped, true);
+  assert.equal(ac(), 18, 'and the shield: +2');
+  assert.equal(add(rope).equipped, false, 'a rope is carried, not worn');
+  assert.equal(ac(), 18);
+
+  // a second armor and a second shield are carried, not worn on top (the AC takes the best armor, but every shield would add up)
+  assert.equal(add({ ...chain, id: 'plate', name: 'Plate', ac: 18 }).equipped, false);
+  assert.equal(add({ ...shield, id: 'shield2', name: 'Another Shield' }).equipped, false);
+  assert.equal(ac(), 18, 'nothing doubled');
+
+  // the first one taken off: the next one that is added is worn
+  c.equipment = c.equipment.map((e) => (e.kind === 'shield' ? { ...e, equipped: false } : e));
+  assert.equal(ac(), 16);
+  assert.equal(add({ ...shield, id: 'shield3', name: 'Third Shield' }).equipped, true);
+  assert.equal(ac(), 18);
+  assert.ok(base < 16);
 });

@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+import { register, uniqueName } from './helpers';
+
+test.use({ baseURL: process.env.HEXA_BASE });
+
+/** The value of a stat box ("AC", "Max HP") on the wizard's summary or on the sheet. */
+const stat = (page: Page, label: string) =>
+  page
+    .locator('.stat', { has: page.getByText(label, { exact: true }) })
+    .locator('b.big')
+    .first();
+
+test('a new hero made with Chain Mail and a Shield has the armor in its AC: the summary and the finished sheet say 18 (the armor was only carried, not worn)', async ({
+  page,
+}) => {
+  await register(page, uniqueName('Hos'), 'Hos-passw0rd-1');
+  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
+  await page.getByRole('button', { name: '+ Új karakter' }).click();
+  // the rule book first (the character belongs to it for good): the D&D 5e one of the test server
+  await page.locator('.modal').getByLabel('Szabálykönyv').selectOption({ label: 'D&D 5e – World of Warcraft' });
+
+  // 1. the name, 2. a race and 3. a class with no AC of its own, 4. the standard array with Dex 14 (and Str 15), 5. the skills
+  await page.getByLabel('A karakter neve').fill('Páncélos Pál');
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  await page.locator('.pick', { hasText: 'Ember' }).first().click();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  await page.locator('.pick', { hasText: 'Harcos' }).first().click();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  const selects = page.locator('.abilities select');
+  const standard = ['15', '12', '13', '10', '8', '14']; // str, dex, con, int, wis, cha order of the page: Dex gets 12 here, so the AC is easy to count
+  for (let i = 0; i < standard.length; i++) await selects.nth(i).selectOption(standard[i]);
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  const skillBoxes = page.locator('.skills input[type=checkbox]');
+  for (let i = 0; i < 2; i++) await skillBoxes.nth(i).check();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+
+  // 6. the equipment: Chain Mail and a Shield from the catalog, put on at once ("felvéve"), a Backpack only carried
+  await page.getByRole('button', { name: '🎒 Katalógusból' }).click();
+  const add = async (name: string) => {
+    await page.getByPlaceholder('Keresés…').fill(name);
+    await page.locator('.char-item', { hasText: name }).first().click();
+    await page.getByRole('button', { name: '+ Hozzáadás' }).click();
+    await expect(page.getByText(`${name} hozzáadva`)).toBeVisible();
+  };
+  await add('Chain Mail');
+  await add('Shield');
+  await add('Backpack');
+  await page.getByRole('button', { name: '✕ Bezár' }).last().click();
+  const worn = page
+    .locator('.equip-row')
+    .filter({ hasText: /Chain Mail|Shield/ })
+    .getByRole('checkbox');
+  await expect(worn).toHaveCount(2);
+  await expect(worn.first()).toBeChecked();
+  await expect(worn.last()).toBeChecked();
+  await expect(page.locator('.equip-row', { hasText: 'Backpack' }).getByRole('checkbox'), 'a backpack is not armor').toHaveCount(0);
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+
+  // 7. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
+  await expect(stat(page, 'AC')).toHaveText('18');
+
+  // taking the armor off in the wizard is possible and the summary follows
+  await page.getByRole('button', { name: '← Vissza' }).click();
+  await page.locator('.equip-row', { hasText: 'Chain Mail' }).getByRole('checkbox').uncheck();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  await expect(stat(page, 'AC')).not.toHaveText('18');
+  await page.getByRole('button', { name: '← Vissza' }).click();
+  await page.locator('.equip-row', { hasText: 'Chain Mail' }).getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
+  await expect(stat(page, 'AC')).toHaveText('18');
+
+  // the finished hero: its sheet says 18 too, with the armor and the shield worn
+  await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
+  await expect(page.getByRole('button', { name: /Páncélos Pál/ })).toBeVisible();
+  await expect(stat(page, 'AC')).toHaveText('18');
+});

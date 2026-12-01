@@ -123,6 +123,29 @@ export interface EquipmentItem {
   itemId?: string;
 }
 
+/**
+ * A catalog item as a piece of a character's equipment. A new armor or shield is PUT ON at once, unless the character already wears one of
+ * that kind: the AC counts only what is worn (the best armor, every shield), so an item that is only carried would leave the AC at
+ * 10 + Dex, and a second shield would add up. Everything else is carried.
+ */
+export function equipmentFromItem(
+  item: { id: string; name: string; kind: EquipmentKind; ac?: number | null; dexCap?: number | null },
+  existing: EquipmentItem[],
+  id: string,
+): EquipmentItem {
+  const wornAlready = existing.some((e) => e.kind === item.kind && e.equipped);
+  return {
+    id,
+    name: item.name,
+    qty: 1,
+    kind: item.kind,
+    equipped: (item.kind === 'armor' || item.kind === 'shield') && !wornAlready,
+    ac: item.ac ?? 0,
+    dexCap: item.dexCap ?? null,
+    itemId: item.id,
+  };
+}
+
 export interface Character {
   id: string;
   ownerId: string | null; // the account (user id) the character belongs to

@@ -14,6 +14,7 @@ import {
   type ItemDef,
   deriveStats,
   emptyCharacter,
+  equipmentFromItem,
   fmtMod,
   pointBuyCost,
   pointBuySpent,
@@ -334,6 +335,16 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
                     {e.name}
                     {e.kind === 'armor' ? ` (AC ${e.ac})` : e.kind === 'shield' ? ` (+${e.ac} AC)` : ''}
                   </span>
+                  {(e.kind === 'armor' || e.kind === 'shield') && (
+                    <label className="inline small" title="Az AC csak a felvett páncélt és pajzsot számolja">
+                      <input
+                        type="checkbox"
+                        checked={e.equipped}
+                        onChange={(ev) => setEquipment((l) => l.map((x) => (x.id === e.id ? { ...x, equipped: ev.target.checked } : x)))}
+                      />{' '}
+                      felvéve
+                    </label>
+                  )}
                   <button className="danger" onClick={() => setEquipment((l) => l.filter((x) => x.id !== e.id))}>
                     ✕
                   </button>
@@ -406,21 +417,7 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
           items={items}
           title="Kezdő felszerelés"
           onClose={() => setPickerOpen(false)}
-          onPick={(i) =>
-            setEquipment((l) => [
-              ...l,
-              {
-                id: Math.random().toString(36).slice(2, 8),
-                name: i.name,
-                qty: 1,
-                kind: i.kind,
-                equipped: false,
-                ac: i.ac ?? 0,
-                dexCap: i.dexCap,
-                itemId: i.id,
-              },
-            ])
-          }
+          onPick={(i) => setEquipment((l) => [...l, equipmentFromItem(i, l, Math.random().toString(36).slice(2, 8))])}
         />
       )}
     </div>
