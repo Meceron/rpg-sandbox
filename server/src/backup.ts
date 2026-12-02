@@ -1,6 +1,6 @@
 // Backups of the data folder: a dated snapshot of the database (accounts, characters, adventures, atlases, roles ...) and, when
 // asked, of the pictures too. The server makes one when it starts (if the newest is older than a day) and then checks every few hours;
-// `npm run backup -w server` makes one by hand. Restoring is copying a dated folder's content back into DATA_DIR (see the README).
+// `npm run backup -w server` makes one by hand. Restoring is copying a dated folder's content back into DATA_DIR (see docs/OPERATIONS.md).
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DB_FILE, openDb } from './db';
