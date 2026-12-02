@@ -8,9 +8,9 @@
 // 2024 PHB, the WoW book) is not added a second time, so the better structured one stays.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ItemDef, SpellDef } from '@rpg/shared';
+import type { BackgroundDef, FeatDef, ItemDef, SpellDef } from '@rpg/shared';
 import { cacheDir, cachedPages, fetchWiki, readPage } from './wikidot-fetch';
-import { parseEquipment, parseMagicItem, parseSpell, type Edition } from './wikidot';
+import { parseBackground, parseEquipment, parseFeat, parseMagicItem, parseSpell, type Edition } from './wikidot';
 
 const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const outDir = path.join(dataDir, 'catalog');
@@ -72,8 +72,10 @@ for (const edition of editions) {
   const warnings: string[] = [];
   const spells: SpellDef[] = [];
   const items: ItemDef[] = [];
+  const backgrounds: BackgroundDef[] = [];
+  const feats: FeatDef[] = [];
   let skipped = 0;
-  const ids = { spells: new Set<string>(), items: new Set<string>() };
+  const ids = { spells: new Set<string>(), items: new Set<string>(), backgrounds: new Set<string>(), feats: new Set<string>() };
   const add = <T extends { id: string; name: string; source: string }>(list: T[], known: Set<string>, seen: Set<string>, e: T) => {
     if (known.has(norm(e.name, e.source))) return void skipped++;
     if (seen.has(e.id)) return; // the same page under two addresses
@@ -86,9 +88,21 @@ for (const edition of editions) {
   for (const slug of pages) {
     const isSpell = slug.startsWith(spellPrefix) && !slug.endsWith(':all') && !slug.endsWith('-school');
     const isItem = slug.startsWith(itemPrefix) && !slug.endsWith(':all');
-    if (!isSpell && !isItem) continue;
+    const isBackground = slug.startsWith('background:') && !slug.endsWith(':all');
+    const isFeat = slug.startsWith('feat:') && !slug.endsWith(':all');
+    if (!isSpell && !isItem && !isBackground && !isFeat) continue;
     const html = readPage(dir, slug);
     if (!html) continue;
+    if (isBackground) {
+      const r = parseBackground(html, edition);
+      if (r.entry) add(backgrounds, new Set(), ids.backgrounds, r.entry);
+      continue;
+    }
+    if (isFeat) {
+      const r = parseFeat(html, edition);
+      if (r.entry) add(feats, new Set(), ids.feats, r.entry);
+      continue;
+    }
     if (isSpell) {
       const r = parseSpell(html, edition, slug);
       if (r.warning) warnings.push(r.warning);
@@ -112,11 +126,19 @@ for (const edition of editions) {
 
   spells.sort((a, b) => a.name.localeCompare(b.name));
   items.sort((a, b) => a.name.localeCompare(b.name));
+  backgrounds.sort((a, b) => a.name.localeCompare(b.name));
+  feats.sort((a, b) => a.name.localeCompare(b.name));
   const file = path.join(outDir, `wikidot-${edition}.json`);
   writeFileSync(
     file,
     JSON.stringify(
-      { _meta: { generatedAt: new Date().toISOString(), from: edition === '2014' ? 'dnd5e.wikidot.com' : 'dnd2024.wikidot.com', edition }, items, spells },
+      {
+        _meta: { generatedAt: new Date().toISOString(), from: edition === '2014' ? 'dnd5e.wikidot.com' : 'dnd2024.wikidot.com', edition },
+        items,
+        spells,
+        backgrounds,
+        feats,
+      },
       null,
       1,
     ),
@@ -129,6 +151,8 @@ for (const edition of editions) {
       .join(', ');
   console.log(`${spells.length} varázslat (${bySource(spells)})`);
   console.log(`${items.length} tárgy (${bySource(items)})`);
+  console.log(`${backgrounds.length} háttér (${bySource(backgrounds)})`);
+  console.log(`${feats.length} feat (${bySource(feats)})`);
   console.log(`${skipped} elem kimaradt, mert egy másik katalógusfájl már tartalmazza (név + könyv szerint)  ->  ${file}`);
   if (warnings.length) {
     console.log(`${warnings.length} figyelmeztetés:`);

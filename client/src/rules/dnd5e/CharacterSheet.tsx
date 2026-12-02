@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PortraitEditor } from '../../Portrait';
 import { SpellBook } from '../../Spells';
+import { BackgroundField, FeatField } from './BackgroundFields';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -125,6 +126,8 @@ export function CharacterSheet({
         </label>
       </div>
 
+      <BackgroundField catalog={catalog} draft={draft} onChange={patch} />
+
       <h4>Képességek</h4>
       <div className="abilities">
         {ABILITIES.map((a: Ability) => (
@@ -222,6 +225,7 @@ export function CharacterSheet({
       </div>
       <p className="muted small">Bal pipa: jártas, jobb pipa: szakértő (dupla jártasság). A halványan keretezettek az osztály lehetséges választásai.</p>
 
+      <FeatField catalog={catalog} draft={draft} onChange={patch} />
       <SpellBook draft={draft} onChange={patch} cls={catalog.classes.find((k) => k.id === draft.classId)} />
 
       <h4>Felszerelés</h4>

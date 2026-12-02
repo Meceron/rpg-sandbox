@@ -5,7 +5,7 @@
   "name": "Player's Handbook (2024)",
   "description": "A 2024-es Játékos Kézikönyv: alap felszerelés és varázslatok (az importer a WoW könyv mellé tölti).",
   "source": "XPHB",
-  "provides": ["races", "classes", "monsters", "items", "spells"],
+  "provides": ["races", "classes", "monsters", "items", "spells", "backgrounds", "feats"],
   "rules": ["dnd5e"],
   "import": {
     "via": "wow"

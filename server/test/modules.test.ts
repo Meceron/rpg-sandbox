@@ -23,7 +23,7 @@ test('the old rulesets are now presets and read exactly as before', () => {
   assert.deepEqual(wow.itemSources, ['WoW', 'XPHB', 'XDMG']); // the 2024 DMG brings magic items (the DM's rewards)
   assert.deepEqual(wow.spellSources, ['WoW', 'XPHB']);
   const base = getRuleset('dnd5e');
-  assert.deepEqual(base.sources, ['XPHB', 'PHB']);
+  assert.deepEqual(base.sources, ['XPHB', 'PHB', 'XGE', 'TCE']); // XGE and TCE bring feats and backgrounds too
   assert.deepEqual(base.itemSources, ['XPHB', 'PHB', 'XDMG', 'DMG', 'XGE', 'TCE']);
   assert.deepEqual(base.spellSources, ['XPHB', 'PHB', 'XGE', 'TCE']);
   assert.equal(getRuleset('nincs-ilyen').id, 'dnd5e-wow', 'an unknown id falls back to the default preset');
@@ -123,7 +123,7 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
     spells: [],
   } as never;
   const [book, none] = lexiconStatus(r, cat);
-  assert.deepEqual(book.counts, { races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
+  assert.deepEqual(book.counts, { backgrounds: 0, feats: 0, races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
   assert.equal(book.importable, true);
   assert.equal(book.empty, false);
   assert.equal(none.importable, false);

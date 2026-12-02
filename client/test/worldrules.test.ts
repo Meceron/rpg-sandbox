@@ -2,8 +2,10 @@ import { expect, test } from 'vitest';
 import { bookContents, moved, toggledKind } from '../src/WorldRulesTab';
 
 test('bookContents: what a book holds; an empty one says so', () => {
-  expect(bookContents({ counts: { races: 9, classes: 12, monsters: 0, items: 191, spells: 361 } })).toBe('9 faj · 12 osztály · 191 tárgy · 361 varázslat');
-  expect(bookContents({ counts: { races: 0, classes: 0, monsters: 0, items: 0, spells: 0 } })).toBe('még üres');
+  expect(bookContents({ counts: { races: 9, classes: 12, monsters: 0, items: 191, spells: 361, backgrounds: 0, feats: 0 } })).toBe(
+    '9 faj · 12 osztály · 191 tárgy · 361 varázslat',
+  );
+  expect(bookContents({ counts: { races: 0, classes: 0, monsters: 0, items: 0, spells: 0, backgrounds: 0, feats: 0 } })).toBe('még üres');
 });
 
 test('moved: up and down within the list, never out of it', () => {

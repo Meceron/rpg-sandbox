@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { costCp, decode, pageContent, pageTitle, parseEquipment, parseMagicItem, parseSpell, sourceCode, textOf, weightLb } from '../src/import/wikidot';
+import {
+  costCp,
+  decode,
+  pageContent,
+  pageTitle,
+  parseBackground,
+  parseEquipment,
+  parseFeat,
+  parseMagicItem,
+  parseSpell,
+  sourceCode,
+  textOf,
+  weightLb,
+} from '../src/import/wikidot';
 
 /** A wiki page: the title and the content div, with a nested div (the table of contents) and the page furniture after it. */
 const page = (title: string, content: string): string =>
@@ -203,4 +216,33 @@ test("buildLexiconPackFrom: the entries of one book become a lexicon zip that th
   );
   assert.equal(pack.file, 'dnd5e-2014-test.zip');
   assert.deepEqual([pack.counts.spells, pack.counts.items, pack.counts.races], [1, 1, 0]);
+});
+
+test('parseBackground / parseFeat: the labelled lines of a background, the prerequisite of a feat; a page with no source is neither', () => {
+  const bg = parseBackground(
+    page(
+      'Acolyte - D&amp;D 5e (2024)',
+      `<p>Source: Player's Handbook</p><p>Temple life.</p><p><strong>Ability Scores:</strong> Intelligence, Wisdom, Charisma<br />
+<strong>Feat:</strong> Magic Initiate (Cleric)<br /><strong>Skill Proficiencies:</strong> Insight and Religion<br /><strong>Tool Proficiency:</strong> Calligrapher's Supplies</p>`,
+    ),
+    '2024',
+  ).entry!;
+  assert.deepEqual(
+    [bg.id, bg.source, bg.abilities, bg.skills, bg.feat],
+    ['acolyte-xphb', 'XPHB', ['int', 'wis', 'cha'], ['insight', 'religion'], 'Magic Initiate (Cleric)'],
+  );
+  const old = parseBackground(
+    page(
+      'Guide - DND 5th Edition',
+      `<p>Source: Player's Handbook</p><p><strong>Skill Proficiencies:</strong> Sleight of Hand, plus one of Arcana or History<br />Tool Proficiencies: None</p>`,
+    ),
+    '2014',
+  ).entry!;
+  assert.deepEqual([old.skills, old.abilities, old.tool], [['sleight-of-hand'], [], undefined], 'a free choice stays in the text only');
+  const feat = parseFeat(
+    page('Actor - D&amp;D 5e (2024)', `<p>Source: Player's Handbook</p><p>Prerequisite: Level 4+, Charisma 13+</p><p>You act.</p>`),
+    '2024',
+  ).entry!;
+  assert.deepEqual([feat.id, feat.prerequisite], ['actor-xphb', 'Level 4+, Charisma 13+']);
+  assert.equal(parseFeat(page('All Feats', '<p>A list.</p>'), '2024').entry, null);
 });

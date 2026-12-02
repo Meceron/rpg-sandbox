@@ -24,7 +24,8 @@ import { api } from '../../api';
 import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
-const STEPS = ['Szabálykönyv', 'Faj', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
+import { BackgroundField } from './BackgroundFields';
+const STEPS = ['Szabálykönyv', 'Faj és háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
 
@@ -48,6 +49,7 @@ export function CharacterWizard({
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
   const [classId, setClassId] = useState('');
+  const [background, setBackground] = useState<Partial<Character>>({}); // the background and the bonuses taken from it
   const [method, setMethod] = useState<Method>('standard');
   const [assigned, setAssigned] = useState<Record<Ability, number | null>>(blank());
   const [pool, setPool] = useState<number[]>([...STANDARD_ARRAY]); // values to distribute (standard array / rolled)
@@ -65,6 +67,7 @@ export function CharacterWizard({
     setItems(null);
     setRaceId('');
     setClassId('');
+    setBackground({});
     setSkills([]);
     setEquipment([]);
     api
@@ -114,9 +117,9 @@ export function CharacterWizard({
     for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
     c.skillProf = skills;
     c.equipment = equipment;
-    return c;
+    return { ...c, ...background };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment]);
+  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment, background]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   const canNext = [!!rulesetId && name.trim().length > 0, !!race, !!cls, abilitiesOk, skills.length === Math.min(skillLimit, skillOptions.length), true, true][
@@ -159,6 +162,7 @@ export function CharacterWizard({
           </div>
         )}
 
+        {step === 1 && catalog && <BackgroundField catalog={catalog} draft={draft} onChange={(p) => setBackground((b) => ({ ...b, ...p }))} />}
         {step === 1 && (
           <div className="pick-grid">
             {(catalog?.races ?? []).map((r) => (

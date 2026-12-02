@@ -71,7 +71,7 @@ export function lexiconStatus(registry: ModuleRegistry, catalog: Catalog): Lexic
   return (registry.list('lexicon') as LexiconModule[]).map((lex) => {
     const source = lex.source.toLowerCase();
     const counts = Object.fromEntries(
-      LEXICON_KINDS.map((k) => [k, (catalog[k] as { source?: string }[]).filter((e) => String(e.source ?? '').toLowerCase() === source).length]),
+      LEXICON_KINDS.map((k) => [k, ((catalog[k] ?? []) as { source?: string }[]).filter((e) => String(e.source ?? '').toLowerCase() === source).length]),
     ) as Record<LexiconKind, number>;
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     return {

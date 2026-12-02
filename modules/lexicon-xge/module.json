@@ -5,7 +5,7 @@
   "name": "Xanathar's Guide to Everything",
   "description": "Xanathar könyve: ~95 varázslat és mágikus tárgyak. Import: a dnd5e.wikidot.com oldalairól, npm run import:wikidot.",
   "source": "XGE",
-  "provides": ["items", "spells"],
+  "provides": ["items", "spells", "backgrounds", "feats"],
   "rules": ["dnd5e"],
   "import": {
     "tool": "wikidot",

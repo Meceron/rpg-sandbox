@@ -36,6 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
+import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
 
 // ---------- catalog (rules data; imported or built-in) ----------
 
@@ -78,6 +79,8 @@ export interface Catalog {
   monsters: MonsterDef[];
   items: ItemDef[];
   spells: SpellDef[];
+  backgrounds?: BackgroundDef[];
+  feats?: FeatDef[];
 }
 
 /**
@@ -96,7 +99,15 @@ export function mergeByName(c: Catalog, order: string[]): Catalog {
     const kept = new Set(best.values());
     return list.filter((e) => kept.has(e));
   };
-  return { races: merge(c.races), classes: merge(c.classes), monsters: merge(c.monsters), items: merge(c.items), spells: merge(c.spells) };
+  return {
+    races: merge(c.races),
+    classes: merge(c.classes),
+    monsters: merge(c.monsters),
+    items: merge(c.items),
+    spells: merge(c.spells),
+    backgrounds: merge(c.backgrounds ?? []),
+    feats: merge(c.feats ?? []),
+  };
 }
 
 /** The part of a catalog that belongs to a ruleset's rulebooks ("builtin" fallback entries are always allowed). */
@@ -110,16 +121,18 @@ export function catalogFor(c: Catalog, sources: string[], itemSources: string[] 
     monsters: keep(c.monsters, main),
     items: keep(c.items, allow(itemSources)),
     spells: keep(c.spells ?? [], allow(spellSources)),
+    backgrounds: keep(c.backgrounds ?? [], main),
+    feats: keep(c.feats ?? [], main),
   };
 }
 
 /** Merge catalogs; later ones override earlier ones by id. */
 export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
   const out: Catalog = { races: [], classes: [], monsters: [], items: [], spells: [] };
-  for (const key of ['races', 'classes', 'monsters', 'items', 'spells'] as const) {
-    const map = new Map<string, RaceDef | ClassDef | MonsterDef | ItemDef | SpellDef>();
+  for (const key of ['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats'] as const) {
+    const map = new Map<string, { id: string }>();
     for (const p of parts) for (const e of p[key] ?? []) map.set(e.id, e);
-    (out[key] as (RaceDef | ClassDef | MonsterDef | ItemDef | SpellDef)[]) = [...map.values()];
+    (out as unknown as Record<string, { id: string }[]>)[key] = [...map.values()];
   }
   return out;
 }
@@ -186,6 +199,10 @@ export interface Character {
   notes: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
   portrait?: string;
+  /** The background (a catalog id), the ability bonuses taken from it (2024), and the feats taken besides the background's own. */
+  backgroundId?: string;
+  backgroundBonus?: Partial<Record<Ability, number>>;
+  feats?: string[];
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -269,10 +286,12 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const race = catalog.races.find((r) => r.id === c.raceId);
   const cls = catalog.classes.find((k) => k.id === c.classId);
   const level = Math.min(20, Math.max(1, c.level));
+  const background = catalog.backgrounds?.find((b) => b.id === c.backgroundId);
+  const bonus = backgroundBonusFor(background, c.backgroundBonus);
   const scores = {} as Record<Ability, number>;
   const mods = {} as Record<Ability, number>;
   for (const a of ABILITIES) {
-    scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0);
+    scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0) + (bonus[a] ?? 0);
     mods[a] = modifier(scores[a]);
   }
   const prof = proficiencyBonus(level);
@@ -284,7 +303,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   }
 
   const skills = SKILLS.map((s) => {
-    const p = c.skillProf.includes(s.id);
+    const p = c.skillProf.includes(s.id) || !!background?.skills.includes(s.id);
     const e = p && c.expertise.includes(s.id);
     return { ...s, prof: p, expert: e, total: mods[s.ability] + (e ? prof * 2 : p ? prof : 0) };
   });
@@ -306,6 +325,19 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   for (const t of race?.traits ?? []) features.push({ source: race!.name, name: t.name, text: t.text });
   for (const f of (cls?.features ?? []).filter((f) => f.level <= level).sort((a, b) => a.level - b.level))
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
+
+  if (background) {
+    const gives = [background.tool && `Szerszám: ${background.tool}`, background.text].filter(Boolean).join('\n');
+    features.push({ source: 'Háttér', name: background.name, text: gives });
+    if (background.feat) {
+      const feat = catalog.feats?.find((f) => featKey(f.name) === featKey(background.feat!));
+      features.push({ source: background.name, name: background.feat, text: feat?.text });
+    }
+  }
+  for (const id of c.feats ?? []) {
+    const feat = catalog.feats?.find((f) => f.id === id);
+    if (feat) features.push({ source: 'Feat', name: feat.name, text: feat.text });
+  }
 
   return {
     race,
@@ -378,6 +410,7 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
+    ...backgroundOf(i, catalog),
     spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
       .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
       // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed
@@ -447,4 +480,16 @@ export function rollAbilityPool(rng: () => number = Math.random): number[] {
     out.push(dice[1] + dice[2] + dice[3]);
   }
   return out.sort((a, b) => b - a);
+}
+
+/** The background and feats of a saved sheet: only what the catalog has, the bonuses within the background's rules. */
+function backgroundOf(i: { backgroundId?: unknown; backgroundBonus?: unknown; feats?: unknown }, catalog: Catalog): Partial<Character> {
+  const background = catalog.backgrounds?.find((b) => b.id === i.backgroundId);
+  const bonus = backgroundBonusFor(background, i.backgroundBonus);
+  const feats = [...new Set(Array.isArray(i.feats) ? i.feats : [])].filter((f): f is string => !!catalog.feats?.some((x) => x.id === f)).slice(0, 20);
+  return {
+    ...(background ? { backgroundId: background.id } : {}),
+    ...(Object.keys(bonus).length ? { backgroundBonus: bonus } : {}),
+    ...(feats.length ? { feats } : {}),
+  };
 }

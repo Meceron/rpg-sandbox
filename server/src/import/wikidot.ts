@@ -2,7 +2,7 @@
 // spells (with the numbers the casting needs), magic items, and the mundane weapons, armor and gear of the equipment tables.
 // A wiki page is plain HTML with one regular shape per kind of page, so a spell page is turned into the same raw record the 5etools
 // importer reads (spells.ts: convertSpell), which finds the attack / save / damage / healing / area from it, so both sources cast alike.
-import type { ItemCategory, ItemDef, SpellDef } from '@rpg/shared';
+import { SKILLS, type Ability, type BackgroundDef, type FeatDef, type ItemCategory, type ItemDef, type SpellDef } from '@rpg/shared';
 import { convertSpell } from './spells';
 
 export type Edition = '2014' | '2024';
@@ -526,4 +526,80 @@ export function parseEquipment(html: string, edition: Edition, kind: 'weapons' |
     }
   }
   return { items, warnings };
+}
+
+// ---------- backgrounds and feats ----------
+
+const ABILITY_BY_NAME: Record<string, Ability> = {
+  strength: 'str',
+  dexterity: 'dex',
+  constitution: 'con',
+  intelligence: 'int',
+  wisdom: 'wis',
+  charisma: 'cha',
+};
+
+/** The pieces both kinds of page share: the name, the book, and the text after the source line (without the headings). */
+function entryPage(html: string, edition: Edition): { name: string; source: string; bs: Block[]; lines: string[] } | null {
+  const content = pageContent(html);
+  if (!content) return null;
+  const all = blocks(content);
+  const src = all.find((b) => /^source:/i.test(b.text));
+  const bs = all.filter((b) => b !== src);
+  const name = pageTitle(html);
+  const lines = bs.flatMap((b) => b.text.split('\n')).filter(Boolean);
+  return name && src ? { name, source: sourceCode(src.text, edition), bs, lines } : null;
+}
+
+/** A background page of either wiki (no source line: a list or a rules page, not a background). */
+export function parseBackground(html: string, edition: Edition): WikiResult<BackgroundDef> {
+  const page = entryPage(html, edition);
+  if (!page) return { entry: null };
+  const field = (label: RegExp): string => {
+    const line = page.lines.find((l) => label.test(l));
+    return line ? line.replace(label, '').trim() : '';
+  };
+  const skillText = field(/^skill proficienc(?:y|ies)\s*:/i);
+  const abilityText = field(/^ability scores?\s*:/i);
+  const feat = field(/^feat\s*:/i);
+  const tool = field(/^tool proficienc(?:y|ies)\s*:/i);
+  if (!skillText && !feat) return { entry: null };
+  // "Insight and Religion" / "Insight, Religion"; a free choice ("plus one of ...") stays in the text only
+  const fixed = skillText.split(/\b(?:plus|and (?:one|two)|choose|your choice)\b/i)[0];
+  const skills = SKILLS.filter((s) => new RegExp(`\\b${s.id.replace(/-/g, '[ -]')}\\b`, 'i').test(fixed)).map((s) => s.id);
+  const abilities = abilityText
+    .split(/[,;]|\band\b/i)
+    .map((a) => ABILITY_BY_NAME[a.trim().toLowerCase()])
+    .filter(Boolean);
+  return {
+    entry: {
+      id: `${slug(page.name)}-${page.source.toLowerCase()}`,
+      name: page.name,
+      source: page.source,
+      abilities,
+      skills,
+      ...(tool && !/^none$/i.test(tool) ? { tool: tool.slice(0, 120) } : {}),
+      ...(feat ? { feat: feat.slice(0, 80) } : {}),
+      text: bodyText(page.bs, []),
+    },
+  };
+}
+
+/** A feat page of either wiki. */
+export function parseFeat(html: string, edition: Edition): WikiResult<FeatDef> {
+  const page = entryPage(html, edition);
+  if (!page || !page.lines.length) return { entry: null };
+  const prerequisite = page.lines
+    .find((l) => /^prerequisite\s*:/i.test(l))
+    ?.replace(/^prerequisite\s*:/i, '')
+    .trim();
+  return {
+    entry: {
+      id: `${slug(page.name)}-${page.source.toLowerCase()}`,
+      name: page.name,
+      source: page.source,
+      ...(prerequisite ? { prerequisite: prerequisite.slice(0, 200) } : {}),
+      text: bodyText(page.bs, []),
+    },
+  };
 }

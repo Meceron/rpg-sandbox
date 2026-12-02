@@ -46,6 +46,8 @@ try {
       monsters: of(catalog.monsters),
       items: of(catalog.items),
       spells: of(catalog.spells),
+      backgrounds: of(catalog.backgrounds ?? []),
+      feats: of(catalog.feats ?? []),
     };
     if (!Object.values(entries).some((l) => l.length)) {
       console.log(`  (${book.source}: nincs egyetlen bejegyzés sem a katalógusban, kihagyom; előbb: npm run import:wikidot -w server)`);
@@ -55,7 +57,17 @@ try {
       buildLexiconPackFrom(DATA_DIR, entries, {
         id: book.id,
         name: book.name,
-        description: `${book.name}: ${[entries.spells.length && `${entries.spells.length} varázslat`, entries.items.length && `${entries.items.length} tárgy`, entries.races.length && `${entries.races.length} faj`, entries.classes.length && `${entries.classes.length} osztály`, entries.monsters.length && `${entries.monsters.length} szörny`].filter(Boolean).join(', ')}.`,
+        description: `${book.name}: ${[
+          entries.spells.length && `${entries.spells.length} varázslat`,
+          entries.items.length && `${entries.items.length} tárgy`,
+          entries.races.length && `${entries.races.length} faj`,
+          entries.classes.length && `${entries.classes.length} osztály`,
+          entries.monsters.length && `${entries.monsters.length} szörny`,
+          entries.backgrounds.length && `${entries.backgrounds.length} háttér`,
+          entries.feats.length && `${entries.feats.length} feat`,
+        ]
+          .filter(Boolean)
+          .join(', ')}.`,
         source: book.code,
         version,
         ...(author ? { author } : {}),

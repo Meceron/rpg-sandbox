@@ -248,3 +248,46 @@ test('sanitizeCharacter: a spellcaster keeps only the spells of its class list; 
   assert.deepEqual(make('f'), ['fireball', 'cure', 'plain']);
   assert.deepEqual(make(''), ['fireball', 'cure', 'plain']);
 });
+
+test('background and feats: skills and the 2024 ability bonuses count, the bonus stays within its rules, unknown ids are dropped', () => {
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    backgrounds: [
+      {
+        id: 'aco',
+        name: 'Acolyte',
+        source: 'X',
+        abilities: ['int', 'wis', 'cha'] as const,
+        skills: ['insight', 'religion'],
+        feat: 'Magic Initiate (Cleric)',
+        text: 't',
+      },
+    ],
+    feats: [
+      { id: 'mi', name: 'Magic Initiate', source: 'X', text: 'two cantrips' },
+      { id: 'al', name: 'Alert', source: 'X', text: 'initiative' },
+    ],
+  };
+  const c = sanitizeCharacter(
+    { backgroundId: 'aco', backgroundBonus: { wis: 5, int: 2, str: 2 }, feats: ['al', 'al', 'nincs'] },
+    catalog as never,
+    { id: 'c', ownerId: 'p', rulesetId: 'x' },
+    () => 'g',
+  );
+  assert.deepEqual(c.backgroundBonus, { int: 2, wis: 1 }, '+2 at most on one, +3 together, only the abilities of the background');
+  assert.deepEqual(c.feats, ['al']);
+  const d = deriveStats(c, catalog as never);
+  assert.deepEqual([d.scores.int, d.scores.wis, d.scores.str], [12, 11, 10]);
+  assert.ok(d.skills.find((s) => s.id === 'religion')!.prof);
+  assert.deepEqual(
+    d.features.filter((f) => f.name === 'Magic Initiate (Cleric)' || f.name === 'Alert').map((f) => f.text),
+    ['two cantrips', 'initiative'],
+  );
+  const none = sanitizeCharacter(
+    { backgroundId: 'nincs', backgroundBonus: { int: 2 } },
+    catalog as never,
+    { id: 'c', ownerId: 'p', rulesetId: 'x' },
+    () => 'g',
+  );
+  assert.deepEqual([none.backgroundId, none.backgroundBonus], [undefined, undefined]);
+});

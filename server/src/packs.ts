@@ -26,7 +26,11 @@ import {
   sanitizeItemDef,
   sanitizeMonsterDef,
   sanitizeRaceDef,
+  sanitizeBackgroundDef,
+  sanitizeFeatDef,
   sanitizeSpellDef,
+  type BackgroundDef,
+  type FeatDef,
   validateModule,
   type ClassDef,
   type ItemDef,
@@ -78,6 +82,8 @@ export interface CleanCatalog {
   monsters: MonsterDef[];
   items: ItemDef[];
   spells: SpellDef[];
+  backgrounds?: BackgroundDef[];
+  feats?: FeatDef[];
 }
 
 /** The pictures of a catalog entry (an item or a monster) are limited tighter than a map: they are icons and portraits. */
@@ -157,7 +163,7 @@ export function readPack(zip: Uint8Array): ParsedPack {
     ...(text(raw.license, 120) ? { license: text(raw.license, 120) } : {}),
     maps: [],
     images: new Map(),
-    catalog: { races: [], classes: [], monsters: [], items: [], spells: [] },
+    catalog: { races: [], classes: [], monsters: [], items: [], spells: [], backgrounds: [], feats: [] },
     catalogImages: new Map(),
   };
 
@@ -168,7 +174,7 @@ export function readPack(zip: Uint8Array): ParsedPack {
     const cat = parseJson(files, 'catalog.json');
     if (cat === undefined) throw new PackError('Hiányzik a catalog.json: a lexikon-csomagnak legalább egy bejegyzés kell.');
     out.catalog = cleanCatalog(manifest, cat, files, out.catalogImages);
-    const provides = (['races', 'classes', 'monsters', 'items', 'spells'] as const).filter((k) => out.catalog[k].length > 0);
+    const provides = (['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats'] as const).filter((k) => (out.catalog[k]?.length ?? 0) > 0);
     if (!provides.length) throw new PackError('A catalog.json üres: nincs benne faj, osztály, szörny, tárgy vagy varázslat.');
     manifest = { ...manifest, provides: provides as LexiconKind[] };
     out.manifest = manifest;
@@ -286,6 +292,14 @@ function cleanCatalog(manifest: LexiconModule, raw: unknown, files: Record<strin
     return { image: entry };
   };
   return {
+    backgrounds: entries('backgrounds').map((e, i) => {
+      named(e, 'backgrounds', i);
+      return sanitizeBackgroundDef(e, idFor(String((e as { name: string }).name)), manifest.source)!;
+    }),
+    feats: entries('feats').map((e, i) => {
+      named(e, 'feats', i);
+      return sanitizeFeatDef(e, idFor(String((e as { name: string }).name)), manifest.source)!;
+    }),
     races: entries('races').map((e, i) => {
       named(e, 'races', i);
       const r = sanitizeRaceDef(e, idFor(String((e as { name: string }).name)), manifest.source);
@@ -466,6 +480,9 @@ const countsOf = (c: CleanCatalog): Record<string, number> => ({
   monsters: c.monsters.length,
   items: c.items.length,
   spells: c.spells.length,
+  // named only when the pack has any (older packs have neither)
+  ...(c.backgrounds?.length ? { backgrounds: c.backgrounds.length } : {}),
+  ...(c.feats?.length ? { feats: c.feats.length } : {}),
 });
 
 /** The picture files the installed lexicon packs use (so the sweep of the catalog pictures does not delete them). */

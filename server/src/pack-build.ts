@@ -37,7 +37,15 @@ export function buildLexiconPack(
     list.filter((e) => e.source.toLowerCase() !== 'builtin' && !e.id.startsWith('pk-'));
   return buildLexiconPackFrom(
     dataDir,
-    { races: mine(own.races), classes: mine(own.classes), monsters: mine(own.monsters), items: mine(own.items), spells: mine(own.spells) },
+    {
+      races: mine(own.races),
+      classes: mine(own.classes),
+      monsters: mine(own.monsters),
+      items: mine(own.items),
+      spells: mine(own.spells),
+      backgrounds: mine(own.backgrounds ?? []),
+      feats: mine(own.feats ?? []),
+    },
     info,
   );
 }

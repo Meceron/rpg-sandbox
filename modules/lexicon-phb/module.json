@@ -5,7 +5,7 @@
   "name": "Player's Handbook (2014)",
   "description": "A 2014-es Játékos Kézikönyv. Most a wikiről a 361 varázslata és a felszerelése (fegyverek, páncélok, eszközök) jön; a fajok és osztályok még nincsenek importálva. Import: a dnd5e.wikidot.com oldalairól, npm run import:wikidot.",
   "source": "PHB",
-  "provides": ["races", "classes", "monsters", "items", "spells"],
+  "provides": ["races", "classes", "monsters", "items", "spells", "backgrounds", "feats"],
   "rules": ["dnd5e"],
   "import": {
     "tool": "wikidot",
