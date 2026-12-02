@@ -25,6 +25,7 @@ import {
   type TokenView,
   TERRAINS,
   getRuleset,
+  canJoinTable,
   modules,
   hexKey,
   inBounds,
@@ -1023,7 +1024,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
       const c = getCharacterBook().get(String(msg.characterId));
       if (!c || c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-      if (c.rulesetId !== room.rulesetId) throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
+      if (!canJoinTable(c, room.rulesetId, worldOf(room)))
+        throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
       const list = (room.attached[actor.playerId] ??= []);
       if (list.includes(c.id)) return;
       if (list.length >= 3) throw new UserError('Egy kalandba legfeljebb 3 karaktert hozhatsz.');

@@ -50,3 +50,48 @@ export function listRulesets(): Ruleset[] {
     .map((p) => modules.ruleset(p.id))
     .filter((r): r is Ruleset => r !== null);
 }
+
+/** What a "new adventure" / "new character" form offers: the world comes first, the rulebook only when the world does not say it. */
+export interface WorldChoice {
+  /** The chosen world ('' when the server has none). */
+  world: string;
+  /** The rulebook that will be used. */
+  ruleset: string;
+  /** The world is made of books of its own: there is no rulebook to choose. */
+  composed: boolean;
+  /** The rulebooks that can be played in the world (what a choice is made from when it is not composed). */
+  rulesets: string[];
+}
+
+/**
+ * The world and the rulebook for a form. With no (or an unknown) wanted world: a world put together from books if there is one, else the
+ * default rulebook's world. A composed world brings its own books, so its rulebook (the engine's preset) is picked here, not by the user.
+ */
+export function chooseWorld(wantedWorld: string, wantedRuleset: string): WorldChoice {
+  const worlds = modules.list('world');
+  const world =
+    worlds.find((w) => w.id === wantedWorld)?.id ??
+    worlds.find((w) => modules.booksOf(w.id).length)?.id ??
+    modules.ruleset(defaultRulesetId())?.world ??
+    worlds[0]?.id ??
+    '';
+  const composed = modules.booksOf(world).length > 0;
+  // the rule systems the world's own books are written for (none named = any)
+  const bookRules = modules.booksOf(world).flatMap((b) => modules.get('lexicon', b.id)?.rules ?? []);
+  const fits = listRulesets().filter(
+    (r) => modules.worldsFor(r.rulesModule).some((w) => w.id === world) && (!bookRules.length || bookRules.includes(r.rulesModule)),
+  );
+  const own = fits.find((r) => r.world === world) ?? fits.find((r) => r.id === defaultRulesetId()) ?? fits[0];
+  const ruleset = (!composed ? fits.find((r) => r.id === wantedRuleset)?.id : undefined) ?? own?.id ?? defaultRulesetId();
+  return { world, ruleset, composed, rulesets: fits.map((r) => r.id) };
+}
+
+/**
+ * May a character join a table? The same rulebook, or, in a world made of its own books, a character made in that very world (of the same
+ * rule system): there the world, not the rulebook, says what it may be made of.
+ */
+export function canJoinTable(character: { rulesetId: string; worldId?: string }, rulesetId: string, worldId: string | undefined): boolean {
+  if (character.rulesetId === rulesetId) return true;
+  if (!worldId || character.worldId !== worldId || !modules.booksOf(worldId).length) return false;
+  return getRuleset(character.rulesetId).rulesModule === getRuleset(rulesetId).rulesModule;
+}

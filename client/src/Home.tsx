@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { defaultRulesetId, getRuleset, modules, type Character } from '@rpg/shared';
+import { chooseWorld, getRuleset, modules, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
@@ -26,8 +26,9 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
 
   // new adventure form
   const [advName, setAdvName] = useState('');
-  const [advRuleset, setAdvRuleset] = useState(() => defaultRulesetId());
-  const [advWorld, setAdvWorld] = useState(''); // '' = the world of the chosen preset
+  const [wantedRuleset, setAdvRuleset] = useState(''); // used when the world has no books of its own
+  const [wantedWorld, setAdvWorld] = useState(''); // '' = the default choice
+  const { world: advWorld, ruleset: advRuleset, composed, rulesets: fitting } = chooseWorld(wantedWorld, wantedRuleset);
   // invite box
   const [inviteCode, setInviteCode] = useState('');
   const [invite, setInvite] = useState<{ code: string; name: string; rulesetId: string; owner: string | null } | null>(null);
@@ -204,11 +205,6 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
     </li>
   );
 
-  // the worlds the chosen rule system can be played in (the choice shows only when there is one to make)
-  const preset = getRuleset(advRuleset);
-  const worldChoices = modules.worldsFor(preset.rulesModule);
-  const presetWorld = preset.world ?? worldChoices[0]?.id ?? '';
-
   return (
     <div className="landing">
       <div className="home-head">
@@ -253,27 +249,33 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
             />
           </label>
           <label>
-            Szabálykönyv
-            <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
-              {rulesets.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
+            Világ
+            <select value={advWorld} onChange={(e) => setAdvWorld(e.target.value)}>
+              {modules.list('world').map((w) => (
+                <option key={w.id} value={w.id} title={w.description}>
+                  {w.name}
                 </option>
               ))}
             </select>
           </label>
-          <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
-          {worldChoices.length > 1 && (
-            <label>
-              Világ
-              <select value={advWorld || presetWorld} onChange={(e) => setAdvWorld(e.target.value === presetWorld ? '' : e.target.value)}>
-                {worldChoices.map((w) => (
-                  <option key={w.id} value={w.id} title={w.description}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {composed ? (
+            <p className="muted small">A világ saját könyvekből áll, szabálykönyvet nem kell választani.</p>
+          ) : (
+            <>
+              <label>
+                Szabálykönyv
+                <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
+                  {rulesets
+                    .filter((r) => fitting.includes(r.id))
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
+            </>
           )}
           <button className="primary" disabled={busy} onClick={createAdventure}>
             Kaland létrehozása

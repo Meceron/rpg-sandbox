@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Catalog, Character, ClientMsg, ItemDef, RoomView } from '@rpg/shared';
+import { canJoinTable, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
 import { api } from './api';
 import { sheetFor } from './rules';
 import { Avatar, PartyCards } from './Portrait';
@@ -59,8 +59,8 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   }, [view.characters]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
-  const bringable = (library ?? []).filter((c) => c.rulesetId === view.rulesetId && !view.characters.some((x) => x.id === c.id));
-  const otherBook = (library ?? []).filter((c) => c.rulesetId !== view.rulesetId);
+  const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));
+  const otherBook = (library ?? []).filter((c) => !canJoinTable(c, view.rulesetId, view.worldId));
 
   const save = () => {
     if (!draft) return;

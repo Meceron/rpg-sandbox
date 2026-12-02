@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ModuleError, ModuleRegistry, mergeByName, validateModule, type Module } from '../src/index';
+import { ModuleError, ModuleRegistry, mergeByName, canJoinTable, chooseWorld, modules, validateModule, type Module } from '../src/index';
 
 const rules = {
   kind: 'rules',
@@ -169,4 +169,25 @@ test('mergeByName: of two books with an entry of the same name the later one in 
     mergeByName(catalog as never, ['PHB24', 'PHB14']).spells.map((s) => s.id),
     ['f1', 's'],
   );
+});
+
+test('chooseWorld / canJoinTable: a world with its own books needs no rulebook choice, and its characters join its tables', () => {
+  modules.clear();
+  modules.register(validateModule({ kind: 'rules', id: 'dnd5e', name: 'r', engine: 'dnd5e', hexFeet: 5, initiativeDie: 20, conditions: [] }));
+  modules.register(validateModule({ kind: 'world', id: 'sandbox', name: 's' }));
+  modules.register(validateModule({ kind: 'world', id: 'mine', name: 'm' }));
+  modules.register(validateModule({ kind: 'preset', id: 'dnd5e-open', name: 'o', rules: 'dnd5e', world: 'sandbox', lexicons: [] }));
+  modules.register(validateModule({ kind: 'preset', id: 'other', name: 'x', rules: 'dnd5e', world: 'sandbox', lexicons: [] }));
+  modules.register(validateModule({ kind: 'lexicon', id: 'phb', name: 'p', source: 'PHB', provides: ['spells'], rules: ['dnd5e'] }));
+  // no composed world: the default rulebook's world, and the rulebook is the user's choice
+  assert.deepEqual(chooseWorld('', 'other'), { world: 'sandbox', ruleset: 'other', composed: false, rulesets: ['dnd5e-open', 'other'] });
+  modules.setWorldBooks('mine', [{ id: 'phb' }]);
+  // a composed world is offered first, and brings its rulebook whatever was chosen before
+  const c = chooseWorld('', 'other');
+  assert.deepEqual([c.world, c.composed, c.ruleset], ['mine', true, 'dnd5e-open']);
+  assert.equal(canJoinTable({ rulesetId: 'dnd5e-open', worldId: 'mine' }, 'other', 'mine'), true, 'made in that world');
+  assert.equal(canJoinTable({ rulesetId: 'dnd5e-open', worldId: 'sandbox' }, 'other', 'mine'), false);
+  assert.equal(canJoinTable({ rulesetId: 'dnd5e-open' }, 'other', 'sandbox'), false, 'a world without books: the rulebook decides, as before');
+  assert.equal(canJoinTable({ rulesetId: 'other' }, 'other', 'sandbox'), true);
+  modules.clear();
 });

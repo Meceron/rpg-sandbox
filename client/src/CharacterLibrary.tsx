@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRuleset, modules, type Catalog, type Character, type ItemDef } from '@rpg/shared';
+import { chooseWorld, modules, type Catalog, type Character, type ItemDef } from '@rpg/shared';
 import { api } from './api';
 import { sheetFor, wizardFor } from './rules';
 
@@ -25,13 +25,10 @@ export function CharacterLibraryModal({
   const [busy, setBusy] = useState(false);
 
   const [creating, setCreating] = useState(false); // the creation wizard is open
-  const [newRuleset, setNewRuleset] = useState(rulesets[0]?.id ?? 'dnd5e-wow'); // the rule system of the character being created
-  const [newWorld, setNewWorld] = useState(''); // the world (its books) of the character being created: '' = the rulebook's own world
-  // the worlds this rule system can be played in: a choice only when there is more than one
-  const worldChoices = modules.worldsFor(getRuleset(newRuleset).rulesModule);
-  const presetWorld = getRuleset(newRuleset).world ?? worldChoices[0]?.id ?? '';
+  const [wantedRuleset, setWantedRuleset] = useState(''); // of the character being created, when its world has no books of its own
+  const [wantedWorld, setWantedWorld] = useState(''); // the world of the character being created: '' = the default choice
+  const { world: newWorld, ruleset: newRuleset, composed, rulesets: fitting } = chooseWorld(wantedWorld, wantedRuleset);
   const worldName = (id?: string) => modules.get('world', id ?? '')?.name ?? '';
-
   const rulesetId = draft?.rulesetId;
   const worldId = draft?.worldId;
   useEffect(() => {
@@ -132,35 +129,35 @@ export function CharacterLibraryModal({
               <>
                 <div className="form narrow-form">
                   <label>
-                    Szabálykönyv
-                    <select
-                      value={newRuleset}
-                      onChange={(e) => {
-                        setNewRuleset(e.target.value);
-                        setNewWorld('');
-                      }}
-                    >
-                      {rulesets.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
+                    Világ
+                    <select value={newWorld} onChange={(e) => setWantedWorld(e.target.value)}>
+                      {modules.list('world').map((w) => (
+                        <option key={w.id} value={w.id} title={w.description}>
+                          {w.name}
                         </option>
                       ))}
                     </select>
                   </label>
-                  <p className="muted small">{rulesets.find((r) => r.id === newRuleset)?.description}</p>
-                  {worldChoices.length > 1 && (
-                    <label>
-                      Világ
-                      <select value={newWorld || presetWorld} onChange={(e) => setNewWorld(e.target.value === presetWorld ? '' : e.target.value)}>
-                        {worldChoices.map((w) => (
-                          <option key={w.id} value={w.id} title={w.description}>
-                            {w.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                  {composed ? (
+                    <p className="muted small">A világ saját könyvekből áll: ezek adják a fajokat, osztályokat, varázslatokat és tárgyakat.</p>
+                  ) : (
+                    <>
+                      <label>
+                        Szabálykönyv
+                        <select value={newRuleset} onChange={(e) => setWantedRuleset(e.target.value)}>
+                          {rulesets
+                            .filter((r) => fitting.includes(r.id))
+                            .map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <p className="muted small">{rulesets.find((r) => r.id === newRuleset)?.description}</p>
+                    </>
                   )}
-                  <p className="muted small">A karakter csak ugyanilyen szabálykönyvű kalandba vihető. A választás később nem módosítható.</p>
+                  <p className="muted small">A karakter ugyanilyen világú vagy szabálykönyvű kalandba vihető. A választás később nem módosítható.</p>
                 </div>
                 <Wizard
                   key={`${newRuleset}|${newWorld}`}
