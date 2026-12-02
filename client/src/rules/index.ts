@@ -36,6 +36,8 @@ export interface TokenExtraProps {
 
 /** What a character sheet gets: the draft being edited, the lexicon of the system, and the way to change / set the portrait. */
 export interface SheetProps {
+  /** Edited by the DM. */
+  dm?: boolean;
   draft: Character;
   catalog: Catalog;
   items: ItemDef[] | null;

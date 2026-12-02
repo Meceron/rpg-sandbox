@@ -1,3 +1,4 @@
+import { useSpells } from '../../Spells';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -6,6 +7,9 @@ import {
   featAbilityOptions,
   featKey,
   featSkillCount,
+  invocationMax,
+  isRepeatable,
+  unmetPrerequisites,
   originAllowance,
   TOOLS,
   type Ability,
@@ -144,6 +148,7 @@ function FeatList({
   offer,
   draft,
   onChange,
+  blocked,
 }: {
   title: string;
   add: string;
@@ -151,19 +156,21 @@ function FeatList({
   offer: FeatDef[];
   draft: Character;
   onChange: Patch;
+  /** Why an entry cannot be taken now ('' = it can). */
+  blocked?: (f: FeatDef) => string;
 }) {
   const taken = draft.feats ?? [];
   return (
     <>
-      {entries.length > 0 && <p className="muted small">{title}</p>}
-      {entries.map((id) => {
+      {title && <p className="muted small">{title}</p>}
+      {entries.map((id, i) => {
         const feat = offer.find((f) => f.id === id);
         return (
-          <div key={id} className="equip-row">
+          <div key={`${id}-${i}`} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
             {feat && <FeatPicks feat={feat} draft={draft} onChange={onChange} />}
             <span className="muted small">{feat?.prerequisite}</span>
-            <button className="danger" onClick={() => onChange({ feats: taken.filter((x) => x !== id) })}>
+            <button className="danger" onClick={() => onChange({ feats: taken.filter((_, at) => at !== taken.lastIndexOf(id)) })}>
               ✕
             </button>
           </div>
@@ -173,12 +180,16 @@ function FeatList({
         <select value="" aria-label={add} onChange={(e) => e.target.value && onChange({ feats: [...taken, e.target.value] })}>
           <option value="">{add}</option>
           {offer
-            .filter((f) => !taken.includes(f.id))
-            .map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
-              </option>
-            ))}
+            .filter((f) => !taken.includes(f.id) || (f.category === 'invocation' && isRepeatable(f)))
+            .map((f) => {
+              const why = blocked?.(f) ?? '';
+              return (
+                <option key={f.id} value={f.id} disabled={!!why}>
+                  {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
+                  {why ? ` ✖ hiányzik: ${why}` : ''}
+                </option>
+              );
+            })}
         </select>
       )}
     </>
@@ -186,7 +197,8 @@ function FeatList({
 }
 
 /** The feats taken besides the background's own, and the invocations; their text shows among the features. */
-export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
+export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; draft: Character; onChange: Patch; dm?: boolean }) {
+  const spells = useSpells(draft.rulesetId, draft.worldId);
   const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   const taken = draft.feats ?? [];
@@ -200,6 +212,10 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
   const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin');
   const idsIn = (of: FeatDef[]) => taken.filter((id) => of.some((f) => f.id === id));
   const originLeft = originAllowance(draft, catalog) - idsIn(origins).length;
+  const max = invocationMax(draft, catalog);
+  const used = idsIn(invocations).length;
+  const spellNames = (draft.spells ?? []).map((id) => spells?.find((s) => s.id === id)?.name ?? '');
+  const missing = (f: FeatDef) => (dm ? '' : unmetPrerequisites(f, draft, catalog, spellNames).join(', '));
   return (
     <>
       <h4>Feat-ek</h4>
@@ -218,10 +234,10 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
         draft={draft}
         onChange={onChange}
       />
-      {(originLeft > 0 || idsIn(origins).length > 0) && (
+      {(dm || originLeft > 0 || idsIn(origins).length > 0) && (
         <FeatList
           title="Eredet-feat"
-          add={originLeft > 0 ? '+ Eredet-feat választása…' : ''}
+          add={dm || originLeft > 0 ? '+ Eredet-feat választása…' : ''}
           entries={idsIn(origins)}
           offer={origins}
           draft={draft}
@@ -230,8 +246,9 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
       )}
       {invocations.length > 0 && (hasInvocations(draft, catalog) || idsIn(invocations).length > 0) && (
         <FeatList
-          title="Invokációk (Warlock)"
-          add="+ Invokáció felvétele…"
+          title={`Invokációk (Warlock): ${used} / ${max}${used > max ? ' – több a szintnél' : ''}`}
+          add={dm || used < max ? '+ Invokáció felvétele…' : ''}
+          blocked={missing}
           entries={idsIn(invocations)}
           offer={invocations}
           draft={draft}
@@ -239,8 +256,9 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
         />
       )}
       <p className="muted small">
-        Eredet-feat-et a háttér ad; külön csak akkor választható, ha valami ad rá lehetőséget (pl. Human, Lessons of the First Ones). A lap magától számolja:
-        Tough, Alert, Mobile / Speedy, Defense, Observant, a „+1 képesség” és a Skilled; a többit a szövege szerint kezeld.
+        {dm ? 'DM-ként a korlátokat átlépheted. ' : ''}Eredet-feat-et a háttér ad; külön csak akkor választható, ha valami ad rá lehetőséget (pl. Human, Lessons
+        of the First Ones). A lap magától számolja: Tough, Alert, Mobile / Speedy, Defense, Observant, a „+1 képesség” és a Skilled; a többit a szövege szerint
+        kezeld.
       </p>
     </>
   );

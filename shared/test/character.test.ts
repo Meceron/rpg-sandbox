@@ -12,6 +12,8 @@ import {
   sanitizeCharacter,
   magicPlus,
   originAllowance,
+  allowedFeats,
+  invocationMax,
   type EquipmentItem,
 } from '../src/index';
 
@@ -384,7 +386,7 @@ test('Skilled takes a tool as well as a skill; an origin feat may be picked only
     feats: [feat('sk', 'Skilled', 'origin'), feat('lf', 'Lessons of the First Ones', 'invocation')],
   };
   const saved = sanitizeCharacter(
-    { feats: ['sk'], featChoices: { sk: { skills: ['arcana', "tool:Thieves' Tools", 'tool:Nincs', 'stealth'] } } },
+    { raceId: 'human', feats: ['sk'], featChoices: { sk: { skills: ['arcana', "tool:Thieves' Tools", 'tool:Nincs', 'stealth'] } } },
     catalog,
     { id: 'c', ownerId: 'p', rulesetId: 'x' },
     () => 'g',
@@ -402,4 +404,45 @@ test('Skilled takes a tool as well as a skill; an origin feat may be picked only
   assert.equal(originAllowance({ raceId: 'human', feats: [] }, catalog), 1);
   assert.equal(originAllowance({ raceId: '', feats: ['lf'] }, catalog), 1);
   assert.equal(originAllowance({ raceId: '', feats: [] }, catalog), 0);
+});
+
+test('invocations and origin feats: the count of the level, the prerequisites, Repeatable; what was there stays; the DM may go past', () => {
+  const inv = (id: string, name: string, extra: object = {}) => ({ id, name, source: 'X', category: 'invocation' as const, text: '', ...extra });
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    classes: [
+      {
+        id: 'wl',
+        name: 'Warlock',
+        source: 'X',
+        hitDie: 8,
+        saves: ['wis' as const],
+        skillCount: 2,
+        skillOptions: [],
+        features: ['Eldritch Invocations', 'Magical Cunning'].map((name) => ({ name, level: 1 })),
+      },
+    ],
+    feats: [
+      inv('ab', 'Agonizing Blast', { text: 'Repeatable. Again.' }),
+      inv('as', 'Armor of Shadows'),
+      inv('pb', 'Pact of the Blade'),
+      inv('ts', 'Thirsting Blade', { prerequisite: 'Level 5+ Warlock, Pact of the Blade' }),
+      { id: 'or', name: 'Alert', source: 'X', category: 'origin' as const, text: '' },
+    ],
+  };
+  const sheet = (level: number, feats: string[]) => ({ classId: 'wl', raceId: '', level, feats });
+  assert.equal(invocationMax(sheet(1, []), catalog), 1);
+  assert.equal(invocationMax(sheet(5, []), catalog), 5);
+  assert.deepEqual(allowedFeats(sheet(1, ['as', 'ab']), [], catalog, []), ['as'], 'one at level 1');
+  assert.deepEqual(allowedFeats(sheet(2, ['ts', 'as']), [], catalog, []), ['as'], 'level and pact missing');
+  assert.deepEqual(
+    allowedFeats(sheet(5, ['pb', 'ts', 'ab', 'ab', 'as', 'as', 'or']), [], catalog, []),
+    ['pb', 'ts', 'ab', 'ab', 'as'],
+    'repeatable twice, others once, no origin',
+  );
+  assert.deepEqual(allowedFeats(sheet(1, ['as', 'ab', 'or']), ['ab', 'or'], catalog, []), ['ab', 'or'], 'what was there stays, nothing new fits');
+  const base = { id: 'c', ownerId: 'p', rulesetId: 'x' };
+  const input = { classId: 'wl', level: 1, feats: ['as', 'ab', 'or'] };
+  assert.deepEqual(sanitizeCharacter(input, catalog, base, () => 'g').feats, ['as']);
+  assert.deepEqual(sanitizeCharacter(input, catalog, { ...base, dm: true }, () => 'g').feats, ['as', 'ab', 'or']);
 });

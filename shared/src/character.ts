@@ -37,6 +37,7 @@ import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
+import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
 
@@ -383,7 +384,7 @@ const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string'
 export function sanitizeCharacter(
   input: unknown,
   catalog: Catalog,
-  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string },
+  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; previousFeats?: string[]; dm?: boolean },
   makeId: () => string,
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -425,7 +426,7 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
-    ...backgroundOf(i, catalog),
+    ...backgroundOf(i, catalog, base),
     spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
       .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
       // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed
@@ -498,10 +499,14 @@ export function rollAbilityPool(rng: () => number = Math.random): number[] {
 }
 
 /** The background and feats of a saved sheet: only what the catalog has, the bonuses within the background's rules. */
-function backgroundOf(i: { backgroundId?: unknown; backgroundBonus?: unknown; feats?: unknown; featChoices?: unknown }, catalog: Catalog): Partial<Character> {
+function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]; dm?: boolean }): Partial<Character> {
   const background = catalog.backgrounds?.find((b) => b.id === i.backgroundId);
   const bonus = backgroundBonusFor(background, i.backgroundBonus);
-  const feats = [...new Set(Array.isArray(i.feats) ? i.feats : [])].filter((f): f is string => !!catalog.feats?.some((x) => x.id === f)).slice(0, 20);
+  const known = (Array.isArray(i.feats) ? (i.feats as unknown[]) : []).filter((f): f is string => !!catalog.feats?.some((x) => x.id === f)).slice(0, 30);
+  // a DM may go past the limits (house rules); anybody else keeps what was there and adds only what the hero may take
+  const spellNames = (Array.isArray(i.spells) ? (i.spells as unknown[]) : []).map((id) => catalog.spells?.find((s) => s.id === id)?.name ?? '');
+  const sheet = { classId: String(i.classId ?? ''), raceId: String(i.raceId ?? ''), level: Number(i.level) || 1, feats: known };
+  const feats = base.dm ? known : allowedFeats(sheet, base.previousFeats ?? [], catalog, spellNames);
   const choices = sanitizeFeatChoices({ backgroundId: background?.id, feats }, i.featChoices, catalog);
   return {
     ...(background ? { backgroundId: background.id } : {}),

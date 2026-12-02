@@ -1062,6 +1062,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         rulesetId: c.rulesetId,
         ...(c.worldId ? { worldId: c.worldId } : {}),
         portrait: c.portrait,
+        previousFeats: c.feats,
+        dm: actor.role === 'dm',
       });
       getCharacterBook().put(saved);
       refreshCharacterTokens(room, saved);

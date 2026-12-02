@@ -139,6 +139,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
             ) : (
               <>
                 <Sheet
+                  dm={isDm}
                   draft={draft}
                   catalog={catalog}
                   items={items}

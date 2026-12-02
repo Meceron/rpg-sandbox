@@ -71,12 +71,15 @@ export function CharacterSheet({
   items,
   onChange,
   onPortrait,
+  dm,
 }: {
   draft: Character;
   catalog: Catalog;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;
   onPortrait?: (file: string | null) => void;
+  /** The sheet is edited by the DM of the adventure: the limits of the picks do not bind. */
+  dm?: boolean;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
@@ -304,7 +307,7 @@ export function CharacterSheet({
         Pipa: jártas. ☆ a jártas képzettségnél: szakértő (dupla jártasság). <span className="skill-option">●</span>: az osztályod ezek közül választhat.
       </p>
 
-      <FeatField catalog={catalog} draft={draft} onChange={patch} />
+      <FeatField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
       <SpellBook draft={draft} onChange={patch} cls={catalog.classes.find((k) => k.id === draft.classId)} />
 
       <h4>Felszerelés</h4>

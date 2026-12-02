@@ -363,6 +363,7 @@ app.put('/api/characters/:id', (req, res) => {
     rulesetId: existing.rulesetId,
     ...(existing.worldId ? { worldId: existing.worldId } : {}),
     portrait: existing.portrait,
+    previousFeats: existing.feats,
   });
   characterBook.put(saved);
   propagateCharacter(saved.id);
