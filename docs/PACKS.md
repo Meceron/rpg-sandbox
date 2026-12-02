@@ -1,6 +1,6 @@
 # Adatcsomagok (.zip): világok és lexikonok telepítése
 
-A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **📦 Csomagok** fülén (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` vagy `admin` szerepű fiók teheti (az admin egyben világszerkesztő is; a szerepet az admin adja a 👥 Felhasználók fülön, az első admint az `ADMIN_USERNAME` / `ADMIN_PASSWORD` hozza létre, lásd [INSTALL.md](INSTALL.md)).
+A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **📦 Csomagok** fülén (külön al-fül a **📚 Szabálykönyvek**, a **🌍 Világok** és a **🎨 Témák**) (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` vagy `admin` szerepű fiók teheti (az admin egyben világszerkesztő is; a szerepet az admin adja a 👥 Felhasználók fülön, az első admint az `ADMIN_USERNAME` / `ADMIN_PASSWORD` hozza létre, lásd [INSTALL.md](INSTALL.md)).
 
 Egy csomag **csak adat**: JSON és képek. Kód soha: szabályrendszert (motor, UI) nem lehet csomagból telepíteni, az a repó `modules/` mappájába való ([MODULES.md](MODULES.md)). A szerver semmit nem futtat a csomagból; minden mezőt ugyanazon a tisztításon vezet át, amin a szerkesztők űrlapjai, minden képet a bájtjai alapján ellenőriz, és újra, saját névvel tárol.
 

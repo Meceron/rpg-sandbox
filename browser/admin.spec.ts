@@ -16,9 +16,14 @@ test('the admin installs a world and a rules zip from the browser', async ({ pag
   await expect(page.getByText(/Telepítve: Böngésző-világ/)).toBeVisible();
   await chooser.setInputFiles(path.join(env().zips, 'browser-rules.zip'));
   await expect(page.getByText(/Telepítve: Böngésző-szabályok/)).toBeVisible();
+  // each kind has a tab of its own
   const installed = page.locator('.panel', { hasText: 'Telepített csomagok' });
-  await expect(installed.getByText('Böngésző-világ')).toBeVisible();
   await expect(installed.getByText('Böngésző-szabályok')).toBeVisible();
+  await expect(installed.getByText('Böngésző-világ')).toHaveCount(0);
+  await page.getByRole('tab', { name: '🌍 Világok' }).click();
+  await expect(installed.getByText('Böngésző-világ')).toBeVisible();
+  await page.getByRole('tab', { name: '🎨 Témák' }).click();
+  await expect(page.getByRole('heading', { name: '🎨 Téma-képek' })).toBeVisible();
 });
 
 test('an installed zip world is offered when a new adventure is made, and a player without a role has no editor button', async ({ page }) => {
