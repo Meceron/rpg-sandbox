@@ -1,4 +1,4 @@
-import { ABILITIES, ABILITY_NAMES, SKILLS, backgroundBonusFor, type Ability, type BackgroundDef, type Catalog, type Character } from '@rpg/shared';
+import { ABILITIES, ABILITY_NAMES, SKILLS, backgroundBonusFor, featKey, type Ability, type BackgroundDef, type Catalog, type Character } from '@rpg/shared';
 
 type Patch = (p: Partial<Character>) => void;
 
@@ -71,9 +71,19 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
   const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   const taken = draft.feats ?? [];
+  // the feat the background gives is on the sheet by itself: it follows the background, so it cannot be removed here
+  const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
+  const given = background?.feat;
+  const givenDef = given ? list.find((x) => featKey(x.name) === featKey(given)) : undefined;
   return (
     <>
       <h4>Feat-ek</h4>
+      {given && (
+        <div className="equip-row">
+          <b className="grow">{given}</b>
+          <span className="muted small">a háttérből ({background?.name})</span>
+        </div>
+      )}
       {taken.map((id) => {
         const feat = list.find((f) => f.id === id);
         return (
@@ -89,7 +99,7 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
       <select value="" onChange={(e) => e.target.value && onChange({ feats: [...taken, e.target.value] })}>
         <option value="">+ Feat felvétele…</option>
         {list
-          .filter((f) => !taken.includes(f.id))
+          .filter((f) => !taken.includes(f.id) && f.id !== givenDef?.id)
           .map((f) => (
             <option key={f.id} value={f.id}>
               {f.name} ({f.source})
