@@ -2190,3 +2190,37 @@ svg.map.picking {
   align-items: center;
   gap: 0.35rem 1rem;
 }
+
+/* the adventure screen: a box folds to its title line (collapsible.ts) */
+.layout .fold-head {
+  cursor: pointer;
+  user-select: none;
+}
+.layout h2.fold-head::before,
+.layout h3.fold-head::before,
+.layout h4.fold-head::before,
+.layout .fold-head > h2::before,
+.layout .fold-head > h3::before,
+.layout .fold-head > h4::before {
+  content: '▾ ';
+  opacity: 0.6;
+}
+.layout .panel[data-folded] h2.fold-head::before,
+.layout .panel[data-folded] h3.fold-head::before,
+.layout .panel[data-folded] h4.fold-head::before,
+.layout .panel[data-folded] .fold-head > h2::before,
+.layout .panel[data-folded] .fold-head > h3::before,
+.layout .panel[data-folded] .fold-head > h4::before {
+  content: '▸ ';
+}
+.layout .panel[data-folded] {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: none;
+}
+.layout .panel[data-folded] > :not(.fold-head) {
+  display: none;
+}
+.layout .panel[data-folded] > .fold-head {
+  margin-bottom: 0;
+}

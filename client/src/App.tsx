@@ -19,6 +19,7 @@ import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { rulesUiFor } from './rules';
 import { useRoom } from './useRoom';
+import { useCollapsiblePanels } from './collapsible';
 import { useImageKey, useImageKeys } from './imageKey';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -91,6 +92,8 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
 }
 
 function RoomScreen({ session, username, onLeave, onLogout }: { session: Session; username: string; onLeave: () => void; onLogout: () => void }) {
+  const [layout, setLayout] = useState<HTMLElement | null>(null); // the panels of this screen fold to their titles
+  useCollapsiblePanels(layout);
   const { view, status, error, send } = useRoom(session);
   const imageKey = useImageKey(); // pictures are asked for with a signed, expiring key, never the session token
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -201,7 +204,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         </div>
       </header>
 
-      <main className={`layout ${isDm ? 'has-party' : ''}`}>
+      <main ref={setLayout} className={`layout ${isDm ? 'has-party' : ''}`}>
         {isDm && <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
         <div className="center-col">
           <LocationBar view={view} send={send} />
