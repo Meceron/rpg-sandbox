@@ -151,6 +151,47 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - **Fedezék és kanyarban terjedő sablon:** a félfal, a bútor és a fedezék-bónusz nem lesz, és a Fireball-szerű gömb sem fog falsarkon átkanyarodni (lásd „Varázslatok és területek”); a falak megállítják a sablont, ez marad.
 - **Biztonsági mentés a Docker-kötetből kivéve:** a mentés ugyanabban a kötetben marad, mint az adat (lásd „Üzemeltetés”); a `backups/` mappát az üzemeltető másolja máshová. Ez csak hosztoláskor lesz kérdés, addig nem foglalkozunk vele.
 
+## Fejlesztési lehetőségek a szabálykönyvek alapján
+
+A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
+
+### Karakter
+
+| Hiány | Mit jelent most | Munka |
+| --- | --- | --- |
+| Alosztályok | nincs Eldritch Knight, Champion, Life Domain; 3. szinttől a karakter fél | nagy |
+| Alfajok | nincs hegyi törpe, magaself (főleg 2014) | közepes |
+| Vezetett szintlépés | a szintet kézzel írod át; nincs HP-, ASI- / feat- és varázslat-lépés | közepes–nagy |
+| Ismert / előkészített varázslatok száma | a listáról bármennyi felvehető | kicsi–közepes |
+| Kezdő felszerelés | az osztály és a háttér nem ad csomagot | közepes |
+| Jártasságok | fegyver, páncél, szerszám, nyelv nincs számolva | közepes |
+
+### Harc
+
+- Harci feat-ek: Great Weapon Master, Sharpshooter, Lucky.
+- Fegyver-mesterség (2024: Nick, Vex, Topple): az adat a tárgyakon megvan, a motor nem használja.
+- Mágikus tárgyak hatása: a +1 fegyver nem ad +1-et, a gyűrű nem módosít AC-t, nincs hangolási korlát.
+- Osztályképességek kiadásonként (Düh, Második szél): most egy közös tábla.
+
+### DM
+
+- **Bestiary a 2014-es és 2024-es szabályokhoz** (Monster Manual): a könyv-csomagokban alig van szörny. A letöltött wikikben nincs bestiary, előbb az adat forrását kell tisztázni.
+- Találkozó-nehézség számítása.
+
+### Könyvek kezelése
+
+- Keresés a szabályokban játék közben (varázslat, tárgy, feat, állapot egy helyen).
+- Homebrew a felületen: saját faj, háttér, feat, varázslat.
+- Új világ létrehozása a világszerkesztőben.
+
+### Javasolt sorrend
+
+1. Monster Manual import (ettől lesznek játszhatók a nem WoW-os asztalok).
+2. Vezetett szintlépés alosztályokkal.
+3. Mágikus tárgyak hatása és a fegyver-mesterség.
+
+Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
+
 ## Legnagyobb hatású következő lépések
 
 1. **Google-belépés** (Gmail-azonosítás) a felhasználónév és jelszó mellé vagy helyett; a munkamenet-réteg (`accounts.ts`) fogadja az OAuth-azonosságot.
