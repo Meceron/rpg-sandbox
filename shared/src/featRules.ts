@@ -20,7 +20,45 @@ export function featAbilityOptions(feat: Pick<FeatDef, 'text'>): Ability[] {
   return /increase one ability score of your choice by 1\b/i.test(feat.text) ? [...ABILITIES] : [];
 }
 
-/** How many skills the player picks for the feat. */
+/** The tools of the rulebooks: Skilled may take any of them instead of a skill. */
+export const TOOLS = [
+  "Alchemist's Supplies",
+  "Brewer's Supplies",
+  "Calligrapher's Supplies",
+  "Carpenter's Tools",
+  "Cartographer's Tools",
+  "Cobbler's Tools",
+  "Cook's Utensils",
+  "Glassblower's Tools",
+  "Jeweler's Tools",
+  "Leatherworker's Tools",
+  "Mason's Tools",
+  "Painter's Supplies",
+  "Potter's Tools",
+  "Smith's Tools",
+  "Tinker's Tools",
+  "Weaver's Tools",
+  "Woodcarver's Tools",
+  'Disguise Kit',
+  'Forgery Kit',
+  'Herbalism Kit',
+  "Navigator's Tools",
+  "Poisoner's Kit",
+  "Thieves' Tools",
+  'Gaming Set',
+  'Musical Instrument',
+];
+/** A pick of Skilled: a skill id, or "tool:<name>". */
+const isPick = (v: string): boolean => SKILLS.some((k) => k.id === v) || (v.startsWith('tool:') && TOOLS.includes(v.slice(5)));
+export const toolPicks = (choice: FeatChoice | undefined): string[] => (choice?.skills ?? []).filter((s) => s.startsWith('tool:')).map((s) => s.slice(5));
+
+/** How many origin feats the hero may pick besides the background's: the Versatile trait (2024 Human) and each "Lessons of the First Ones". */
+export function originAllowance(c: Pick<Character, 'feats' | 'raceId'>, catalog: Catalog): number {
+  const versatile = catalog.races.find((r) => r.id === c.raceId)?.traits.some((t) => /^versatile$/i.test(t.name.trim())) ? 1 : 0;
+  return versatile + (c.feats ?? []).filter((id) => featKey(catalog.feats?.find((f) => f.id === id)?.name ?? '') === 'lessonsofthefirstones').length;
+}
+
+/** How many skills (or tools) the player picks for the feat. */
 export const featSkillCount = (feat: Pick<FeatDef, 'name'>): number => (featKey(feat.name) === 'skilled' ? 3 : 0);
 
 /** The feats the hero has: the ones taken and the one the background gives, each once. */
@@ -93,7 +131,7 @@ export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>
   for (const feat of heroFeats(c, catalog)) {
     const ability = featAbilityOptions(feat).find((a) => a === raw[feat.id]?.ability);
     const picked = Array.isArray(raw[feat.id]?.skills) ? (raw[feat.id].skills as unknown[]) : [];
-    const skills = [...new Set(picked)].filter((s): s is string => SKILLS.some((k) => k.id === s)).slice(0, featSkillCount(feat));
+    const skills = [...new Set(picked)].filter((s): s is string => typeof s === 'string' && isPick(s)).slice(0, featSkillCount(feat));
     if (ability || skills.length) out[feat.id] = { ...(ability ? { ability } : {}), ...(skills.length ? { skills } : {}) };
   }
   return out;

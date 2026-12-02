@@ -8,6 +8,8 @@ import {
   parseBackground,
   parseEquipment,
   parseFeat,
+  parseFeatCategories,
+  parseInvocations,
   parseMagicItem,
   parseSpell,
   sourceCode,
@@ -245,4 +247,32 @@ test('parseBackground / parseFeat: the labelled lines of a background, the prere
   ).entry!;
   assert.deepEqual([feat.id, feat.prerequisite], ['actor-xphb', 'Level 4+, Charisma 13+']);
   assert.equal(parseFeat(page('All Feats', '<p>A list.</p>'), '2024').entry, null);
+});
+
+test('parseFeatCategories / parseInvocations: the headings of the feat list; a heading, source and prerequisite per invocation', () => {
+  const list = page(
+    'Feats',
+    '<h1><span>Origin Feats</span></h1><table><tr><td><a href="/feat:alert">Alert</a></td></tr></table><h1><span>General Feats</span></h1><a href="/feat:actor">Actor</a>',
+  );
+  assert.deepEqual(
+    [...parseFeatCategories(list)],
+    [
+      ['alert', 'origin'],
+      ['actor', 'general'],
+    ],
+  );
+  const inv = parseInvocations(
+    page(
+      'Invocations',
+      `<h3 id="toc0"><span>Agonizing Blast</span></h3><p>Source: Player's Handbook<br /><em>Prerequisite: Level 2+ Warlock</em></p><p>Add your Charisma.</p><h3 id="toc1"><span>Call of the Void</span></h3><p>Souce: World of Warcraft</p><p>Void.</p>`,
+    ),
+    '2024',
+  );
+  assert.deepEqual(
+    inv.map((i) => [i.id, i.category, i.prerequisite, i.text]),
+    [
+      ['invocation-agonizing-blast-xphb', 'invocation', 'Level 2+ Warlock', 'Add your Charisma.'],
+      ['invocation-call-of-the-void-wow', 'invocation', undefined, 'Void.'],
+    ],
+  );
 });

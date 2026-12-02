@@ -37,7 +37,7 @@ import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
-import { featEffects, sanitizeFeatChoices, type FeatChoice } from './featRules';
+import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -346,8 +346,11 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   }
   for (const id of c.feats ?? []) {
     const feat = catalog.feats?.find((f) => f.id === id);
-    if (feat) features.push({ source: 'Feat', name: feat.name, text: feat.text });
+    if (feat) features.push({ source: feat.category === 'invocation' ? 'Invokáció' : 'Feat', name: feat.name, text: feat.text });
   }
+
+  const tools = Object.values(c.featChoices ?? {}).flatMap((choice) => toolPicks(choice));
+  if (tools.length) features.push({ source: 'Feat', name: 'Szerszám-jártasság', text: tools.join(', ') });
 
   return {
     race,

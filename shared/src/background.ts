@@ -16,7 +16,12 @@ export interface BackgroundDef {
   text: string;
 }
 
+/** What kind of feat it is. An origin feat is only given (a background, a trait, an invocation), an invocation is a Warlock's. Absent: a general feat. */
+export const FEAT_CATEGORIES = ['origin', 'general', 'fighting-style', 'epic', 'invocation'] as const;
+export type FeatCategory = (typeof FEAT_CATEGORIES)[number];
+
 export interface FeatDef {
+  category?: FeatCategory;
   id: string;
   name: string;
   source: string;
@@ -48,7 +53,8 @@ export function sanitizeBackgroundDef(input: unknown, id: string, source: string
 export function sanitizeFeatDef(input: unknown, id: string, source: string): FeatDef | null {
   if (!isObj(input) || !str(input.name, 80)) return null;
   const prerequisite = str(input.prerequisite, 200);
-  return { id, name: str(input.name, 80), source, ...(prerequisite ? { prerequisite } : {}), text: str(input.text, 2500) };
+  const category = FEAT_CATEGORIES.find((k) => k === input.category);
+  return { id, name: str(input.name, 80), source, ...(category ? { category } : {}), ...(prerequisite ? { prerequisite } : {}), text: str(input.text, 2500) };
 }
 
 /**

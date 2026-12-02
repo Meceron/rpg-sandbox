@@ -11,6 +11,7 @@ import {
   proficiencyBonus,
   sanitizeCharacter,
   magicPlus,
+  originAllowance,
   type EquipmentItem,
 } from '../src/index';
 
@@ -373,4 +374,32 @@ test('magic items: worn (and attuned) items change the numbers; at most three at
   );
   assert.equal(saved.equipment.filter((e) => e.attuned).length, 3);
   assert.deepEqual([magicPlus('Longsword +1'), magicPlus('+2 fegyver'), magicPlus('Longsword'), magicPlus('d6+5')], [1, 2, 0, 0]);
+});
+
+test('Skilled takes a tool as well as a skill; an origin feat may be picked only where something gives one', () => {
+  const feat = (id: string, name: string, category?: 'origin' | 'invocation') => ({ id, name, source: 'X', text: '', ...(category ? { category } : {}) });
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    races: [{ id: 'human', name: 'Human', source: 'X', speed: 30, abilityBonus: {}, traits: [{ name: 'Versatile' }] }],
+    feats: [feat('sk', 'Skilled', 'origin'), feat('lf', 'Lessons of the First Ones', 'invocation')],
+  };
+  const saved = sanitizeCharacter(
+    { feats: ['sk'], featChoices: { sk: { skills: ['arcana', "tool:Thieves' Tools", 'tool:Nincs', 'stealth'] } } },
+    catalog,
+    { id: 'c', ownerId: 'p', rulesetId: 'x' },
+    () => 'g',
+  );
+  assert.deepEqual(saved.featChoices?.sk.skills, ['arcana', "tool:Thieves' Tools", 'stealth']);
+  const d = deriveStats(saved, catalog);
+  assert.deepEqual(
+    d.skills
+      .filter((s) => s.prof)
+      .map((s) => s.id)
+      .sort(),
+    ['arcana', 'stealth'],
+  );
+  assert.equal(d.features.find((f) => f.name === 'Szerszám-jártasság')?.text, "Thieves' Tools");
+  assert.equal(originAllowance({ raceId: 'human', feats: [] }, catalog), 1);
+  assert.equal(originAllowance({ raceId: '', feats: ['lf'] }, catalog), 1);
+  assert.equal(originAllowance({ raceId: '', feats: [] }, catalog), 0);
 });

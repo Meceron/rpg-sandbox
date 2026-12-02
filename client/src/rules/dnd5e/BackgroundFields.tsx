@@ -6,6 +6,8 @@ import {
   featAbilityOptions,
   featKey,
   featSkillCount,
+  originAllowance,
+  TOOLS,
   type Ability,
   type BackgroundDef,
   type Catalog,
@@ -109,39 +111,53 @@ function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Character;
             set({ skills: next.filter(Boolean) });
           }}
         >
-          <option value="">képzettség…</option>
-          {SKILLS.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
+          <option value="">képzettség vagy szerszám…</option>
+          <optgroup label="Képzettség">
+            {SKILLS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Szerszám">
+            {TOOLS.map((tool) => (
+              <option key={tool} value={`tool:${tool}`}>
+                {tool}
+              </option>
+            ))}
+          </optgroup>
         </select>
       ))}
     </>
   );
 }
 
-/** The feats taken besides the background's own; their text shows among the features. */
-export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
-  const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  if (!list.length) return null;
+/** The Warlock's invocations are offered to a hero whose class has them; an origin feat only where something gives one. */
+const hasInvocations = (draft: Character, catalog: Catalog): boolean =>
+  !!catalog.classes.find((k) => k.id === draft.classId)?.features.some((f) => /^eldritch invocations/i.test(f.name.trim()));
+
+/** One list of taken entries with its picker. */
+function FeatList({
+  title,
+  add,
+  entries,
+  offer,
+  draft,
+  onChange,
+}: {
+  title: string;
+  add: string;
+  entries: string[];
+  offer: FeatDef[];
+  draft: Character;
+  onChange: Patch;
+}) {
   const taken = draft.feats ?? [];
-  // the feat the background gives is on the sheet by itself: it follows the background, so it cannot be removed here
-  const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
-  const given = background?.feat;
-  const givenDef = given ? list.find((x) => featKey(x.name) === featKey(given)) : undefined;
   return (
     <>
-      <h4>Feat-ek</h4>
-      {given && (
-        <div className="equip-row">
-          <b className="grow">{given}</b>
-          {givenDef && <FeatPicks feat={givenDef} draft={draft} onChange={onChange} />}
-          <span className="muted small">a háttérből ({background?.name})</span>
-        </div>
-      )}
-      {taken.map((id) => {
-        const feat = list.find((f) => f.id === id);
+      {entries.length > 0 && <p className="muted small">{title}</p>}
+      {entries.map((id) => {
+        const feat = offer.find((f) => f.id === id);
         return (
           <div key={id} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
@@ -153,18 +169,78 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
           </div>
         );
       })}
-      <select value="" onChange={(e) => e.target.value && onChange({ feats: [...taken, e.target.value] })}>
-        <option value="">+ Feat felvétele…</option>
-        {list
-          .filter((f) => !taken.includes(f.id) && f.id !== givenDef?.id)
-          .map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name} ({f.source})
-            </option>
-          ))}
-      </select>
+      {add && (
+        <select value="" aria-label={add} onChange={(e) => e.target.value && onChange({ feats: [...taken, e.target.value] })}>
+          <option value="">{add}</option>
+          {offer
+            .filter((f) => !taken.includes(f.id))
+            .map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
+              </option>
+            ))}
+        </select>
+      )}
+    </>
+  );
+}
+
+/** The feats taken besides the background's own, and the invocations; their text shows among the features. */
+export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
+  const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  if (!list.length) return null;
+  const taken = draft.feats ?? [];
+  // the feat the background gives is on the sheet by itself: it follows the background, so it cannot be removed here
+  const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
+  const given = background?.feat;
+  const givenDef = given ? list.find((x) => featKey(x.name) === featKey(given)) : undefined;
+  const free = list.filter((f) => f.id !== givenDef?.id);
+  const invocations = free.filter((f) => f.category === 'invocation');
+  const origins = free.filter((f) => f.category === 'origin');
+  const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin');
+  const idsIn = (of: FeatDef[]) => taken.filter((id) => of.some((f) => f.id === id));
+  const originLeft = originAllowance(draft, catalog) - idsIn(origins).length;
+  return (
+    <>
+      <h4>Feat-ek</h4>
+      {given && (
+        <div className="equip-row">
+          <b className="grow">{given}</b>
+          {givenDef && <FeatPicks feat={givenDef} draft={draft} onChange={onChange} />}
+          <span className="muted small">a háttérből ({background?.name})</span>
+        </div>
+      )}
+      <FeatList
+        title=""
+        add="+ Feat felvétele…"
+        entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id))}
+        offer={others}
+        draft={draft}
+        onChange={onChange}
+      />
+      {(originLeft > 0 || idsIn(origins).length > 0) && (
+        <FeatList
+          title="Eredet-feat"
+          add={originLeft > 0 ? '+ Eredet-feat választása…' : ''}
+          entries={idsIn(origins)}
+          offer={origins}
+          draft={draft}
+          onChange={onChange}
+        />
+      )}
+      {invocations.length > 0 && (hasInvocations(draft, catalog) || idsIn(invocations).length > 0) && (
+        <FeatList
+          title="Invokációk (Warlock)"
+          add="+ Invokáció felvétele…"
+          entries={idsIn(invocations)}
+          offer={invocations}
+          draft={draft}
+          onChange={onChange}
+        />
+      )}
       <p className="muted small">
-        A lap magától számolja: Tough, Alert, Mobile / Speedy, Defense, Observant, a „+1 képesség” és a Skilled. A többi feat hatását a szövege szerint kezeld.
+        Eredet-feat-et a háttér ad; külön csak akkor választható, ha valami ad rá lehetőséget (pl. Human, Lessons of the First Ones). A lap magától számolja:
+        Tough, Alert, Mobile / Speedy, Defense, Observant, a „+1 képesség” és a Skilled; a többit a szövege szerint kezeld.
       </p>
     </>
   );

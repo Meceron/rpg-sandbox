@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BackgroundDef, FeatDef, ItemDef, SpellDef } from '@rpg/shared';
 import { cacheDir, cachedPages, fetchWiki, readPage } from './wikidot-fetch';
-import { parseBackground, parseEquipment, parseFeat, parseMagicItem, parseSpell, type Edition } from './wikidot';
+import { parseBackground, parseEquipment, parseFeat, parseFeatCategories, parseInvocations, parseMagicItem, parseSpell, type Edition } from './wikidot';
 
 const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const outDir = path.join(dataDir, 'catalog');
@@ -123,6 +123,16 @@ for (const edition of editions) {
     warnings.push(...r.warnings);
     for (const i of r.items) add(items, have.items, ids.items, i);
   }
+
+  // the categories of the 2024 feats, and the Warlock's invocations
+  const categories = parseFeatCategories(readPage(dir, 'feats') ?? '');
+  for (const f of feats) {
+    const category = categories.get(f.id.slice(0, -(f.source.length + 1)));
+    if (category) f.category = category;
+  }
+  const invocationPage = readPage(dir, edition === '2024' ? 'warlock:eldritch-invocation' : 'warlock:eldritch-invocations');
+  if (invocationPage) for (const i of parseInvocations(invocationPage, edition)) add(feats, new Set(), ids.feats, i);
+  else warnings.push('az invokációk oldala nincs a letöltött oldalak között');
 
   spells.sort((a, b) => a.name.localeCompare(b.name));
   items.sort((a, b) => a.name.localeCompare(b.name));

@@ -2,7 +2,7 @@
 // spells (with the numbers the casting needs), magic items, and the mundane weapons, armor and gear of the equipment tables.
 // A wiki page is plain HTML with one regular shape per kind of page, so a spell page is turned into the same raw record the 5etools
 // importer reads (spells.ts: convertSpell), which finds the attack / save / damage / healing / area from it, so both sources cast alike.
-import { SKILLS, type Ability, type BackgroundDef, type FeatDef, type ItemCategory, type ItemDef, type SpellDef } from '@rpg/shared';
+import { SKILLS, type Ability, type BackgroundDef, type FeatCategory, type FeatDef, type ItemCategory, type ItemDef, type SpellDef } from '@rpg/shared';
 import { convertSpell } from './spells';
 
 export type Edition = '2014' | '2024';
@@ -602,4 +602,54 @@ export function parseFeat(html: string, edition: Edition): WikiResult<FeatDef> {
       text: bodyText(page.bs, []),
     },
   };
+}
+
+/** The categories of the 2024 feats, from the wiki's "All Feats" page: each heading is followed by the links of its feats. */
+export function parseFeatCategories(html: string): Map<string, FeatCategory> {
+  const out = new Map<string, FeatCategory>();
+  const content = pageContent(html) ?? '';
+  const names: [RegExp, FeatCategory][] = [
+    [/^origin/i, 'origin'],
+    [/^general/i, 'general'],
+    [/^fighting style/i, 'fighting-style'],
+    [/^epic boon/i, 'epic'],
+  ];
+  const parts = content.split(/<h1\b[^>]*>/i).slice(1);
+  for (const part of parts) {
+    const title = textOf(part.slice(0, part.indexOf('</h1>')));
+    const category = names.find(([re]) => re.test(title))?.[1];
+    if (!category) continue;
+    for (const m of part.matchAll(/href="\/feat:([a-z0-9-]+)"/g)) out.set(m[1], category);
+  }
+  return out;
+}
+
+/** The Warlock's invocations: one page, a heading for each, then its source (and prerequisite) and text. They are feats of their own kind. */
+export function parseInvocations(html: string, edition: Edition): FeatDef[] {
+  const content = pageContent(html) ?? '';
+  const out: FeatDef[] = [];
+  const pieces = content.split(/<h[23]\b[^>]*id="toc\d+"[^>]*>/i).slice(1);
+  for (const piece of pieces) {
+    const end = piece.search(/<\/h[23]>/i);
+    const name = textOf(piece.slice(0, end));
+    const bs = blocks(piece.slice(end));
+    // "Souce:" is a typo the page has
+    const src = bs.find((b) => /^sour?ce:|^souce:/i.test(b.text));
+    if (!name || !src) continue;
+    const lines = src.text.split('\n');
+    const source = sourceCode(lines[0].replace(/^souce:/i, 'Source:'), edition);
+    const prerequisite = lines
+      .find((l) => /^prerequisite/i.test(l))
+      ?.replace(/^prerequisite\s*:\s*/i, '')
+      .trim();
+    out.push({
+      id: `invocation-${slug(name)}-${source.toLowerCase()}`,
+      name,
+      source,
+      category: 'invocation',
+      ...(prerequisite ? { prerequisite: prerequisite.slice(0, 200) } : {}),
+      text: bodyText(bs, [src]),
+    });
+  }
+  return out;
 }
