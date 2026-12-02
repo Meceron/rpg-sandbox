@@ -10,6 +10,8 @@ import type {
   MonsterDef,
   PackInfo,
   PackKind,
+  LexiconKind,
+  LexiconRef,
   SpellDef,
 } from '@rpg/shared';
 
@@ -91,6 +93,13 @@ async function call<T>(url: string, opts: { method?: string; body?: unknown; aut
 }
 
 const enc = encodeURIComponent;
+/** The "&world=" part of a catalog request (the world whose books the catalog includes). */
+/** The world editor's 📚 Szabályok tab: the worlds with the books they are made of, and every book there is. */
+export interface WorldBooks {
+  worlds: { id: string; name: string; rules: string[]; books: LexiconRef[]; custom: boolean }[];
+  lexicons: { id: string; name: string; source: string; provides: LexiconKind[]; rules: string[]; counts: Record<LexiconKind, number> }[];
+}
+const worldQ = (worldId?: string): string => (worldId ? `&world=${enc(worldId)}` : '');
 
 export interface RoomSummary {
   code: string;
@@ -130,8 +139,8 @@ export const api = {
   // rules
   modules: () => call<Module[]>('/api/modules', { auth: false }),
   rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets', { auth: false }),
-  catalog: (rulesetId: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}`, { auth: false }),
-  spells: (rulesetId: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}`, { auth: false }),
+  catalog: (rulesetId: string, worldId?: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
+  spells: (rulesetId: string, worldId?: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
 
   // adventures
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
@@ -145,11 +154,12 @@ export const api = {
 
   // the account's character library
   myCharacters: () => call<Character[]>('/api/characters'),
-  createCharacter: (rulesetId: string, character: Partial<Character>) => call<Character>('/api/characters', { body: { rulesetId, character } }),
+  createCharacter: (rulesetId: string, character: Partial<Character>, worldId?: string) =>
+    call<Character>('/api/characters', { body: { rulesetId, character, ...(worldId ? { worldId } : {}) } }),
   updateCharacter: (c: Character) => call<Character>(`/api/characters/${enc(c.id)}`, { method: 'PUT', body: { character: c } }),
   deleteCharacter: (id: string) => call<{ ok: true }>(`/api/characters/${enc(id)}`, { method: 'DELETE' }),
 
-  itemsFor: (rulesetId: string) => call<ItemDef[]>(`/api/items?ruleset=${enc(rulesetId)}`),
+  itemsFor: (rulesetId: string, worldId?: string) => call<ItemDef[]>(`/api/items?ruleset=${enc(rulesetId)}${worldQ(worldId)}`),
 
   // per adventure (role-filtered by the server)
   items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
@@ -191,6 +201,8 @@ export const api = {
   deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
+  worldBooks: () => call<WorldBooks>('/api/world-books'),
+  saveWorldBooks: (worldId: string, books: LexiconRef[]) => call<WorldBooks>(`/api/world-books/${enc(worldId)}`, { method: 'PUT', body: { books } }),
   changePassword: (oldPassword: string, newPassword: string) => call<{ ok: true }>('/api/auth/password', { body: { oldPassword, newPassword } }),
   deleteAccount: (password: string, confirm: string) => call<{ ok: true }>('/api/auth/account', { method: 'DELETE', body: { password, confirm } }),
   adminUsers: () => call<AdminUsers>('/api/admin/users'),

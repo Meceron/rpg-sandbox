@@ -332,6 +332,8 @@ export interface RoomView {
   code: string;
   name: string;
   rulesetId: string;
+  /** The world (setting) of the table: its books are part of the catalog. */
+  worldId?: string;
   you: { role: 'dm' | 'player'; playerId: string | null; name: string };
   players: PlayerInfo[];
   /** DM only (empty for players): the accounts the DM removed from this adventure. */

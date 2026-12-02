@@ -82,7 +82,7 @@ export const setAttackRng = (f: () => number) => (attackRng = f);
 
 /** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
 export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.monsterId) {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
     if (m) {
@@ -487,7 +487,7 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 function saveBonusOf(room: Room, t: Token, ability: Ability): number {
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.characterId) {
     const c = getCharacterBook().get(t.characterId);
     if (c) return deriveStats(c, cat).saves[ability].total;
@@ -531,7 +531,7 @@ interface CasterInfo {
 }
 
 function casterInfo(room: Room, t: Token): CasterInfo {
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.characterId) {
     const c = getCharacterBook().get(t.characterId);
     if (c) {
@@ -577,7 +577,7 @@ function spellRangeFeet(range: string): number | null {
 
 function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast' }>): void {
   const b = room.battle;
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   const caster = findToken(room, msg.casterId);
   const spell = cat.spells.find((s) => s.id === msg.spellId);
   if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
@@ -878,7 +878,7 @@ function resetEconomy(t: Token): void {
 
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
 function attacksPerAction(room: Room, t: Token): number {
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.monsterId) {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
     if (m) return multiattackCount(m.actions);
@@ -1374,7 +1374,7 @@ function maxSlotsOf(t: Token): number[] | null {
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
-  const slots = deriveStats(c, catalogOf(c.rulesetId)).spellSlots;
+  const slots = deriveStats(c, catalogOf(c.rulesetId, c.worldId)).spellSlots;
   return slots.some((n) => n > 0) ? slots : null;
 }
 
@@ -1432,9 +1432,9 @@ export const dnd5e: RulesEngine = {
     if (before > 0 && t.hp === 0) fallToZero(room, t, 0, false);
     else if (before === 0 && t.hp > 0) wakeUp(room, t);
   },
-  sanitizeCharacter: (input, base) => sanitizeCharacter(input, catalogOf(base.rulesetId), base, () => randomBytes(3).toString('hex')),
+  sanitizeCharacter: (input, base) => sanitizeCharacter(input, catalogOf(base.rulesetId, base.worldId), base, () => randomBytes(3).toString('hex')),
   characterStats(c) {
-    const s = deriveStats(c, catalogOf(c.rulesetId));
+    const s = deriveStats(c, catalogOf(c.rulesetId, c.worldId));
     return { maxHp: s.maxHp, ac: s.ac, speed: s.speed, initBonus: s.initiative };
   },
   viewToken(room, t) {

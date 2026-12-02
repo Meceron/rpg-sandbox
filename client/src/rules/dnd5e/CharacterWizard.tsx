@@ -33,7 +33,17 @@ const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con
  * (standard array, point buy or rolled) -> skills -> equipment -> summary. The result is created in the account
  * and can be refined on the full sheet afterwards.
  */
-export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId: string; onCreated: (c: Character) => void; onCancel: () => void }) {
+export function CharacterWizard({
+  rulesetId,
+  worldId,
+  onCreated,
+  onCancel,
+}: {
+  rulesetId: string;
+  worldId?: string;
+  onCreated: (c: Character) => void;
+  onCancel: () => void;
+}) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
@@ -58,14 +68,14 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
     setSkills([]);
     setEquipment([]);
     api
-      .catalog(rulesetId)
+      .catalog(rulesetId, worldId)
       .then(setCatalog)
       .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
     api
-      .itemsFor(rulesetId)
+      .itemsFor(rulesetId, worldId)
       .then(setItems)
       .catch(() => setItems([]));
-  }, [rulesetId]);
+  }, [rulesetId, worldId]);
 
   const race = catalog?.races.find((r) => r.id === raceId);
   const cls = catalog?.classes.find((k) => k.id === classId);
@@ -118,7 +128,7 @@ export function CharacterWizard({ rulesetId, onCreated, onCancel }: { rulesetId:
     setError('');
     try {
       const { id: _id, ownerId: _o, rulesetId: _r, ...rest } = draft;
-      onCreated(await api.createCharacter(rulesetId, { ...rest, level: 1 }));
+      onCreated(await api.createCharacter(rulesetId, { ...rest, level: 1 }, worldId));
     } catch (e) {
       setError((e as Error).message);
     } finally {

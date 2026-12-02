@@ -6,20 +6,24 @@ import { api } from './api';
 
 const cache = new Map<string, Promise<SpellDef[]>>();
 
-export function useSpells(rulesetId: string): SpellDef[] | null {
+/** The books of a world changed (world editor): ask for the spells again. */
+export const clearSpellCache = (): void => cache.clear();
+
+export function useSpells(rulesetId: string, worldId?: string): SpellDef[] | null {
   const [spells, setSpells] = useState<SpellDef[] | null>(null);
   useEffect(() => {
     let live = true;
-    if (!cache.has(rulesetId))
+    const key = `${rulesetId}|${worldId ?? ''}`;
+    if (!cache.has(key))
       cache.set(
-        rulesetId,
-        api.spells(rulesetId).catch(() => []),
+        key,
+        api.spells(rulesetId, worldId).catch(() => []),
       );
-    void cache.get(rulesetId)!.then((s) => live && setSpells(s));
+    void cache.get(key)!.then((s) => live && setSpells(s));
     return () => {
       live = false;
     };
-  }, [rulesetId]);
+  }, [rulesetId, worldId]);
   return spells;
 }
 
@@ -124,7 +128,7 @@ export function SpellPickerModal({
 
 /** The spell book on a character sheet: the cantrips and spells the hero knows. */
 export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange: (p: Partial<Character>) => void; cls?: ClassDef }) {
-  const all = useSpells(draft.rulesetId);
+  const all = useSpells(draft.rulesetId, draft.worldId);
   // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
   const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.name)) : all), [all, cls]);
   const [open, setOpen] = useState(false);

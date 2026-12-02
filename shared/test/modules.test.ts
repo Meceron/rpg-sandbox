@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ModuleError, ModuleRegistry, validateModule, type Module } from '../src/index';
+import { ModuleError, ModuleRegistry, mergeByName, validateModule, type Module } from '../src/index';
 
 const rules = {
   kind: 'rules',
@@ -118,4 +118,55 @@ test('a preset with a packPrefix offers only the installed packs of its edition 
   assert.deepEqual(r.ruleset('pwow')!.spellSources, ['WOW5']);
   assert.deepEqual(r.ruleset('pall')!.spellSources, ['PHB24', 'MY', 'WOW5']);
   assert.throws(() => validateModule({ kind: 'preset', id: 'bad', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: '../x' }), ModuleError);
+});
+
+test('a world with books of its own is made of exactly those, in order; an editor list replaces the manifest one; without any, the preset plays as before', () => {
+  const r = new ModuleRegistry();
+  r.register(validateModule({ kind: 'rules', id: 'dnd5e', name: 'r', engine: 'dnd5e', hexFeet: 5, initiativeDie: 20, conditions: [] }));
+  r.register(validateModule({ kind: 'preset', id: 'open', name: 'p', rules: 'dnd5e', world: 'sandbox', lexicons: [] }));
+  r.register(validateModule({ kind: 'world', id: 'sandbox', name: 's' }));
+  r.register(validateModule({ kind: 'world', id: 'azeroth', name: 'a', lexicons: [{ id: 'wow' }] }));
+  for (const [id, source] of [
+    ['wow', 'WoW'],
+    ['phb', 'PHB24'],
+    ['xge', 'XGE'],
+  ])
+    r.registerPack(validateModule({ kind: 'lexicon', id, name: id, source, provides: ['races', 'spells'], rules: ['dnd5e'] }));
+  // no list of its own: the preset's books and every pack
+  assert.deepEqual(r.ruleset('open')!.spellSources, ['WoW', 'PHB24', 'XGE']);
+  assert.equal(r.ruleset('open')!.bookOrder, undefined);
+  // the manifest's list: exactly those
+  assert.deepEqual(r.ruleset('open', 'azeroth')!.spellSources, ['WoW']);
+  // an editor's list replaces it, in its order; `only` narrows the kinds; a missing book is skipped
+  r.setWorldBooks('azeroth', [{ id: 'xge', only: ['spells'] }, { id: 'phb' }, { id: 'nincs' }]);
+  const rs = r.ruleset('open', 'azeroth')!;
+  assert.deepEqual(rs.spellSources, ['XGE', 'PHB24']);
+  assert.deepEqual(rs.sources, ['PHB24'], 'only the spells of XGE are taken');
+  assert.deepEqual(rs.bookOrder, ['XGE', 'PHB24']);
+  // a list given to the preset's own world applies to the tables that name no world
+  r.setWorldBooks('sandbox', [{ id: 'xge' }]);
+  assert.deepEqual(r.ruleset('open')!.spellSources, ['XGE']);
+  r.setWorldBooks('sandbox', null);
+  r.setWorldBooks('azeroth', []);
+  assert.deepEqual(r.ruleset('open')!.spellSources, ['WoW', 'PHB24', 'XGE']);
+  assert.deepEqual(r.ruleset('open', 'azeroth')!.spellSources, ['WoW'], 'back to the manifest list');
+});
+
+test('mergeByName: of two books with an entry of the same name the later one in the order stays', () => {
+  const e = (id: string, name: string, source: string) => ({ id, name, source });
+  const catalog = {
+    races: [],
+    classes: [],
+    monsters: [],
+    items: [],
+    spells: [e('f1', 'Fireball', 'PHB14'), e('f2', 'fire-ball', 'PHB24'), e('s', 'Shield', 'PHB14')],
+  };
+  assert.deepEqual(
+    mergeByName(catalog as never, ['PHB14', 'PHB24']).spells.map((s) => s.id),
+    ['f2', 's'],
+  );
+  assert.deepEqual(
+    mergeByName(catalog as never, ['PHB24', 'PHB14']).spells.map((s) => s.id),
+    ['f1', 's'],
+  );
 });

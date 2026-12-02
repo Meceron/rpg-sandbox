@@ -40,7 +40,7 @@ export function BasicSheet({ draft, onChange, onPortrait }: SheetProps) {
   );
 }
 
-export function BasicWizard({ rulesetId, onCreated, onCancel }: WizardProps) {
+export function BasicWizard({ rulesetId, worldId, onCreated, onCancel }: WizardProps) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,7 +48,7 @@ export function BasicWizard({ rulesetId, onCreated, onCancel }: WizardProps) {
     setBusy(true);
     setError('');
     try {
-      onCreated(await api.createCharacter(rulesetId, { name }));
+      onCreated(await api.createCharacter(rulesetId, { name }, worldId));
     } catch (e) {
       setError((e as Error).message);
     } finally {

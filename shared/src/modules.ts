@@ -66,6 +66,12 @@ export interface WorldModule extends Base {
    * file made there finds its world here.
    */
   aliases?: string[];
+  /**
+   * The books this world is made of (several, merged: the later one wins a name both have): the tables and characters of the world get exactly
+   * their races, classes, monsters, items and spells, instead of what their preset offers. An editor can change the list (world editor). A book
+   * that is not installed is skipped. Absent = the preset's books and the installed packs.
+   */
+  lexicons?: LexiconRef[];
 }
 
 /** A lexicon a preset offers; `only` limits it to some entry kinds (the WoW book builds on the 2024 PHB's gear and spells, not its races). */
@@ -97,6 +103,18 @@ export type Module = RulesModule | LexiconModule | WorldModule | PresetModule;
 export class ModuleError extends Error {}
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+/** A list of lexicon references ("id" or { id, only }), as a preset or a world names its books. */
+export function lexiconRefs(raw: unknown): LexiconRef[] {
+  const refs = Array.isArray(raw) ? raw : [];
+  return refs.slice(0, 40).map((x, i) => {
+    const o = typeof x === 'string' ? { id: x } : ((x ?? {}) as Record<string, unknown>);
+    const lid = text(o.id, 41, `lexicons[${i}].id`);
+    if (!ID.test(lid)) throw new ModuleError(`lexicons[${i}]: rossz azonosító`);
+    const only = Array.isArray(o.only) ? (o.only.filter((k): k is LexiconKind => LEXICON_KINDS.includes(k as LexiconKind)) as LexiconKind[]) : undefined;
+    return only?.length ? { id: lid, only } : { id: lid };
+  });
+}
 const text = (v: unknown, max: number, what: string): string => {
   if (typeof v !== 'string' || !v.trim()) throw new ModuleError(`${what}: kötelező szöveg`);
   return v.trim().slice(0, max);
@@ -175,20 +193,21 @@ export function validateModule(raw: unknown): Module {
         ...(importSpec ? { import: importSpec } : {}),
       };
     }
-    case 'world':
-      return { ...base, kind, rules: ids(r.rules, 'rules'), ...(ids(r.aliases, 'aliases').length ? { aliases: ids(r.aliases, 'aliases') } : {}) };
+    case 'world': {
+      const books = lexiconRefs(r.lexicons);
+      return {
+        ...base,
+        kind,
+        rules: ids(r.rules, 'rules'),
+        ...(ids(r.aliases, 'aliases').length ? { aliases: ids(r.aliases, 'aliases') } : {}),
+        ...(books.length ? { lexicons: books } : {}),
+      };
+    }
     case 'preset': {
       const rules = text(r.rules, 41, 'rules');
       if (!ID.test(rules)) throw new ModuleError('A preset "rules" mezője azonosító kell.');
       const world = r.world === null || r.world === undefined ? null : text(r.world, 41, 'world');
-      const refs = Array.isArray(r.lexicons) ? r.lexicons : [];
-      const lexicons: LexiconRef[] = refs.map((x, i) => {
-        const o = typeof x === 'string' ? { id: x } : ((x ?? {}) as Record<string, unknown>);
-        const lid = text(o.id, 41, `lexicons[${i}].id`);
-        if (!ID.test(lid)) throw new ModuleError(`lexicons[${i}]: rossz azonosító`);
-        const only = Array.isArray(o.only) ? (o.only.filter((k): k is LexiconKind => LEXICON_KINDS.includes(k as LexiconKind)) as LexiconKind[]) : undefined;
-        return only?.length ? { id: lid, only } : { id: lid };
-      });
+      const lexicons = lexiconRefs(r.lexicons);
       const prefix = typeof r.packPrefix === 'string' ? r.packPrefix.trim() : '';
       if (prefix && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(prefix))
         throw new ModuleError('A preset "packPrefix" mezője azonosító-elő kell legyen (kisbetű, szám, kötőjel).');
@@ -217,6 +236,8 @@ export interface Ruleset {
   conditions: ConditionDef[];
   /** Rulebooks whose races, classes and monsters are offered (everything outside them is not). */
   sources: string[];
+  /** Set when the world is composed of books of its own: their source codes in order (a later one wins a name both have). */
+  bookOrder?: string[];
   /** Rulebooks whose items are offered. */
   itemSources: string[];
   /** Rulebooks whose spells are offered. */
@@ -233,6 +254,24 @@ export class ModuleRegistry {
 
   /** Installed data packs (as opposed to the modules of the repository): "kind:id". They can be removed again. */
   private packs = new Set<string>();
+
+  /** The books an editor gave a world (world editor): they replace the manifest's own. */
+  private worldBooks = new Map<string, LexiconRef[]>();
+
+  setWorldBooks(worldId: string, refs: LexiconRef[] | null): void {
+    if (refs?.length) this.worldBooks.set(worldId, refs);
+    else this.worldBooks.delete(worldId);
+  }
+
+  /** The books a world is made of: the editor's list, else the manifest's; empty = the world has none of its own. */
+  booksOf(worldId: string): LexiconRef[] {
+    return this.worldBooks.get(worldId) ?? (this.get('world', worldId) as WorldModule | undefined)?.lexicons ?? [];
+  }
+
+  /** Did an editor give this world its list (and not the manifest)? */
+  hasOwnBooks(worldId: string): boolean {
+    return this.worldBooks.has(worldId);
+  }
 
   register(m: Module): void {
     this.byKind[m.kind].set(m.id, m);
@@ -256,6 +295,7 @@ export class ModuleRegistry {
   clear(): void {
     for (const k of Object.keys(this.byKind) as ModuleKind[]) this.byKind[k].clear();
     this.packs.clear();
+    this.worldBooks.clear();
   }
 
   get<K extends ModuleKind>(kind: K, id: string): Extract<Module, { kind: K }> | undefined {
@@ -289,25 +329,32 @@ export class ModuleRegistry {
     return (this.list('world') as WorldModule[]).filter((w) => !w.rules?.length || w.rules.includes(rulesModuleId));
   }
 
-  /** A preset as the thin "ruleset" the engine reads; null when the preset (or its rule system) does not exist. */
-  ruleset(presetId: string): Ruleset | null {
+  /**
+   * A preset as the thin "ruleset" the engine reads; null when the preset (or its rule system) does not exist. A world (`worldId`, else the
+   * preset's own) that has books of its own is made of exactly those, merged in their order; otherwise the preset's books and the packs.
+   */
+  ruleset(presetId: string, worldId?: string | null): Ruleset | null {
     const p = this.get('preset', presetId);
     const rules = p ? this.get('rules', p.rules) : undefined;
     if (!p || !rules) return null;
     // the lexicons the preset names, then the installed lexicon packs written for its rule system (a pack needs no preset of its own)
     const claimed = (this.list('preset') as PresetModule[]).filter((o) => o.id !== p.id && o.packPrefix && !o.sharePacks).map((o) => o.packPrefix!);
-    const refs: LexiconRef[] = [
-      ...p.lexicons,
-      ...(this.list('lexicon') as LexiconModule[])
-        .filter(
-          (l) =>
-            this.isPack('lexicon', l.id) &&
-            (!l.rules?.length || l.rules.includes(p.rules)) &&
-            (p.packPrefix ? l.id.startsWith(p.packPrefix) : !claimed.some((c) => l.id.startsWith(c))) &&
-            !p.lexicons.some((r) => r.id === l.id),
-        )
-        .map((l) => ({ id: l.id })),
-    ];
+    const worldKey = worldId || p.world;
+    const composed = worldKey && this.get('world', worldKey) ? this.booksOf(worldKey) : [];
+    const refs: LexiconRef[] = composed.length
+      ? composed
+      : [
+          ...p.lexicons,
+          ...(this.list('lexicon') as LexiconModule[])
+            .filter(
+              (l) =>
+                this.isPack('lexicon', l.id) &&
+                (!l.rules?.length || l.rules.includes(p.rules)) &&
+                (p.packPrefix ? l.id.startsWith(p.packPrefix) : !claimed.some((c) => l.id.startsWith(c))) &&
+                !p.lexicons.some((r) => r.id === l.id),
+            )
+            .map((l) => ({ id: l.id })),
+        ];
     const books = (kinds: LexiconKind[]) => {
       const out: string[] = [];
       for (const ref of refs) {
@@ -331,6 +378,8 @@ export class ModuleRegistry {
       engine: rules.engine,
       world: p.world,
       lexicons: refs.map((l) => l.id),
+      // a composed world merges its books by name: the later book of the list wins
+      ...(composed.length ? { bookOrder: refs.map((l) => this.get('lexicon', l.id)?.source).filter((x): x is string => !!x) } : {}),
     };
   }
 }

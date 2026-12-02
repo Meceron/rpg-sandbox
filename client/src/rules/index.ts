@@ -47,6 +47,8 @@ export interface SheetProps {
 /** The character creation of a system: it makes the character (via the server) and reports it. The rule system is already chosen. */
 export interface WizardProps {
   rulesetId: string;
+  /** The world the character is made in (its books). */
+  worldId?: string;
   onCreated: (c: Character) => void;
   onCancel: () => void;
 }

@@ -51,7 +51,7 @@ export function setDoorLock(room: Room, msg: Msg<'setDoorLock'>): void {
 const bonusOf = (room: Room, token: Token, skill: 'sleight-of-hand' | 'athletics'): number => {
   const c = token.characterId ? getCharacterBook().get(token.characterId) : undefined;
   if (c) {
-    const total = deriveStats(c, catalogOf(room.rulesetId)).skills.find((s) => s.id === skill)?.total;
+    const total = deriveStats(c, catalogOf(room.rulesetId, room.worldId)).skills.find((s) => s.id === skill)?.total;
     if (typeof total === 'number') return total;
   }
   return skill === 'sleight-of-hand' ? token.initBonus : 0; // a token without a sheet: its initiative bonus is its Dexterity modifier

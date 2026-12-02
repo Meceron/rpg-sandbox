@@ -20,10 +20,10 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
 
   useEffect(() => {
     api
-      .catalog(view.rulesetId)
+      .catalog(view.rulesetId, view.worldId)
       .then(setCatalog)
       .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
-  }, [view.rulesetId]);
+  }, [view.rulesetId, view.worldId]);
 
   // The player's own characters that could still be brought along.
   const loadLibrary = useCallback(() => {

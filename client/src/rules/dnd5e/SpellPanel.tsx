@@ -30,7 +30,7 @@ const rangeFt = (r: string): number | null => (/^Érintés/i.test(r) ? 5 : /(\d+
 
 /** Cast spells with the selected token: the slots, the spell book, the targets; the 3D dice throw, the server settles the rest. */
 export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
-  const spells = useSpells(view.rulesetId);
+  const spells = useSpells(view.rulesetId, view.worldId);
   const isDm = view.you.role === 'dm';
   const [sel, setSel] = useState<string | null>(null);
   const [slot, setSlot] = useState(0);

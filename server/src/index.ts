@@ -18,6 +18,7 @@ import {
   type PackKind,
   type ClientMsg,
   type ServerMsg,
+  type WorldModule,
 } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
@@ -70,6 +71,7 @@ import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
+import { WorldBooksError, loadWorldBooks, saveWorldBooks } from './worldbooks';
 import { backupData, backupDue } from './backup';
 import { openDb } from './db';
 import { deletePortrait, readPortrait, savePortrait } from './portraits';
@@ -84,6 +86,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../client/dist');
 
 const packReport = loadPacks(DATA_DIR); // the worlds and lexicons installed from zip files (before the catalog is read)
+loadWorldBooks(DATA_DIR); // the books the editors put together for a world
 if (packReport.loaded.length) console.log(`Csomagok: ${packReport.loaded.join(', ')}`);
 const store = new Store(DATA_DIR);
 // The rules catalog = what the importer wrote + what world editors changed on top of it (see worldcatalog.ts).
@@ -239,27 +242,36 @@ app.get('/api/version', (_req, res) => {
 });
 
 // every loaded module's manifest (the client registers them before it draws anything)
-app.get('/api/modules', (_req, res) => res.json(modules.list()));
+// the worlds carry the books they are made of (an editor's list included)
+app.get('/api/modules', (_req, res) =>
+  res.json(modules.list().map((m) => (m.kind === 'world' && modules.booksOf(m.id).length ? { ...m, lexicons: modules.booksOf(m.id) } : m))),
+);
 // the books (lexicons) with how many entries of each kind they hold now
 app.get('/api/lexicons', (_req, res) => res.json(lexiconStatus(modules, getCatalog())));
 app.get('/api/rulesets', (_req, res) => res.json(listRulesets().map((r) => ({ id: r.id, name: r.name, description: r.description }))));
+
+/** ?world=<id>: the world (setting) whose books the catalog includes; absent or unknown = the preset's own world. */
+const worldParam = (req: express.Request): string | undefined => {
+  const w = typeof req.query.world === 'string' ? req.query.world : '';
+  return w && modules.get('world', w) ? w : undefined;
+};
 
 // Races/classes for the character sheet; the (large) bestiary is served separately.
 // ?ruleset= limits it to that rulebook's races and classes (default: the default ruleset).
 app.get('/api/catalog', (req, res) => {
   const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
-  res.json({ ...catalogOf(ruleset.id), monsters: [], items: [], spells: [] });
+  res.json({ ...catalogOf(ruleset.id, worldParam(req)), monsters: [], items: [], spells: [] });
 });
 // The spells of a ruleset (for the spell book of a sheet and for casting); a separate list: it is big, and only the casters need it.
 app.get('/api/spells', (req, res) => {
   const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
-  res.json(catalogOf(ruleset.id).spells);
+  res.json(catalogOf(ruleset.id, worldParam(req)).spells);
 });
 // The bestiary is DM-only (stat blocks are spoilers): the DM token is sent as a Bearer header.
 app.get('/api/rooms/:code/monsters', (req, res) => {
   const room = store.get(req.params.code);
   if (!room || actorOf(room, bearerToken(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM láthatja a bestiaryt.' });
-  res.json(catalogOf(room.rulesetId).monsters);
+  res.json(catalogOf(room.rulesetId, room.worldId).monsters);
 });
 
 // The attacks a token can make (a bestiary entry's attack actions, a character's weapons): for the DM and the token's owner.
@@ -326,7 +338,15 @@ app.post('/api/characters', (req, res) => {
   if (!user) return;
   if (characterBook.byOwner(user.id).length >= 30) return res.status(400).json({ error: 'Legfeljebb 30 karaktered lehet.' });
   const rulesetId = hasRuleset(String(req.body?.rulesetId)) ? String(req.body.rulesetId) : defaultRulesetId();
-  const c = engineFor({ rulesetId }).sanitizeCharacter(req.body?.character ?? {}, { id: newId(4), ownerId: user.id, rulesetId });
+  // the world the character is made in (its books): one the rule system can be played in
+  const wanted = String(req.body?.worldId ?? '');
+  const worldId = wanted && modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === wanted) ? wanted : undefined;
+  const c = engineFor({ rulesetId }).sanitizeCharacter(req.body?.character ?? {}, {
+    id: newId(4),
+    ownerId: user.id,
+    rulesetId,
+    ...(worldId ? { worldId } : {}),
+  });
   characterBook.put(c);
   res.json(c);
 });
@@ -340,6 +360,7 @@ app.put('/api/characters/:id', (req, res) => {
     id: existing.id,
     ownerId: user.id,
     rulesetId: existing.rulesetId,
+    ...(existing.worldId ? { worldId: existing.worldId } : {}),
     portrait: existing.portrait,
   });
   characterBook.put(saved);
@@ -709,7 +730,7 @@ app.get('/api/rooms/:code/items', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, tokenOf(req)) : null;
   if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  const items = catalogOf(room.rulesetId).items;
+  const items = catalogOf(room.rulesetId, room.worldId).items;
   res.json(actor.role === 'dm' ? items : items.filter(isMundane));
 });
 
@@ -717,7 +738,7 @@ app.get('/api/rooms/:code/items', (req, res) => {
 app.get('/api/items', (req, res) => {
   if (!accounts.authenticate(bearerToken(req))) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
   const ruleset = getRuleset(typeof req.query.ruleset === 'string' ? req.query.ruleset : defaultRulesetId());
-  res.json(catalogOf(ruleset.id).items.filter(isMundane));
+  res.json(catalogOf(ruleset.id, worldParam(req)).items.filter(isMundane));
 });
 
 // ---------- the atlas (global world, edited by world editors) ----------
@@ -1040,6 +1061,30 @@ function packCall(res: express.Response, fn: () => unknown): void {
   }
 }
 const packKind = (v: string): PackKind | null => (PACK_KINDS.includes(v as PackKind) ? (v as PackKind) : null);
+
+// the world editor's 📚 Szabályok tab: which books each world is made of
+const worldBooksView = () => ({
+  worlds: modules.list('world').map((w) => ({
+    id: w.id,
+    name: w.name,
+    rules: (w as WorldModule).rules ?? [],
+    books: modules.booksOf(w.id),
+    custom: modules.hasOwnBooks(w.id),
+  })),
+  lexicons: lexiconStatus(modules, getCatalog()).map(({ id, name, source, provides, rules, counts }) => ({ id, name, source, provides, rules, counts })),
+});
+app.get('/api/world-books', editorOnly, (_req, res) => res.json(worldBooksView()));
+app.put('/api/world-books/:worldId', editorOnly, (req, res) => {
+  try {
+    saveWorldBooks(DATA_DIR, req.params.worldId, req.body?.books);
+    console.log(`Világ-könyvek: ${req.params.worldId} (${requireUser(req, res)?.username ?? '?'})`);
+    res.json(worldBooksView());
+  } catch (e) {
+    if (e instanceof WorldBooksError) return res.status(400).json({ error: e.message });
+    console.error('world books error', e);
+    res.status(500).json({ error: 'Szerverhiba.' });
+  }
+});
 
 app.get('/api/packs', editorOnly, (_req, res) => res.json({ packs: listPacks(DATA_DIR), limits: PACK_LIMITS, max: MAX_PACKS }));
 

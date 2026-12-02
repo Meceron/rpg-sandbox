@@ -33,9 +33,12 @@ export function defaultRulesetId(): string {
   return modules.list('preset')[0]?.id ?? DEFAULT_RULESET;
 }
 
-/** The view of a preset; an unknown id gives the default preset (and, before any module is loaded, an empty one). */
-export function getRuleset(id: string): Ruleset {
-  return modules.ruleset(id) ?? modules.ruleset(defaultRulesetId()) ?? { ...EMPTY, id: String(id) };
+/**
+ * The view of a preset; an unknown id gives the default preset (and, before any module is loaded, an empty one). With a `worldId` the books
+ * of that world are part of it: the world is the setting, made of one or several books.
+ */
+export function getRuleset(id: string, worldId?: string | null): Ruleset {
+  return modules.ruleset(id, worldId) ?? modules.ruleset(defaultRulesetId(), worldId) ?? { ...EMPTY, id: String(id) };
 }
 
 export const hasRuleset = (id: string): boolean => modules.ruleset(id) !== null;

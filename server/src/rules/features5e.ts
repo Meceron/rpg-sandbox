@@ -28,7 +28,7 @@ export function heroOf(room: Room, t: Token): Hero | null {
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
-  const d = deriveStats(c, catalogOf(c.rulesetId));
+  const d = deriveStats(c, catalogOf(c.rulesetId, c.worldId));
   return { c, d, rules: featureRulesFor(d.features), ctx: { level: Math.min(20, Math.max(1, c.level)), mods: d.mods } };
 }
 

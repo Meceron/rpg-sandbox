@@ -7,6 +7,7 @@ import {
   type JournalEntry,
   BUILTIN_CATALOG,
   catalogFor,
+  mergeByName,
   type Catalog,
   type BattleState,
   type LogEntry,
@@ -69,8 +70,11 @@ let catalog: Catalog = BUILTIN_CATALOG;
 export const setCatalog = (c: Catalog) => (catalog = c);
 export const getCatalog = () => catalog;
 /** The catalog as a ruleset sees it (only its rulebooks). */
-export const catalogOf = (rulesetId: string): Catalog =>
-  catalogFor(catalog, getRuleset(rulesetId).sources, getRuleset(rulesetId).itemSources, getRuleset(rulesetId).spellSources);
+export const catalogOf = (rulesetId: string, worldId?: string | null): Catalog => {
+  const rs = getRuleset(rulesetId, worldId); // the books of its world (the preset's own world when none is given)
+  const own = catalogFor(catalog, rs.sources, rs.itemSources, rs.spellSources);
+  return rs.bookOrder ? mergeByName(own, rs.bookOrder) : own; // a composed world: one entry per name, the later book's
+};
 
 // The account-level character library (swapped for the file-backed one at startup).
 let book: CharacterBook = new MemoryBook();

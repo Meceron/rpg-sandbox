@@ -25,7 +25,7 @@ Az azonosító (`id`) kisbetű, szám és kötőjel, fajtánként egyedi. A hib�
 { "kind": "world", "id": "shadowlands", "name": "Árnyékföldek", "description": "…", "rules": ["dnd5e"] }
 ```
 
-A `rules` listája szűkíti, mely szabályrendszerrel játszható (üres vagy hiányzó = bármelyikkel). A világ atlasza külön tárolódik (`DATA_DIR/worlds/<id>/`, az `azeroth` a régi helyén). A világszerkesztő (🌍) fejlécében világválasztó jelenik meg, ha több világ van; az atlasz-API-k `?world=<id>`-t vesznek. Hogy valaki játsszon vele, kell hozzá egy preset (lásd lent), vagy új kalandnál a világválasztó.
+A `rules` listája szűkíti, mely szabályrendszerrel játszható (üres vagy hiányzó = bármelyikkel). A világ a **saját könyveit** is megnevezheti (`"lexicons": [{ "id": "wow" }, { "id": "xphb", "only": ["spells"] }]`, a világ-csomag `pack.json`-ja is); a világszerkesztő **📚 Szabályok** füle ezt a listát felülírja (az adatbázisban tárolva). Ha egy világnak van listája, az asztalai pontosan azokat a könyveket látják (a preset listája és a telepített csomagok helyett), azonos nevű bejegyzésnél a listában későbbi könyv nyer. A világ atlasza külön tárolódik (`DATA_DIR/worlds/<id>/`, az `azeroth` a régi helyén). A világszerkesztő (🌍) fejlécében világválasztó jelenik meg, ha több világ van; az atlasz-API-k `?world=<id>`-t vesznek. Hogy valaki játsszon vele, kell hozzá egy preset (lásd lent), vagy új kalandnál a világválasztó.
 
 ## Új lexikon (könyv)
 

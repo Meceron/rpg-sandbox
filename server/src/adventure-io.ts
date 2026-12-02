@@ -215,8 +215,9 @@ const nameKey = (s: string): string =>
 function remapMonsters(
   adv: { scenes?: { encounters?: { monsterId?: string }[]; battle?: { tokens?: { monsterId?: string | null }[] } }[] },
   ruleset: string,
+  worldId?: string,
 ): { changed: number; missing: string[] } {
-  const monsters = catalogOf(ruleset).monsters;
+  const monsters = catalogOf(ruleset, worldId).monsters;
   const have = new Set(monsters.map((m) => m.id));
   const byName = new Map<string, string>();
   for (const m of monsters) if (!byName.has(nameKey(m.name))) byName.set(nameKey(m.name), m.id);
@@ -334,7 +335,7 @@ export function importAdventure(
       if (m && m.id !== ref) atlasIds.set(ref, m.id);
     }
   }
-  const monsters = remapMonsters(adv, use.id);
+  const monsters = remapMonsters(adv, use.id, worldOf(room));
   if (monsters.changed) notes.push(`${monsters.changed} szörny-hivatkozás a telepített szabálycsomag megfelelő szörnyére cserélődött (név alapján).`);
   if (monsters.missing.length)
     notes.push(

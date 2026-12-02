@@ -20,10 +20,10 @@ export function PartyPanel({
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => {
     api
-      .catalog(view.rulesetId)
+      .catalog(view.rulesetId, view.worldId)
       .then(setCatalog)
       .catch(() => setCatalog(null));
-  }, [view.rulesetId]);
+  }, [view.rulesetId, view.worldId]);
 
   const { tokens, combat } = view.battle;
   const heroes = tokens.filter((t) => t.kind === 'pc');

@@ -32,9 +32,10 @@ import { loadImage, terrainFromPicture } from './BattleTools';
 import { LockDialog } from './DoorDialog';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
+import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
 
-type Tab = 'maps' | 'items' | 'monsters' | 'packs';
+type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'packs';
 
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
 export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
@@ -52,7 +53,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
           <h2>🌍 Világszerkesztő</h2>
           <div className="btn-row">
             {worlds.length > 1 && (
-              <select value={world} onChange={(e) => setWorld(e.target.value)} title="Melyik világ atlaszát szerkeszted">
+              <select value={world} onChange={(e) => setWorld(e.target.value)} title="Melyik világot szerkeszted (atlasz és szabálykönyvek)">
                 {worlds.map((x) => (
                   <option key={x.id} value={x.id}>
                     🌍 {x.name}
@@ -63,6 +64,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
             {(
               [
                 ['maps', '🗺 Térképek'],
+                ['rules', '📚 Szabályok'],
                 ['items', '🎒 Tárgyak'],
                 ['monsters', '👹 Bestiary'],
                 ['packs', '📦 Csomagok'],
@@ -76,6 +78,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
           </div>
         </div>
         {tab === 'maps' && <MapsTab key={world} onLoggedOut={onLoggedOut} />}
+        {tab === 'rules' && <WorldRulesTab key={world} worldId={world} onChanged={() => setModulesVersion((v) => v + 1)} />}
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
         {tab === 'packs' && <PacksTab onChanged={() => setModulesVersion((v) => v + 1)} />}

@@ -80,6 +80,25 @@ export interface Catalog {
   spells: SpellDef[];
 }
 
+/**
+ * Several books in one world: where two of them have an entry of the same name (a Fireball, a Wizard), only the one of the later book in
+ * `order` (the source codes) stays. Names are compared without case and punctuation.
+ */
+export function mergeByName(c: Catalog, order: string[]): Catalog {
+  const rank = new Map(order.map((s, i) => [s.toLowerCase(), i]));
+  const merge = <T extends { name: string; source: string }>(list: T[]): T[] => {
+    const best = new Map<string, T>();
+    for (const e of list) {
+      const key = e.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const old = best.get(key);
+      if (!old || (rank.get(e.source.toLowerCase()) ?? -1) > (rank.get(old.source.toLowerCase()) ?? -1)) best.set(key, e);
+    }
+    const kept = new Set(best.values());
+    return list.filter((e) => kept.has(e));
+  };
+  return { races: merge(c.races), classes: merge(c.classes), monsters: merge(c.monsters), items: merge(c.items), spells: merge(c.spells) };
+}
+
 /** The part of a catalog that belongs to a ruleset's rulebooks ("builtin" fallback entries are always allowed). */
 export function catalogFor(c: Catalog, sources: string[], itemSources: string[] = sources, spellSources: string[] = sources): Catalog {
   const allow = (list: string[]) => new Set([...list.map((s) => s.toLowerCase()), 'builtin']);
@@ -150,6 +169,8 @@ export interface Character {
   id: string;
   ownerId: string | null; // the account (user id) the character belongs to
   rulesetId: string; // the rulebook it was made for; it can only join adventures of the same rulebook
+  /** The world (setting) it was made in: its books (races, classes, spells, items) are the ones the sheet offers. Absent = the rulebook's own world. */
+  worldId?: string;
   name: string;
   raceId: string;
   classId: string;
@@ -317,7 +338,7 @@ const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string'
 export function sanitizeCharacter(
   input: unknown,
   catalog: Catalog,
-  base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string },
+  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string },
   makeId: () => string,
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -343,6 +364,7 @@ export function sanitizeCharacter(
     id: base.id,
     ownerId: base.ownerId,
     rulesetId: base.rulesetId,
+    ...(base.worldId ? { worldId: base.worldId } : {}),
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
@@ -371,7 +393,10 @@ export function sanitizeCharacter(
 }
 
 /** A sheet for a rule system with no sheet of its own: a name, notes and the system's `ext` data (the 5e fields stay at their defaults). */
-export function sanitizeBasicCharacter(input: unknown, base: { id: string; ownerId: string | null; rulesetId: string; portrait?: string }): Character {
+export function sanitizeBasicCharacter(
+  input: unknown,
+  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string },
+): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
   const abilities = {} as Record<Ability, number>;
   for (const a of ABILITIES) abilities[a] = 10;

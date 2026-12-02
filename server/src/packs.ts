@@ -677,6 +677,8 @@ export interface ExportAs {
   license?: string;
   /** Ids the world is known by on the server it was made on (a world pack of "azeroth" lists it: adventure files made there find this world). */
   aliases?: string[];
+  /** A world pack: the lexicon packs (ids) the world is made of; the world's tables and characters get their books. */
+  lexicons?: string[];
 }
 
 /** A world (any one) or an installed lexicon pack as a pack zip. `atlasOf` gives the live atlas of the world. */
@@ -695,6 +697,7 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     ...(meta.license ? { license: meta.license } : {}),
     ...(mod.rules?.length ? { rules: mod.rules } : {}),
     ...(mod.kind === 'world' && mod.aliases?.length ? { aliases: mod.aliases } : {}),
+    ...(mod.kind === 'world' && mod.lexicons?.length ? { lexicons: mod.lexicons } : {}),
     ...(mod.kind === 'lexicon' ? { source: mod.source } : {}),
   };
   for (const [k, v] of Object.entries(as)) {

@@ -98,6 +98,8 @@ test('a fresh install: the admin comes from the environment, installs the world 
       const player = await Client.login(server.base, PLAYER, PLAYER_PASSWORD);
       assert.deepEqual((await player.http('/api/auth/me')).data.roles, []);
       assert.equal((await player.http('/api/packs')).status, 403, 'a player cannot even list the packs');
+      assert.equal((await player.http('/api/world-books')).status, 403, 'nor see or change what a world is made of');
+      assert.equal((await post(server, player.token, '/api/world-books/sandbox', { books: [] }, 'PUT')).status, 403);
       assert.equal((await player.http('/api/admin/users')).status, 403);
       assert.equal((await post(server, player.token, '/api/packs', Buffer.from(world.zip))).status, 403, 'nor install one');
       assert.equal((await fetch(`${server.base}/api/admin/users`)).status, 401);

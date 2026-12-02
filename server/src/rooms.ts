@@ -948,7 +948,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
       if (!scene) throw new UserError('Nincs ilyen jelenet.');
       if (!scene.encounters.length) throw new UserError('Ennek a jelenetnek nincsenek ellenfelei.');
-      const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId).monsters.some((m) => m.id === e.monsterId));
+      const missing = scene.encounters.filter((e) => !catalogOf(room.rulesetId, room.worldId).monsters.some((m) => m.id === e.monsterId));
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
       // a scene with its own battle map: the party is taken there first (nothing happens if they already stand on it)
       const sceneMap = scene.atlasMapId ? atlasMapById(room, scene.atlasMapId) : null;
@@ -1047,7 +1047,13 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const saved = engineFor(c).sanitizeCharacter(input, { id: c.id, ownerId: c.ownerId, rulesetId: c.rulesetId, portrait: c.portrait });
+      const saved = engineFor(c).sanitizeCharacter(input, {
+        id: c.id,
+        ownerId: c.ownerId,
+        rulesetId: c.rulesetId,
+        ...(c.worldId ? { worldId: c.worldId } : {}),
+        portrait: c.portrait,
+      });
       getCharacterBook().put(saved);
       refreshCharacterTokens(room, saved);
       return;
@@ -1153,7 +1159,7 @@ export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
 function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean, at?: { x: number; y: number } | null): void {
   const b = room.battle;
-  const m = catalogOf(room.rulesetId).monsters.find((x) => x.id === monsterId);
+  const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === monsterId);
   if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
   if (b.tokens.length + count > 200) throw new UserError('Túl sok token.');
   const existing = b.tokens.filter((t) => t.monsterId === m.id);
@@ -1299,7 +1305,7 @@ function applySceneBattle(room: Room, s: SceneBattle): void {
   const b = room.battle;
   const mapOk = s.atlas ? !!atlasMapById(room, s.mapId)?.file : !!room.world.maps.find((m) => m.id === s.mapId)?.file;
   if (!mapOk) throw new UserError('A jelenet térképképe már nincs meg ebben a kalandban.');
-  const monsters = catalogOf(room.rulesetId).monsters;
+  const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
   const missing = [...new Set(s.tokens.filter((t) => t.monsterId && !monsters.some((m) => m.id === t.monsterId)).map((t) => t.monsterId))];
   if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.join(', ')}`);
   b.cols = s.cols;
@@ -1491,7 +1497,7 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
 
 /** The public cards of the party: every hero brought into the adventure, with their picture. */
 function partyOf(room: Room): PartyMember[] {
-  const cat = catalogOf(room.rulesetId);
+  const cat = catalogOf(room.rulesetId, room.worldId);
   const out: PartyMember[] = [];
   for (const [playerId, ids] of Object.entries(room.attached)) {
     for (const id of ids) {
@@ -1581,6 +1587,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     code: room.code,
     name: room.name,
     rulesetId: room.rulesetId,
+    worldId: worldOf(room),
     you: {
       role: actor.role,
       playerId: actor.playerId,
