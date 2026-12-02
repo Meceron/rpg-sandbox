@@ -19,7 +19,23 @@ import { ItemDetail, ItemPickerModal } from '../../Items';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
-export function Num({ value, onChange, min, max, width = 56 }: { value: number; onChange: (n: number) => void; min?: number; max?: number; width?: number }) {
+export function Num({
+  value,
+  onChange,
+  min,
+  max,
+  width = 56,
+  disabled,
+  label,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  min?: number;
+  max?: number;
+  width?: number;
+  disabled?: boolean;
+  label?: string;
+}) {
   const [text, setText] = useState(String(value));
   useEffect(() => {
     setText(String(value));
@@ -34,6 +50,8 @@ export function Num({ value, onChange, min, max, width = 56 }: { value: number; 
       className="num"
       style={{ width }}
       type="number"
+      disabled={disabled}
+      aria-label={label}
       value={text}
       min={min}
       max={max}
@@ -62,6 +80,14 @@ export function CharacterSheet({
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
   const d = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
   const patch = onChange;
+  // the base ability scores are what the character was made with: they are locked, and opened only on purpose (until a guided level-up
+  // raises them). Opened for one character: another one starts locked again.
+  const [unlocked, setUnlocked] = useState<string | null>(null);
+  const editable = unlocked === draft.id;
+  const unlock = () => {
+    if (window.confirm('A képességek alapértékei a karakter készítésekor dőltek el. Biztosan módosítod őket (pl. szintlépés vagy DM döntés miatt)?'))
+      setUnlocked(draft.id);
+  };
 
   const setEquip = (id: string, p: Partial<EquipmentItem>) => patch({ equipment: draft.equipment.map((e) => (e.id === id ? { ...e, ...p } : e)) });
 
@@ -134,10 +160,18 @@ export function CharacterSheet({
           <div key={a} className="ability">
             <span className="muted small">{ABILITY_NAMES[a]}</span>
             <b className="big">{fmtMod(d.mods[a])}</b>
-            <Num width={52} value={draft.abilities[a]} min={1} max={30} onChange={(n) => patch({ abilities: { ...draft.abilities, [a]: n } })} />
+            <Num
+              width={52}
+              value={draft.abilities[a]}
+              min={1}
+              max={30}
+              disabled={!editable}
+              label={`${ABILITY_NAMES[a]} alapérték`}
+              onChange={(n) => patch({ abilities: { ...draft.abilities, [a]: n } })}
+            />
             <span className="muted small">
               {d.scores[a]}
-              {d.scores[a] !== draft.abilities[a] ? ` (faj ${fmtMod(d.scores[a] - draft.abilities[a])})` : ''}
+              {d.scores[a] !== draft.abilities[a] ? ` (bónusz ${fmtMod(d.scores[a] - draft.abilities[a])})` : ''}
             </span>
             <span className={`small ${d.saves[a].prof ? 'gold' : 'muted'}`}>
               Mentő {fmtMod(d.saves[a].total)}
@@ -147,16 +181,26 @@ export function CharacterSheet({
         ))}
       </div>
       <div className="btn-row">
-        <button
-          onClick={() => {
-            const abilities = { ...draft.abilities };
-            ABILITIES.forEach((a, i) => (abilities[a] = STANDARD_ARRAY[i]));
-            patch({ abilities });
-          }}
-        >
-          Standard tömb (15 14 13 12 10 8)
-        </button>
-        <span className="muted small">sorrend: Erő, Ügy, Áll, Int, Böl, Kar</span>
+        {editable ? (
+          <>
+            <button
+              onClick={() => {
+                const abilities = { ...draft.abilities };
+                ABILITIES.forEach((a, i) => (abilities[a] = STANDARD_ARRAY[i]));
+                patch({ abilities });
+              }}
+            >
+              Standard tömb (15 14 13 12 10 8)
+            </button>
+            <span className="muted small">sorrend: Erő, Ügy, Áll, Int, Böl, Kar; felülírja a mostani értékeket</span>
+            <button onClick={() => setUnlocked(null)}>🔒 Lezárás</button>
+          </>
+        ) : (
+          <>
+            <button onClick={unlock}>✏️ Képességek módosítása</button>
+            <span className="muted small">Az alapértékek zárolva vannak.</span>
+          </>
+        )}
       </div>
 
       <h4>Harci értékek</h4>

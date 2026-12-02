@@ -161,7 +161,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 | --- | --- | --- |
 | Alosztályok | nincs Eldritch Knight, Champion, Life Domain; 3. szinttől a karakter fél | nagy |
 | Alfajok | nincs hegyi törpe, magaself (főleg 2014) | közepes |
-| Vezetett szintlépés | a szintet kézzel írod át; nincs HP-, ASI- / feat- és varázslat-lépés | közepes–nagy |
+| Vezetett szintlépés | a szintet kézzel írod át; nincs HP-, ASI- / feat- és varázslat-lépés. A képesség-alapértékek a lapon zárolva vannak, de megerősítéssel feloldhatók (csak a felületen, a szerver nem tiltja): a szintlépéssel a feloldás megszűnik | közepes–nagy |
 | Ismert / előkészített varázslatok száma | a listáról bármennyi felvehető | kicsi–közepes |
 | Kezdő felszerelés | az osztály és a háttér nem ad csomagot | közepes |
 | Jártasságok | fegyver, páncél, szerszám, nyelv nincs számolva | közepes |
