@@ -647,8 +647,22 @@ label.inline {
 .skill.on {
   background: var(--accent-0);
 }
-.skill.hint {
-  border-color: var(--accent-line);
+.skill-option {
+  color: var(--gold);
+  font-size: 9px;
+  vertical-align: middle;
+}
+button.skill-expert {
+  padding: 0 2px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--muted, inherit);
+  font-size: 14px;
+  line-height: 1;
+}
+button.skill-expert.is {
+  color: var(--gold);
 }
 .skill input[type='checkbox'] {
   margin: 0;

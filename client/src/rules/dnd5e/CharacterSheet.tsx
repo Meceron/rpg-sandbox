@@ -213,17 +213,50 @@ export function CharacterSheet({
         )}
       </h4>
       <div className="skills">
-        {d.skills.map((s) => (
-          <div key={s.id} className={`skill ${s.prof ? 'on' : ''} ${d.cls?.skillOptions.includes(s.id) ? 'hint' : ''}`}>
-            <input type="checkbox" checked={s.prof} onChange={() => toggle('skillProf', s.id)} title="Jártas" />
-            <input type="checkbox" checked={s.expert} disabled={!s.prof} onChange={() => toggle('expertise', s.id)} title="Szakértő" />
-            <span className="grow">{s.name}</span>
-            <span className="muted small">{ABILITY_NAMES[s.ability].slice(0, 3)}</span>
-            <b className="skill-total">{fmtMod(s.total)}</b>
-          </div>
-        ))}
+        {d.skills.map((s) => {
+          // proficient without having been ticked: the background or a feat gives it
+          const given = s.prof && !draft.skillProf.includes(s.id);
+          const option = !!d.cls?.skillOptions.includes(s.id);
+          return (
+            <div key={s.id} className={`skill ${s.prof ? 'on' : ''}`}>
+              <input
+                type="checkbox"
+                checked={s.prof}
+                disabled={given}
+                onChange={() => toggle('skillProf', s.id)}
+                aria-label={`${s.name}: jártas`}
+                title={given ? 'A háttérből vagy egy feat-ből' : 'Jártas'}
+              />
+              <span className="grow ellipsis">
+                {s.name}
+                {option && (
+                  <span className="skill-option" title="Az osztályod választhatja">
+                    {' '}
+                    ●
+                  </span>
+                )}
+              </span>
+              {s.prof && (
+                <button
+                  type="button"
+                  className={`skill-expert ${s.expert ? 'is' : ''}`}
+                  aria-pressed={s.expert}
+                  aria-label={`${s.name}: szakértő`}
+                  title="Szakértő (dupla jártasság)"
+                  onClick={() => toggle('expertise', s.id)}
+                >
+                  {s.expert ? '★' : '☆'}
+                </button>
+              )}
+              <span className="muted small">{ABILITY_NAMES[s.ability].slice(0, 3)}</span>
+              <b className="skill-total">{fmtMod(s.total)}</b>
+            </div>
+          );
+        })}
       </div>
-      <p className="muted small">Bal pipa: jártas, jobb pipa: szakértő (dupla jártasság). A halványan keretezettek az osztály lehetséges választásai.</p>
+      <p className="muted small">
+        Pipa: jártas. ☆ a jártas képzettségnél: szakértő (dupla jártasság). <span className="skill-option">●</span>: az osztályod ezek közül választhat.
+      </p>
 
       <FeatField catalog={catalog} draft={draft} onChange={patch} />
       <SpellBook draft={draft} onChange={patch} cls={catalog.classes.find((k) => k.id === draft.classId)} />
