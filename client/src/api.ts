@@ -99,6 +99,11 @@ export interface WorldBooks {
   worlds: { id: string; name: string; rules: string[]; books: LexiconRef[]; custom: boolean }[];
   lexicons: { id: string; name: string; source: string; provides: LexiconKind[]; rules: string[]; counts: Record<LexiconKind, number> }[];
 }
+/** The pictures installed for a theme (a theme picture zip). */
+export interface ThemePack {
+  theme: string;
+  files: string[];
+}
 const worldQ = (worldId?: string): string => (worldId ? `&world=${enc(worldId)}` : '');
 
 export interface RoomSummary {
@@ -219,6 +224,14 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as PackInfo;
   },
+  themePacks: () => call<ThemePack[]>('/api/theme-packs'),
+  installThemePack: async (file: File): Promise<ThemePack> => {
+    const res = await fetch('/api/theme-packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as ThemePack;
+  },
+  removeThemePack: (theme: string) => call<ThemePack[]>(`/api/theme-packs/${enc(theme)}`, { method: 'DELETE' }),
   /** Replace an installed pack with a newer version (the same kind and id). */
   updatePack: async (kind: PackKind, id: string, file: File): Promise<PackInfo> => {
     const res = await fetch(`/api/packs/${kind}/${enc(id)}`, { method: 'PUT', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });

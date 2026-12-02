@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PACK_LIMITS, modules, registerModules, type PackInfo, type PackKind } from '@rpg/shared';
 import { api } from './api';
+import { ThemePackPanel } from './ThemePackPanel';
 
 const KIND_LABEL: Record<PackKind, string> = { world: '🌍 Világ', lexicon: '📚 Lexikon' };
 const COUNT_LABEL: Record<string, string> = {
@@ -81,6 +82,7 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
 
   return (
     <div className="modal-body" style={{ display: 'block', overflow: 'auto', padding: 16 }}>
+      <ThemePackPanel />
       <div className="panel" style={{ marginBottom: 12 }}>
         <h3>📦 Csomag telepítése</h3>
         <p className="muted small">

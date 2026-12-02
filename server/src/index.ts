@@ -71,6 +71,7 @@ import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
+import { THEME_ZIP_BYTES, ThemePackError, installThemePack, listThemePacks, removeThemePack, themeAssetsDir } from './themepacks';
 import { WorldBooksError, loadWorldBooks, saveWorldBooks } from './worldbooks';
 import { backupData, backupDue } from './backup';
 import { openDb } from './db';
@@ -1086,6 +1087,27 @@ app.put('/api/world-books/:worldId', editorOnly, (req, res) => {
   }
 });
 
+// theme picture packs (the pictures of a theme from a zip)
+const themeCall = (res: express.Response, fn: () => unknown) => {
+  try {
+    res.json(fn());
+  } catch (e) {
+    if (e instanceof ThemePackError) return res.status(400).json({ error: e.message });
+    console.error('theme pack error', e);
+    res.status(500).json({ error: 'Szerverhiba.' });
+  }
+};
+app.get('/api/theme-packs', editorOnly, (_req, res) => themeCall(res, () => listThemePacks(DATA_DIR)));
+app.post('/api/theme-packs', editorOnly, express.raw({ type: () => true, limit: THEME_ZIP_BYTES }), (req, res) =>
+  themeCall(res, () => installThemePack(DATA_DIR, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))),
+);
+app.delete('/api/theme-packs/:theme', editorOnly, (req, res) =>
+  themeCall(res, () => {
+    removeThemePack(DATA_DIR, req.params.theme);
+    return listThemePacks(DATA_DIR);
+  }),
+);
+
 app.get('/api/packs', editorOnly, (_req, res) => res.json({ packs: listPacks(DATA_DIR), limits: PACK_LIMITS, max: MAX_PACKS }));
 
 // the raw body is the zip file
@@ -1274,6 +1296,9 @@ app.get('/api/catalog-images/:file', (req, res) => {
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.sendFile(path.join(catalogImagesDir(DATA_DIR), file), (err) => err && !res.headersSent && res.status(404).end());
 });
+
+// the pictures of the installed theme packs (public, as a stylesheet asks for them with no sign-in), before the client's own files
+app.use('/theme-assets', express.static(themeAssetsDir(DATA_DIR), { index: false, dotfiles: 'ignore', redirect: false }));
 
 // Static client (production build)
 if (existsSync(CLIENT_DIST)) {
