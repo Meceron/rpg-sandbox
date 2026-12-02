@@ -185,6 +185,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
     melee,
   ); // next door counts as 5 ft whatever the hex size
+  // weapon mastery left on the tokens by an earlier hit
+  if (att.vexes === tgt.id) mods.adv.push('vex');
+  if (att.sapped) mods.dis.push('sap');
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -221,6 +224,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   }
   // the turn's economy is spent now that the attack is certain to happen
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
+  if (att.vexes === tgt.id) delete att.vexes;
+  delete att.sapped;
   if (ownTurn) {
     if (fist) {
       att.flurry! -= 1;
@@ -322,6 +327,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
   if (res.hit) afterHurt(room, tgt, h, dealt, res.crit);
+  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
   room.rollSeq += 1;
@@ -336,6 +342,41 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     secret,
   });
   if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
+}
+
+/** The mastery of a weapon (2024). Vex, Sap, Topple and Graze are applied; the others move tokens or add attacks, so the table is told. */
+function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit: boolean, dealt: number, secret: boolean): void {
+  const A = publicName(att);
+  const T = publicName(tgt);
+  const kind = (opt.mastery ?? '').toLowerCase();
+  const mod = opt.abilityMod ?? 0;
+  const say = (text: string) => addLog(room, `   ⚒ ${opt.mastery}: ${text}`, secret);
+  if (kind === 'graze') {
+    if (hit || mod <= 0 || tgt.dead) return;
+    const h = hurt(tgt, mod);
+    say(`${T} mellé is kap ${mod} sebzést.`);
+    afterHurt(room, tgt, h, mod, false);
+    return;
+  }
+  if (!hit || tgt.dead) return;
+  if (kind === 'vex') {
+    if (dealt <= 0) return;
+    att.vexes = tgt.id;
+    say(`${A} következő támadása ${T} ellen előnnyel megy.`);
+  } else if (kind === 'sap') {
+    tgt.sapped = true;
+    say(`${T} következő támadása hátránnyal megy.`);
+  } else if (kind === 'topple') {
+    if (tgt.hp <= 0 || tgt.conditions.includes('prone')) return;
+    const dc = 8 + mod + (heroOf(room, att)?.d.proficiency ?? 2);
+    const roll = 1 + Math.floor(attackRng() * 20);
+    const total = roll + saveBonusOf(room, tgt, 'con');
+    if (total < dc) addCondition(tgt, 'prone');
+    say(`${T} Állóképesség-mentője ${total} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
+  } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
+  else if (kind === 'push') say(`${A} legfeljebb 10 lábra ellökheti ${T} tokenjét (ha Nagy vagy kisebb).`);
+  else if (kind === 'cleave') say(`${A} egy második, szomszédos ellenfelet is megtámadhat (körönként egyszer).`);
+  else if (kind === 'nick') say('a könnyű fegyveres plusz támadás az Akció része.');
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
@@ -1406,6 +1447,8 @@ export const dnd5e: RulesEngine = {
       delete t.raging;
       delete t.inspiration;
       delete t.sneakOn;
+      delete t.vexes;
+      delete t.sapped;
     }
   },
   turnEnded(room, t) {

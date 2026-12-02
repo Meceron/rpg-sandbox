@@ -3,6 +3,7 @@
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
+import { magicPlus } from './magic';
 
 export interface DamagePart {
   /** "2d6", or "" for a flat amount. */
@@ -26,6 +27,9 @@ export interface AttackOption {
   source: 'monster' | 'weapon' | 'unarmed' | 'custom';
   /** A weapon with the finesse property (a Sneak Attack may use it). */
   finesse?: boolean;
+  /** The weapon's mastery property (2024), when the hero has Weapon Mastery; with the ability modifier it uses. */
+  mastery?: string;
+  abilityMod?: number;
   /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
   steps?: string[];
 }
@@ -128,8 +132,8 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
     const ammo = has('ammunition');
     const thrown = has('thrown');
     const finesse = has('finesse');
-    const magic = /([+-]\d+)/.exec(item.bonus ?? '');
-    const plus = magic ? Number(magic[1]) : 0;
+    const plus = magicPlus(item.bonus, e.name, item.name);
+    const mastery = d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) ? item.mastery?.[0]?.split('|')[0] : undefined;
     const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => ({
       id: `w${out.length}`,
       name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
@@ -139,6 +143,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
       range,
       source: 'weapon',
       ...(finesse ? { finesse: true } : {}),
+      ...(mastery ? { mastery, abilityMod: mod } : {}),
     });
     if (ammo)
       out.push(
@@ -252,6 +257,8 @@ export function heroAttacksPerAction(classId: string, level: number): number {
 export const TURN_STATES: Record<string, string> = {
   dodging: 'Védekezés (Dodge)',
   helped: 'Segítség (Help)',
+  vex: 'Vex fegyver-mesterség',
+  sap: 'Sap fegyver-mesterség',
 };
 
 export interface AttackModifiers {

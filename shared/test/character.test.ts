@@ -10,6 +10,7 @@ import {
   modifier,
   proficiencyBonus,
   sanitizeCharacter,
+  magicPlus,
   type EquipmentItem,
 } from '../src/index';
 
@@ -339,4 +340,37 @@ test('feat effects: the numbers of the simple feats, the edition read from the t
     () => 'g',
   );
   assert.equal(saved.featChoices, undefined, 'an ability the feat does not offer, and a pick for a feat not taken');
+});
+
+test('magic items: worn (and attuned) items change the numbers; at most three attunements; the same item once', () => {
+  const item = (name: string, extra: object = {}) => ({
+    id: name,
+    name,
+    qty: 1,
+    kind: 'item' as const,
+    equipped: true,
+    attuned: true,
+    ac: 0,
+    dexCap: null,
+    ...extra,
+  });
+  const base = emptyCharacter('c', null);
+  const plain = deriveStats(base, BUILTIN_CATALOG);
+  const d = deriveStats(
+    { ...base, equipment: [item('Ring of Protection'), item('Ring of Protection'), item('Gauntlets of Ogre Power'), item('Bracers of Defense')] },
+    BUILTIN_CATALOG,
+  );
+  assert.equal(d.ac, plain.ac + 1 + 2);
+  assert.equal(d.saves.dex.total, plain.saves.dex.total + 1);
+  assert.equal(d.scores.str, 19);
+  assert.equal(deriveStats({ ...base, equipment: [item('Ring of Protection', { attuned: false })] }, BUILTIN_CATALOG).ac, plain.ac, 'not attuned');
+  assert.equal(deriveStats({ ...base, equipment: [item('Ring of Protection', { equipped: false })] }, BUILTIN_CATALOG).ac, plain.ac, 'not worn');
+  const saved = sanitizeCharacter(
+    { equipment: [item('a'), item('b'), item('c'), item('d')] },
+    BUILTIN_CATALOG,
+    { id: 'c', ownerId: 'p', rulesetId: 'x' },
+    () => 'g',
+  );
+  assert.equal(saved.equipment.filter((e) => e.attuned).length, 3);
+  assert.deepEqual([magicPlus('Longsword +1'), magicPlus('+2 fegyver'), magicPlus('Longsword'), magicPlus('d6+5')], [1, 2, 0, 0]);
 });

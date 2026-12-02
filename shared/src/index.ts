@@ -14,6 +14,7 @@ export * from './death';
 export * from './spell';
 export * from './background';
 export * from './featRules';
+export * from './magic';
 export * from './terrainDetect';
 export * from './vision';
 export * from './atlas';

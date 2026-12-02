@@ -36,6 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
+import { ATTUNE_MAX, magicTotals } from './magic';
 import { featEffects, sanitizeFeatChoices, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
 
@@ -148,6 +149,8 @@ export interface EquipmentItem {
   qty: number;
   kind: EquipmentKind;
   equipped: boolean;
+  /** Attuned to (a magic item that needs it; at most 3). */
+  attuned?: boolean;
   /** armor: base AC (e.g. 14); shield: AC bonus (e.g. 2) */
   ac: number;
   /** armor only: max Dex bonus applied (null = unlimited, 2 = medium, 0 = heavy) */
@@ -292,11 +295,13 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const background = catalog.backgrounds?.find((b) => b.id === c.backgroundId);
   const bonus = backgroundBonusFor(background, c.backgroundBonus);
   const fx = featEffects(c, catalog); // the feats whose effect is a number
+  const magic = magicTotals(c.equipment); // worn (and attuned) magic items
   const scores = {} as Record<Ability, number>;
   const mods = {} as Record<Ability, number>;
   for (const a of ABILITIES) {
     scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0) + (bonus[a] ?? 0);
     if (fx.abilities[a]) scores[a] = Math.max(scores[a], Math.min(20, scores[a] + fx.abilities[a]!)); // a feat does not go above 20
+    scores[a] = Math.max(scores[a], magic.set[a] ?? 0);
     mods[a] = modifier(scores[a]);
   }
   const prof = proficiencyBonus(level);
@@ -304,13 +309,13 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const saves = {} as Derived['saves'];
   for (const a of ABILITIES) {
     const p = !!cls?.saves.includes(a);
-    saves[a] = { prof: p, total: mods[a] + (p ? prof : 0) };
+    saves[a] = { prof: p, total: mods[a] + (p ? prof : 0) + magic.saves };
   }
 
   const skills = SKILLS.map((s) => {
     const p = c.skillProf.includes(s.id) || !!background?.skills.includes(s.id) || fx.skills.includes(s.id);
     const e = p && c.expertise.includes(s.id);
-    return { ...s, prof: p, expert: e, total: mods[s.ability] + (e ? prof * 2 : p ? prof : 0) };
+    return { ...s, prof: p, expert: e, total: mods[s.ability] + (e ? prof * 2 : p ? prof : 0) + magic.checks };
   });
 
   const hitDie = cls?.hitDie ?? 8;
@@ -322,7 +327,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const dexPart = armor ? (armor.dexCap === null ? mods.dex : Math.min(mods.dex, armor.dexCap)) : mods.dex;
   const base = armor ? armor.ac : 10;
   const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + e.ac, 0);
-  const ac = base + dexPart + shield + c.acBonus + (armor ? fx.armoredAc : 0);
+  const ac = base + dexPart + shield + c.acBonus + (armor ? fx.armoredAc : 0) + magic.ac + (!armor && !shield ? magic.bareAc : 0);
 
   const spellMod = cls?.spellcasting ? mods[cls.spellcasting] : undefined;
 
@@ -384,6 +389,7 @@ export function sanitizeCharacter(
   const expertise = ((Array.isArray(i.expertise) ? i.expertise : []) as unknown[]).filter((s): s is string => typeof s === 'string' && skillProf.includes(s));
   const abilities = {} as Record<Ability, number>;
   for (const a of ABILITIES) abilities[a] = clamp(i.abilities?.[a], 1, 30, 10);
+  let attuned = 0;
   const equipment = (Array.isArray(i.equipment) ? i.equipment : []).slice(0, 80).map((e: any): EquipmentItem => {
     const kind: EquipmentKind = e?.kind === 'armor' || e?.kind === 'shield' ? e.kind : 'item';
     return {
@@ -392,6 +398,7 @@ export function sanitizeCharacter(
       qty: clamp(e?.qty, 0, 9999, 1),
       kind,
       equipped: !!e?.equipped,
+      ...(e?.attuned && ++attuned <= ATTUNE_MAX ? { attuned: true } : {}),
       ac: kind === 'item' ? 0 : clamp(e?.ac, 0, 30, kind === 'shield' ? 2 : 11),
       dexCap: kind === 'armor' && e?.dexCap !== null && e?.dexCap !== undefined && e?.dexCap !== '' ? clamp(e.dexCap, 0, 10, 2) : null,
       ...(typeof e?.itemId === 'string' && e.itemId ? { itemId: e.itemId.slice(0, 80) } : {}),

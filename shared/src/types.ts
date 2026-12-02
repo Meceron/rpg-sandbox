@@ -79,6 +79,9 @@ export interface Token {
   attacksLeft?: number;
   /** Took the Dodge action: attacks against it have disadvantage until its next turn. */
   dodging?: boolean;
+  /** Weapon mastery: Vex gives advantage on the next attack against this token id; Sap gives disadvantage on the next attack made. */
+  vexes?: string;
+  sapped?: boolean;
   /** Took the Disengage action: moving away this turn gives no opportunity attacks. */
   disengaged?: boolean;
   /** The token that used Help for this one: its next attack has advantage (until the helper's next turn). */

@@ -169,8 +169,8 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 ### Harc
 
 - Harci feat-ek: Great Weapon Master, Sharpshooter, Lucky.
-- Fegyver-mesterség (2024: Nick, Vex, Topple): az adat a tárgyakon megvan, a motor nem használja.
-- Mágikus tárgyak hatása: a +1 fegyver nem ad +1-et, a gyűrű nem módosít AC-t, nincs hangolási korlát.
+- Fegyver-mesterség: **kész** a Vex, Sap, Graze, Topple; a Push, Slow, Cleave, Nick csak naplóbejegyzés. A mesterség minden fegyverre hat, a választott fegyverfajtákat nem követi; a Vex / Sap a következő támadásig (vagy a harc végéig) él, nem kör végéig.
+- Mágikus tárgyak: **kész** néhány gyakori tárgy és a +N fegyver. A többi tárgy, a töltetek, a varázstárgyak sebzés-extrái (pl. Flame Tongue) és a +N páncél (a lap AC-mezőjébe kell írni) nincs.
 - Osztályképességek kiadásonként (Düh, Második szél): most egy közös tábla.
 
 ### DM

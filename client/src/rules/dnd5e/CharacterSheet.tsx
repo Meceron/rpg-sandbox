@@ -5,6 +5,8 @@ import { BackgroundField, FeatField } from './BackgroundFields';
 import {
   ABILITIES,
   ABILITY_NAMES,
+  ATTUNE_MAX,
+  magicEffect,
   type Ability,
   type Catalog,
   type Character,
@@ -338,11 +340,23 @@ export function CharacterSheet({
                 <option value="0">Ügy: nincs</option>
               </select>
             )}
-            {e.kind !== 'item' && (
+            {(e.kind !== 'item' || magicEffect(e.name)) && (
               <label className="inline">
                 <input type="checkbox" checked={e.equipped} onChange={(ev) => setEquip(e.id, { equipped: ev.target.checked })} /> viselve
               </label>
             )}
+            {magicEffect(e.name)?.attune && (
+              <label className="inline" title={`Egyszerre legfeljebb ${ATTUNE_MAX} tárgyra hangolhatsz`}>
+                <input
+                  type="checkbox"
+                  checked={!!e.attuned}
+                  disabled={!e.attuned && draft.equipment.filter((x) => x.attuned).length >= ATTUNE_MAX}
+                  onChange={(ev) => setEquip(e.id, { attuned: ev.target.checked })}
+                />{' '}
+                hangolva
+              </label>
+            )}
+            {magicEffect(e.name) && <span className="muted small">{magicEffect(e.name)!.note}</span>}
             {e.itemId && items?.some((i) => i.id === e.itemId) && (
               <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === e.id ? null : e.id)}>
                 ⓘ

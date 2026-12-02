@@ -766,3 +766,49 @@ test('Savage Attacks: a melee weapon critical hit rolls one more weapon die', ()
     human.done();
   }
 });
+
+const mastered = (id: string, mastery: string): ItemDef => ({ ...weapon(id, id, '1d8 slashing'), mastery: [mastery] });
+CLASSES.push(cls('master', 'Mester', 10, ['Weapon Mastery']));
+ITEMS.push(mastered('vexblade', 'Vex'), mastered('sapblade', 'Sap'), mastered('grazeblade', 'Graze'), mastered('topplestaff', 'Topple'));
+
+test('weapon mastery: Vex gives the next attack advantage, Sap the target disadvantage, both used up by that attack', () => {
+  const w = setup('master', { str: 16 }, ['vexblade', 'sapblade']);
+  const { room, ogre, me, done } = w;
+  try {
+    handleMessage(room, dm, swing(w, 'w0'));
+    assert.equal(me.vexes, ogre.id);
+    handleMessage(room, dm, { ...swing(w, 'w1'), d20: [12, 5] }); // advantage: two d20
+    assert.equal(me.vexes, undefined);
+    assert.equal(ogre.sapped, true);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: ogre.id,
+      targetId: me.id,
+      custom: { name: 'Bunkó', bonus: 5, damage: '1d4', type: 'bludgeoning', rangeFt: 5 },
+      d20: [12, 5],
+    });
+    assert.equal(ogre.sapped, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('weapon mastery: Graze hurts on a miss with the ability modifier, Topple knocks down on a failed save; without Weapon Mastery nothing', () => {
+  const w = setup('master', { str: 16 }, ['grazeblade', 'topplestaff']);
+  try {
+    handleMessage(w.room, dm, { ...swing(w, 'w0'), d20: [1] });
+    assert.equal(w.ogre.hp, 59 - 3, 'a miss still deals the Strength modifier');
+    setAttackRng(() => 0.2); // the save: a 5
+    handleMessage(w.room, dm, swing(w, 'w1'));
+    assert.ok(w.ogre.conditions.includes('prone'), 'd20 5 + 3 is under the DC 14');
+  } finally {
+    w.done();
+  }
+  const plain = setup('fighter', { str: 16 }, ['grazeblade']);
+  try {
+    handleMessage(plain.room, dm, { ...swing(plain, 'w0'), d20: [1] });
+    assert.equal(plain.ogre.hp, 59);
+  } finally {
+    plain.done();
+  }
+});
