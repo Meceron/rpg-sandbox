@@ -848,13 +848,20 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const ids = [...new Set(Array.isArray(msg.atlasIds) ? msg.atlasIds.map(String) : [])];
       if (!ids.length) throw new UserError('Nincs kijelölt térkép.');
       const fresh = ids.filter((id) => !room.world.maps.some((m) => m.atlasId === id));
+      const withPicture: string[] = [];
+      let without = '';
       for (const id of fresh) {
         const a = atlasMapById(room, id);
         if (!a) throw new UserError('Nincs ilyen térkép az atlaszban.');
-        if (!a.file) throw new UserError(`Ehhez a térképhez nincs kép az atlaszban: ${a.name}`);
+        if (a.file) withPicture.push(id);
+        else without = a.name;
       }
-      if (room.world.maps.length + fresh.length > WORLD_LIMITS.maps) throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy szobában.`);
-      for (const id of fresh)
+      // a whole world at once: the maps with no picture are left out; asking only for such ones is an error
+      if (without && !withPicture.length) throw new UserError(`Ehhez a térképhez nincs kép az atlaszban: ${without}`);
+      if (room.world.maps.length + withPicture.length > WORLD_LIMITS.linked)
+        throw new UserError(`Legfeljebb ${WORLD_LIMITS.linked} térkép lehet egy kalandban.`);
+      if (without) addLog(room, `🗺 ${fresh.length - withPicture.length} térkép kimaradt, mert nincs képe az atlaszban.`, true);
+      for (const id of withPicture)
         room.world.maps.push({ id: newId(4), name: cleanStr(atlasMapById(room, id)!.name, 60, 'Térkép'), file: null, shared: false, pins: [], atlasId: id });
       return;
     }
@@ -1126,7 +1133,8 @@ function findMap(room: Room, id: unknown): WorldMap {
 
 /** Called by the upload route: a new map entry that owns an already stored image file. */
 export function addMap(room: Room, name: string, file: string | null): WorldMap {
-  if (room.world.maps.length >= WORLD_LIMITS.maps) throw new UserError('Legfeljebb 12 térkép lehet egy szobában.');
+  if (room.world.maps.filter((m) => !m.atlasId).length >= WORLD_LIMITS.maps)
+    throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} saját térképkép lehet egy kalandban.`);
   const map: WorldMap = { id: newId(4), name: cleanStr(name, 60, 'Új térkép'), file, shared: false, pins: [] };
   room.world.maps.push(map);
   return map;

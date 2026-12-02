@@ -128,7 +128,9 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
 
   const images = new Map<string, { data: Buffer; ext: string }>();
   const mapList = Array.isArray(raw.maps) ? raw.maps : [];
-  if (mapList.length > WORLD_LIMITS.maps) throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy kalandban.`);
+  if (mapList.length > WORLD_LIMITS.linked) throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.linked} térkép lehet egy kalandban.`);
+  if (mapList.filter((m) => !(isObj(m) && m.atlasId)).length > WORLD_LIMITS.maps)
+    throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.maps} saját térképkép lehet egy kalandban.`);
   const ids = new Set<string>();
   const maps = mapList.map((m, i): ParsedAdventure['maps'][number] => {
     const where = `adventure.json maps[${i}]`;
@@ -472,9 +474,12 @@ export function mergeAdventure(
       notes.push(`A fájl világa (${parsed.worldId}) más, mint ennek a kalandnak: az atlasz-hivatkozások ennek a kalandnak a világához képest értelmeződtek.`);
     const dupAtlas = (m: { atlasId?: string | null }) => !!m.atlasId && target.world.maps.some((x) => x.atlasId === m.atlasId);
     const newMaps = temp.world.maps.filter((m) => !dupAtlas(m));
-    if (target.world.maps.length + newMaps.length > WORLD_LIMITS.maps)
+    const own = (list: { atlasId?: string | null }[]) => list.filter((m) => !m.atlasId).length;
+    if (own(target.world.maps) + own(newMaps) > WORLD_LIMITS.maps)
+      throw new AdventureFileError(`Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet saját képpel egy kalandban.`, 409);
+    if (target.world.maps.length + newMaps.length > WORLD_LIMITS.linked)
       throw new AdventureFileError(
-        `Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet egy kalandban (itt ${target.world.maps.length} van, a fájlból ${newMaps.length} jönne).`,
+        `Nem fér bele: legfeljebb ${WORLD_LIMITS.linked} térkép lehet egy kalandban (itt ${target.world.maps.length} van, a fájlból ${newMaps.length} jönne).`,
         409,
       );
     if (target.adventure.scenes.length + temp.adventure.scenes.length > ADVENTURE_LIMITS.scenes)

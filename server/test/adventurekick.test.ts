@@ -158,7 +158,7 @@ test('a merge that does not fit, or is for another rule system, adds nothing and
     const before = JSON.stringify(full);
     assert.throws(
       () => mergeAdventure(full, parsed, dir, 'TEMP0002'),
-      (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /legfeljebb 12 térkép/.test(e.message),
+      (e: unknown) => e instanceof AdventureFileError && e.status === 409 && /legfeljebb 12 térkép lehet saját képpel/.test(e.message),
     );
     assert.equal(JSON.stringify(full), before);
     assert.ok(!existsSync(path.join(dir, 'uploads', 'TEMP0002')));

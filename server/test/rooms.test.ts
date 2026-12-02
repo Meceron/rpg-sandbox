@@ -1241,3 +1241,15 @@ test('facing: a map brings its own field of view when the party travels there', 
   assert.equal(playerView().battle.fog!.arc, 360);
   assert.throws(() => handleMessage(room, player, { type: 'setFog', arc: 180 }), UserError, 'only the DM sets it');
 });
+
+test('importAtlasMaps: a whole world at once goes in, past the 12 own pictures', () => {
+  const maps = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, name: `Térkép ${i}`, parentId: null, kind: 'free', file: i ? 'a.png' : null, pins: [] }));
+  setAtlas(() => maps as never);
+  try {
+    const room = createRoom('WHOLE001', 'Egész világ', 'dnd5e-wow', 'dm');
+    handleMessage(room, { role: 'dm', playerId: 'dm' }, { type: 'importAtlasMaps', atlasIds: maps.map((m) => m.id) });
+    assert.equal(room.world.maps.length, 19, 'the one with no picture is left out');
+  } finally {
+    setAtlas(() => []);
+  }
+});

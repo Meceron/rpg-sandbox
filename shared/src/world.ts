@@ -43,7 +43,8 @@ export interface WorldState {
 
 export const emptyWorld = (): WorldState => ({ maps: [], focusMapId: null });
 
-export const WORLD_LIMITS = { maps: 12, pins: 80 } as const;
+/** `maps`: the pictures a DM uploads into an adventure; `linked`: all its maps together (the atlas maps are only links: a whole world fits). */
+export const WORLD_LIMITS = { maps: 12, linked: 300, pins: 80 } as const;
 
 /** What a client receives. Players only get revealed pins with their public text. */
 export interface PinView {

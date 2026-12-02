@@ -75,6 +75,12 @@ export function AtlasImportModal({
             </div>
             <div className="btn-row">
               <button
+                disabled={!rows.some((r) => !taken.has(r.map.id))}
+                onClick={() => setPicked(new Set([...picked, ...rows.filter((r) => !taken.has(r.map.id)).map((r) => r.map.id)]))}
+              >
+                {q ? 'A találatok kijelölése' : '🌍 Az egész világ kijelölése'}
+              </button>
+              <button
                 className="primary"
                 disabled={!picked.size}
                 onClick={() => {
