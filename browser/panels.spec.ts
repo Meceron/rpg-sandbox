@@ -18,3 +18,18 @@ test('a box of the adventure screen folds to its title, and stays folded after a
   await box.getByRole('heading', { name: 'Csapat' }).click();
   await expect(box.locator('.party-card').first()).toBeVisible();
 });
+
+test('a box can be dragged to the other side and stays there after a reload', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  const left = page.locator('aside.partybar');
+  const title = page.getByRole('heading', { name: 'Kezdeményezés' });
+  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toHaveCount(0);
+  await title.dragTo(page.getByRole('heading', { name: 'Csapat' }), { targetPosition: { x: 10, y: 2 } });
+  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
+  await expect(left.locator('.fold-head').first()).toHaveText('Kezdeményezés');
+
+  await page.reload();
+  await expect(page.locator('svg.map')).toBeVisible();
+  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
+});

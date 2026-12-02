@@ -2224,3 +2224,12 @@ svg.map.picking {
 .layout .panel[data-folded] > .fold-head {
   margin-bottom: 0;
 }
+
+/* the boxes move between the two columns (Dock.tsx); the wrapper of a box takes no part in the layout */
+.dock-item {
+  display: contents;
+}
+.layout aside.dropping {
+  outline: 2px dashed var(--gold);
+  outline-offset: -4px;
+}

@@ -32,6 +32,7 @@ export function useCollapsiblePanels(el: HTMLElement | null): void {
         if (!head) continue;
         const closed = folded.has(panelKey(titleOf(head)));
         head.classList.add('fold-head');
+        if (panel.closest('[data-dock]')) head.draggable = true; // the title line is also the handle a box is moved by
         head.tabIndex = 0;
         head.setAttribute('aria-expanded', String(!closed));
         panel.toggleAttribute('data-folded', closed);

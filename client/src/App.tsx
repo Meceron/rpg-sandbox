@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { BrushShape, Terrain } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
@@ -20,6 +20,7 @@ import { DiceToasts, DiceTray } from './DiceTray';
 import { rulesUiFor } from './rules';
 import { useRoom } from './useRoom';
 import { useCollapsiblePanels } from './collapsible';
+import { Dock } from './Dock';
 import { useImageKey, useImageKeys } from './imageKey';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -204,8 +205,32 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         </div>
       </header>
 
-      <main ref={setLayout} className={`layout ${isDm ? 'has-party' : ''}`}>
-        {isDm && <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
+      <Dock
+        onRef={setLayout}
+        items={[
+          ...(isDm
+            ? [{ id: 'party', side: 'left' as const, node: <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} /> }]
+            : []),
+          ...(
+            [
+              ['initiative', <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />],
+              ['token', <TokenPanel view={view} send={send} token={selected} monsters={monsters} />],
+              ...rulesUiFor(view.rulesetId).sidebar.map((Panel, i): [string, ReactNode] => [
+                `rules-${i}`,
+                <Panel view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />,
+              ]),
+              ['dmtools', isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
+              ['background', isDm && <BattleBackgroundTools view={view} send={send} session={session} />],
+              ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
+              ['fog', isDm && <FogTools view={view} send={send} />],
+              ['journal', <JournalPanel view={view} send={send} />],
+              ['log', <LogPanel view={view} send={send} />],
+            ] as [string, ReactNode][]
+          )
+            .filter(([, node]) => node)
+            .map(([id, node]) => ({ id, side: 'right' as const, node })),
+        ]}
+      >
         <div className="center-col">
           <LocationBar view={view} send={send} />
           {!isDm && view.atlas.location?.kind !== 'free' && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
@@ -244,20 +269,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             />
           )}
         </div>
-        <aside className="sidebar">
-          <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />
-          <TokenPanel view={view} send={send} token={selected} monsters={monsters} />
-          {rulesUiFor(view.rulesetId).sidebar.map((Panel, i) => (
-            <Panel key={i} view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />
-          ))}
-          {isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />}
-          {isDm && <BattleBackgroundTools view={view} send={send} session={session} />}
-          {isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />}
-          {isDm && <FogTools view={view} send={send} />}
-          <JournalPanel view={view} send={send} />
-          <LogPanel view={view} send={send} />
-        </aside>
-      </main>
+      </Dock>
 
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}

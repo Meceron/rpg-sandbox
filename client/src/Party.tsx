@@ -35,7 +35,7 @@ export function PartyPanel({
   const conditionName = (id: string) => conditions.find((c) => c.id === id)?.name ?? id;
 
   return (
-    <aside className="partybar">
+    <>
       <section className="panel">
         <h3>Csapat</h3>
         {!heroes.length && <p className="muted small">Még nincs játékos karakter a pályán.</p>}
@@ -100,6 +100,6 @@ export function PartyPanel({
           </ul>
         </section>
       )}
-    </aside>
+    </>
   );
 }
