@@ -36,6 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
+import { featEffects, sanitizeFeatChoices, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
 
 // ---------- catalog (rules data; imported or built-in) ----------
@@ -203,6 +204,8 @@ export interface Character {
   backgroundId?: string;
   backgroundBonus?: Partial<Record<Ability, number>>;
   feats?: string[];
+  /** What was picked for the feats that ask (the ability they raise, skills), by feat id. */
+  featChoices?: Record<string, FeatChoice>;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -288,10 +291,12 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const level = Math.min(20, Math.max(1, c.level));
   const background = catalog.backgrounds?.find((b) => b.id === c.backgroundId);
   const bonus = backgroundBonusFor(background, c.backgroundBonus);
+  const fx = featEffects(c, catalog); // the feats whose effect is a number
   const scores = {} as Record<Ability, number>;
   const mods = {} as Record<Ability, number>;
   for (const a of ABILITIES) {
     scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0) + (bonus[a] ?? 0);
+    if (fx.abilities[a]) scores[a] = Math.max(scores[a], Math.min(20, scores[a] + fx.abilities[a]!)); // a feat does not go above 20
     mods[a] = modifier(scores[a]);
   }
   const prof = proficiencyBonus(level);
@@ -303,21 +308,21 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   }
 
   const skills = SKILLS.map((s) => {
-    const p = c.skillProf.includes(s.id) || !!background?.skills.includes(s.id);
+    const p = c.skillProf.includes(s.id) || !!background?.skills.includes(s.id) || fx.skills.includes(s.id);
     const e = p && c.expertise.includes(s.id);
     return { ...s, prof: p, expert: e, total: mods[s.ability] + (e ? prof * 2 : p ? prof : 0) };
   });
 
   const hitDie = cls?.hitDie ?? 8;
   const perLevel = Math.floor(hitDie / 2) + 1 + mods.con;
-  const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + c.hpBonus);
+  const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + fx.hpPerLevel * level + c.hpBonus);
 
   // AC: best equipped armor (or 10 + Dex), + equipped shields, + manual bonus.
   const armor = c.equipment.filter((e) => e.kind === 'armor' && e.equipped).sort((a, b) => b.ac - a.ac)[0];
   const dexPart = armor ? (armor.dexCap === null ? mods.dex : Math.min(mods.dex, armor.dexCap)) : mods.dex;
   const base = armor ? armor.ac : 10;
   const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + e.ac, 0);
-  const ac = base + dexPart + shield + c.acBonus;
+  const ac = base + dexPart + shield + c.acBonus + (armor ? fx.armoredAc : 0);
 
   const spellMod = cls?.spellcasting ? mods[cls.spellcasting] : undefined;
 
@@ -347,11 +352,11 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     proficiency: prof,
     saves,
     skills,
-    passivePerception: 10 + (skills.find((s) => s.id === 'perception')?.total ?? 0),
+    passivePerception: 10 + (skills.find((s) => s.id === 'perception')?.total ?? 0) + fx.passivePerception,
     maxHp,
     ac,
-    speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus),
-    initiative: mods.dex,
+    speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus + fx.speed),
+    initiative: mods.dex + fx.initiative + (fx.initiativeProficiency ? prof : 0),
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
@@ -483,13 +488,15 @@ export function rollAbilityPool(rng: () => number = Math.random): number[] {
 }
 
 /** The background and feats of a saved sheet: only what the catalog has, the bonuses within the background's rules. */
-function backgroundOf(i: { backgroundId?: unknown; backgroundBonus?: unknown; feats?: unknown }, catalog: Catalog): Partial<Character> {
+function backgroundOf(i: { backgroundId?: unknown; backgroundBonus?: unknown; feats?: unknown; featChoices?: unknown }, catalog: Catalog): Partial<Character> {
   const background = catalog.backgrounds?.find((b) => b.id === i.backgroundId);
   const bonus = backgroundBonusFor(background, i.backgroundBonus);
   const feats = [...new Set(Array.isArray(i.feats) ? i.feats : [])].filter((f): f is string => !!catalog.feats?.some((x) => x.id === f)).slice(0, 20);
+  const choices = sanitizeFeatChoices({ backgroundId: background?.id, feats }, i.featChoices, catalog);
   return {
     ...(background ? { backgroundId: background.id } : {}),
     ...(Object.keys(bonus).length ? { backgroundBonus: bonus } : {}),
     ...(feats.length ? { feats } : {}),
+    ...(Object.keys(choices).length ? { featChoices: choices } : {}),
   };
 }

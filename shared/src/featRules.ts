@@ -1,0 +1,100 @@
+// The feats whose effect is a number on the sheet. A feat of the catalog is only a name and a text (packs are data); this table knows the
+// names, and reads from the text which edition it is (the 2014 and the 2024 feats of one name differ) and which ability it raises by 1.
+import { ABILITIES, SKILLS, type Ability, type Catalog, type Character } from './character';
+import { featKey, type FeatDef } from './background';
+
+/** What the player picked for a feat that asks. */
+export interface FeatChoice {
+  ability?: Ability;
+  skills?: string[];
+}
+
+const WORDS: Record<string, Ability> = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
+const NAME = '(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)';
+const RAISE = new RegExp(`Increase (?:your )?(${NAME}(?:(?:, or |, | or )${NAME})*) (?:score )?by 1\\b`, 'i');
+
+/** The abilities one of which the feat raises by 1 (empty: it raises none this way). */
+export function featAbilityOptions(feat: Pick<FeatDef, 'text'>): Ability[] {
+  const named = RAISE.exec(feat.text)?.[1];
+  if (named) return (named.match(new RegExp(NAME, 'gi')) ?? []).map((w) => WORDS[w.toLowerCase()]);
+  return /increase one ability score of your choice by 1\b/i.test(feat.text) ? [...ABILITIES] : [];
+}
+
+/** How many skills the player picks for the feat. */
+export const featSkillCount = (feat: Pick<FeatDef, 'name'>): number => (featKey(feat.name) === 'skilled' ? 3 : 0);
+
+/** The feats the hero has: the ones taken and the one the background gives, each once. */
+export function heroFeats(c: Pick<Character, 'feats' | 'backgroundId'>, catalog: Catalog): FeatDef[] {
+  const given = catalog.backgrounds?.find((b) => b.id === c.backgroundId)?.feat;
+  const list = (c.feats ?? []).map((id) => catalog.feats?.find((f) => f.id === id));
+  if (given) list.unshift(catalog.feats?.find((f) => featKey(f.name) === featKey(given)));
+  return [...new Set(list.filter((f): f is FeatDef => !!f))];
+}
+
+export interface FeatEffects {
+  abilities: Partial<Record<Ability, number>>;
+  skills: string[];
+  /** Hit points per character level. */
+  hpPerLevel: number;
+  initiative: number;
+  /** Add the proficiency bonus to initiative. */
+  initiativeProficiency: boolean;
+  speed: number;
+  /** Armor class while an armor is worn. */
+  armoredAc: number;
+  passivePerception: number;
+}
+
+export function featEffects(c: Pick<Character, 'feats' | 'backgroundId' | 'featChoices'>, catalog: Catalog): FeatEffects {
+  const e: FeatEffects = {
+    abilities: {},
+    skills: [],
+    hpPerLevel: 0,
+    initiative: 0,
+    initiativeProficiency: false,
+    speed: 0,
+    armoredAc: 0,
+    passivePerception: 0,
+  };
+  for (const feat of heroFeats(c, catalog)) {
+    const choice = c.featChoices?.[feat.id];
+    const options = featAbilityOptions(feat);
+    // one possible ability needs no picking
+    const ability = options.length === 1 ? options[0] : options.find((a) => a === choice?.ability);
+    if (ability) e.abilities[ability] = (e.abilities[ability] ?? 0) + 1;
+    e.skills.push(...(choice?.skills ?? []).slice(0, featSkillCount(feat)));
+    switch (featKey(feat.name)) {
+      case 'tough':
+        e.hpPerLevel += 2;
+        break;
+      case 'alert':
+        if (/\+\s*5 bonus to initiative/i.test(feat.text)) e.initiative += 5;
+        else e.initiativeProficiency = true;
+        break;
+      case 'mobile':
+      case 'speedy':
+        if (/speed increases by 10/i.test(feat.text)) e.speed += 10;
+        break;
+      case 'defense':
+        e.armoredAc = 1;
+        break;
+      case 'observant':
+        if (/\+\s*5 bonus to your passive/i.test(feat.text)) e.passivePerception += 5;
+        break;
+    }
+  }
+  return e;
+}
+
+/** The picks of a saved sheet: only for feats the hero has, and only what the feat allows. */
+export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>, input: unknown, catalog: Catalog): Record<string, FeatChoice> {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown }>;
+  const out: Record<string, FeatChoice> = {};
+  for (const feat of heroFeats(c, catalog)) {
+    const ability = featAbilityOptions(feat).find((a) => a === raw[feat.id]?.ability);
+    const picked = Array.isArray(raw[feat.id]?.skills) ? (raw[feat.id].skills as unknown[]) : [];
+    const skills = [...new Set(picked)].filter((s): s is string => SKILLS.some((k) => k.id === s)).slice(0, featSkillCount(feat));
+    if (ability || skills.length) out[feat.id] = { ...(ability ? { ability } : {}), ...(skills.length ? { skills } : {}) };
+  }
+  return out;
+}

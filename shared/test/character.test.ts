@@ -291,3 +291,52 @@ test('background and feats: skills and the 2024 ability bonuses count, the bonus
   );
   assert.deepEqual([none.backgroundId, none.backgroundBonus], [undefined, undefined]);
 });
+
+test('feat effects: the numbers of the simple feats, the edition read from the text, the picks kept within the feat', () => {
+  const feat = (id: string, name: string, text = '') => ({ id, name, source: 'X', text });
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    backgrounds: [{ id: 'bg', name: 'Guard', source: 'X', abilities: [], skills: [], feat: 'Alert', text: '' }],
+    feats: [
+      feat('al', 'Alert', 'You add your Proficiency Bonus.'),
+      feat('al14', 'Alert', 'You gain a +5 bonus to initiative.'),
+      feat('to', 'Tough'),
+      feat('sp', 'Speedy', 'Your Speed increases by 10 feet.'),
+      feat('de', 'Defense'),
+      feat('ac', 'Actor', 'Increase your Charisma score by 1, to a maximum of 20.'),
+      feat('at', 'Athlete', 'Increase your Strength or Dexterity score by 1.'),
+      feat('sk', 'Skilled'),
+    ],
+  };
+  const base = emptyCharacter('c', null);
+  const plain = deriveStats(base, catalog);
+  const hero = {
+    ...base,
+    level: 3,
+    backgroundId: 'bg',
+    feats: ['to', 'sp', 'de', 'ac', 'at', 'sk'],
+    equipment: [{ id: 'a', name: 'Chain', qty: 1, kind: 'armor' as const, equipped: true, ac: 16, dexCap: 0 }],
+    featChoices: { at: { ability: 'str' as const }, sk: { skills: ['arcana', 'stealth', 'history', 'nature'] } },
+  };
+  const d = deriveStats(hero, catalog);
+  assert.deepEqual([d.scores.cha, d.scores.str, d.scores.dex], [11, 11, 10]);
+  assert.equal(d.initiative, d.proficiency, 'the 2024 Alert of the background');
+  assert.equal(d.maxHp - deriveStats({ ...hero, feats: [] }, catalog).maxHp, 6);
+  assert.equal(d.speed, plain.speed + 10);
+  assert.equal(d.ac, 17);
+  assert.deepEqual(
+    d.skills
+      .filter((s) => s.prof)
+      .map((s) => s.id)
+      .sort(),
+    ['arcana', 'history', 'stealth'],
+  );
+  assert.equal(deriveStats({ ...base, feats: ['al14'] }, catalog).initiative, 5);
+  const saved = sanitizeCharacter(
+    { feats: ['at'], featChoices: { at: { ability: 'cha' }, sk: { skills: ['arcana'] } } },
+    catalog,
+    { id: 'c', ownerId: 'p', rulesetId: 'x' },
+    () => 'g',
+  );
+  assert.equal(saved.featChoices, undefined, 'an ability the feat does not offer, and a pick for a feat not taken');
+});

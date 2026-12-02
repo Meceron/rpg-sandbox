@@ -1,4 +1,18 @@
-import { ABILITIES, ABILITY_NAMES, SKILLS, backgroundBonusFor, featKey, type Ability, type BackgroundDef, type Catalog, type Character } from '@rpg/shared';
+import {
+  ABILITIES,
+  ABILITY_NAMES,
+  SKILLS,
+  backgroundBonusFor,
+  featAbilityOptions,
+  featKey,
+  featSkillCount,
+  type Ability,
+  type BackgroundDef,
+  type Catalog,
+  type Character,
+  type FeatChoice,
+  type FeatDef,
+} from '@rpg/shared';
 
 type Patch = (p: Partial<Character>) => void;
 
@@ -66,6 +80,47 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
   );
 }
 
+/** What a feat asks the player to pick: the ability it raises (when there are several) and skills. */
+function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Character; onChange: Patch }) {
+  const options = featAbilityOptions(feat);
+  const count = featSkillCount(feat);
+  const choice = draft.featChoices?.[feat.id] ?? {};
+  const set = (p: FeatChoice) => onChange({ featChoices: { ...draft.featChoices, [feat.id]: { ...choice, ...p } } });
+  return (
+    <>
+      {options.length === 1 && <span className="muted small">+1 {ABILITY_NAMES[options[0]]}</span>}
+      {options.length > 1 && (
+        <select value={choice.ability ?? ''} onChange={(e) => set({ ability: (e.target.value || undefined) as Ability | undefined })}>
+          <option value="">+1 képesség…</option>
+          {options.map((a) => (
+            <option key={a} value={a}>
+              +1 {ABILITY_NAMES[a]}
+            </option>
+          ))}
+        </select>
+      )}
+      {Array.from({ length: count }, (_, i) => (
+        <select
+          key={i}
+          value={choice.skills?.[i] ?? ''}
+          onChange={(e) => {
+            const next = [...(choice.skills ?? [])];
+            next[i] = e.target.value;
+            set({ skills: next.filter(Boolean) });
+          }}
+        >
+          <option value="">képzettség…</option>
+          {SKILLS.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      ))}
+    </>
+  );
+}
+
 /** The feats taken besides the background's own; their text shows among the features. */
 export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
   const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -81,6 +136,7 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
       {given && (
         <div className="equip-row">
           <b className="grow">{given}</b>
+          {givenDef && <FeatPicks feat={givenDef} draft={draft} onChange={onChange} />}
           <span className="muted small">a háttérből ({background?.name})</span>
         </div>
       )}
@@ -89,6 +145,7 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
         return (
           <div key={id} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
+            {feat && <FeatPicks feat={feat} draft={draft} onChange={onChange} />}
             <span className="muted small">{feat?.prerequisite}</span>
             <button className="danger" onClick={() => onChange({ feats: taken.filter((x) => x !== id) })}>
               ✕
@@ -106,7 +163,9 @@ export function FeatField({ catalog, draft, onChange }: { catalog: Catalog; draf
             </option>
           ))}
       </select>
-      <p className="muted small">A feat szövege a képességek között olvasható; gépi hatása nincs, a számait kézzel vezesd át.</p>
+      <p className="muted small">
+        A lap magától számolja: Tough, Alert, Mobile / Speedy, Defense, Observant, a „+1 képesség” és a Skilled. A többi feat hatását a szövege szerint kezeld.
+      </p>
     </>
   );
 }
