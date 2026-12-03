@@ -204,6 +204,8 @@ export interface Character {
   speedBonus: number;
   equipment: EquipmentItem[];
   notes: string;
+  /** The hero's own story, first written when the character is made. */
+  backstory?: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
   portrait?: string;
   /** The purse. */
@@ -432,6 +434,7 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
+    ...(str(i.backstory, 4000) ? { backstory: str(i.backstory, 4000) } : {}),
     ...backgroundOf(i, catalog, base),
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
     spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]

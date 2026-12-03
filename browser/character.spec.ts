@@ -24,6 +24,9 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await page.getByRole('button', { name: 'Tovább →' }).click();
   await page.locator('.pick', { hasText: 'Ember' }).first().click();
   await page.getByRole('button', { name: 'Tovább →' }).click();
+  // the background step: this book has none, only the backstory is asked
+  await page.getByLabel('Előtörténet').fill('Egy határőr fia.');
+  await page.getByRole('button', { name: 'Tovább →' }).click();
   await page.locator('.pick', { hasText: 'Harcos' }).first().click();
   await page.getByRole('button', { name: 'Tovább →' }).click();
   const selects = page.locator('.abilities select');
@@ -34,7 +37,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   for (let i = 0; i < 2; i++) await skillBoxes.nth(i).check();
   await page.getByRole('button', { name: 'Tovább →' }).click();
 
-  // 6. the equipment: Chain Mail and a Shield from the catalog, put on at once ("felvéve"), a Backpack only carried
+  // 7. the equipment: Chain Mail and a Shield from the catalog, put on at once ("felvéve"), a Backpack only carried
   await page.getByRole('button', { name: '🎒 Katalógusból' }).click();
   const add = async (name: string) => {
     await page.getByPlaceholder('Keresés…').fill(name);
@@ -56,7 +59,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await expect(page.locator('.equip-row', { hasText: 'Backpack' }).getByRole('checkbox'), 'a backpack is not armor').toHaveCount(0);
   await page.getByRole('button', { name: 'Tovább →' }).click();
 
-  // 7. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
+  // 8. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
   await expect(stat(page, 'AC')).toHaveText('18');
 
   // taking the armor off in the wizard is possible and the summary follows

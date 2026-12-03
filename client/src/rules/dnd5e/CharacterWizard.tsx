@@ -24,13 +24,13 @@ import { api } from '../../api';
 import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
-import { BackgroundField } from './BackgroundFields';
-const STEPS = ['Szabálykönyv', 'Faj és háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
+import { BackgroundPicker } from './BackgroundFields';
+const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
 
 /**
- * Step-by-step character creation for a rulebook: rulebook + name -> race -> class -> ability scores
+ * Step-by-step character creation for a rulebook: rulebook + name -> race -> background and backstory -> class -> ability scores
  * (standard array, point buy or rolled) -> skills -> equipment -> summary. The result is created in the account
  * and can be refined on the full sheet afterwards.
  */
@@ -122,9 +122,18 @@ export function CharacterWizard({
   }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment, background]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
-  const canNext = [!!rulesetId && name.trim().length > 0, !!race, !!cls, abilitiesOk, skills.length === Math.min(skillLimit, skillOptions.length), true, true][
-    step
-  ];
+  // a background has to be chosen wherever the rulebooks of the table have any
+  const backgroundOk = !!catalog && (!catalog.backgrounds?.length || catalog.backgrounds.some((b) => b.id === background.backgroundId));
+  const canNext = [
+    !!rulesetId && name.trim().length > 0,
+    !!race,
+    backgroundOk,
+    !!cls,
+    abilitiesOk,
+    skills.length === Math.min(skillLimit, skillOptions.length),
+    true,
+    true,
+  ][step];
 
   const create = async () => {
     setBusy(true);
@@ -162,7 +171,6 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 1 && catalog && <BackgroundField catalog={catalog} draft={draft} onChange={(p) => setBackground((b) => ({ ...b, ...p }))} />}
         {step === 1 && (
           <div className="pick-grid">
             {(catalog?.races ?? []).map((r) => (
@@ -195,7 +203,23 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 2 && (
+        {step === 2 && catalog && (
+          <>
+            <BackgroundPicker catalog={catalog} draft={draft} onChange={(p) => setBackground((b) => ({ ...b, ...p }))} />
+            <label>
+              Előtörténet
+              <textarea
+                rows={5}
+                maxLength={4000}
+                value={background.backstory ?? ''}
+                placeholder="Honnan jött, mi hajtja, kit hagyott maga mögött…"
+                onChange={(e) => setBackground((b) => ({ ...b, backstory: e.target.value }))}
+              />
+            </label>
+          </>
+        )}
+
+        {step === 3 && (
           <div className="pick-grid">
             {(catalog?.classes ?? []).map((k) => (
               <button
@@ -232,7 +256,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <div>
             <div className="tabs">
               {(
@@ -314,7 +338,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <div>
             <p className="small">
               Válassz <b>{Math.min(skillLimit, skillOptions.length)}</b> képzettséget az osztályodhoz ({cls?.name}). Kiválasztva: <b>{skills.length}</b>.
@@ -339,7 +363,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <div>
             <p className="small">Válaszd ki a kezdő felszerelésedet a katalógusból (később a lapon bármikor módosítható).</p>
             <div className="equip">
@@ -370,7 +394,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 6 && derived && (
+        {step === 7 && derived && (
           <div>
             <h3>
               {draft.name} – {race?.name} {cls?.name}

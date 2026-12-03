@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useSpells } from '../../Spells';
 import {
   ABILITIES,
@@ -23,7 +24,7 @@ import {
 type Patch = (p: Partial<Character>) => void;
 
 /** The two ways a 2024 background raises abilities: +2 and +1, or +1 on each of its three. */
-function BonusFields({ background, draft, onChange }: { background: BackgroundDef; draft: Character; onChange: Patch }) {
+function BonusFields({ background, draft, onChange, disabled }: { background: BackgroundDef; draft: Character; onChange: Patch; disabled?: boolean }) {
   const bonus = backgroundBonusFor(background, draft.backgroundBonus);
   const set = (a: Ability, n: number) => onChange({ backgroundBonus: backgroundBonusFor(background, { ...bonus, [a]: n }) });
   return (
@@ -32,7 +33,7 @@ function BonusFields({ background, draft, onChange }: { background: BackgroundDe
       {ABILITIES.filter((a) => background.abilities.includes(a)).map((a) => (
         <label key={a} className="inline">
           {ABILITY_NAMES[a]}
-          <select value={bonus[a] ?? 0} onChange={(e) => set(a, Number(e.target.value))}>
+          <select disabled={disabled} value={bonus[a] ?? 0} onChange={(e) => set(a, Number(e.target.value))}>
             {[0, 1, 2].map((n) => (
               <option key={n} value={n}>
                 +{n}
@@ -45,17 +46,56 @@ function BonusFields({ background, draft, onChange }: { background: BackgroundDe
   );
 }
 
-/** The background of a hero (and what it gives); nothing when the rulebooks of the table have no backgrounds. */
+const givesText = (b: BackgroundDef) =>
+  [
+    b.skills.length &&
+      `Képzettség: ${SKILLS.filter((s) => b.skills.includes(s.id))
+        .map((s) => s.name)
+        .join(', ')}`,
+    b.tool && `Szerszám: ${b.tool}`,
+    b.feat && `Feat: ${b.feat}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/** The background step of the creation: a card for each, the chosen one in full. */
+export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
+  const list = [...(catalog.backgrounds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  if (!list.length) return <p className="muted small">Ehhez a szabálykönyvhöz nincs háttér; az előtörténetet itt is megírhatod.</p>;
+  const background = list.find((b) => b.id === draft.backgroundId);
+  return (
+    <div className="pick-grid">
+      {list.map((b) => (
+        <button key={b.id} className={`pick ${background?.id === b.id ? 'sel' : ''}`} onClick={() => onChange({ backgroundId: b.id, backgroundBonus: {} })}>
+          <b>{b.name}</b>
+          <span className="muted small">{givesText(b)}</span>
+        </button>
+      ))}
+      {background && (
+        <div className="pick-detail">
+          <h3>{background.name}</h3>
+          <p className="muted small">{givesText(background)}</p>
+          {background.abilities.length > 0 && <BonusFields background={background} draft={draft} onChange={onChange} />}
+          <p className="pre small">{background.text}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The background on the sheet (and what it gives); nothing when the rulebooks of the table have no backgrounds. It was chosen when the
+ * hero was made, so it is locked and opened only on purpose. */
 export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
+  const [unlocked, setUnlocked] = useState<string | null>(null); // for one character: another one starts locked again
   const list = [...(catalog.backgrounds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   const background = list.find((b) => b.id === draft.backgroundId);
-  const skills = SKILLS.filter((s) => background?.skills.includes(s.id)).map((s) => s.name);
+  const locked = !!background && unlocked !== draft.id;
   return (
     <div>
       <label>
         Háttér
-        <select value={background?.id ?? ''} onChange={(e) => onChange({ backgroundId: e.target.value, backgroundBonus: {} })}>
+        <select disabled={locked} value={background?.id ?? ''} onChange={(e) => onChange({ backgroundId: e.target.value, backgroundBonus: {} })}>
           <option value="">–</option>
           {list.map((b) => (
             <option key={b.id} value={b.id}>
@@ -66,16 +106,21 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
       </label>
       {background && (
         <>
-          <p className="muted small">
-            {[
-              skills.length && `Képzettség: ${skills.join(', ')}`,
-              background.tool && `Szerszám: ${background.tool}`,
-              background.feat && `Feat: ${background.feat}`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          {background.abilities.length > 0 && <BonusFields background={background} draft={draft} onChange={onChange} />}
+          <p className="muted small">{givesText(background)}</p>
+          {background.abilities.length > 0 && <BonusFields background={background} draft={draft} onChange={onChange} disabled={locked} />}
+          <div className="btn-row">
+            {locked ? (
+              <button
+                onClick={() =>
+                  confirm('A háttér a karakter készítésekor dől el. Biztosan módosítod? (a bónuszai és a featje is megváltozhat)') && setUnlocked(draft.id)
+                }
+              >
+                ✏️ Háttér módosítása
+              </button>
+            ) : (
+              <button onClick={() => setUnlocked(null)}>🔒 Lezárás</button>
+            )}
+          </div>
           <details>
             <summary className="muted small">A háttér leírása</summary>
             <p className="pre small">{background.text}</p>

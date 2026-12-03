@@ -414,8 +414,11 @@ export function CharacterSheet({
 
       <History entries={draft.history} />
 
+      <h4>Előtörténet</h4>
+      <textarea rows={5} maxLength={4000} value={draft.backstory ?? ''} onChange={(e) => patch({ backstory: e.target.value })} />
+
       <h4>Jegyzetek</h4>
-      <textarea rows={4} value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} placeholder="Előtörténet, célok, kapcsolatok…" />
+      <textarea rows={4} value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} placeholder="Célok, kapcsolatok, emlékeztetők…" />
       {pickerOpen && (
         <ItemPickerModal
           items={items}
