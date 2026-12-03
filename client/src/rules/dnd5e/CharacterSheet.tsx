@@ -19,6 +19,7 @@ import {
 } from '@rpg/shared';
 import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
+import { History } from '../../History';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -410,6 +411,8 @@ export function CharacterSheet({
       ) : (
         <p className="muted small">Válassz fajt és osztályt, és itt megjelennek a tulajdonságaik.</p>
       )}
+
+      <History entries={draft.history} />
 
       <h4>Jegyzetek</h4>
       <textarea rows={4} value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} placeholder="Előtörténet, célok, kapcsolatok…" />

@@ -19,6 +19,7 @@ import {
   type ClientMsg,
   type ServerMsg,
   type WorldModule,
+  withHistory,
 } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
@@ -365,9 +366,10 @@ app.put('/api/characters/:id', (req, res) => {
     portrait: existing.portrait,
     previousFeats: existing.feats,
   });
-  characterBook.put(saved);
-  propagateCharacter(saved.id);
-  res.json(saved);
+  const kept = withHistory(existing, saved, { name: user.username });
+  characterBook.put(kept);
+  propagateCharacter(kept.id);
+  res.json(kept);
 });
 
 // The character's picture: the owner uploads (the browser sends a small square image), it becomes the token's face everywhere.

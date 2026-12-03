@@ -30,6 +30,7 @@ import {
   payCoins,
   sanitizeCoins,
   splitCoins,
+  withHistory,
   getRuleset,
   canJoinTable,
   modules,
@@ -464,8 +465,24 @@ function resetMovement(room: Room, id?: string): void {
 
 // ---------- message handling ----------
 
+/** Whatever a message did to the money, XP or ability scores of a hero goes into that hero's history, with who did it. */
+function recordingHistory(room: Room, actor: Actor, apply: () => void): void {
+  // copies: some changes are made on the book's own object
+  const before = [...attachedIds(room)].map((id) => getCharacterBook().get(id)).flatMap((c) => (c ? [structuredClone(c)] : []));
+  apply();
+  const dm = actor.role === 'dm';
+  const name = dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos');
+  for (const old of before) {
+    const now = getCharacterBook().get(old.id);
+    if (!now) continue;
+    const next = withHistory(old, now, { name, dm });
+    // (a re-sanitized sheet comes without its history: it is put back even when nothing tracked changed)
+    if ((next.history?.length ?? 0) && JSON.stringify(next.history) !== JSON.stringify(now.history)) getCharacterBook().put(next);
+  }
+}
+
 export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
-  applyMessage(room, actor, msg);
+  recordingHistory(room, actor, () => applyMessage(room, actor, msg));
   discover(room, heroCells(room)); // whatever changed (a step, a spawn, new terrain), the heroes now see something new
 }
 

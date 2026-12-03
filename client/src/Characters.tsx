@@ -61,10 +61,14 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
 
   // money moves from outside the sheet too (a transfer, loot): the purse follows the server even while other fields are being edited, so saving
   // them does not put the old coins back
-  const serverCoins = JSON.stringify(view.characters.find((x) => x.id === selected)?.coins ?? {});
+  const live = view.characters.find((x) => x.id === selected);
+  const serverCoins = JSON.stringify(live?.coins ?? {});
+  const serverHistory = JSON.stringify(live?.history ?? []);
   useEffect(() => {
-    setDraft((d) => (d && d.id === selected ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'] } : d));
-  }, [serverCoins, selected]);
+    setDraft((d) =>
+      d && d.id === selected ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'], history: JSON.parse(serverHistory) as Character['history'] } : d,
+    );
+  }, [serverCoins, serverHistory, selected]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
   const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));

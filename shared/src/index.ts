@@ -16,6 +16,7 @@ export * from './background';
 export * from './featRules';
 export * from './magic';
 export * from './money';
+export * from './history';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './vision';

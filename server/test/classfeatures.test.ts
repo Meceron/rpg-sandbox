@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyScene, mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
+import { emptyScene, historyLine, mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -834,6 +834,23 @@ test('money: the DM gives and takes, a player passes their own to another hero o
     assert.deepEqual(coins(), { gp: 12, sp: 5 });
     assert.ok(log(room).some((l) => /szétosztotta/.test(l)));
     failsWith(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: 'party' }), /már odaadtad/);
+  } finally {
+    done();
+  }
+});
+
+test('history: who changed money, XP and ability scores is kept on the hero; what a client sends as history is ignored', () => {
+  const w = setup('fighter');
+  const { room, player, me, done } = w;
+  try {
+    const id = me.characterId!;
+    const get = () => getCharacterBook().get(id)!;
+    handleMessage(room, dm, { type: 'money', to: id, coins: { gp: 10 } });
+    handleMessage(room, player, { type: 'saveCharacter', character: { ...get(), xp: get().xp + 100, history: [] } });
+    const lines = get().history!.map(historyLine);
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /^DM, \+10 gp, \d{4}\.\d\d\.\d\d\. \d\d\.\d\d$/);
+    assert.match(lines[1], /\+100 xp \(\d+ xp → \d+ xp\)/);
   } finally {
     done();
   }

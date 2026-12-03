@@ -38,6 +38,7 @@ import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type Spel
 import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
 import { sanitizeCoins, type Coins } from './money';
+import type { HistoryEntry } from './history';
 import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
@@ -207,6 +208,8 @@ export interface Character {
   portrait?: string;
   /** The purse. */
   coins?: Coins;
+  /** Money, XP and ability changes; the server writes it, what a client sends is ignored. */
+  history?: HistoryEntry[];
   /** The background (a catalog id), the ability bonuses taken from it (2024), and the feats taken besides the background's own. */
   backgroundId?: string;
   backgroundBonus?: Partial<Record<Ability, number>>;
