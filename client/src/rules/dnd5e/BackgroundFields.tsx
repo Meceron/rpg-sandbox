@@ -83,7 +83,7 @@ function ToolSelect({ background, draft, onChange, disabled }: { background: Bac
   if (!choice) return null;
   return (
     <label>
-      Szerszám ({choice.kind})
+      {choice.gearOnly ? 'Felszerelés' : 'Szerszám'} ({choice.kind})
       <select disabled={disabled} value={draft.backgroundTool ?? ''} onChange={(e) => onChange({ backgroundTool: e.target.value })}>
         <option value="">– válassz –</option>
         {choice.options.map((o) => (

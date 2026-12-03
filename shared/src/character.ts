@@ -39,6 +39,7 @@ import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
 import { sanitizeCoins, type Coins } from './money';
 import type { HistoryEntry } from './history';
+import { backgroundToolText } from './backgroundChoices';
 import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
@@ -348,7 +349,9 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
 
   if (background) {
-    const gives = [(c.backgroundTool || background.tool) && `Szerszám: ${c.backgroundTool || background.tool}`, background.text].filter(Boolean).join('\n');
+    const gives = [backgroundToolText(background, c.backgroundTool) && `Szerszám: ${backgroundToolText(background, c.backgroundTool)}`, background.text]
+      .filter(Boolean)
+      .join('\n');
     features.push({ source: 'Háttér', name: background.name, text: gives });
     if (background.feat) {
       const feat = catalog.feats?.find((f) => featKey(f.name) === featKey(background.feat!));

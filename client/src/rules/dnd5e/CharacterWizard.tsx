@@ -125,7 +125,7 @@ export function CharacterWizard({
       const found = findGearItem(name, items ?? []);
       const id = `bg${at}`;
       const base: EquipmentItem = found
-        ? equipmentFromItem(found, [...equipment, ...out], id)
+        ? { ...equipmentFromItem(found, [...equipment, ...out], id), name }
         : { id, name, qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null };
       out.push({ ...base, qty: entry.qty });
     }
@@ -150,7 +150,7 @@ export function CharacterWizard({
   const backgroundOk =
     !!catalog &&
     (!catalog.backgrounds?.length || catalog.backgrounds.some((b) => b.id === background.backgroundId)) &&
-    (!toolChoice || !!background.backgroundTool) &&
+    (!toolChoice || (toolChoice.gearOnly && background.backgroundGear === 'B') || !!background.backgroundTool) &&
     (!gearOptions.length || !!gear);
   const canNext = [
     !!rulesetId && name.trim().length > 0,

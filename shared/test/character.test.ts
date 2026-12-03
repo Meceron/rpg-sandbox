@@ -477,4 +477,11 @@ test('a background: the tool kind to choose and the equipment of A or B are read
   assert.equal(findGearItem('Traveler’s Clothes', catalog), catalog[0]);
   assert.equal(findGearItem('Daggers', catalog), catalog[1]);
   assert.equal(findGearItem('Hooded Lantern', catalog), catalog[2]);
+  const mixed = backgroundToolChoice({ tool: "One type of gaming set, thieves' tools" })!;
+  assert.deepEqual([mixed.kind, mixed.rest], ['Gaming Set', ["thieves' tools"]]);
+  assert.equal(backgroundToolChoice({ tool: "Thieves' Tools", text: 'Equipment: Choose A or B: (A) Gaming Set (any), 16 GP; or (B) 50 GP' })!.gearOnly, true);
+  assert.deepEqual(backgroundGear({ text: 'Equipment: Choose A or B: (A) Parchment (10 sheets), 8 GP; or (B) 50 GP' })[0].items, [
+    { name: 'Parchment', qty: 10 },
+  ]);
+  assert.equal(findGearItem('Dice Set', [{ name: 'Dice' }])?.name, 'Dice');
 });

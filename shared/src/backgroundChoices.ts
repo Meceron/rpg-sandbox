@@ -26,12 +26,37 @@ const TOOL_KINDS: [RegExp, string, readonly string[]][] = [
   [/artisan's tools/i, "Artisan's Tools", ARTISAN_TOOLS],
 ];
 
-/** "Choose one kind of Gaming Set": the kinds to choose from; null when the tool is fixed (or there is none). */
-export function backgroundToolChoice(background: Pick<BackgroundDef, 'tool'> | undefined): { kind: string; options: readonly string[] } | null {
-  const tool = plain(background?.tool ?? '');
-  if (!/^(choose )?one (kind|type) of [\w' ]+$/i.test(tool)) return null;
-  const found = TOOL_KINDS.find(([pattern]) => pattern.test(tool));
-  return found ? { kind: found[1], options: found[2] } : null;
+export interface ToolChoice {
+  kind: string;
+  options: readonly string[];
+  /** The tools the background gives besides the chosen one ("thieves' tools"). */
+  rest: string[];
+  /** Only a piece of the equipment is left open ("Gaming Set (any)"), the tool proficiency is fixed. */
+  gearOnly?: boolean;
+}
+
+/**
+ * What kind of thing the player has to pick: "Choose one kind of Gaming Set", "One type of gaming set, thieves' tools" (2014), or a
+ * "Gaming Set (any)" among the equipment. Null when nothing is left open.
+ */
+export function backgroundToolChoice(background: Partial<Pick<BackgroundDef, 'tool' | 'text'>> | undefined): ToolChoice | null {
+  const parts = plain(background?.tool ?? '')
+    .split(/,\s*/)
+    .filter(Boolean);
+  for (const [at, part] of parts.entries()) {
+    if (!/^(choose )?one (kind|type) of [\w' ]+$/i.test(part)) continue;
+    const found = TOOL_KINDS.find(([pattern]) => pattern.test(part));
+    if (found) return { kind: found[1], options: found[2], rest: parts.filter((_, i) => i !== at) };
+  }
+  const open = /([\w' ]+?)\s*\(any\)/i.exec(plain(background?.text ?? '').match(/^Equipment:.*$/im)?.[0] ?? '');
+  const found = open && TOOL_KINDS.find(([pattern]) => pattern.test(open[1]));
+  return found ? { kind: found[1], options: found[2], rest: [], gearOnly: true } : null;
+}
+
+/** The tool proficiency as the sheet writes it, with the chosen kind in its place. */
+export function backgroundToolText(background: Partial<Pick<BackgroundDef, 'tool' | 'text'>>, chosen: string | undefined): string | undefined {
+  const choice = backgroundToolChoice(background);
+  return choice && !choice.gearOnly && chosen ? [chosen, ...choice.rest].join(', ') : background.tool;
 }
 
 function parseOption(key: string, text: string): GearOption {
@@ -43,6 +68,11 @@ function parseOption(key: string, text: string): GearOption {
     const gold = /^(\d+)\s*GP$/i.exec(entry);
     if (gold) {
       option.gp += Number(gold[1]);
+      continue;
+    }
+    const counted = /^(.+?)\s*\((\d+) (?:sheets|flasks)\)$/i.exec(entry);
+    if (counted) {
+      option.items.push({ name: counted[1], qty: Number(counted[2]) });
       continue;
     }
     const many = /^(\d+)\s+(.+)$/.exec(entry);
@@ -63,10 +93,19 @@ export function gearName(entry: string, kind: string | undefined, chosen: string
   return chosen && kind && bare !== entry && plain(bare).toLowerCase() === kind.toLowerCase() ? chosen : bare;
 }
 
-/** The catalog entry a written item means: "Hooded Lantern" is "Lantern, Hooded", "2 Daggers" are Daggers. */
+/** The catalog names the sets of the choice list differently. */
+const CATALOG_NAMES: Record<string, string> = {
+  'dice set': 'dice',
+  'dragonchess set': 'dragonchess',
+  'playing card set': 'playing cards',
+  'three-dragon ante set': 'three-dragon ante',
+};
+
+/** The catalog entry a written item means: "Hooded Lantern" is "Lantern, Hooded", "2 Daggers" are Daggers, "Book (prayers)" is a Book. */
 export function findGearItem<T extends { name: string }>(name: string, items: readonly T[]): T | undefined {
   const norm = (s: string) => plain(s).toLowerCase().trim();
-  const wanted = norm(name);
+  const written = norm(name).replace(/\s*\([^)]*\)$/, '');
+  const wanted = CATALOG_NAMES[written] ?? written;
   const forms = [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')];
   for (const form of forms) {
     const words = form.split(' ');
