@@ -37,8 +37,8 @@ export function Purse({ coins, onChange }: { coins: Coins | undefined; onChange:
     onChange(next);
   };
   return (
-    <>
-      <h4>Erszény</h4>
+    <section className="purse-box">
+      <h4>💰 Erszény</h4>
       <div className="btn-row">
         {COINS.map((k) => (
           <label key={k} className="inline">
@@ -64,6 +64,6 @@ export function Purse({ coins, onChange }: { coins: Coins | undefined; onChange:
         </button>
         {error && <span className="error small">{error}</span>}
       </div>
-    </>
+    </section>
   );
 }

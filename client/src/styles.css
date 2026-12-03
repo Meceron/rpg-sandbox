@@ -2247,3 +2247,12 @@ svg.map.picking {
   outline: 2px dashed var(--gold);
   outline-offset: -4px;
 }
+
+/* money stands apart from the rest of the sheet */
+.purse-box {
+  margin: 12px 0;
+  padding: 0 12px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--accent-0);
+}
