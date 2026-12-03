@@ -2256,3 +2256,20 @@ svg.map.picking {
   border-radius: 8px;
   background: var(--accent-0);
 }
+
+.reward-body {
+  padding: 14px;
+  overflow: auto;
+}
+.reward-body th {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: left;
+}
+.reward-body td {
+  padding: 3px 4px;
+}
+.reward-all td {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}

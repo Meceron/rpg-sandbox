@@ -1107,6 +1107,25 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       return;
     }
 
+    case 'reward': {
+      ensureDm(actor);
+      // everything is checked before anything is given, so a bad row does not leave half of the party rewarded
+      const rows = (Array.isArray(msg.rewards) ? msg.rewards.slice(0, 40) : []).flatMap((r) => {
+        const hero = getCharacterBook().get(String(r?.characterId));
+        if (!hero || !attachedIds(room).has(hero.id)) throw new UserError('Nincs ilyen karakter a kalandban.');
+        const xp = clampInt(r.xp, 0, 1_000_000, 0);
+        const coins = sanitizeCoins(r.coins);
+        return xp || coinValue(coins) ? [{ id: hero.id, xp, coins }] : [];
+      });
+      if (!rows.length) throw new UserError('Adj meg XP-t vagy pénzt.');
+      for (const { id, xp, coins } of rows) {
+        const hero = getCharacterBook().get(id)!;
+        getCharacterBook().put({ ...hero, xp: Math.min(10_000_000, hero.xp + xp), coins: addCoins(hero.coins, coins) });
+        addLog(room, `🏆 ${hero.name} kapott: ${[xp && `${xp} xp`, coinValue(coins) && coinText(coins)].filter(Boolean).join(', ')}`);
+      }
+      return;
+    }
+
     case 'attachCharacter': {
       if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
       const c = getCharacterBook().get(String(msg.characterId));

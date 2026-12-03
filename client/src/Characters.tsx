@@ -64,11 +64,14 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const live = view.characters.find((x) => x.id === selected);
   const serverCoins = JSON.stringify(live?.coins ?? {});
   const serverHistory = JSON.stringify(live?.history ?? []);
+  const serverXp = live?.xp;
   useEffect(() => {
     setDraft((d) =>
-      d && d.id === selected ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'], history: JSON.parse(serverHistory) as Character['history'] } : d,
+      d && d.id === selected
+        ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'], xp: serverXp ?? d.xp, history: JSON.parse(serverHistory) as Character['history'] }
+        : d,
     );
-  }, [serverCoins, serverHistory, selected]);
+  }, [serverCoins, serverHistory, serverXp, selected]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
   const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));

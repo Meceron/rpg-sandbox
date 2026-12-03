@@ -14,6 +14,7 @@ import { DoorDialog } from './DoorDialog';
 import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
+import { RewardModal } from './Reward';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
@@ -104,6 +105,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [brushShape, setBrushShape] = useState<BrushShape>('free');
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [rewardOpen, setRewardOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
@@ -186,6 +188,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         )}
         {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
+        {isDm && <button onClick={() => setRewardOpen(true)}>🏆 Jutalom</button>}
         <div className="topbar-right">
           <span className="players">
             {view.players.map((p) => (
@@ -275,6 +278,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
+      {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
       <DiceTray view={view} send={send} />
       <DiceToasts view={view} />

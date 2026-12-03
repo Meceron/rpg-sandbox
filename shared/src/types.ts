@@ -488,6 +488,8 @@ export type ClientMsg =
   | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string } // money loot: 'party' shares it equally
   /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */
   | { type: 'money'; from?: string; to?: string; coins: Coins }
+  /** The DM's reward: XP and money for each hero, all at once. */
+  | { type: 'reward'; rewards: { characterId: string; xp?: number; coins?: Coins }[] }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
   | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
   /** Create (or re-sync) the battle token of a character. */

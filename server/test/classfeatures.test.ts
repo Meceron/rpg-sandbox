@@ -855,3 +855,23 @@ test('history: who changed money, XP and ability scores is kept on the hero; wha
     done();
   }
 });
+
+test('reward: only the DM, XP and money to the heroes in one message, nothing given when a row is bad', () => {
+  const w = setup('fighter');
+  const { room, player, me, done } = w;
+  try {
+    const id = me.characterId!;
+    const get = () => getCharacterBook().get(id)!;
+    const xp = get().xp;
+    const rewards = [{ characterId: id, xp: 300, coins: { gp: 4 } }];
+    failsWith(() => handleMessage(room, player, { type: 'reward', rewards }), /DM/);
+    failsWith(() => handleMessage(room, dm, { type: 'reward', rewards: [...rewards, { characterId: 'nobody', xp: 1 }] }), /Nincs ilyen/);
+    assert.equal(get().xp, xp);
+    handleMessage(room, dm, { type: 'reward', rewards });
+    assert.equal(get().xp, xp + 300);
+    assert.deepEqual(get().coins, { gp: 4 });
+    assert.equal(get().history!.length, 2);
+  } finally {
+    done();
+  }
+});
