@@ -23,7 +23,9 @@ import {
   type FeatDef,
 } from '@rpg/shared';
 
-type Patch = (p: Partial<Character> & { backgroundGear?: string }) => void;
+/** What is asked only while the hero is being made: which equipment option, and the pieces inside it that have to be picked. */
+export type CreationPicks = { backgroundGear?: string; gearPicks?: Record<number, string> };
+type Patch = (p: Partial<Character> & CreationPicks) => void;
 
 /** The two ways a 2024 background raises abilities: +2 and +1, or +1 on each of its three. */
 function BonusFields({ background, draft, onChange, disabled }: { background: BackgroundDef; draft: Character; onChange: Patch; disabled?: boolean }) {
@@ -60,19 +62,40 @@ const givesText = (b: BackgroundDef) =>
     .filter(Boolean)
     .join(' · ');
 
-/** Starting equipment "A or B": asked once, when the hero is made. */
-function GearChoice({ background, chosen, onChange }: { background: BackgroundDef; chosen?: string; onChange: (key: string) => void }) {
+/** Starting equipment, asked once when the hero is made: "A or B", or the one list of a 2014 background with its "this or that" pieces. */
+function GearChoice({ background, draft, onChange }: { background: BackgroundDef; draft: CreationPicks; onChange: Patch }) {
   const options = backgroundGear(background);
   if (!options.length) return null;
+  const chosen = options.length === 1 ? options[0] : options.find((o) => o.key === draft.backgroundGear);
   return (
     <div>
       <p className="muted small">Kezdő felszerelés – a tárgyak a lapra, az arany az erszénybe kerül:</p>
-      {options.map((o) => (
-        <label key={o.key} className="inline">
-          <input type="radio" name="gear" checked={chosen === o.key} onChange={() => onChange(o.key)} />
-          <b>{o.key}:</b> {o.text}
-        </label>
-      ))}
+      {options.length > 1 ? (
+        options.map((o) => (
+          <label key={o.key} className="inline">
+            <input type="radio" name="gear" checked={draft.backgroundGear === o.key} onChange={() => onChange({ backgroundGear: o.key, gearPicks: {} })} />
+            <b>{o.key}:</b> {o.text}
+          </label>
+        ))
+      ) : (
+        <p className="small">{options[0].text}</p>
+      )}
+      {chosen?.items.map(
+        (entry, at) =>
+          entry.choices && (
+            <label key={at}>
+              {entry.name}
+              <select value={draft.gearPicks?.[at] ?? ''} onChange={(e) => onChange({ gearPicks: { ...draft.gearPicks, [at]: e.target.value } })}>
+                <option value="">– válassz –</option>
+                {entry.choices.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ),
+      )}
     </div>
   );
 }
@@ -97,7 +120,7 @@ function ToolSelect({ background, draft, onChange, disabled }: { background: Bac
 }
 
 /** The background step of the creation: a card for each, the chosen one in full. */
-export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalog; draft: Character & { backgroundGear?: string }; onChange: Patch }) {
+export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalog; draft: Character & CreationPicks; onChange: Patch }) {
   const list = [...(catalog.backgrounds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return <p className="muted small">Ehhez a szabálykönyvhöz nincs háttér; az előtörténetet itt is megírhatod.</p>;
   const background = list.find((b) => b.id === draft.backgroundId);
@@ -107,7 +130,7 @@ export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalo
         <button
           key={b.id}
           className={`pick ${background?.id === b.id ? 'sel' : ''}`}
-          onClick={() => onChange({ backgroundId: b.id, backgroundBonus: {}, backgroundTool: '', backgroundGear: '' })}
+          onClick={() => onChange({ backgroundId: b.id, backgroundBonus: {}, backgroundTool: '', backgroundGear: '', gearPicks: {} })}
         >
           <b>{b.name}</b>
           <span className="muted small">{givesText(b)}</span>
@@ -119,7 +142,7 @@ export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalo
           <p className="muted small">{givesText(background)}</p>
           {background.abilities.length > 0 && <BonusFields background={background} draft={draft} onChange={onChange} />}
           <ToolSelect background={background} draft={draft} onChange={onChange} />
-          <GearChoice background={background} chosen={draft.backgroundGear} onChange={(key) => onChange({ backgroundGear: key })} />
+          <GearChoice background={background} draft={draft} onChange={onChange} />
           <p className="pre small">{background.text}</p>
         </div>
       )}

@@ -349,7 +349,10 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
 
   if (background) {
-    const gives = [backgroundToolText(background, c.backgroundTool) && `Szerszám: ${backgroundToolText(background, c.backgroundTool)}`, background.text]
+    const gives = [
+      backgroundToolText(background, c.backgroundTool) && `Szerszám: ${backgroundToolText(background, c.backgroundTool)}`,
+      background.text.split(/^Suggested Characteristics$/im)[0].trim(), // the tables of traits are for choosing, not for the sheet
+    ]
       .filter(Boolean)
       .join('\n');
     features.push({ source: 'Háttér', name: background.name, text: gives });

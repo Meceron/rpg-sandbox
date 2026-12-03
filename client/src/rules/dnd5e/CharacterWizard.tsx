@@ -28,7 +28,7 @@ import { api } from '../../api';
 import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
-import { BackgroundPicker } from './BackgroundFields';
+import { BackgroundPicker, type CreationPicks } from './BackgroundFields';
 const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
@@ -53,7 +53,7 @@ export function CharacterWizard({
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
   const [classId, setClassId] = useState('');
-  const [background, setBackground] = useState<Partial<Character> & { backgroundGear?: string }>({}); // the background and what was chosen with it
+  const [background, setBackground] = useState<Partial<Character> & CreationPicks>({}); // the background and what was chosen with it
   const [method, setMethod] = useState<Method>('standard');
   const [assigned, setAssigned] = useState<Record<Ability, number | null>>(blank());
   const [pool, setPool] = useState<number[]>([...STANDARD_ARRAY]); // values to distribute (standard array / rolled)
@@ -117,11 +117,12 @@ export function CharacterWizard({
   const chosenBackground = catalog?.backgrounds?.find((b) => b.id === background.backgroundId);
   const toolChoice = backgroundToolChoice(chosenBackground);
   const gearOptions = backgroundGear(chosenBackground);
-  const gear = gearOptions.find((o) => o.key === background.backgroundGear);
+  const gear = gearOptions.length === 1 ? gearOptions[0] : gearOptions.find((o) => o.key === background.backgroundGear);
+  const picksOk = !gear || gear.items.every((e, at) => !e.choices || !!background.gearPicks?.[at]);
   const gearItems = useMemo(() => {
     const out: EquipmentItem[] = [];
     for (const [at, entry] of (gear?.items ?? []).entries()) {
-      const name = gearName(entry.name, toolChoice?.kind, background.backgroundTool);
+      const name = gearName((entry.choices && background.gearPicks?.[at]) || entry.name, toolChoice?.kind, background.backgroundTool);
       const found = findGearItem(name, items ?? []);
       const id = `bg${at}`;
       const base: EquipmentItem = found
@@ -130,9 +131,9 @@ export function CharacterWizard({
       out.push({ ...base, qty: entry.qty });
     }
     return out;
-  }, [gear, toolChoice?.kind, background.backgroundTool, items, equipment]);
+  }, [gear, toolChoice?.kind, background.backgroundTool, background.gearPicks, items, equipment]);
 
-  const draft: Character & { backgroundGear?: string } = useMemo(() => {
+  const draft: Character & CreationPicks = useMemo(() => {
     const c = emptyCharacter('draft', null, rulesetId);
     c.name = name.trim() || 'Új karakter';
     c.raceId = raceId;
@@ -151,7 +152,8 @@ export function CharacterWizard({
     !!catalog &&
     (!catalog.backgrounds?.length || catalog.backgrounds.some((b) => b.id === background.backgroundId)) &&
     (!toolChoice || (toolChoice.gearOnly && background.backgroundGear === 'B') || !!background.backgroundTool) &&
-    (!gearOptions.length || !!gear);
+    (!gearOptions.length || !!gear) &&
+    picksOk;
   const canNext = [
     !!rulesetId && name.trim().length > 0,
     !!race,
@@ -167,7 +169,7 @@ export function CharacterWizard({
     setBusy(true);
     setError('');
     try {
-      const { id: _id, ownerId: _o, rulesetId: _r, backgroundGear: _g, ...rest } = draft;
+      const { id: _id, ownerId: _o, rulesetId: _r, backgroundGear: _g, gearPicks: _p, ...rest } = draft;
       onCreated(await api.createCharacter(rulesetId, { ...rest, level: 1 }, worldId));
     } catch (e) {
       setError((e as Error).message);
@@ -368,7 +370,8 @@ export function CharacterWizard({
 
         {step === 6 && gear && (
           <p className="muted small">
-            A háttérből (a {gear.key} lehetőség): {gearItems.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
+            A háttérből{gearOptions.length > 1 ? ` (a ${gear.key} lehetőség)` : ''}:{' '}
+            {gearItems.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
             {gear.gp ? ` · ${gear.gp} GP` : ''}
           </p>
         )}

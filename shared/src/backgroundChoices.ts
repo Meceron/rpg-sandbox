@@ -5,6 +5,8 @@ import { TOOLS } from './featRules';
 export interface GearEntry {
   name: string;
   qty: number;
+  /** "bone dice or a deck of cards": one of these has to be picked. */
+  choices?: string[];
 }
 
 export interface GearOption {
@@ -81,10 +83,74 @@ function parseOption(key: string, text: string): GearOption {
   return option;
 }
 
+const NOISE = /Value:\d+(?:\.\d+)?(?:[cseg]p)?\s*Weight:\d+(?:\.\d+)?(?:\s*lbs?)?(?:\s*\(individually\))?/g;
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const bare = (s: string) =>
+  capital(
+    s
+      .trim()
+      .replace(/^(and|or) /i, '')
+      .replace(/^(an?|the) /i, '')
+      .replace(/^set of (?=.*clothes|artisan|.*dice)/i, ''),
+  );
+
+/** One piece of a 2014 equipment sentence. */
+function parsePiece(piece: string): GearEntry | null {
+  let text = piece.trim().replace(/^and /i, '');
+  if (!text) return null;
+  // a list in brackets ("(love letter, lock of hair, or trinket)") is a choice; other brackets are remarks, a single word names the thing
+  const bracket = /\s*\(([^()]*)\)/.exec(text);
+  if (bracket) {
+    const inside = bracket[1];
+    const around = (text.slice(0, bracket.index) + text.slice(bracket.index + bracket[0].length)).trim();
+    if (/one of your choice/i.test(inside)) {
+      const kind = TOOL_KINDS.find(([pattern]) => pattern.test(plain(around)));
+      return { name: kind ? `${kind[1]} (any)` : bare(around), qty: 1 };
+    }
+    if (/,.*\bor\b/i.test(inside) && !/^or\b/i.test(inside)) {
+      const options = inside
+        .split(/,\s*(?:or\s+)?|\s+or\s+/)
+        .map(bare)
+        .filter(Boolean);
+      const label = bare(around.replace(/ of your choice$/i, ''));
+      const own = /of your choice$/i.test(around);
+      return { name: label, qty: 1, choices: own ? options : options.map((o) => `${label}: ${o}`) };
+    }
+    text = /^[\w-]+$/.test(inside) ? text : around;
+  }
+  const many = /^(\d+) (?!feet\b)(.+)$/.exec(text);
+  if (many) return { name: capital(many[2]), qty: Number(many[1]) };
+  const either = text.split(/\s+or\s+/);
+  // two things ("bone dice or a deck of cards", "a prayer book or prayer wheel"), not two words of one ("your studies or prayers")
+  const twoThings = either.length === 2 && (/^(an?) /i.test(either[1]) || either[0].split(' ').some((w) => w.length > 3 && either[1].split(' ').includes(w)));
+  if (twoThings) return { name: bare(either[0]), qty: 1, choices: either.map(bare) };
+  return { name: bare(text), qty: 1 };
+}
+
+/** "Equipment: A crowbar, ..., and a pouch containing 15gp" (2014). */
+function parseSentence(line: string): GearOption {
+  const text = line.replace(NOISE, '').trim();
+  const option: GearOption = { key: 'A', text, items: [], gp: 0 };
+  for (const part of text.split(/,(?![^(]*\))/)) {
+    let piece = part.trim();
+    const money = /\s*(?:containing\s+)?(\d+)\s*gp\b/i.exec(piece);
+    if (money) {
+      option.gp += Number(money[1]);
+      piece = piece.slice(0, money.index).replace(/^and$/i, '');
+    }
+    const entry = parsePiece(piece);
+    if (entry) option.items.push(entry);
+  }
+  return option;
+}
+
 /** The starting equipment to choose between; empty when the background's text has no such line. */
 export function backgroundGear(background: Pick<BackgroundDef, 'text'> | undefined): GearOption[] {
   const line = /^Equipment:\s*Choose A or B:\s*\(A\)\s*(.+?);\s*or\s*\(B\)\s*(.+)$/im.exec(background?.text ?? '');
-  return line ? [parseOption('A', line[1]), parseOption('B', line[2])] : [];
+  if (line) return [parseOption('A', line[1]), parseOption('B', line[2])];
+  const sentence = /^Equipment:\s*(?!Choose\b)(.+)$/im.exec(background?.text ?? '');
+  return sentence ? [parseSentence(sentence[1])] : [];
 }
 
 /** "Gaming Set (same as above)" and "Gaming Set (any)" become the tool that was chosen. */
@@ -104,6 +170,9 @@ const CATALOG_NAMES: Record<string, string> = {
 /** The catalog entry a written item means: "Hooded Lantern" is "Lantern, Hooded", "2 Daggers" are Daggers, "Book (prayers)" is a Book. */
 export function findGearItem<T extends { name: string }>(name: string, items: readonly T[]): T | undefined {
   const norm = (s: string) => plain(s).toLowerCase().trim();
+  const alias = /\(([\w-]+)\)$/.exec(norm(name))?.[1];
+  const known = alias && items.find((i) => norm(i.name) === alias);
+  if (known) return known;
   const written = norm(name).replace(/\s*\([^)]*\)$/, '');
   const wanted = CATALOG_NAMES[written] ?? written;
   const forms = [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')];

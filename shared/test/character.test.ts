@@ -484,4 +484,18 @@ test('a background: the tool kind to choose and the equipment of A or B are read
     { name: 'Parchment', qty: 10 },
   ]);
   assert.equal(findGearItem('Dice Set', [{ name: 'Dice' }])?.name, 'Dice');
+  const [old] = backgroundGear({
+    text: 'Equipment: A musical instrument (one of your choice), 5 sticks of incense, a set of bone diceValue:1sp Weight:0 or a deck of cards, a scroll case with notes from your studies or prayers, and a pouchValue:5sp Weight:1lb containing 15gp',
+  });
+  assert.equal(old.gp, 15);
+  assert.deepEqual(
+    old.items.map((e) => [e.name, e.qty, e.choices?.length ?? 0]),
+    [
+      ['Musical Instrument (any)', 1, 0],
+      ['Sticks of incense', 5, 0],
+      ['Bone dice', 1, 2],
+      ['Scroll case with notes from your studies or prayers', 1, 0],
+      ['Pouch', 1, 0],
+    ],
+  );
 });

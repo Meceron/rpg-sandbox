@@ -2,7 +2,17 @@
 // spells (with the numbers the casting needs), magic items, and the mundane weapons, armor and gear of the equipment tables.
 // A wiki page is plain HTML with one regular shape per kind of page, so a spell page is turned into the same raw record the 5etools
 // importer reads (spells.ts: convertSpell), which finds the attack / save / damage / healing / area from it, so both sources cast alike.
-import { SKILLS, type Ability, type BackgroundDef, type FeatCategory, type FeatDef, type ItemCategory, type ItemDef, type SpellDef } from '@rpg/shared';
+import {
+  SKILLS,
+  type Ability,
+  type BackgroundDef,
+  type FeatCategory,
+  type FeatDef,
+  type ItemCategory,
+  type ItemDef,
+  type SpellDef,
+  BACKGROUND_TEXT_MAX,
+} from '@rpg/shared';
 import { convertSpell } from './spells';
 
 export type Edition = '2014' | '2024';
@@ -72,7 +82,9 @@ export interface Block {
 /** The content as a flat list of blocks: paragraphs, headings, lists and tables, in order. */
 export function blocks(content: string): Block[] {
   const out: Block[] = [];
-  for (const m of content.matchAll(/<(p|h[1-6]|ul|ol|table)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+  // the hover boxes of the 2014 wiki ("crowbar [Value:2gp Weight:5lbs]") are not part of the sentence
+  const plain = content.replace(/<span class="hover">([\s\S]*?)<span>[^<]*<\/span><\/span>/gi, '$1');
+  for (const m of plain.matchAll(/<(p|h[1-6]|ul|ol|table)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
     const tag = m[1].toLowerCase();
     const inner = m[2];
     if (tag === 'table') out.push({ kind: 'table', text: '', html: inner });
@@ -348,15 +360,16 @@ function categoryOf(type: string): ItemCategory {
 }
 
 /** The text of the page after the header, for reading at the table: paragraphs, bullets, and the rows of a table in one line each. */
-function bodyText(bs: Block[], skip: Block[]): string {
+function bodyText(bs: Block[], skip: Block[], opts: { headings?: boolean; max?: number } = {}): string {
+  const max = opts.max ?? 2500;
   const lines: string[] = [];
   for (const b of bs) {
-    if (skip.includes(b) || b.kind === 'h') continue;
+    if (skip.includes(b) || (b.kind === 'h' && !opts.headings)) continue;
     if (b.kind === 'table') for (const r of tableRows(b.html)) lines.push(r.cells.join(' | '));
     else lines.push(b.text);
   }
   const text = lines.join('\n');
-  return text.length > 2500 ? text.slice(0, 2499) + '…' : text;
+  return text.length > max ? text.slice(0, max - 1) + '…' : text;
 }
 
 /** A magic item page of either wiki. */
@@ -574,13 +587,13 @@ export function parseBackground(html: string, edition: Edition): WikiResult<Back
   return {
     entry: {
       id: `${slug(page.name)}-${page.source.toLowerCase()}`,
-      name: page.name,
+      name: page.name.replace(/^background:\s*/i, ''),
       source: page.source,
       abilities,
       skills,
       ...(tool && !/^none$/i.test(tool) ? { tool: tool.slice(0, 120) } : {}),
       ...(feat ? { feat: feat.slice(0, 80) } : {}),
-      text: bodyText(page.bs, []),
+      text: bodyText(page.bs, [], { headings: true, max: BACKGROUND_TEXT_MAX }),
     },
   };
 }

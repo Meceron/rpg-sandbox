@@ -32,6 +32,9 @@ export interface FeatDef {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+/** A 2014 background page is long (its feature and the tables of traits). */
+export const BACKGROUND_TEXT_MAX = 12000;
+
 export function sanitizeBackgroundDef(input: unknown, id: string, source: string): BackgroundDef | null {
   if (!isObj(input) || !str(input.name, 80)) return null;
   const abilities = (Array.isArray(input.abilities) ? input.abilities : []).filter((a): a is Ability => ABILITIES.includes(a as Ability));
@@ -46,7 +49,7 @@ export function sanitizeBackgroundDef(input: unknown, id: string, source: string
     skills: [...new Set(skills)].slice(0, 6),
     ...(tool ? { tool } : {}),
     ...(feat ? { feat } : {}),
-    text: str(input.text, 2500),
+    text: str(input.text, BACKGROUND_TEXT_MAX),
   };
 }
 
