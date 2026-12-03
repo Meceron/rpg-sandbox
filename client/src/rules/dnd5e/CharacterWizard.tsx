@@ -14,6 +14,10 @@ import {
   type ItemDef,
   deriveStats,
   emptyCharacter,
+  backgroundGear,
+  backgroundToolChoice,
+  findGearItem,
+  gearName,
   equipmentFromItem,
   fmtMod,
   pointBuyCost,
@@ -49,7 +53,7 @@ export function CharacterWizard({
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
   const [classId, setClassId] = useState('');
-  const [background, setBackground] = useState<Partial<Character>>({}); // the background and the bonuses taken from it
+  const [background, setBackground] = useState<Partial<Character> & { backgroundGear?: string }>({}); // the background and what was chosen with it
   const [method, setMethod] = useState<Method>('standard');
   const [assigned, setAssigned] = useState<Record<Ability, number | null>>(blank());
   const [pool, setPool] = useState<number[]>([...STANDARD_ARRAY]); // values to distribute (standard array / rolled)
@@ -109,21 +113,45 @@ export function CharacterWizard({
   const skillOptions = useMemo(() => (cls ? (cls.skillOptions.length ? SKILLS.filter((s) => cls.skillOptions.includes(s.id)) : SKILLS) : []), [cls]);
   const skillLimit = cls?.skillCount ?? 0;
 
-  const draft: Character = useMemo(() => {
+  // what the chosen background brings: its tool kind and the equipment of option A or B
+  const chosenBackground = catalog?.backgrounds?.find((b) => b.id === background.backgroundId);
+  const toolChoice = backgroundToolChoice(chosenBackground);
+  const gearOptions = backgroundGear(chosenBackground);
+  const gear = gearOptions.find((o) => o.key === background.backgroundGear);
+  const gearItems = useMemo(() => {
+    const out: EquipmentItem[] = [];
+    for (const [at, entry] of (gear?.items ?? []).entries()) {
+      const name = gearName(entry.name, toolChoice?.kind, background.backgroundTool);
+      const found = findGearItem(name, items ?? []);
+      const id = `bg${at}`;
+      const base: EquipmentItem = found
+        ? equipmentFromItem(found, [...equipment, ...out], id)
+        : { id, name, qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null };
+      out.push({ ...base, qty: entry.qty });
+    }
+    return out;
+  }, [gear, toolChoice?.kind, background.backgroundTool, items, equipment]);
+
+  const draft: Character & { backgroundGear?: string } = useMemo(() => {
     const c = emptyCharacter('draft', null, rulesetId);
     c.name = name.trim() || 'Új karakter';
     c.raceId = raceId;
     c.classId = classId;
     for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
     c.skillProf = skills;
-    c.equipment = equipment;
+    c.equipment = [...equipment, ...gearItems];
+    if (gear?.gp) c.coins = { gp: gear.gp };
     return { ...c, ...background };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment, background]);
+  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment, background, gearItems]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   // a background has to be chosen wherever the rulebooks of the table have any
-  const backgroundOk = !!catalog && (!catalog.backgrounds?.length || catalog.backgrounds.some((b) => b.id === background.backgroundId));
+  const backgroundOk =
+    !!catalog &&
+    (!catalog.backgrounds?.length || catalog.backgrounds.some((b) => b.id === background.backgroundId)) &&
+    (!toolChoice || !!background.backgroundTool) &&
+    (!gearOptions.length || !!gear);
   const canNext = [
     !!rulesetId && name.trim().length > 0,
     !!race,
@@ -139,7 +167,7 @@ export function CharacterWizard({
     setBusy(true);
     setError('');
     try {
-      const { id: _id, ownerId: _o, rulesetId: _r, ...rest } = draft;
+      const { id: _id, ownerId: _o, rulesetId: _r, backgroundGear: _g, ...rest } = draft;
       onCreated(await api.createCharacter(rulesetId, { ...rest, level: 1 }, worldId));
     } catch (e) {
       setError((e as Error).message);
@@ -338,6 +366,12 @@ export function CharacterWizard({
           </div>
         )}
 
+        {step === 6 && gear && (
+          <p className="muted small">
+            A háttérből (a {gear.key} lehetőség): {gearItems.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
+            {gear.gp ? ` · ${gear.gp} GP` : ''}
+          </p>
+        )}
         {step === 5 && (
           <div>
             <p className="small">
@@ -427,7 +461,10 @@ export function CharacterWizard({
               Képességek: {ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${derived.scores[a]} (${fmtMod(derived.mods[a])})`).join(' · ')}
             </p>
             <p className="small">Képzettségek: {skills.map((s) => SKILLS.find((x) => x.id === s)?.name).join(', ') || '–'}</p>
-            <p className="small">Felszerelés: {equipment.map((e) => e.name).join(', ') || '–'}</p>
+            <p className="small">
+              Felszerelés: {draft.equipment.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
+              {gear?.gp ? ` · ${gear.gp} GP` : ''}
+            </p>
             {error && <p className="error">{error}</p>}
           </div>
         )}

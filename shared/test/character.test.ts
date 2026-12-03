@@ -15,6 +15,10 @@ import {
   allowedFeats,
   invocationMax,
   payCoins,
+  backgroundGear,
+  backgroundToolChoice,
+  findGearItem,
+  gearName,
   splitCoins,
   sanitizeCoins,
   type EquipmentItem,
@@ -457,4 +461,20 @@ test('coins: paying makes change, a find is shared with what cannot be divided l
   assert.equal(payCoins({ sp: 5 }, { gp: 1 }), null);
   assert.deepEqual(splitCoins({ gp: 10 }, 3), { each: { gp: 3, sp: 3, cp: 3 }, rest: { cp: 1 } });
   assert.deepEqual(sanitizeCoins({ gp: 2.7, sp: -1, cp: 'x', zz: 4 }), { gp: 2 });
+});
+
+test('a background: the tool kind to choose and the equipment of A or B are read from its text', () => {
+  assert.equal(backgroundToolChoice({ tool: 'Choose one kind of Gaming Set' })!.kind, 'Gaming Set');
+  assert.equal(backgroundToolChoice({ tool: 'Choose one kind of Artisan’s Tools' })!.kind, "Artisan's Tools");
+  assert.equal(backgroundToolChoice({ tool: "Thieves' Tools" }), null);
+  const [a, b] = backgroundGear({
+    text: 'Skill Proficiencies: x\n\nEquipment: Choose A or B: (A) Spear, 20 Bolts, Gaming Set (same as above), Parchment (10 sheets), Traveler’s Clothes, 12 GP; or (B) 50 GP',
+  });
+  assert.deepEqual([a.gp, b.gp, b.items.length], [12, 50, 0]);
+  assert.deepEqual(a.items[1], { name: 'Bolts', qty: 20 });
+  assert.equal(gearName(a.items[2].name, 'Gaming Set', 'Dice Set'), 'Dice Set');
+  const catalog = [{ name: "Clothes, Traveler's" }, { name: 'Dagger' }, { name: 'Lantern, Hooded' }];
+  assert.equal(findGearItem('Traveler’s Clothes', catalog), catalog[0]);
+  assert.equal(findGearItem('Daggers', catalog), catalog[1]);
+  assert.equal(findGearItem('Hooded Lantern', catalog), catalog[2]);
 });

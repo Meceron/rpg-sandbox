@@ -204,6 +204,8 @@ export interface Character {
   speedBonus: number;
   equipment: EquipmentItem[];
   notes: string;
+  /** The tool chosen where the background offers a kind ("one kind of Gaming Set"). */
+  backgroundTool?: string;
   /** The hero's own story, first written when the character is made. */
   backstory?: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
@@ -346,7 +348,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
 
   if (background) {
-    const gives = [background.tool && `Szerszám: ${background.tool}`, background.text].filter(Boolean).join('\n');
+    const gives = [(c.backgroundTool || background.tool) && `Szerszám: ${c.backgroundTool || background.tool}`, background.text].filter(Boolean).join('\n');
     features.push({ source: 'Háttér', name: background.name, text: gives });
     if (background.feat) {
       const feat = catalog.feats?.find((f) => featKey(f.name) === featKey(background.feat!));
@@ -434,6 +436,7 @@ export function sanitizeCharacter(
     speedBonus: clamp(i.speedBonus, -30, 120, 0),
     equipment,
     notes: str(i.notes, 4000),
+    ...(str(i.backgroundTool, 60) ? { backgroundTool: str(i.backgroundTool, 60) } : {}),
     ...(str(i.backstory, 4000) ? { backstory: str(i.backstory, 4000) } : {}),
     ...backgroundOf(i, catalog, base),
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
