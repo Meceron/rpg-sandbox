@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { COINS, coinText, coinValue, type ChestView, type ClientMsg, type ItemDef, type LootItem, type LootRollView, type RoomView } from '@rpg/shared';
 import { ItemPickerModal } from './Items';
+import { ChestIcon } from './ChestIcon';
 
 type Send = (m: ClientMsg) => void;
 
@@ -34,7 +35,7 @@ export function ChestTools({
       {view.battle.chests.map((c) => (
         <div key={c.id} className="chest-row">
           <b>
-            📦 {c.name}
+            <ChestIcon open={c.opened} /> {c.name}
             {c.opened && ' (kinyitva)'}
           </b>
           <span className="muted small">{[coinValue(c.coins) ? coinText(c.coins) : '', itemsText(c.items)].filter(Boolean).join(' · ') || 'üres'}</span>

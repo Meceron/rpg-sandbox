@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
+import { ChestShape } from './ChestIcon';
 import {
   type BattleView,
   type Hex,
@@ -426,10 +427,8 @@ export function HexMap({
           {battle.chests.map((c) => {
             const p = hexToPixel(c.q, c.r, SIZE);
             return (
-              <g key={c.id} pointerEvents="none" className={`chest-mark ${c.opened ? 'opened' : ''}`} opacity={c.revealed === false ? 0.45 : 1}>
-                <text x={p.x} y={p.y + 9} textAnchor="middle" fontSize={26}>
-                  📦
-                </text>
+              <g key={c.id} pointerEvents="none" className={`chest-mark ${c.opened ? 'opened' : ''}`} opacity={c.revealed === false ? 0.7 : 1}>
+                <ChestShape x={p.x} y={p.y} size={SIZE * 1.7} open={c.opened} />
               </g>
             );
           })}

@@ -2287,6 +2287,13 @@ svg.map.picking {
   max-height: 90vh;
 }
 
+.chest-mark {
+  filter: drop-shadow(0 0 5px #ffd766) drop-shadow(0 2px 2px #000);
+}
 .chest-mark.opened {
-  filter: grayscale(1) brightness(0.6);
+  filter: grayscale(0.7) brightness(0.75);
+}
+
+.chest-icon {
+  vertical-align: middle;
 }
