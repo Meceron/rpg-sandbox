@@ -1,3 +1,4 @@
+import type { Coins } from './money';
 import { hexKey, inBounds, offsetToAxial } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
@@ -484,7 +485,9 @@ export type ClientMsg =
   /** DM: put the table back into the battle saved in a scene. */
   | { type: 'startSceneBattle'; sceneId: string }
   /** DM: give a scene's loot item to a character (added to their equipment). */
-  | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string }
+  | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string } // money loot: 'party' shares it equally
+  /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */
+  | { type: 'money'; from?: string; to?: string; coins: Coins }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
   | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
   /** Create (or re-sync) the battle token of a character. */

@@ -37,6 +37,7 @@ import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
+import { sanitizeCoins, type Coins } from './money';
 import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
@@ -204,6 +205,8 @@ export interface Character {
   notes: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
   portrait?: string;
+  /** The purse. */
+  coins?: Coins;
   /** The background (a catalog id), the ability bonuses taken from it (2024), and the feats taken besides the background's own. */
   backgroundId?: string;
   backgroundBonus?: Partial<Record<Ability, number>>;
@@ -427,6 +430,7 @@ export function sanitizeCharacter(
     equipment,
     notes: str(i.notes, 4000),
     ...backgroundOf(i, catalog, base),
+    ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
     spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
       .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
       // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed

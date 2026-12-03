@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { canJoinTable, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
 import { api } from './api';
+import { MoneyTransfer } from './MoneyTransfer';
 import { sheetFor } from './rules';
 import { Avatar, PartyCards } from './Portrait';
 
@@ -57,6 +58,13 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.characters]);
+
+  // money moves from outside the sheet too (a transfer, loot): the purse follows the server even while other fields are being edited, so saving
+  // them does not put the old coins back
+  const serverCoins = JSON.stringify(view.characters.find((x) => x.id === selected)?.coins ?? {});
+  useEffect(() => {
+    setDraft((d) => (d && d.id === selected ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'] } : d));
+  }, [serverCoins, selected]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
   const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));
@@ -149,6 +157,14 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
                   }}
                   onPortrait={isDm ? undefined : (f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
                 />
+                {view.characters.some((c) => c.id === draft.id) && (
+                  <MoneyTransfer
+                    character={view.characters.find((c) => c.id === draft.id)!}
+                    others={view.party.map((m) => ({ id: m.characterId, name: m.name }))}
+                    isDm={isDm}
+                    send={send}
+                  />
+                )}
                 <div className="btn-row sticky">
                   <button className="primary" disabled={!dirty} onClick={save}>
                     {dirty ? 'Mentés' : 'Mentve ✔'}

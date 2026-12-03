@@ -24,6 +24,12 @@ import {
   type TokenPatch,
   type TokenView,
   TERRAINS,
+  addCoins,
+  coinText,
+  coinValue,
+  payCoins,
+  sanitizeCoins,
+  splitCoins,
   getRuleset,
   canJoinTable,
   modules,
@@ -1002,8 +1008,27 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       const loot = scene?.loot.find((l) => l.id === msg.lootId);
       if (!scene || !loot) throw new UserError('Nincs ilyen zsákmány.');
       if (loot.awardedTo) throw new UserError('Ezt a zsákmányt már odaadtad.');
+      if (loot.coins && msg.characterId === 'party') {
+        const heroes = [...attachedIds(room)].map((id) => getCharacterBook().get(id)).filter((x) => !!x);
+        if (!heroes.length) throw new UserError('Nincs karakter a kalandban.');
+        const { each, rest } = splitCoins(loot.coins, heroes.length);
+        for (const hero of heroes) {
+          hero.coins = addCoins(hero.coins, each);
+          getCharacterBook().put(hero);
+        }
+        loot.awardedTo = 'party';
+        addLog(room, `💰 A csapat szétosztotta: ${coinText(loot.coins)} – fejenként ${coinText(each)}${coinValue(rest) ? ` (maradt ${coinText(rest)})` : ''}`);
+        return;
+      }
       const c = getCharacterBook().get(msg.characterId);
       if (!c || !attachedIds(room).has(c.id)) throw new UserError('Nincs ilyen karakter a kalandban.');
+      if (loot.coins) {
+        c.coins = addCoins(c.coins, loot.coins);
+        loot.awardedTo = c.id;
+        getCharacterBook().put(c);
+        addLog(room, `💰 ${c.name} kapott: ${coinText(loot.coins)}`);
+        return;
+      }
       const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
       if (same) same.qty = Math.min(9999, same.qty + loot.qty);
       else if (c.equipment.length >= 80) throw new UserError('A karakter felszerelés-listája megtelt.');
@@ -1024,6 +1049,44 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
       refreshCharacterTokens(room, c);
       addLog(room, `💰 ${c.name} megkapta: ${loot.qty > 1 ? `${loot.qty}× ` : ''}${loot.name}`);
+      return;
+    }
+
+    case 'money': {
+      const coins = sanitizeCoins(msg.coins);
+      if (!coinValue(coins)) throw new UserError('Adj meg egy összeget.');
+      const hero = (id: unknown) => {
+        if (!id) return null;
+        const found = getCharacterBook().get(String(id));
+        if (!found || !attachedIds(room).has(found.id)) throw new UserError('Nincs ilyen karakter a kalandban.');
+        return found;
+      };
+      const from = hero(msg.from);
+      const to = hero(msg.to);
+      if (!from && !to) throw new UserError('Kinek a pénze?');
+      if (from && to && from.id === to.id) throw new UserError('Saját magadnak nem adhatsz pénzt.');
+      // a player moves only their own money; making money out of nothing is the DM's
+      if (actor.role !== 'dm' && (!from || from.ownerId !== actor.playerId)) throw new UserError('Csak a saját karaktered erszényéből adhatsz.');
+      if (from) {
+        const left = payCoins(from.coins, coins);
+        if (!left) throw new UserError(`${from.name} erszényében nincs ennyi (${coinText(from.coins)}).`);
+        from.coins = left;
+        getCharacterBook().put(from);
+      }
+      // two purses of one book entry: read the receiver again, the payer was just saved
+      if (to) {
+        const now = getCharacterBook().get(to.id)!;
+        now.coins = addCoins(now.coins, coins);
+        getCharacterBook().put(now);
+      }
+      addLog(
+        room,
+        from && to
+          ? `💰 ${from.name} → ${to.name}: ${coinText(coins)}`
+          : to
+            ? `💰 ${to.name} kapott: ${coinText(coins)}`
+            : `💰 ${from!.name} fizetett: ${coinText(coins)}`,
+      );
       return;
     }
 
@@ -1065,6 +1128,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         previousFeats: c.feats,
         dm: actor.role === 'dm',
       });
+      // a purse rewritten on the sheet shows in the log, so the table can follow the money
+      if (coinValue(saved.coins) !== coinValue(c.coins)) addLog(room, `💰 ${saved.name} erszénye: ${coinText(c.coins)} → ${coinText(saved.coins)}`);
       getCharacterBook().put(saved);
       refreshCharacterTokens(room, saved);
       return;

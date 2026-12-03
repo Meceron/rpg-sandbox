@@ -14,6 +14,9 @@ import {
   originAllowance,
   allowedFeats,
   invocationMax,
+  payCoins,
+  splitCoins,
+  sanitizeCoins,
   type EquipmentItem,
 } from '../src/index';
 
@@ -445,4 +448,13 @@ test('invocations and origin feats: the count of the level, the prerequisites, R
   const input = { classId: 'wl', level: 1, feats: ['as', 'ab', 'or'] };
   assert.deepEqual(sanitizeCharacter(input, catalog, base, () => 'g').feats, ['as']);
   assert.deepEqual(sanitizeCharacter(input, catalog, { ...base, dm: true }, () => 'g').feats, ['as', 'ab', 'or']);
+});
+
+test('coins: paying makes change, a find is shared with what cannot be divided left over, junk is dropped', () => {
+  assert.deepEqual(payCoins({ gp: 5, sp: 3 }, { gp: 2 }), { gp: 3, sp: 3 });
+  assert.deepEqual(payCoins({ gp: 1 }, { sp: 3 }), { sp: 7 });
+  assert.deepEqual(payCoins({ pp: 2 }, { gp: 5 }), { pp: 1, gp: 5 });
+  assert.equal(payCoins({ sp: 5 }, { gp: 1 }), null);
+  assert.deepEqual(splitCoins({ gp: 10 }, 3), { each: { gp: 3, sp: 3, cp: 3 }, rest: { cp: 1 } });
+  assert.deepEqual(sanitizeCoins({ gp: 2.7, sp: -1, cp: 'x', zz: 4 }), { gp: 2 });
 });

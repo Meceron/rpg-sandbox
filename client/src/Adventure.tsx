@@ -11,6 +11,8 @@ import {
   type RoomView,
   type Scene,
   emptyScene,
+  COINS,
+  coinValue,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
 import { api } from './api';
@@ -181,6 +183,44 @@ export function AdventureModal({
           x.loot.find((y) => y.id === l.id)!,
           p,
         ),
+      );
+    if (l.coins)
+      return (
+        <div key={l.id} className="equip-row">
+          <b>💰 Pénz</b>
+          {COINS.map((k) => (
+            <label key={k} className="inline">
+              {k.toUpperCase()}
+              <NumInput width={52} value={l.coins?.[k] ?? 0} min={0} onCommit={(n) => upd({ coins: { ...l.coins, [k]: Math.max(0, n) } })} />
+            </label>
+          ))}
+          <input className="note grow" placeholder="megjegyzés" value={l.note} onChange={(e) => upd({ note: e.target.value })} />
+          {l.awardedTo ? (
+            <span className="chip on">→ {l.awardedTo === 'party' ? 'a csapat' : (owner?.name ?? 'karakter')}</span>
+          ) : (
+            <>
+              <select aria-label="Kinek a pénz" value={awardTo[l.id] ?? ''} onChange={(e) => setAwardTo((m) => ({ ...m, [l.id]: e.target.value }))}>
+                <option value="">kinek?</option>
+                <option value="party">A csapat (egyenlően)</option>
+                {chars.map((ch) => (
+                  <option key={ch.id} value={ch.id}>
+                    {ch.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={dirty || !awardTo[l.id] || !coinValue(l.coins)}
+                title={needSave ?? 'Odaadás'}
+                onClick={() => send({ type: 'awardLoot', sceneId: s.id, lootId: l.id, characterId: awardTo[l.id] })}
+              >
+                💰 Odaadom
+              </button>
+            </>
+          )}
+          <button className="danger" onClick={() => editScene(s.id, (x) => (x.loot = x.loot.filter((y) => y.id !== l.id)))}>
+            ✕
+          </button>
+        </div>
       );
     return (
       <div key={l.id} className="equip-row">
@@ -624,6 +664,15 @@ export function AdventureModal({
                     }
                   >
                     + Zsákmány
+                  </button>
+                  <button
+                    onClick={() =>
+                      editScene(scene.id, (s) =>
+                        s.loot.push({ id: rid(), name: 'Pénz', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null, coins: {} }),
+                      )
+                    }
+                  >
+                    + Pénz
                   </button>
                   <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
                 </div>

@@ -1,6 +1,7 @@
 // Adventure module: backstory, scenes (story, read-aloud text, hints, encounters, loot) + the players' journal.
 // The adventure is DM-only; the DM shares pieces of it with the players through journal entries.
 import type { EquipmentKind } from './character';
+import { sanitizeCoins, type Coins } from './money';
 import { GRID_LIMITS } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
@@ -24,6 +25,8 @@ export interface LootItem {
   ac: number;
   dexCap: number | null;
   itemId?: string; // catalog item the loot was picked from
+  /** Money instead of a thing: goes into purses. */
+  coins?: Coins;
   note: string;
   awardedTo: string | null; // characterId
 }
@@ -209,6 +212,7 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
             ac: kind === 'item' ? 0 : num(l.ac, 0, 30, kind === 'shield' ? 2 : 11),
             dexCap: kind === 'armor' && l.dexCap !== null && l.dexCap !== undefined && l.dexCap !== '' ? num(l.dexCap, 0, 10, 2) : null,
             ...(typeof l.itemId === 'string' && l.itemId ? { itemId: l.itemId.slice(0, 80) } : {}),
+            ...(l.coins && typeof l.coins === 'object' ? { coins: sanitizeCoins(l.coins) } : {}),
             note: text(l.note, 300),
             awardedTo: typeof l.awardedTo === 'string' && l.awardedTo ? text(l.awardedTo, 24) : null,
           };

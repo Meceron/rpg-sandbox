@@ -18,6 +18,7 @@ import {
   levelForXp,
 } from '@rpg/shared';
 import { ItemDetail, ItemPickerModal } from '../../Items';
+import { Purse } from '../../Purse';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -309,6 +310,8 @@ export function CharacterSheet({
 
       <FeatField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
       <SpellBook draft={draft} onChange={patch} cls={catalog.classes.find((k) => k.id === draft.classId)} />
+
+      <Purse coins={draft.coins} onChange={(coins) => patch({ coins })} />
 
       <h4>Felszerelés</h4>
       <div className="equip">

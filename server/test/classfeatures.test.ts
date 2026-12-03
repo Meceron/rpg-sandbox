@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
+import { emptyScene, mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -810,5 +810,31 @@ test('weapon mastery: Graze hurts on a miss with the ability modifier, Topple kn
     assert.equal(plain.ogre.hp, 59);
   } finally {
     plain.done();
+  }
+});
+
+test('money: the DM gives and takes, a player passes their own to another hero or pays, never more than they have; a find is shared', () => {
+  const w = setup('fighter');
+  const { room, player, mate, me, done } = w;
+  try {
+    const id = me.characterId!;
+    const coins = () => getCharacterBook().get(id)!.coins;
+    handleMessage(room, dm, { type: 'money', to: id, coins: { gp: 10 } });
+    assert.deepEqual(coins(), { gp: 10 });
+    failsWith(() => handleMessage(room, player, { type: 'money', to: id, coins: { gp: 5 } }), /saját/);
+    failsWith(() => handleMessage(room, mate, { type: 'money', from: id, coins: { gp: 5 } }), /saját/);
+    handleMessage(room, player, { type: 'money', from: id, coins: { sp: 5 } });
+    assert.deepEqual(coins(), { gp: 9, sp: 5 }, 'change is made');
+    failsWith(() => handleMessage(room, player, { type: 'money', from: id, coins: { pp: 2 } }), /nincs ennyi/);
+    room.adventure.scenes.push({
+      ...emptyScene('s1'),
+      loot: [{ id: 'l1', name: 'Pénz', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null, coins: { gp: 3 } }],
+    });
+    handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: 'party' });
+    assert.deepEqual(coins(), { gp: 12, sp: 5 });
+    assert.ok(log(room).some((l) => /szétosztotta/.test(l)));
+    failsWith(() => handleMessage(room, dm, { type: 'awardLoot', sceneId: 's1', lootId: 'l1', characterId: 'party' }), /már odaadtad/);
+  } finally {
+    done();
   }
 });
