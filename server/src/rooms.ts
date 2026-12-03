@@ -30,6 +30,7 @@ import {
   payCoins,
   sanitizeCoins,
   splitCoins,
+  type LootRollView,
   withHistory,
   getRuleset,
   canJoinTable,
@@ -95,6 +96,7 @@ import {
 } from './room-core';
 export * from './room-core';
 import { openLock, setDoorLock, tidyLocks } from './locks';
+import { chestMessage, giveItem } from './chests';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -330,6 +332,7 @@ function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
     if (!inBounds(b.cols, b.rows, q, r)) delete b.terrain[k];
   }
   if (b.entrance && !inBounds(b.cols, b.rows, b.entrance.q, b.entrance.r)) delete b.entrance;
+  if (b.chests) b.chests = b.chests.filter((c) => inBounds(b.cols, b.rows, c.q, c.r));
   for (const t of b.tokens) {
     if (!inBounds(b.cols, b.rows, t.q, t.r)) {
       const spot = freeSpot(room);
@@ -427,6 +430,7 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
     if (cfg.locks) b.locks = structuredClone(cfg.locks);
     else delete b.locks;
+    delete b.chests; // the treasure of the old place stays there
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
     b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
     // the field of view is the map's own: 360 (all around) unless the map's editor narrowed it
@@ -488,6 +492,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
   const b = room.battle;
+  if (chestMessage(room, actor, msg)) return;
   // the messages of the room's rule system (attack, cast, ...) and its open "rule" channel
   const engine = engineFor(room);
   const own = engine.messages[msg.type] as ((room: Room, actor: Actor, msg: ClientMsg) => void) | undefined;
@@ -1046,21 +1051,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         addLog(room, `💰 ${c.name} kapott: ${coinText(loot.coins)}`);
         return;
       }
-      const same = c.equipment.find((e) => e.name === loot.name && e.kind === loot.kind && e.ac === loot.ac);
-      if (same) same.qty = Math.min(9999, same.qty + loot.qty);
-      else if (c.equipment.length >= 80) throw new UserError('A karakter felszerelés-listája megtelt.');
-      else {
-        c.equipment.push({
-          id: newId(3),
-          name: loot.name,
-          qty: loot.qty,
-          kind: loot.kind,
-          equipped: false,
-          ac: loot.ac,
-          dexCap: loot.dexCap,
-          ...(loot.itemId ? { itemId: loot.itemId } : {}),
-        });
-      }
+      if (!giveItem(c, loot)) throw new UserError('A karakter felszerelés-listája megtelt.');
       loot.awardedTo = c.id;
       getCharacterBook().put(c); // the character is shared across adventures: the new item is there everywhere
       // Armor/shield may change AC only once worn, but the sheet stays the source of truth: re-sync the token anyway.
@@ -1392,6 +1383,7 @@ function snapshotBattle(room: Room): SceneBattle {
     feetPerHex: feetPerHex(room),
     terrain: terrainToRows(b.terrain, b.cols, b.rows),
     locks: b.locks,
+    chests: b.chests,
     tokens: b.tokens
       .filter((t) => t.kind === 'npc')
       .map((t) => ({
@@ -1427,6 +1419,8 @@ function applySceneBattle(room: Room, s: SceneBattle): void {
   b.terrain = parseTerrainRows(s.terrain, s.cols, s.rows);
   if (s.locks) b.locks = structuredClone(s.locks);
   else delete b.locks;
+  if (s.chests) b.chests = structuredClone(s.chests);
+  else delete b.chests;
   b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}) };
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
   b.tokens = b.tokens.filter((t) => t.kind === 'pc');
@@ -1608,6 +1602,22 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
   };
 }
 
+/** The open need / greed rolls; a player only those one of their heroes takes part in. */
+function lootRollViews(room: Room, actor: Actor): LootRollView[] {
+  const own = new Set(room.attached[actor.playerId ?? ''] ?? []);
+  return (room.lootRolls ?? [])
+    .filter((r) => actor.role === 'dm' || r.eligible.some((e) => own.has(e.characterId)))
+    .map((r) => ({
+      id: r.id,
+      item: r.item,
+      eligible: r.eligible.map((e) => {
+        const mine = own.has(e.characterId);
+        const answer = r.choices[e.characterId];
+        return { ...e, mine, answered: !!answer, ...(mine && answer ? { choice: answer.choice } : {}) };
+      }),
+    }));
+}
+
 /** The public cards of the party: every hero brought into the adventure, with their picture. */
 function partyOf(room: Room): PartyMember[] {
   const cat = catalogOf(room.rulesetId, room.worldId);
@@ -1667,6 +1677,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...battleRest,
+    chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
     locks: Object.fromEntries(
@@ -1720,6 +1731,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     journal: room.journal,
     world: worldView(room, dm),
     atlas: atlasView(room, dm),
+    lootRolls: lootRollViews(room, actor),
   };
 }
 

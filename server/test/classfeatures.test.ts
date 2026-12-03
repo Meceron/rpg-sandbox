@@ -1,6 +1,18 @@
+import { setLootRng } from '../src/chests';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyScene, historyLine, mergeCatalogs, offsetToAxial, sanitizeCharacter, type ClassDef, type ItemDef, type RaceDef, type Token } from '@rpg/shared';
+import {
+  coinValue,
+  emptyScene,
+  historyLine,
+  mergeCatalogs,
+  offsetToAxial,
+  sanitizeCharacter,
+  type ClassDef,
+  type ItemDef,
+  type RaceDef,
+  type Token,
+} from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -872,6 +884,50 @@ test('reward: only the DM, XP and money to the heroes in one message, nothing gi
     assert.deepEqual(get().coins, { gp: 4 });
     assert.equal(get().history!.length, 2);
   } finally {
+    done();
+  }
+});
+
+test('chests: hidden until found, money shared on opening, items rolled for with need over greed', () => {
+  const w = setup('fighter');
+  const { room, player, mate, me, done } = w;
+  try {
+    const sheet = { ...getCharacterBook().get(me.characterId!)!, id: 'mate-hero', name: 'Társ', ownerId: mate.playerId!, equipment: [] };
+    getCharacterBook().put(sheet);
+    handleMessage(room, mate, { type: 'attachCharacter', characterId: sheet.id });
+    const ids = Object.values(room.attached).flat();
+    const [first, second] = ids;
+    const owner = (id: string) => (id === me.characterId ? player : mate);
+    handleMessage(room, dm, {
+      type: 'saveChest',
+      chest: { q: 1, r: 1, coins: { gp: 10 }, items: [{ id: 'i1', name: 'Gyűrű', qty: 1, kind: 'item', ac: 0, dexCap: null, note: '', awardedTo: null }] },
+    });
+    const id = room.battle.chests![0].id;
+    failsWith(() => handleMessage(room, player, { type: 'openChest', id }), /DM/);
+    assert.deepEqual(buildView(room, player, new Set()).battle.chests, []);
+    handleMessage(room, dm, { type: 'revealChest', id, revealed: true });
+    assert.equal(buildView(room, player, new Set()).battle.chests[0].coins, undefined, 'a player does not see what is inside');
+    handleMessage(room, dm, { type: 'openChest', id });
+    const coins = ids.map((c) => coinValue(getCharacterBook().get(c)!.coins));
+    assert.deepEqual(
+      coins,
+      ids.map(() => Math.floor(1000 / ids.length)),
+    );
+    const roll = room.lootRolls![0];
+    let n = 90;
+    setLootRng(() => n--);
+    // the first greeds with the higher roll, the second needs
+    handleMessage(room, dm, { type: 'lootChoice', rollId: roll.id, characterId: first, choice: 'greed' });
+    handleMessage(room, owner(second), { type: 'lootChoice', rollId: roll.id, characterId: second, choice: 'need' });
+    assert.deepEqual(room.lootRolls, []);
+    const has = (c: string) =>
+      getCharacterBook()
+        .get(c)!
+        .equipment.some((e) => e.name === 'Gyűrű');
+    assert.equal(has(second), true, 'need beats greed');
+    assert.equal(has(first), false);
+  } finally {
+    setLootRng(null);
     done();
   }
 });

@@ -423,6 +423,17 @@ export function HexMap({
             </g>
           )}
 
+          {battle.chests.map((c) => {
+            const p = hexToPixel(c.q, c.r, SIZE);
+            return (
+              <g key={c.id} pointerEvents="none" className={`chest-mark ${c.opened ? 'opened' : ''}`} opacity={c.revealed === false ? 0.45 : 1}>
+                <text x={p.x} y={p.y + 9} textAnchor="middle" fontSize={26}>
+                  📦
+                </text>
+              </g>
+            );
+          })}
+
           {tokens.map((t) => (
             <TokenGlyph
               key={t.id}

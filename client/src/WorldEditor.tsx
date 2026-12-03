@@ -593,6 +593,7 @@ function BattleEditor({
     backgroundImage: map.image,
     fog: null,
     zones: [],
+    chests: [],
     locks: battle.locks ?? {},
   };
   const terrainMap = useMemo(() => parseTerrainRows(battle.terrain, battle.cols, battle.rows), [battle.terrain, battle.cols, battle.rows]);

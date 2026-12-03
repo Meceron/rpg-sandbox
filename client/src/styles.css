@@ -2273,3 +2273,20 @@ svg.map.picking {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
+
+.chest-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.modal.modal-small {
+  width: min(560px, 94vw);
+  height: auto;
+  max-height: 90vh;
+}
+
+.chest-mark.opened {
+  filter: grayscale(1) brightness(0.6);
+}

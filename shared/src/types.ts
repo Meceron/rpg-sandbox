@@ -1,4 +1,5 @@
 import type { Coins } from './money';
+import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import { hexKey, inBounds, offsetToAxial } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
@@ -148,6 +149,8 @@ export interface BattleState {
   entrance?: { q: number; r: number };
   /** The locks of the locked doors ("q,r" -> lock); a locked door with no entry is bolted (only the DM opens it). */
   locks?: Record<string, DoorLock>;
+  /** Treasure on the map. */
+  chests?: Chest[];
 }
 
 /** A lock on a door: how hard it is to pick, and the name of the key that opens it (an item of the hero's character), if there is one. */
@@ -232,7 +235,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests'> {
+  /** The DM: every chest; a player: the ones found, without their contents. */
+  chests: ChestView[];
   /** The locked doors that have a lock (the DM also sees the difficulty and the key; a player only that there is a lock). */
   locks: Record<string, { dc?: number; key?: string }>;
   /** The spell areas on the map, as the cells they cover now. */
@@ -358,6 +363,8 @@ export interface RoomView {
   world: WorldView;
   /** The global atlas as this adventure sees it: where the party is, and the maps it may look at. */
   atlas: AtlasRoomView;
+  /** The items of opened chests still waiting for need / greed. */
+  lootRolls: LootRollView[];
 }
 
 export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 'ready' | 'action' | 'bonus' | 'reaction' | 'refund';
@@ -489,6 +496,14 @@ export type ClientMsg =
   /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */
   | { type: 'money'; from?: string; to?: string; coins: Coins }
   /** The DM's reward: XP and money for each hero, all at once. */
+  /** DM: put a chest on the map or change one; show it to the players; open it (money shared, items rolled for). */
+  | { type: 'saveChest'; chest: Partial<Chest> & { q: number; r: number } }
+  | { type: 'removeChest'; id: string }
+  | { type: 'revealChest'; id: string; revealed: boolean }
+  | { type: 'openChest'; id: string }
+  /** A player answers for one of their heroes; the DM may close a roll nobody finishes. */
+  | { type: 'lootChoice'; rollId: string; characterId: string; choice: LootChoice }
+  | { type: 'closeLootRoll'; rollId: string }
   | { type: 'reward'; rewards: { characterId: string; xp?: number; coins?: Coins }[] }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
   | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }

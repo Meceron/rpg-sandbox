@@ -2,6 +2,7 @@
 // The adventure is DM-only; the DM shares pieces of it with the players through journal entries.
 import type { EquipmentKind } from './character';
 import { sanitizeCoins, type Coins } from './money';
+import { CHEST_LIMITS, type Chest } from './chests';
 import { GRID_LIMITS } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
@@ -66,6 +67,8 @@ export interface SceneBattle {
   party: { q: number; r: number } | null;
   /** The locks of the locked doors of the map ("q,r" -> lock); a locked door with no lock is bolted. */
   locks?: Record<string, DoorLock>;
+  /** The chests of the map, closed and not yet found. */
+  chests?: Chest[];
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -131,6 +134,44 @@ const uid = (v: unknown, makeId: () => string, used: Set<string>): string => {
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const TERRAIN_SET = new Set(Object.values(TERRAIN_CHARS));
 
+/** A list of loot entries cleaned up; one with no name is dropped. */
+function sanitizeLoot(input: unknown, max: number, makeId: () => string, used: Set<string>): LootItem[] {
+  return list(input, max)
+    .filter((l) => typeof l?.name === 'string' && l.name.trim())
+    .map((l): LootItem => {
+      const kind: EquipmentKind = l.kind === 'armor' || l.kind === 'shield' ? l.kind : 'item';
+      return {
+        id: uid(l?.id, makeId, used),
+        name: text(l.name, 60).trim(),
+        qty: num(l.qty, 1, 9999, 1),
+        kind,
+        ac: kind === 'item' ? 0 : num(l.ac, 0, 30, kind === 'shield' ? 2 : 11),
+        dexCap: kind === 'armor' && l.dexCap !== null && l.dexCap !== undefined && l.dexCap !== '' ? num(l.dexCap, 0, 10, 2) : null,
+        ...(typeof l.itemId === 'string' && l.itemId ? { itemId: l.itemId.slice(0, 80) } : {}),
+        ...(l.coins && typeof l.coins === 'object' ? { coins: sanitizeCoins(l.coins) } : {}),
+        note: text(l.note, 300),
+        awardedTo: typeof l.awardedTo === 'string' && l.awardedTo ? text(l.awardedTo, 24) : null,
+      };
+    });
+}
+
+/** A chest cleaned up (as written by the DM or saved with a battle); null when it has no place. */
+export function sanitizeChest(input: unknown, makeId: () => string): Chest | null {
+  const c = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!c || !Number.isFinite(Number(c.q)) || !Number.isFinite(Number(c.r))) return null;
+  const used = new Set<string>();
+  return {
+    id: uid(c.id, makeId, used),
+    q: num(c.q, -1000, 1000, 0),
+    r: num(c.r, -1000, 1000, 0),
+    name: text(c.name, 40).trim() || 'Láda',
+    coins: sanitizeCoins(c.coins),
+    items: sanitizeLoot(c.items, CHEST_LIMITS.items, makeId, used).map((l) => ({ ...l, awardedTo: null })),
+    revealed: !!c.revealed,
+    opened: !!c.opened,
+  };
+}
+
 /** A saved battle cleaned up: sizes within the grid limits, terrain rows exactly rows x cols of known characters, at most 100 tokens inside the grid. */
 export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
   const b = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
@@ -181,6 +222,14 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
       const locks = sanitizeLocks(b.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
       return locks ? { locks } : {};
     })(),
+    ...((): { chests?: Chest[] } => {
+      let n = 0;
+      const chests = list(b.chests, CHEST_LIMITS.chests)
+        .map((c) => sanitizeChest(c, () => `c${++n}`))
+        .filter((c): c is Chest => !!c && !c.opened)
+        .map((c) => ({ ...c, revealed: false }));
+      return chests.length ? { chests } : {};
+    })(),
   };
 }
 
@@ -200,23 +249,7 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
       encounters: list(s?.encounters, ADVENTURE_LIMITS.encounters)
         .filter((e) => typeof e?.monsterId === 'string' && e.monsterId)
         .map((e): EncounterEntry => ({ monsterId: text(e.monsterId, 80), count: num(e.count, 1, 20, 1), hidden: !!e.hidden })),
-      loot: list(s?.loot, ADVENTURE_LIMITS.loot)
-        .filter((l) => typeof l?.name === 'string' && l.name.trim())
-        .map((l): LootItem => {
-          const kind: EquipmentKind = l.kind === 'armor' || l.kind === 'shield' ? l.kind : 'item';
-          return {
-            id: uid(l?.id, makeId, used),
-            name: text(l.name, 60).trim(),
-            qty: num(l.qty, 1, 9999, 1),
-            kind,
-            ac: kind === 'item' ? 0 : num(l.ac, 0, 30, kind === 'shield' ? 2 : 11),
-            dexCap: kind === 'armor' && l.dexCap !== null && l.dexCap !== undefined && l.dexCap !== '' ? num(l.dexCap, 0, 10, 2) : null,
-            ...(typeof l.itemId === 'string' && l.itemId ? { itemId: l.itemId.slice(0, 80) } : {}),
-            ...(l.coins && typeof l.coins === 'object' ? { coins: sanitizeCoins(l.coins) } : {}),
-            note: text(l.note, 300),
-            awardedTo: typeof l.awardedTo === 'string' && l.awardedTo ? text(l.awardedTo, 24) : null,
-          };
-        }),
+      loot: sanitizeLoot(s?.loot, ADVENTURE_LIMITS.loot, makeId, used),
       at:
         s?.at && Number.isFinite(Number(s.at.x)) && Number.isFinite(Number(s.at.y))
           ? { x: Math.min(1, Math.max(0, Number(s.at.x))), y: Math.min(1, Math.max(0, Number(s.at.y))) }

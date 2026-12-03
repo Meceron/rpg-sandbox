@@ -11,6 +11,7 @@ import {
   type Catalog,
   type BattleState,
   type LogEntry,
+  type LootRoll,
   type Token,
   getRuleset,
   inBounds,
@@ -50,6 +51,8 @@ export interface Room {
   /** Where the party is in the global atlas, and where its marker stands on the free maps. */
   atlas: RoomAtlas;
   battle: BattleState;
+  /** Need / greed rolls still open. */
+  lootRolls?: LootRoll[];
   log: LogEntry[];
   /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
   rolls: DiceRollEntry[];

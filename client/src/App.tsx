@@ -15,6 +15,7 @@ import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
+import { ChestTools, LootRollWindow } from './Chests';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
@@ -107,6 +108,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [pickingChest, setPickingChest] = useState(false); // the next click on the map puts a chest there
   const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(false);
@@ -226,6 +228,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               ['background', isDm && <BattleBackgroundTools view={view} send={send} session={session} />],
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
+              ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],
               ['journal', <JournalPanel view={view} send={send} />],
               ['log', <LogPanel view={view} send={send} />],
             ] as [string, ReactNode][]
@@ -259,12 +262,17 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               brushShape={brushShape}
               onDoorMenu={(q, r) => setDoorCell({ q, r })}
               onPickCell={
-                pickingEntrance
+                pickingChest
                   ? (q, r) => {
-                      send({ type: 'setEntrance', cell: { q, r } });
-                      setPickingEntrance(false);
+                      send({ type: 'saveChest', chest: { q, r, name: 'Láda' } });
+                      setPickingChest(false);
                     }
-                  : null
+                  : pickingEntrance
+                    ? (q, r) => {
+                        send({ type: 'setEntrance', cell: { q, r } });
+                        setPickingEntrance(false);
+                      }
+                    : null
               }
               onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
               onPaint={(cells) => send({ type: 'paint', cells })}
@@ -280,6 +288,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
+      {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
       <DiceTray view={view} send={send} />
       <DiceToasts view={view} />
       {error && <div className="toast">{error}</div>}
