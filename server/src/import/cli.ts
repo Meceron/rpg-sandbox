@@ -4,7 +4,7 @@
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { convertCatalog } from './convert';
+import { convertCatalog, convertClasses } from './convert';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -33,6 +33,31 @@ async function getJson(rel: string): Promise<any> {
   writeFileSync(file, text);
   console.log(`  downloaded ${rel} (${(text.length / 1024).toFixed(0)} KB)`);
   return JSON.parse(text);
+}
+
+// --subclasses picks the books of the subclasses (default: the class books)
+const subclassSources = opt('subclasses', sources.join(','))
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+// --subclasses-only: an earlier import gets the subclasses added to its classes, everything else in the file stays as it was.
+if (args.includes('--subclasses-only')) {
+  const index = (await getJson('class/index.json')) as Record<string, string>;
+  const files = [];
+  for (const file of Object.values(index)) files.push(await getJson(`class/${file}`));
+  const old = JSON.parse(readFileSync(outFile, 'utf8'));
+  const fresh = convertClasses(files, { sources, subclassSources }, { warnings: [] });
+  let n = 0;
+  for (const c of old.classes ?? []) {
+    const subclasses = fresh.find((f) => f.name === c.name && f.source === c.source)?.subclasses;
+    if (!subclasses) continue;
+    c.subclasses = subclasses;
+    n += subclasses.length;
+  }
+  writeFileSync(outFile, JSON.stringify(old, null, 1));
+  console.log(`${n} alosztály került a(z) ${outFile} osztályaiba.`);
+  process.exit(0);
 }
 
 console.log(`Importing sources: ${sources.join(', ')}  ->  ${outFile}`);
@@ -71,7 +96,7 @@ for (const src of spellSources) {
   else console.log(`  (nincs varázslat-fájl a(z) ${src} forráshoz)`);
 }
 
-const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources });
+const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources, subclassSources });
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,

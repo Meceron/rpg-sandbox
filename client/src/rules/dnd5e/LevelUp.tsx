@@ -17,8 +17,9 @@ import {
 import { SpellPickerModal, levelLabel, useSpells } from '../../Spells';
 import { FeatPicks } from './BackgroundFields';
 
-type Step = 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'spells' | 'summary';
+type Step = 'subclass' | 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'spells' | 'summary';
 const STEP_NAMES: Record<Step, string> = {
+  subclass: 'Alosztály',
   features: 'Újdonságok',
   hp: 'Életerő',
   improve: 'Képesség vagy feat',
@@ -40,7 +41,9 @@ export function LevelUpModal({
   onApply: (p: Partial<Character>) => void;
   onClose: () => void;
 }) {
-  const plan = useMemo(() => levelUpPlan(draft, catalog), [draft, catalog]);
+  const [subclassId, setSubclassId] = useState('');
+  const base = useMemo(() => levelUpPlan(draft, catalog), [draft, catalog]);
+  const plan = useMemo(() => levelUpPlan(subclassId ? { ...draft, subclassId } : draft, catalog), [draft, subclassId, catalog]);
   const before = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
   const all = useSpells(draft.rulesetId, draft.worldId);
   const [index, setIndex] = useState(0);
@@ -58,7 +61,12 @@ export function LevelUpModal({
   const [picker, setPicker] = useState(false);
 
   const newInvocations = invocationMax({ classId: draft.classId, level: plan.level }, catalog) - invocationMax(draft, catalog);
+  const subclasses = before.cls?.subclasses ?? [];
+  const subclass = subclasses.find((s) => s.id === subclassId);
+  // chosen late (a higher level than the class asks for): what the earlier levels of the subclass give comes now too
+  const earlier = subclass?.features.filter((f) => f.level < plan.level) ?? [];
   const steps: Step[] = [
+    ...(base.subclass ? (['subclass'] as const) : []),
     'features',
     'hp',
     ...(plan.improvement || plan.epic ? (['improve'] as const) : []),
@@ -92,19 +100,21 @@ export function LevelUpModal({
   const gained = Math.max(1, hp + plan.conMod);
 
   const canNext =
-    step === 'improve'
-      ? mode === 'abilities'
-        ? !!first && !!second
-        : mode === 'feat' && !!feat
-      : step === 'expertise'
-        ? expertise.length === Math.min(plan.expertise, before.skills.filter((s) => s.prof && !s.expert).length)
-        : step === 'invocation'
-          ? !!invocation || !invocations.length
-          : true;
+    step === 'subclass'
+      ? !!subclass
+      : step === 'improve'
+        ? mode === 'abilities'
+          ? !!first && !!second
+          : mode === 'feat' && !!feat
+        : step === 'expertise'
+          ? expertise.length === Math.min(plan.expertise, before.skills.filter((s) => s.prof && !s.expert).length)
+          : step === 'invocation'
+            ? !!invocation || !invocations.length
+            : true;
 
   const apply = () => {
     const picked = [...(mode === 'feat' && feat ? [feat] : []), ...(invocation ? [invocation] : [])];
-    const patch = applyLevelUp(draft, catalog, { hp, abilities: raised, expertise, spells });
+    const patch = applyLevelUp(draft, catalog, { hp, subclassId, abilities: raised, expertise, spells });
     onApply({ ...patch, ...(picked.length ? { feats: [...(draft.feats ?? []), ...picked], featChoices } : {}) });
     onClose();
   };
@@ -138,10 +148,31 @@ export function LevelUpModal({
             ))}
           </div>
 
+          {step === 'subclass' && (
+            <>
+              <select value={subclassId} aria-label="Alosztály" onChange={(e) => setSubclassId(e.target.value)}>
+                <option value="">– válassz alosztályt –</option>
+                {subclasses.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.source})
+                  </option>
+                ))}
+              </select>
+              {subclass?.features.map((f, i) => (
+                <p key={i} className="sb-entry pre small">
+                  <b>
+                    {f.level}. szint – {f.name}.
+                  </b>{' '}
+                  {f.text}
+                </p>
+              ))}
+            </>
+          )}
+
           {step === 'features' && (
             <>
-              {!plan.features.length && <p className="muted">Ezen a szinten nincs új osztályképesség.</p>}
-              {plan.features.map((f, i) => (
+              {!earlier.length && !plan.features.length && <p className="muted">Ezen a szinten nincs új osztályképesség.</p>}
+              {[...earlier, ...plan.features].map((f, i) => (
                 <p key={i} className="sb-entry pre">
                   <b>{f.name}.</b> {f.text}
                 </p>
@@ -282,6 +313,7 @@ export function LevelUpModal({
                 Szint: {draft.level} → <b>{plan.level}</b>
               </li>
               <li>HP: +{gained}</li>
+              {subclass && <li>Alosztály: {subclass.name}</li>}
               {Object.entries(raised).map(([a, n]) => (
                 <li key={a}>
                   {ABILITY_NAMES[a as Ability]} +{n}

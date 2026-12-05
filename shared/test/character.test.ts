@@ -15,6 +15,8 @@ import {
   allowedFeats,
   invocationMax,
   payCoins,
+  sanitizeClassDef,
+  subclassLevel,
   type Catalog,
   applyLevelUp,
   canLevelUp,
@@ -522,4 +524,31 @@ test('level-up: offered by the XP, one level at a time; the roll and the choices
   const patch = applyLevelUp(c, catalog, { hp: 9, abilities: { str: 2 } });
   assert.deepEqual([patch.level, patch.hpBonus, patch.abilities!.str], [4, 3, 12]);
   assert.equal(deriveStats({ ...c, ...patch }, catalog).maxHp - deriveStats(c, catalog).maxHp, 9);
+});
+
+test('subclass: due from its first feature level, its features join the class, the sheet keeps only a real one', () => {
+  const cls = {
+    id: 'p',
+    name: 'Pap',
+    source: 'b',
+    hitDie: 8,
+    saves: [],
+    skillCount: 2,
+    skillOptions: [],
+    features: [{ level: 6, name: 'Domain feature' }],
+    subclasses: [{ id: 'life', name: 'Life', source: 'b', features: [{ level: 3, name: 'Disciple of Life' }] }],
+  };
+  const catalog = { races: [], monsters: [], items: [], spells: [], classes: [cls] } as unknown as Catalog;
+  const c = { ...emptyCharacter('s', null), classId: 'p', level: 2, xp: 900 };
+  assert.equal(subclassLevel(cls as never), 3);
+  assert.equal(levelUpPlan(c, catalog).subclass, true);
+  const next = { ...c, ...applyLevelUp(c, catalog, { hp: 5, subclassId: 'life' }) };
+  assert.deepEqual(
+    deriveStats(next, catalog).cls!.features.map((f) => f.name),
+    ['Disciple of Life'],
+  );
+  const keep = (subclassId: string) =>
+    sanitizeCharacter({ ...next, subclassId }, catalog, { id: 's', ownerId: null, rulesetId: 'dnd5e-wow' }, () => 'e').subclassId;
+  assert.deepEqual([keep('life'), keep('nope')], ['life', undefined]);
+  assert.equal(sanitizeClassDef(cls, 'p', 'b')!.subclasses![0].features.length, 1);
 });

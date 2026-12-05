@@ -33,6 +33,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
 
+import { withSubclass } from './subclass';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
@@ -76,6 +77,15 @@ export interface ClassDef {
   spellcasting?: Ability;
   /** How the class casts, when it is not the usual guess from its id (a class of a data pack has its own id): full, half or pact magic. */
   caster?: Exclude<CasterKind, 'none'>;
+  features: ClassFeature[];
+  /** The subclasses to choose from, each with the features it brings by level. */
+  subclasses?: SubclassDef[];
+}
+
+export interface SubclassDef {
+  id: string;
+  name: string;
+  source: string;
   features: ClassFeature[];
 }
 
@@ -195,6 +205,7 @@ export interface Character {
   name: string;
   raceId: string;
   classId: string;
+  subclassId?: string;
   level: number;
   xp: number;
   abilities: Record<Ability, number>; // base scores (before racial bonus)
@@ -302,7 +313,8 @@ export interface Derived {
 
 export function deriveStats(c: Character, catalog: Catalog): Derived {
   const race = catalog.races.find((r) => r.id === c.raceId);
-  const cls = catalog.classes.find((k) => k.id === c.classId);
+  const plain = catalog.classes.find((k) => k.id === c.classId);
+  const cls = plain && withSubclass(plain, c.subclassId);
   const level = Math.min(20, Math.max(1, c.level));
   const background = catalog.backgrounds?.find((b) => b.id === c.backgroundId);
   const bonus = backgroundBonusFor(background, c.backgroundBonus);
@@ -432,6 +444,7 @@ export function sanitizeCharacter(
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
+    ...(catalog.classes.find((k) => k.id === i.classId)?.subclasses?.some((s) => s.id === i.subclassId) ? { subclassId: i.subclassId } : {}),
     level: clamp(i.level, 1, 20, 1),
     xp: clamp(i.xp, 0, 10_000_000, 0),
     abilities,

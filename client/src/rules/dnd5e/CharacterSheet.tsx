@@ -21,6 +21,7 @@ import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
 import { History } from '../../History';
 import { LevelUpModal } from './LevelUp';
+import { SubclassField } from './SubclassField';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -130,7 +131,7 @@ export function CharacterSheet({
         </label>
         <label>
           Osztály
-          <select value={draft.classId} onChange={(e) => patch({ classId: e.target.value })}>
+          <select value={draft.classId} onChange={(e) => patch({ classId: e.target.value, subclassId: undefined })}>
             <option value="">–</option>
             {catalog.classes.map((k) => (
               <option key={k.id} value={k.id}>
@@ -140,6 +141,7 @@ export function CharacterSheet({
             ))}
           </select>
         </label>
+        <SubclassField draft={draft} catalog={catalog} locked={!dm && !editable} onChange={(subclassId) => patch({ subclassId })} />
         <label>
           Szint
           <span className="row">

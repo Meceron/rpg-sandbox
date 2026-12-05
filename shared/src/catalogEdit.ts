@@ -149,6 +149,20 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
   const abilityList = (v: unknown): Ability[] =>
     Array.isArray(v) ? [...new Set(v.filter((a): a is Ability => (ABILITIES as readonly string[]).includes(a as string)))] : [];
   const skillIds = new Set(SKILLS.map((s) => s.id));
+  const featureList = (v: unknown) =>
+    (Array.isArray(v) ? v : [])
+      .map((f: any) => ({ name: str(f?.name, 80), text: str(f?.text, 3000), level: int(f?.level, 1, 20, 1) }))
+      .filter((f) => f.name)
+      .slice(0, 200)
+      .map((f) => (f.text ? f : { name: f.name, level: f.level }))
+      .sort((a, b) => a.level - b.level);
+  const subclasses = (Array.isArray(i.subclasses) ? i.subclasses : []).slice(0, 60).flatMap((s: any) => {
+    const name = str(s?.name, 60);
+    const features = featureList(s?.features);
+    return name && features.length
+      ? [{ id: str(s.id, 80) || `${id}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name, source: str(s.source, 20) || source, features }]
+      : [];
+  });
   const out: ClassDef = {
     id,
     name: str(i.name, 60),
@@ -159,12 +173,8 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
     skillOptions: Array.isArray(i.skillOptions)
       ? [...new Set(i.skillOptions.filter((s: unknown): s is string => typeof s === 'string' && skillIds.has(s)))]
       : [],
-    features: (Array.isArray(i.features) ? i.features : [])
-      .map((f: any) => ({ name: str(f?.name, 80), text: str(f?.text, 3000), level: int(f?.level, 1, 20, 1) }))
-      .filter((f: { name: string }) => f.name)
-      .slice(0, 200)
-      .map((f: { name: string; text: string; level: number }) => (f.text ? f : { name: f.name, level: f.level }))
-      .sort((a: { level: number }, b: { level: number }) => a.level - b.level),
+    features: featureList(i.features),
+    ...(subclasses.length ? { subclasses } : {}),
   };
   const casting = abilityList([i.spellcasting])[0];
   if (casting) {

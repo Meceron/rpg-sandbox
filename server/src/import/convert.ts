@@ -1,11 +1,13 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier } from '@rpg/shared';
-import type { Ability, Catalog, ClassDef, ClassFeature, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
+import type { Ability, Catalog, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 import { convertSpells } from './spells';
 
 type J = any; // raw 5etools data is loosely typed on purpose
 
 export interface ConvertOptions {
+  /** The books subclasses are taken from; the class books when not given. */
+  subclassSources?: string[];
   /** Which sources to export. The first one gets plain ids ("dwarf"), the others "dwarf-xphb". */
   sources: string[];
 }
@@ -196,6 +198,59 @@ function featureKey(ref: string): string | null {
   return `${name}|${cls}|${cs}|${level}|${featSrc || cs}`.toLowerCase();
 }
 
+/** A table of a subclass (domain spells and the like) as lines; other entries as everywhere. */
+const subclassText = (entries: J[]): string =>
+  entries
+    .filter((e) => !(e && typeof e === 'object' && String(e.type).startsWith('ref')))
+    .map((e) =>
+      e?.type === 'table'
+        ? [e.caption, ...(e.rows ?? []).map((r: J) => (Array.isArray(r) ? r.map((x) => flattenEntries(x)).join(': ') : ''))]
+            .filter(Boolean)
+            .map((x) => stripTags(String(x)))
+            .join('\n')
+        : flattenEntries(e),
+    )
+    .filter(Boolean)
+    .join('\n');
+
+/**
+ * The subclasses of one class from the books asked for. A feature may only point at further features ("refSubclassFeature"): those are
+ * followed. Reprints of an older subclass for a newer class (_copy) are left out.
+ */
+function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: ConvertReport): SubclassDef[] {
+  const wanted = new Set((opts.subclassSources ?? opts.sources).map((s) => s.toLowerCase()));
+  const features = new Map<string, J>();
+  for (const file of files)
+    for (const f of file.subclassFeature ?? [])
+      features.set([f.name, f.className, f.classSource, f.subclassShortName, f.subclassSource, f.level, f.source].join('|').toLowerCase(), f);
+  const lookup = (ref: string) => {
+    const [name, className, classSource, short, subSource, level, source] = ref.split('|');
+    const sub = subSource || 'PHB';
+    return features.get([name, className, classSource || 'PHB', short, sub, level, source || sub].join('|').toLowerCase());
+  };
+
+  const out: SubclassDef[] = [];
+  for (const s of files.flatMap((f) => f.subclass ?? [])) {
+    if (s._copy || s.className !== cls.name || s.classSource !== cls.source || !wanted.has(String(s.source).toLowerCase())) continue;
+    const list: ClassFeature[] = [];
+    const seen = new Set<string>();
+    const walk = (ref: string) => {
+      if (!ref || seen.has(ref)) return;
+      seen.add(ref);
+      const found = lookup(ref);
+      if (!found) return void report.warnings.push(`${s.name}|${s.source}: feature "${ref}" not found`);
+      const entries: J[] = found.entries ?? [];
+      const text = subclassText(entries);
+      if (text) list.push({ level: found.level, name: stripTags(found.name), text: clip(text) });
+      for (const e of entries) if (e?.type === 'refSubclassFeature') walk(e.subclassFeature);
+    };
+    for (const entry of s.subclassFeatures ?? []) walk(typeof entry === 'string' ? entry : entry.subclassFeature);
+    if (list.length)
+      out.push({ id: makeId(`${cls.name} ${s.name}`, s.source, opts), name: s.name, source: s.source, features: list.sort((a, b) => a.level - b.level) });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function convertClasses(files: J[], opts: ConvertOptions, report: ConvertReport): ClassDef[] {
   const classes: J[] = files.flatMap((f) => f.class ?? []);
   const index = new Map(classes.map((c) => [keyOf(c.name, c.source), c]));
@@ -238,10 +293,12 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
       feats.push({ level, name: stripTags(found.name), text: clip(flattenEntries(found.entries)) });
     }
 
+    const subclasses = convertSubclasses(files, c, opts, report);
     out.push({
       id: makeId(c.name, c.source, opts),
       name: c.name,
       source: c.source,
+      ...(subclasses.length ? { subclasses } : {}),
       hitDie: faces,
       saves,
       skillCount,

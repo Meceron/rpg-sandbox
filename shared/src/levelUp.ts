@@ -1,12 +1,15 @@
 // Guided level-up: what the next level brings, and the sheet after the player's choices. One level at a time.
 import { deriveStats, levelForXp, type Ability, type Catalog, type Character, type ClassFeature } from './character';
 import { casterKind } from './spell';
+import { subclassDue } from './subclass';
 
 export const canLevelUp = (c: Pick<Character, 'level' | 'xp'>): boolean => c.level < 20 && levelForXp(c.xp) > c.level;
 
 export interface LevelUpPlan {
   level: number;
   features: ClassFeature[];
+  /** A subclass is to be chosen: due by the new level and not chosen yet. */
+  subclass: boolean;
   /** An ability score improvement (or a feat instead of it). */
   improvement: boolean;
   /** 2024, level 19: a boon feat (or the improvement). */
@@ -35,6 +38,7 @@ export function levelUpPlan(c: Character, catalog: Catalog): LevelUpPlan {
   return {
     level,
     features,
+    subclass: !c.subclassId && subclassDue(cls, level),
     improvement: named(/^ability score improvement/i),
     epic: named(/^epic boon/i),
     expertise: named(/^expertise$/i) ? 2 : 0,
@@ -51,6 +55,7 @@ export function levelUpPlan(c: Character, catalog: Catalog): LevelUpPlan {
 export interface LevelUpChoice {
   /** What the hit die gave (the average when not rolled). */
   hp: number;
+  subclassId?: string;
   abilities?: Partial<Record<Ability, number>>;
   feat?: string;
   expertise?: string[];
@@ -64,6 +69,7 @@ export function applyLevelUp(c: Character, catalog: Catalog, choice: LevelUpChoi
   for (const [a, n] of Object.entries(choice.abilities ?? {})) abilities[a as Ability] += n;
   return {
     level: plan.level,
+    ...(choice.subclassId ? { subclassId: choice.subclassId } : {}),
     // the sheet counts the average for every level; a roll is the difference
     hpBonus: c.hpBonus + (choice.hp - plan.average),
     abilities,

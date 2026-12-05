@@ -21,6 +21,7 @@ export * from './chests';
 export * from './backgroundChoices';
 export * from './levelUp';
 export * from './shop';
+export * from './subclass';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './vision';

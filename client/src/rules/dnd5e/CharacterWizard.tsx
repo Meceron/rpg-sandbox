@@ -13,6 +13,7 @@ import {
   type EquipmentItem,
   type ItemDef,
   deriveStats,
+  subclassDue,
   emptyCharacter,
   backgroundGear,
   backgroundToolChoice,
@@ -53,6 +54,7 @@ export function CharacterWizard({
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
   const [classId, setClassId] = useState('');
+  const [subclassId, setSubclassId] = useState('');
   const [background, setBackground] = useState<Partial<Character> & CreationPicks>({}); // the background and what was chosen with it
   const [method, setMethod] = useState<Method>('standard');
   const [assigned, setAssigned] = useState<Record<Ability, number | null>>(blank());
@@ -138,13 +140,14 @@ export function CharacterWizard({
     c.name = name.trim() || 'Új karakter';
     c.raceId = raceId;
     c.classId = classId;
+    if (catalog?.classes.find((k) => k.id === classId)?.subclasses?.some((s) => s.id === subclassId)) c.subclassId = subclassId;
     for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
     c.skillProf = skills;
     c.equipment = [...equipment, ...gearItems];
     if (gear?.gp) c.coins = { gp: gear.gp };
     return { ...c, ...background };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, classId, assigned, bought, method, skills, equipment, background, gearItems]);
+  }, [rulesetId, name, raceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   // a background has to be chosen wherever the rulebooks of the table have any
@@ -158,7 +161,8 @@ export function CharacterWizard({
     !!rulesetId && name.trim().length > 0,
     !!race,
     backgroundOk,
-    !!cls,
+    // a class that chooses its subclass at the 1st level asks for it here
+    !!cls && (!subclassDue(cls, 1) || cls.subclasses!.some((s) => s.id === subclassId)),
     abilitiesOk,
     skills.length === Math.min(skillLimit, skillOptions.length),
     true,
@@ -271,6 +275,19 @@ export function CharacterWizard({
             {cls && (
               <div className="pick-detail">
                 <h3>{cls.name}</h3>
+                {subclassDue(cls, 1) && (
+                  <label>
+                    Alosztály
+                    <select value={subclassId} onChange={(e) => setSubclassId(e.target.value)}>
+                      <option value="">– válassz –</option>
+                      {cls.subclasses!.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.source})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <p className="small">
                   Életerő kocka: d{cls.hitDie} · képzettségek: {cls.skillCount} választható
                 </p>
