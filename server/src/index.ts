@@ -20,6 +20,7 @@ import {
   type ServerMsg,
   type WorldModule,
   withHistory,
+  mergeSheet,
 } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
@@ -358,7 +359,7 @@ app.put('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const saved = engineFor(existing).sanitizeCharacter(req.body?.character ?? {}, {
+  const saved = engineFor(existing).sanitizeCharacter(mergeSheet(req.body?.base, req.body?.character ?? {}, existing), {
     id: existing.id,
     ownerId: user.id,
     rulesetId: existing.rulesetId,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chooseWorld, modules, type Catalog, type Character, type ItemDef } from '@rpg/shared';
 import { api } from './api';
 import { sheetFor, wizardFor } from './rules';
@@ -18,6 +18,7 @@ export function CharacterLibraryModal({
   const [list, setList] = useState<Character[]>(characters);
   const [selected, setSelected] = useState<string | null>(characters[0]?.id ?? null);
   const [draft, setDraft] = useState<Character | null>(characters[0] ? structuredClone(characters[0]) : null);
+  const base = useRef<Character | null>(characters[0] ?? null); // what the draft's edits started from
   const [dirty, setDirty] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
@@ -53,6 +54,7 @@ export function CharacterLibraryModal({
     if (dirty && !confirm('Mentetlen módosításaid vannak. Eldobod?')) return;
     setSelected(c.id);
     setDraft(structuredClone(c));
+    base.current = c;
     setDirty(false);
     setCreating(false);
   };
@@ -72,9 +74,10 @@ export function CharacterLibraryModal({
   const save = () =>
     run(async () => {
       if (!draft) return;
-      const saved = await api.updateCharacter(draft);
+      const saved = await api.updateCharacter(draft, base.current?.id === draft.id ? base.current : undefined);
       setList((l) => l.map((c) => (c.id === saved.id ? saved : c)));
       setDraft(structuredClone(saved));
+      base.current = saved;
       setDirty(false);
       onChanged();
     });
@@ -87,6 +90,7 @@ export function CharacterLibraryModal({
       setList(rest);
       setSelected(rest[0]?.id ?? null);
       setDraft(rest[0] ? structuredClone(rest[0]) : null);
+      base.current = rest[0] ?? null;
       setDirty(false);
       onChanged();
     });
@@ -95,6 +99,7 @@ export function CharacterLibraryModal({
     setList((l) => [...l, c]);
     setSelected(c.id);
     setDraft(structuredClone(c));
+    base.current = c;
     setDirty(false);
     setCreating(false);
     onChanged();

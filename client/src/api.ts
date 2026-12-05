@@ -1,3 +1,4 @@
+import { mergeBase } from '@rpg/shared';
 import type {
   AtlasMapPatch,
   AtlasMapView,
@@ -161,7 +162,8 @@ export const api = {
   myCharacters: () => call<Character[]>('/api/characters'),
   createCharacter: (rulesetId: string, character: Partial<Character>, worldId?: string) =>
     call<Character>('/api/characters', { body: { rulesetId, character, ...(worldId ? { worldId } : {}) } }),
-  updateCharacter: (c: Character) => call<Character>(`/api/characters/${enc(c.id)}`, { method: 'PUT', body: { character: c } }),
+  updateCharacter: (c: Character, base?: Character) =>
+    call<Character>(`/api/characters/${enc(c.id)}`, { method: 'PUT', body: { character: c, base: base && mergeBase(base) } }),
   deleteCharacter: (id: string) => call<{ ok: true }>(`/api/characters/${enc(id)}`, { method: 'DELETE' }),
 
   itemsFor: (rulesetId: string, worldId?: string) => call<ItemDef[]>(`/api/items?ruleset=${enc(rulesetId)}${worldQ(worldId)}`),

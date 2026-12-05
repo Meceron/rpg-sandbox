@@ -71,6 +71,7 @@ import {
   toggledDoor,
   lockToggled,
   isDoor,
+  mergeSheet,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
@@ -1148,7 +1149,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const saved = engineFor(c).sanitizeCharacter(input, {
+      const saved = engineFor(c).sanitizeCharacter(mergeSheet(msg.base, input, c), {
         id: c.id,
         ownerId: c.ownerId,
         rulesetId: c.rulesetId,

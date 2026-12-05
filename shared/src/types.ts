@@ -469,7 +469,8 @@ export type ClientMsg =
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */
-  | { type: 'saveCharacter'; character: Partial<Character> & { id: string } }
+  /** `base` is the copy the edits started from: what happened to the sheet since then is kept. */
+  | { type: 'saveCharacter'; character: Partial<Character> & { id: string }; base?: Partial<Character> }
   /** Bring one of the player's account characters into this adventure / take it out again (DM may remove any). */
   | { type: 'attachCharacter'; characterId: string }
   | { type: 'detachCharacter'; characterId: string }

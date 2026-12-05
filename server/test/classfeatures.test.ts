@@ -966,3 +966,38 @@ test('shop: buying takes the coins and gives the item; a sale waits for the DM; 
     done();
   }
 });
+
+test('a sheet saved from an old copy does not undo what happened meanwhile: a sold item stays sold, a bought one stays', () => {
+  const w = setup('fighter');
+  const { room, player, me, done } = w;
+  try {
+    setCatalog(mergeCatalogs(getCatalog(), { items: [{ ...weapon('rope-t', 'Rope', '', []), valueCp: 200 }] }));
+    const id = me.characterId!;
+    const hero = () => structuredClone(getCharacterBook().get(id)!);
+    handleMessage(room, dm, { type: 'money', to: id, coins: { gp: 10 } });
+    handleMessage(room, dm, { type: 'saveShop', shop: { ...emptyShop(), open: true, sellPct: 50 } });
+    handleMessage(room, player, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 1 });
+    const base = hero(); // the sheet as the player opened it
+    const draft = { ...hero(), notes: 'új jegyzet' };
+    handleMessage(room, player, { type: 'sell', characterId: id, equipmentId: base.equipment[0].id, qty: 1 });
+    handleMessage(room, dm, { type: 'sellDecision', saleId: room.shop!.sales[0].id, accept: true });
+    handleMessage(room, player, { type: 'saveCharacter', character: draft, base });
+    assert.equal(hero().notes, 'új jegyzet');
+    assert.deepEqual(hero().equipment, [], 'the sold rope does not come back');
+    assert.deepEqual(hero().coins, { gp: 9 }, 'the price of the sale stays');
+    // bought meanwhile, and a piece added on the sheet: both are there
+    const before = hero();
+    handleMessage(room, player, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 1 });
+    const own = { id: 'own', name: 'Kő', qty: 1, kind: 'item' as const, equipped: false, ac: 0, dexCap: null };
+    handleMessage(room, player, { type: 'saveCharacter', character: { ...before, equipment: [own] }, base: before });
+    assert.deepEqual(
+      hero()
+        .equipment.map((e) => e.name)
+        .sort(),
+      ['Kő', 'Rope'],
+    );
+    assert.deepEqual(hero().coins, { gp: 7 });
+  } finally {
+    done();
+  }
+});

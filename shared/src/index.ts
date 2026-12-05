@@ -20,6 +20,7 @@ export * from './history';
 export * from './chests';
 export * from './backgroundChoices';
 export * from './classGear';
+export * from './sheetMerge';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';

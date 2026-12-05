@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { canJoinTable, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { canJoinTable, mergeBase, mergeSheet, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
 import { api } from './api';
 import { MoneyTransfer } from './MoneyTransfer';
 import { sheetFor } from './rules';
@@ -16,6 +16,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Character | null>(null);
+  const base = useRef<Character | null>(null); // the server's sheet the draft's edits are measured against
   const [dirty, setDirty] = useState(false);
   const [library, setLibrary] = useState<Character[] | null>(null);
 
@@ -41,6 +42,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
     if (!c) return;
     setSelected(id);
     setDraft(structuredClone(c));
+    base.current = c;
     setDirty(false);
   };
 
@@ -50,43 +52,33 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.characters.length]);
 
-  // Pull in server-side changes (DM edits, loot) while there are no unsaved edits.
+  // Pull in server-side changes (DM edits, loot, a sale). With unsaved edits the draft takes over what happened to equipment, purse and XP,
+  // so what is on screen is what saving will give.
   useEffect(() => {
-    if (!dirty && selected) {
-      const c = view.characters.find((x) => x.id === selected);
-      if (c) setDraft(structuredClone(c));
-    }
+    const live = view.characters.find((x) => x.id === selected);
+    if (!live) return;
+    const from = base.current;
+    base.current = live;
+    if (!dirty) setDraft(structuredClone(live));
+    else if (from?.id === live.id) setDraft((d) => (d && d.id === live.id ? { ...mergeSheet(from, d, live), history: live.history } : d));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.characters]);
-
-  // money moves from outside the sheet too (a transfer, loot): the purse follows the server even while other fields are being edited, so saving
-  // them does not put the old coins back
-  const live = view.characters.find((x) => x.id === selected);
-  const serverCoins = JSON.stringify(live?.coins ?? {});
-  const serverHistory = JSON.stringify(live?.history ?? []);
-  const serverXp = live?.xp;
-  useEffect(() => {
-    setDraft((d) =>
-      d && d.id === selected
-        ? { ...d, coins: JSON.parse(serverCoins) as Character['coins'], xp: serverXp ?? d.xp, history: JSON.parse(serverHistory) as Character['history'] }
-        : d,
-    );
-  }, [serverCoins, serverHistory, serverXp, selected]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);
   const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));
   const otherBook = (library ?? []).filter((c) => !canJoinTable(c, view.rulesetId, view.worldId));
 
-  const save = () => {
+  const store = () => {
     if (!draft) return;
-    send({ type: 'saveCharacter', character: draft });
+    send({ type: 'saveCharacter', character: draft, ...(base.current?.id === draft.id ? { base: mergeBase(base.current) } : {}) });
+    base.current = draft; // a second save before the answer must not apply the same change again
     setDirty(false);
   };
+  const save = store;
   const spawn = () => {
     if (!draft) return;
-    send({ type: 'saveCharacter', character: draft });
+    store();
     send({ type: 'spawnCharacter', id: draft.id });
-    setDirty(false);
   };
 
   const owner = (c: Character) => view.players.find((p) => p.id === c.ownerId)?.name;
