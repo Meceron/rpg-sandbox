@@ -6,7 +6,8 @@ import path from 'node:path';
 import { getRuleset, modules } from '@rpg/shared';
 import '../src/modules';
 import { closeDb } from '../src/db';
-import { WorldBooksError, loadWorldBooks, saveWorldBooks } from '../src/worldbooks';
+import { catalogOf, getCatalog, setCatalog } from '../src/rooms';
+import { WorldBooksError, loadWorldBooks, saveWorldBooks, saveWorldSubclasses } from '../src/worldbooks';
 
 test('world books: saved in the database, put back into the registry at start, checked, and removable', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hexa-worldbooks-'));
@@ -31,6 +32,44 @@ test('world books: saved in the database, put back into the registry at start, c
     assert.deepEqual(modules.booksOf('sandbox'), []);
   } finally {
     modules.setWorldBooks('sandbox', null);
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('subclasses of a world: switched off the catalog offers none, switched on they are back', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hexa-sub-'));
+  const world = 'sandbox';
+  const preset = 'dnd5e';
+  const prev = getCatalog();
+  try {
+    const source = getRuleset(preset, world).sources[0] ?? 'builtin';
+    setCatalog({
+      ...prev,
+      classes: [
+        {
+          id: 'sc',
+          name: 'Sc',
+          source,
+          hitDie: 8,
+          saves: [],
+          skillCount: 2,
+          skillOptions: [],
+          features: [],
+          subclasses: [{ id: 's1', name: 'S', source, features: [{ level: 3, name: 'F' }] }],
+        },
+      ],
+    });
+    const offered = () => catalogOf(preset, world).classes.find((c) => c.id === 'sc')?.subclasses?.length ?? 0;
+    const before = offered();
+    saveWorldSubclasses(dir, world, false);
+    assert.equal(offered(), 0);
+    saveWorldSubclasses(dir, world, true);
+    assert.equal(offered(), before);
+    assert.throws(() => saveWorldSubclasses(dir, 'nincs', false), WorldBooksError);
+  } finally {
+    setCatalog(prev);
+    modules.setSubclasses(world, true);
     closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }

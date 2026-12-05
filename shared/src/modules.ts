@@ -247,6 +247,8 @@ export interface Ruleset {
   engine: string;
   world: string | null;
   lexicons: string[];
+  /** The world does not play with subclasses. */
+  noSubclasses?: boolean;
 }
 
 export class ModuleRegistry {
@@ -257,6 +259,18 @@ export class ModuleRegistry {
 
   /** The books an editor gave a world (world editor): they replace the manifest's own. */
   private worldBooks = new Map<string, LexiconRef[]>();
+
+  /** The worlds where an editor switched the subclasses off. */
+  private noSubclasses = new Set<string>();
+
+  setSubclasses(worldId: string, allowed: boolean): void {
+    if (allowed) this.noSubclasses.delete(worldId);
+    else this.noSubclasses.add(worldId);
+  }
+
+  subclassesAllowed(worldId: string): boolean {
+    return !this.noSubclasses.has(worldId);
+  }
 
   setWorldBooks(worldId: string, refs: LexiconRef[] | null): void {
     if (refs?.length) this.worldBooks.set(worldId, refs);
@@ -296,6 +310,7 @@ export class ModuleRegistry {
     for (const k of Object.keys(this.byKind) as ModuleKind[]) this.byKind[k].clear();
     this.packs.clear();
     this.worldBooks.clear();
+    this.noSubclasses.clear();
   }
 
   get<K extends ModuleKind>(kind: K, id: string): Extract<Module, { kind: K }> | undefined {
@@ -378,6 +393,7 @@ export class ModuleRegistry {
       engine: rules.engine,
       world: p.world,
       lexicons: refs.map((l) => l.id),
+      ...(worldKey && this.noSubclasses.has(worldKey) ? { noSubclasses: true } : {}),
       // a composed world merges its books by name: the later book of the list wins
       ...(composed.length ? { bookOrder: refs.map((l) => this.get('lexicon', l.id)?.source).filter((x): x is string => !!x) } : {}),
     };

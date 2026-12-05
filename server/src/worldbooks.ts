@@ -5,6 +5,28 @@ import { modules, lexiconRefs, type LexiconModule, type LexiconRef, type WorldMo
 import { openDb } from './db';
 
 const KEY = 'world_books';
+const OFF_KEY = 'world_no_subclasses';
+
+function readOff(dataDir: string): string[] {
+  const row = openDb(dataDir).prepare('SELECT value FROM meta WHERE key = ?').get(OFF_KEY) as { value: string } | undefined;
+  try {
+    const raw: unknown = JSON.parse(row?.value ?? '[]');
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Switch the subclasses of a world off or on again. */
+export function saveWorldSubclasses(dataDir: string, worldId: string, allowed: boolean): void {
+  if (!modules.get('world', worldId)) throw new WorldBooksError('Nincs ilyen világ.');
+  const off = readOff(dataDir).filter((id) => id !== worldId);
+  if (!allowed) off.push(worldId);
+  openDb(dataDir)
+    .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(OFF_KEY, JSON.stringify(off));
+  modules.setSubclasses(worldId, allowed);
+}
 
 function read(dataDir: string): Record<string, LexiconRef[]> {
   const row = openDb(dataDir).prepare('SELECT value FROM meta WHERE key = ?').get(KEY) as { value: string } | undefined;
@@ -21,6 +43,7 @@ function read(dataDir: string): Record<string, LexiconRef[]> {
 /** Put the saved lists into the registry (at start, after the modules and the packs are loaded). */
 export function loadWorldBooks(dataDir: string): void {
   for (const [worldId, refs] of Object.entries(read(dataDir))) modules.setWorldBooks(worldId, refs);
+  for (const worldId of readOff(dataDir)) modules.setSubclasses(worldId, false);
 }
 
 export class WorldBooksError extends Error {}

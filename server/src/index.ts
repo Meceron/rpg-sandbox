@@ -73,7 +73,7 @@ import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
 import { THEME_ZIP_BYTES, ThemePackError, installThemePack, listThemePacks, removeThemePack, themeAssetsDir } from './themepacks';
-import { WorldBooksError, loadWorldBooks, saveWorldBooks } from './worldbooks';
+import { WorldBooksError, loadWorldBooks, saveWorldBooks, saveWorldSubclasses } from './worldbooks';
 import { backupData, backupDue } from './backup';
 import { openDb } from './db';
 import { deletePortrait, readPortrait, savePortrait } from './portraits';
@@ -1074,6 +1074,7 @@ const worldBooksView = () => ({
     rules: (w as WorldModule).rules ?? [],
     books: modules.booksOf(w.id),
     custom: modules.hasOwnBooks(w.id),
+    subclasses: modules.subclassesAllowed(w.id),
   })),
   lexicons: lexiconStatus(modules, getCatalog()).map(({ id, name, source, provides, rules, counts }) => ({ id, name, source, provides, rules, counts })),
 });
@@ -1086,6 +1087,18 @@ app.put('/api/world-books/:worldId', editorOnly, (req, res) => {
   } catch (e) {
     if (e instanceof WorldBooksError) return res.status(400).json({ error: e.message });
     console.error('world books error', e);
+    res.status(500).json({ error: 'Szerverhiba.' });
+  }
+});
+
+app.put('/api/world-books/:worldId/subclasses', editorOnly, (req, res) => {
+  try {
+    saveWorldSubclasses(DATA_DIR, req.params.worldId, req.body?.allowed !== false);
+    console.log(`Világ-alosztályok: ${req.params.worldId} (${requireUser(req, res)?.username ?? '?'})`);
+    res.json(worldBooksView());
+  } catch (e) {
+    if (e instanceof WorldBooksError) return res.status(400).json({ error: e.message });
+    console.error('world subclasses error', e);
     res.status(500).json({ error: 'Szerverhiba.' });
   }
 });

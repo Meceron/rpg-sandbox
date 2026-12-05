@@ -444,7 +444,10 @@ export function sanitizeCharacter(
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
-    ...(catalog.classes.find((k) => k.id === i.classId)?.subclasses?.some((s) => s.id === i.subclassId) ? { subclassId: i.subclassId } : {}),
+    ...subclassOf(
+      catalog.classes.find((k) => k.id === i.classId),
+      i.subclassId,
+    ),
     level: clamp(i.level, 1, 20, 1),
     xp: clamp(i.xp, 0, 10_000_000, 0),
     abilities,
@@ -546,4 +549,10 @@ function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]
     ...(feats.length ? { feats } : {}),
     ...(Object.keys(choices).length ? { featChoices: choices } : {}),
   };
+}
+
+/** A real subclass of the class; where the table offers none at all (switched off for the world), the earlier choice is left on the sheet. */
+function subclassOf(cls: ClassDef | undefined, id: unknown): { subclassId?: string } {
+  if (!cls || typeof id !== 'string' || !id) return {};
+  return !cls.subclasses || cls.subclasses.some((s) => s.id === id) ? { subclassId: id.slice(0, 80) } : {};
 }

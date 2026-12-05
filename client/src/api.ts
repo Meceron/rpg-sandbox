@@ -96,7 +96,7 @@ const enc = encodeURIComponent;
 /** The "&world=" part of a catalog request (the world whose books the catalog includes). */
 /** The world editor's 📚 Szabályok tab: the worlds with the books they are made of, and every book there is. */
 export interface WorldBooks {
-  worlds: { id: string; name: string; rules: string[]; books: LexiconRef[]; custom: boolean }[];
+  worlds: { id: string; name: string; rules: string[]; books: LexiconRef[]; custom: boolean; subclasses: boolean }[];
   lexicons: { id: string; name: string; source: string; provides: LexiconKind[]; rules: string[]; counts: Record<LexiconKind, number> }[];
 }
 /** The pictures installed for a theme (a theme picture zip). */
@@ -208,6 +208,8 @@ export const api = {
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
   worldBooks: () => call<WorldBooks>('/api/world-books'),
   saveWorldBooks: (worldId: string, books: LexiconRef[]) => call<WorldBooks>(`/api/world-books/${enc(worldId)}`, { method: 'PUT', body: { books } }),
+  saveWorldSubclasses: (worldId: string, allowed: boolean) =>
+    call<WorldBooks>(`/api/world-books/${enc(worldId)}/subclasses`, { method: 'PUT', body: { allowed } }),
   changePassword: (oldPassword: string, newPassword: string) => call<{ ok: true }>('/api/auth/password', { body: { oldPassword, newPassword } }),
   deleteAccount: (password: string, confirm: string) => call<{ ok: true }>('/api/auth/account', { method: 'DELETE', body: { password, confirm } }),
   adminUsers: () => call<AdminUsers>('/api/admin/users'),

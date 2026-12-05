@@ -78,7 +78,9 @@ export const getCatalog = () => catalog;
 export const catalogOf = (rulesetId: string, worldId?: string | null): Catalog => {
   const rs = getRuleset(rulesetId, worldId); // the books of its world (the preset's own world when none is given)
   const own = catalogFor(catalog, rs.sources, rs.itemSources, rs.spellSources);
-  return rs.bookOrder ? mergeByName(own, rs.bookOrder) : own; // a composed world: one entry per name, the later book's
+  const merged = rs.bookOrder ? mergeByName(own, rs.bookOrder) : own; // a composed world: one entry per name, the later book's
+  // a world without subclasses offers none (a hero keeps the id of an earlier choice: it counts again if they are switched back on)
+  return rs.noSubclasses ? { ...merged, classes: merged.classes.map(({ subclasses: _, ...c }) => c) } : merged;
 };
 
 // The account-level character library (swapped for the file-backed one at startup).

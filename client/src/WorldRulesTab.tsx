@@ -72,6 +72,20 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
     );
   if (!world) return <p className="muted">Ez a világ már nincs a szerveren.</p>;
 
+  // saved at once, and without touching an unsaved book list
+  const setSubclasses = async (allowed: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      setData(await api.saveWorldSubclasses(worldId, allowed));
+      setMessage(allowed ? 'Az alosztályok engedélyezve ebben a világban.' : 'Az alosztályok kikapcsolva ebben a világban.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const byId = new Map(data.lexicons.map((l) => [l.id, l]));
   // only the books written for a rule system this world can be played with
   const fits = (l: Book) => !world.rules.length || !l.rules.length || l.rules.some((r) => world.rules.includes(r));
@@ -107,6 +121,12 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
         helyett). Ha két könyvben azonos nevű bejegyzés van (pl. mindkét PHB-ben a Fireball), a <b>listában lejjebb álló</b> könyvé marad. Üres lista: a világ
         úgy játszik, mint eddig.
       </p>
+
+      <h4>Beállítások</h4>
+      <label className="inline">
+        <input type="checkbox" checked={world.subclasses} disabled={busy} onChange={(e) => void setSubclasses(e.target.checked)} /> Alosztályok engedélyezve
+      </label>
+      <p className="muted small">Kikapcsolva a lap és a szintlépés nem kínál alosztályt, és a képességeik sem számítanak. A korábbi választás megmarad.</p>
 
       <h4>A világ könyvei ({books.length})</h4>
       {!books.length && <p className="muted small">Nincs saját lista: a szabálykönyv és a telepített csomagok adják a tartalmat.</p>}
