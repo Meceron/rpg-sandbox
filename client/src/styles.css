@@ -2297,3 +2297,8 @@ svg.map.picking {
 .chest-icon {
   vertical-align: middle;
 }
+
+.shop-list {
+  max-height: 30vh;
+  overflow: auto;
+}

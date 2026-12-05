@@ -12,6 +12,7 @@ import {
   type BattleState,
   type LogEntry,
   type LootRoll,
+  type Shop,
   type Token,
   getRuleset,
   inBounds,
@@ -53,6 +54,7 @@ export interface Room {
   battle: BattleState;
   /** Need / greed rolls still open. */
   lootRolls?: LootRoll[];
+  shop?: Shop;
   log: LogEntry[];
   /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
   rolls: DiceRollEntry[];

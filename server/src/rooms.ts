@@ -97,6 +97,7 @@ import {
 export * from './room-core';
 import { openLock, setDoorLock, tidyLocks } from './locks';
 import { chestMessage, giveItem } from './chests';
+import { shopMessage, shopView } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -493,6 +494,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
   const b = room.battle;
   if (chestMessage(room, actor, msg)) return;
+  if (shopMessage(room, actor, msg)) return;
   // the messages of the room's rule system (attack, cast, ...) and its open "rule" channel
   const engine = engineFor(room);
   const own = engine.messages[msg.type] as ((room: Room, actor: Actor, msg: ClientMsg) => void) | undefined;
@@ -1732,6 +1734,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     world: worldView(room, dm),
     atlas: atlasView(room, dm),
     lootRolls: lootRollViews(room, actor),
+    shop: shopView(room, actor),
   };
 }
 

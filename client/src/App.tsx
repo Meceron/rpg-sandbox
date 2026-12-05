@@ -15,6 +15,7 @@ import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
+import { ShopModal } from './Shop';
 import { ChestTools, LootRollWindow } from './Chests';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
@@ -107,6 +108,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [pickingChest, setPickingChest] = useState(false); // the next click on the map puts a chest there
   const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
@@ -191,6 +193,11 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
         {isDm && <button onClick={() => setRewardOpen(true)}>🏆 Jutalom</button>}
+        {(isDm || view.shop) && (
+          <button className={!isDm && view.shop ? 'primary' : ''} onClick={() => setShopOpen(true)}>
+            🛒 Bolt{view.shop?.open ? (view.shop.sales.length && isDm ? ` (${view.shop.sales.length})` : ' ●') : ''}
+          </button>
+        )}
         <div className="topbar-right">
           <span className="players">
             {view.players.map((p) => (
@@ -288,6 +295,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
+      {shopOpen && (isDm || view.shop) && <ShopModal view={view} items={items} send={send} onClose={() => setShopOpen(false)} />}
       {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
       <DiceTray view={view} send={send} />
       <DiceToasts view={view} />

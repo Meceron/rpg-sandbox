@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   coinValue,
   emptyScene,
+  emptyShop,
   historyLine,
   mergeCatalogs,
   offsetToAxial,
@@ -928,6 +929,40 @@ test('chests: hidden until found, money shared on opening, items rolled for with
     assert.equal(has(first), false);
   } finally {
     setLootRng(null);
+    done();
+  }
+});
+
+test('shop: buying takes the coins and gives the item; a sale waits for the DM; a closed shop is hidden', () => {
+  const w = setup('fighter');
+  const { room, player, mate, me, done } = w;
+  try {
+    setCatalog(mergeCatalogs(getCatalog(), { items: [{ ...weapon('rope-t', 'Rope', '', []), valueCp: 200 }] }));
+    const id = me.characterId!;
+    const hero = () => getCharacterBook().get(id)!;
+    handleMessage(room, dm, { type: 'money', to: id, coins: { gp: 5 } });
+    failsWith(() => handleMessage(room, player, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 1 }), /zárva/);
+    failsWith(() => handleMessage(room, player, { type: 'saveShop', shop: { ...emptyShop(), open: true } }), /DM/);
+    handleMessage(room, dm, { type: 'saveShop', shop: { ...emptyShop(), open: true, buyPct: 150, sellPct: 40 } });
+    failsWith(() => handleMessage(room, mate, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 1 }), /nem a te/);
+    failsWith(() => handleMessage(room, player, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 2 }), /nincs ennyi/);
+    handleMessage(room, player, { type: 'buy', characterId: id, itemId: 'rope-t', qty: 1 });
+    assert.deepEqual(hero().coins, { gp: 2 });
+    const rope = hero().equipment.find((e) => e.name === 'Rope')!;
+    handleMessage(room, player, { type: 'sell', characterId: id, equipmentId: rope.id, qty: 1 });
+    failsWith(() => handleMessage(room, player, { type: 'sell', characterId: id, equipmentId: rope.id, qty: 1 }), /nincs belőle/);
+    const saleId = room.shop!.sales[0].id;
+    failsWith(() => handleMessage(room, player, { type: 'sellDecision', saleId, accept: true }), /DM/);
+    handleMessage(room, dm, { type: 'sellDecision', saleId, accept: true });
+    assert.deepEqual(hero().coins, { gp: 2, sp: 8 });
+    assert.equal(
+      hero().equipment.some((e) => e.name === 'Rope'),
+      false,
+    );
+    assert.ok(hero().history?.length);
+    handleMessage(room, dm, { type: 'saveShop', shop: { ...room.shop!, open: false } });
+    assert.equal(buildView(room, player, new Set()).shop, null);
+  } finally {
     done();
   }
 });

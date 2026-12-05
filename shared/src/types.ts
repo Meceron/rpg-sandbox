@@ -1,5 +1,6 @@
 import type { Coins } from './money';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
+import type { ShopSettings, ShopView } from './shop';
 import { hexKey, inBounds, offsetToAxial } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
@@ -365,6 +366,8 @@ export interface RoomView {
   atlas: AtlasRoomView;
   /** The items of opened chests still waiting for need / greed. */
   lootRolls: LootRollView[];
+  /** The DM's shop; players get it only while it is open. */
+  shop: ShopView | null;
 }
 
 export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 'ready' | 'action' | 'bonus' | 'reaction' | 'refund';
@@ -504,6 +507,11 @@ export type ClientMsg =
   /** A player answers for one of their heroes; the DM may close a roll nobody finishes. */
   | { type: 'lootChoice'; rollId: string; characterId: string; choice: LootChoice }
   | { type: 'closeLootRoll'; rollId: string }
+  /** The shop: the DM sets it up; a player buys, offers things for sale; the DM answers the sale (the seller may take it back). */
+  | { type: 'saveShop'; shop: ShopSettings }
+  | { type: 'buy'; characterId: string; itemId: string; qty: number }
+  | { type: 'sell'; characterId: string; equipmentId: string; qty: number }
+  | { type: 'sellDecision'; saleId: string; accept: boolean }
   | { type: 'reward'; rewards: { characterId: string; xp?: number; coins?: Coins }[] }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
   | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
