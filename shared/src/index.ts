@@ -19,6 +19,7 @@ export * from './money';
 export * from './history';
 export * from './chests';
 export * from './backgroundChoices';
+export * from './levelUp';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './vision';

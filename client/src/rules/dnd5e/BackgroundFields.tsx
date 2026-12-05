@@ -204,7 +204,7 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
 }
 
 /** What a feat asks the player to pick: the ability it raises (when there are several) and skills. */
-function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Character; onChange: Patch }) {
+export function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Character; onChange: Patch }) {
   const options = featAbilityOptions(feat);
   const count = featSkillCount(feat);
   const choice = draft.featChoices?.[feat.id] ?? {};

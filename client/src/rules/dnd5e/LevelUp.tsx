@@ -1,0 +1,325 @@
+import { useMemo, useState } from 'react';
+import {
+  ABILITIES,
+  ABILITY_NAMES,
+  applyLevelUp,
+  deriveStats,
+  featKey,
+  invocationMax,
+  levelUpPlan,
+  spellOnClassList,
+  unmetPrerequisites,
+  type Ability,
+  type Catalog,
+  type Character,
+  type FeatDef,
+} from '@rpg/shared';
+import { SpellPickerModal, levelLabel, useSpells } from '../../Spells';
+import { FeatPicks } from './BackgroundFields';
+
+type Step = 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'spells' | 'summary';
+const STEP_NAMES: Record<Step, string> = {
+  features: 'Újdonságok',
+  hp: 'Életerő',
+  improve: 'Képesség vagy feat',
+  expertise: 'Szakértelem',
+  invocation: 'Invokáció',
+  spells: 'Varázslatok',
+  summary: 'Összegzés',
+};
+
+/** The guided level-up of one level: only the steps this level asks for are shown. */
+export function LevelUpModal({
+  draft,
+  catalog,
+  onApply,
+  onClose,
+}: {
+  draft: Character;
+  catalog: Catalog;
+  onApply: (p: Partial<Character>) => void;
+  onClose: () => void;
+}) {
+  const plan = useMemo(() => levelUpPlan(draft, catalog), [draft, catalog]);
+  const before = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
+  const all = useSpells(draft.rulesetId, draft.worldId);
+  const [index, setIndex] = useState(0);
+  // the die is thrown once: going back to the average and to the roll again shows the same number
+  const [die, setDie] = useState<number | null>(null);
+  const [useRoll, setUseRoll] = useState(false);
+  const [mode, setMode] = useState<'abilities' | 'feat' | ''>('');
+  const [first, setFirst] = useState<Ability | ''>('');
+  const [second, setSecond] = useState<Ability | ''>('');
+  const [feat, setFeat] = useState('');
+  const [featChoices, setFeatChoices] = useState(draft.featChoices);
+  const [expertise, setExpertise] = useState<string[]>([]);
+  const [invocation, setInvocation] = useState('');
+  const [spells, setSpells] = useState<string[]>([]);
+  const [picker, setPicker] = useState(false);
+
+  const newInvocations = invocationMax({ classId: draft.classId, level: plan.level }, catalog) - invocationMax(draft, catalog);
+  const steps: Step[] = [
+    'features',
+    'hp',
+    ...(plan.improvement || plan.epic ? (['improve'] as const) : []),
+    ...(plan.expertise ? (['expertise'] as const) : []),
+    ...(newInvocations > 0 ? (['invocation'] as const) : []),
+    ...(plan.caster ? (['spells'] as const) : []),
+    'summary',
+  ];
+  const step = steps[index];
+
+  // two points: the same ability twice is +2, two different ones +1 each; no score goes above 20
+  const raised: Partial<Record<Ability, number>> = {};
+  if (mode === 'abilities') for (const a of [first, second]) if (a) raised[a] = (raised[a] ?? 0) + 1;
+  const room = (a: Ability, already: number) => before.scores[a] + already < 20;
+
+  const known = new Set(draft.feats ?? []);
+  const offered = (of: (f: FeatDef) => boolean) => (catalog.feats ?? []).filter((f) => of(f) && !known.has(f.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const feats = offered(
+    (f) => f.category !== 'invocation' && f.category !== 'origin' && (plan.epic || f.category !== 'epic') && featKey(f.name) !== 'abilityscoreimprovement',
+  );
+  const later = { ...draft, level: plan.level };
+  const invocations = offered((f) => f.category === 'invocation');
+  const spellNames = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
+  const spellList = useMemo(
+    () => (all ?? []).filter((s) => s.level <= plan.maxSpellLevel && (!before.cls || spellOnClassList(s, before.cls.name)) && !draft.spells?.includes(s.id)),
+    [all, plan.maxSpellLevel, before.cls, draft.spells],
+  );
+  const chosenFeat = catalog.feats?.find((f) => f.id === feat);
+  const rolled = useRoll ? die : null;
+  const hp = rolled ?? plan.average;
+  const gained = Math.max(1, hp + plan.conMod);
+
+  const canNext =
+    step === 'improve'
+      ? mode === 'abilities'
+        ? !!first && !!second
+        : mode === 'feat' && !!feat
+      : step === 'expertise'
+        ? expertise.length === Math.min(plan.expertise, before.skills.filter((s) => s.prof && !s.expert).length)
+        : step === 'invocation'
+          ? !!invocation || !invocations.length
+          : true;
+
+  const apply = () => {
+    const picked = [...(mode === 'feat' && feat ? [feat] : []), ...(invocation ? [invocation] : [])];
+    const patch = applyLevelUp(draft, catalog, { hp, abilities: raised, expertise, spells });
+    onApply({ ...patch, ...(picked.length ? { feats: [...(draft.feats ?? []), ...picked], featChoices } : {}) });
+    onClose();
+  };
+
+  const abilitySelect = (value: Ability | '', set: (a: Ability | '') => void, already: Ability | '') => (
+    <select value={value} onChange={(e) => set(e.target.value as Ability | '')}>
+      <option value="">+1 …</option>
+      {ABILITIES.map((a) => (
+        <option key={a} value={a} disabled={!room(a, already === a ? 1 : 0)}>
+          {ABILITY_NAMES[a]} ({before.scores[a]})
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <div className="modal-back top">
+      <div className="modal modal-small">
+        <div className="modal-head">
+          <h2>
+            ⬆ Szintlépés: {draft.level} → {plan.level}
+          </h2>
+          <button onClick={onClose}>✕ Mégse</button>
+        </div>
+        <div className="reward-body">
+          <div className="steps">
+            {steps.map((s, i) => (
+              <span key={s} className={`step ${i === index ? 'on' : ''} ${i < index ? 'done' : ''}`}>
+                {STEP_NAMES[s]}
+              </span>
+            ))}
+          </div>
+
+          {step === 'features' && (
+            <>
+              {!plan.features.length && <p className="muted">Ezen a szinten nincs új osztályképesség.</p>}
+              {plan.features.map((f, i) => (
+                <p key={i} className="sb-entry pre">
+                  <b>{f.name}.</b> {f.text}
+                </p>
+              ))}
+            </>
+          )}
+
+          {step === 'hp' && (
+            <>
+              <p>
+                Kockád: d{plan.hitDie}, Állóképesség-módosító: {plan.conMod >= 0 ? '+' : ''}
+                {plan.conMod}
+              </p>
+              <label className="inline">
+                <input type="radio" name="hp" checked={!useRoll} onChange={() => setUseRoll(false)} /> Átlag ({plan.average})
+              </label>
+              <label className="inline">
+                <input
+                  type="radio"
+                  name="hp"
+                  checked={useRoll}
+                  onChange={() => {
+                    setDie((d) => d ?? 1 + Math.floor(Math.random() * plan.hitDie));
+                    setUseRoll(true);
+                  }}
+                />{' '}
+                Dobás
+                {rolled !== null && `: ${rolled}`}
+              </label>
+              <p>
+                <b>+{gained} HP</b>
+              </p>
+            </>
+          )}
+
+          {step === 'improve' && (
+            <>
+              <label className="inline">
+                <input type="radio" name="improve" checked={mode === 'abilities'} onChange={() => setMode('abilities')} /> Képességnövelés (+2, vagy +1 és +1)
+              </label>
+              <label className="inline">
+                <input type="radio" name="improve" checked={mode === 'feat'} onChange={() => setMode('feat')} /> Feat
+              </label>
+              {mode === 'abilities' && (
+                <div className="btn-row">
+                  {abilitySelect(first, setFirst, second)}
+                  {abilitySelect(second, setSecond, first)}
+                </div>
+              )}
+              {mode === 'feat' && (
+                <>
+                  <select value={feat} aria-label="Feat" onChange={(e) => setFeat(e.target.value)}>
+                    <option value="">– válassz feat-et –</option>
+                    {feats.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {chosenFeat && (
+                    <>
+                      <div className="btn-row">
+                        <FeatPicks feat={chosenFeat} draft={{ ...draft, featChoices }} onChange={(p) => setFeatChoices(p.featChoices)} />
+                      </div>
+                      <p className="pre small">{chosenFeat.text}</p>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {step === 'expertise' && (
+            <>
+              <p className="muted small">Válassz {plan.expertise} jártas képzettséget: dupla jártasság.</p>
+              {before.skills
+                .filter((s) => s.prof && !s.expert)
+                .map((s) => (
+                  <label key={s.id} className="inline">
+                    <input
+                      type="checkbox"
+                      checked={expertise.includes(s.id)}
+                      disabled={!expertise.includes(s.id) && expertise.length >= plan.expertise}
+                      onChange={(e) => setExpertise((l) => (e.target.checked ? [...l, s.id] : l.filter((x) => x !== s.id)))}
+                    />
+                    {s.name}
+                  </label>
+                ))}
+            </>
+          )}
+
+          {step === 'invocation' && (
+            <>
+              <p className="muted small">Új invokáció (a többit a lapon veheted fel).</p>
+              <select value={invocation} aria-label="Invokáció" onChange={(e) => setInvocation(e.target.value)}>
+                <option value="">– válassz –</option>
+                {invocations.map((f) => {
+                  const missing = unmetPrerequisites(f, later, catalog, spellNames).join(', ');
+                  return (
+                    <option key={f.id} value={f.id} disabled={!!missing}>
+                      {f.name}
+                      {missing ? ` ✖ hiányzik: ${missing}` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              <p className="pre small">{catalog.feats?.find((f) => f.id === invocation)?.text}</p>
+            </>
+          )}
+
+          {step === 'spells' && (
+            <>
+              <p>
+                Varázshelyek:{' '}
+                {plan.slots
+                  .map((n, i) => (n ? `${i + 1}. szint: ${n}${n !== plan.slotsBefore[i] ? ` (eddig ${plan.slotsBefore[i]})` : ''}` : ''))
+                  .filter(Boolean)
+                  .join(' · ') || 'nincs'}
+              </p>
+              <p className="muted small">
+                Vedd fel az új varázslataidat (legfeljebb {levelLabel(plan.maxSpellLevel)}); a darabszámot az osztályod szabálya adja.
+              </p>
+              {spells.map((id) => (
+                <div key={id} className="equip-row">
+                  <b className="grow">{all?.find((s) => s.id === id)?.name}</b>
+                  <button className="danger" onClick={() => setSpells((l) => l.filter((x) => x !== id))}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <button onClick={() => setPicker(true)}>✨ Varázslat felvétele…</button>
+            </>
+          )}
+
+          {step === 'summary' && (
+            <ul>
+              <li>
+                Szint: {draft.level} → <b>{plan.level}</b>
+              </li>
+              <li>HP: +{gained}</li>
+              {Object.entries(raised).map(([a, n]) => (
+                <li key={a}>
+                  {ABILITY_NAMES[a as Ability]} +{n}
+                </li>
+              ))}
+              {mode === 'feat' && chosenFeat && <li>Feat: {chosenFeat.name}</li>}
+              {invocation && <li>Invokáció: {catalog.feats?.find((f) => f.id === invocation)?.name}</li>}
+              {expertise.length > 0 && <li>Szakértelem: {expertise.map((id) => before.skills.find((s) => s.id === id)?.name).join(', ')}</li>}
+              {spells.length > 0 && <li>Új varázslatok: {spells.map((id) => all?.find((s) => s.id === id)?.name).join(', ')}</li>}
+            </ul>
+          )}
+
+          <div className="btn-row">
+            <button disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              ← Vissza
+            </button>
+            <span className="grow" />
+            {step === 'summary' ? (
+              <button className="primary" onClick={apply}>
+                ✔ Szintet lépek
+              </button>
+            ) : (
+              <button className="primary" disabled={!canNext} onClick={() => setIndex(index + 1)}>
+                Tovább →
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      {picker && (
+        <SpellPickerModal
+          spells={spellList}
+          title="Új varázslatok"
+          picked={new Set(spells)}
+          onPick={(s) => setSpells((l) => (l.includes(s.id) ? l.filter((x) => x !== s.id) : [...l, s.id]))}
+          onClose={() => setPicker(false)}
+        />
+      )}
+    </div>
+  );
+}

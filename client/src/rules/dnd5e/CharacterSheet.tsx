@@ -15,11 +15,12 @@ import {
   deriveStats,
   equipmentFromItem,
   fmtMod,
-  levelForXp,
+  canLevelUp,
 } from '@rpg/shared';
 import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
 import { History } from '../../History';
+import { LevelUpModal } from './LevelUp';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -91,6 +92,8 @@ export function CharacterSheet({
   // raises them). Opened for one character: another one starts locked again.
   const [unlocked, setUnlocked] = useState<string | null>(null);
   const editable = unlocked === draft.id;
+  const [levelling, setLevelling] = useState(false);
+  const [levelled, setLevelled] = useState<string | null>(null);
   const unlock = () => {
     if (window.confirm('A képességek alapértékei a karakter készítésekor dőltek el. Biztosan módosítod őket (pl. szintlépés vagy DM döntés miatt)?'))
       setUnlocked(draft.id);
@@ -140,24 +143,34 @@ export function CharacterSheet({
         <label>
           Szint
           <span className="row">
-            <Num width={48} value={draft.level} min={1} max={20} onChange={(n) => patch({ level: n })} />
-            <button title="Szintlépés" onClick={() => patch({ level: Math.min(20, draft.level + 1) })}>
-              +1
-            </button>
+            {/* a player's level is raised by the guided level-up; typing it over is the DM's, or opened on purpose */}
+            <Num width={48} value={draft.level} min={1} max={20} disabled={!dm && !editable} onChange={(n) => patch({ level: n })} />
+            {canLevelUp(draft) && (
+              <button className="primary" disabled={!draft.classId} title="Végigvezet a következő szinten" onClick={() => setLevelling(true)}>
+                ⬆ Szintlépés
+              </button>
+            )}
           </span>
         </label>
         <label>
           XP
           <span className="row">
             <Num width={80} value={draft.xp} min={0} onChange={(n) => patch({ xp: n })} />
-            {levelForXp(draft.xp) !== draft.level && (
-              <button title="Szint beállítása az XP alapján" onClick={() => patch({ level: levelForXp(draft.xp) })}>
-                → {levelForXp(draft.xp)}. szint
-              </button>
-            )}
           </span>
         </label>
       </div>
+      {levelled === draft.id && <p className="chip on">Szintet léptél – mentsd el a lapot.</p>}
+      {levelling && (
+        <LevelUpModal
+          draft={draft}
+          catalog={catalog}
+          onApply={(p) => {
+            patch(p);
+            setLevelled(draft.id);
+          }}
+          onClose={() => setLevelling(false)}
+        />
+      )}
 
       <BackgroundField catalog={catalog} draft={draft} onChange={patch} />
 

@@ -15,6 +15,10 @@ import {
   allowedFeats,
   invocationMax,
   payCoins,
+  type Catalog,
+  applyLevelUp,
+  canLevelUp,
+  levelUpPlan,
   backgroundGear,
   backgroundToolChoice,
   findGearItem,
@@ -498,4 +502,24 @@ test('a background: the tool kind to choose and the equipment of A or B are read
       ['Pouch', 1, 0],
     ],
   );
+});
+
+test('level-up: offered by the XP, one level at a time; the roll and the choices go on the sheet', () => {
+  const c = { ...emptyCharacter('l', null), classId: 'x', level: 3, xp: 6500 };
+  const catalog = {
+    races: [],
+    monsters: [],
+    items: [],
+    spells: [],
+    classes: [
+      { id: 'x', name: 'X', source: 'b', hitDie: 10, saves: [], skillCount: 2, skillOptions: [], features: [{ level: 4, name: 'Ability Score Improvement' }] },
+    ],
+  } as unknown as Catalog;
+  assert.equal(canLevelUp(c), true);
+  assert.equal(canLevelUp({ level: 3, xp: 900 }), false);
+  const plan = levelUpPlan(c, catalog);
+  assert.deepEqual([plan.level, plan.improvement, plan.average], [4, true, 6]);
+  const patch = applyLevelUp(c, catalog, { hp: 9, abilities: { str: 2 } });
+  assert.deepEqual([patch.level, patch.hpBonus, patch.abilities!.str], [4, 3, 12]);
+  assert.equal(deriveStats({ ...c, ...patch }, catalog).maxHp - deriveStats(c, catalog).maxHp, 9);
 });
