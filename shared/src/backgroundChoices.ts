@@ -17,8 +17,8 @@ export interface GearOption {
 }
 
 const GAMING_SETS = ['Dice Set', 'Dragonchess Set', 'Playing Card Set', 'Three-Dragon Ante Set'];
-const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol'];
-const ARTISAN_TOOLS = TOOLS.slice(0, TOOLS.indexOf('Disguise Kit'));
+export const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol'];
+export const ARTISAN_TOOLS = TOOLS.slice(0, TOOLS.indexOf('Disguise Kit'));
 
 const plain = (s: string) => s.replace(/[’‘]/g, "'");
 
@@ -182,5 +182,7 @@ export function findGearItem<T extends { name: string }>(name: string, items: re
     const hit = items.find((i) => norm(i.name) === form || norm(i.name) === turned);
     if (hit) return hit;
   }
+  // the 2014 tables call it "Leather", the class lists "Leather armor"
+  if (/ armor$/.test(wanted)) return items.find((i) => norm(i.name) === wanted.replace(/ armor$/, ''));
   return undefined;
 }

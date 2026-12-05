@@ -19,6 +19,8 @@ export * from './money';
 export * from './history';
 export * from './chests';
 export * from './backgroundChoices';
+export * from './classGear';
+export * from './classGear';
 export * from './levelUp';
 export * from './shop';
 export * from './subclass';

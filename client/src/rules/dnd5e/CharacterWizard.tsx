@@ -11,6 +11,7 @@ import {
   type Catalog,
   type Character,
   type EquipmentItem,
+  type GearEntry,
   type ItemDef,
   deriveStats,
   subclassDue,
@@ -30,6 +31,7 @@ import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
 import { BackgroundPicker, type CreationPicks } from './BackgroundFields';
+import { ClassGearFields, chosenClassGear, type ClassPicks } from './ClassGearFields';
 const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
@@ -62,6 +64,7 @@ export function CharacterWizard({
   const [bought, setBought] = useState<Record<Ability, number>>({ str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 });
   const [skills, setSkills] = useState<string[]>([]);
   const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [classPicks, setClassPicks] = useState<ClassPicks>({ options: {}, entries: {} }); // the class's starting equipment
   const [pickerOpen, setPickerOpen] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
@@ -76,6 +79,7 @@ export function CharacterWizard({
     setBackground({});
     setSkills([]);
     setEquipment([]);
+    setClassPicks({ options: {}, entries: {} });
     api
       .catalog(rulesetId, worldId)
       .then(setCatalog)
@@ -121,19 +125,29 @@ export function CharacterWizard({
   const gearOptions = backgroundGear(chosenBackground);
   const gear = gearOptions.length === 1 ? gearOptions[0] : gearOptions.find((o) => o.key === background.backgroundGear);
   const picksOk = !gear || gear.items.every((e, at) => !e.choices || !!background.gearPicks?.[at]);
-  const gearItems = useMemo(() => {
-    const out: EquipmentItem[] = [];
-    for (const [at, entry] of (gear?.items ?? []).entries()) {
-      const name = gearName((entry.choices && background.gearPicks?.[at]) || entry.name, toolChoice?.kind, background.backgroundTool);
-      const found = findGearItem(name, items ?? []);
-      const id = `bg${at}`;
-      const base: EquipmentItem = found
-        ? { ...equipmentFromItem(found, [...equipment, ...out], id), name }
-        : { id, name, qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null };
-      out.push({ ...base, qty: entry.qty });
-    }
-    return out;
-  }, [gear, toolChoice?.kind, background.backgroundTool, background.gearPicks, items, equipment]);
+  const classGear = chosenClassGear(cls, classPicks);
+  // what the background and the class give, as pieces of the sheet (an armor or shield is put on if none is worn yet)
+  const [gearItems, classItems] = useMemo(() => {
+    const made: EquipmentItem[] = [];
+    const build = (entries: [GearEntry, string][], prefix: string) =>
+      entries.map(([entry, name], at) => {
+        const found = findGearItem(name, items ?? []);
+        const id = `${prefix}${at}`;
+        const base: EquipmentItem = found
+          ? { ...equipmentFromItem(found, [...equipment, ...made], id), name: prefix === 'bg' ? name : found.name }
+          : { id, name, qty: 1, kind: 'item', equipped: false, ac: 0, dexCap: null };
+        const piece = { ...base, qty: entry.qty };
+        made.push(piece);
+        return piece;
+      });
+    const fromBackground = build(
+      (gear?.items ?? []).map((e, at) => [e, gearName((e.choices && background.gearPicks?.[at]) || e.name, toolChoice?.kind, background.backgroundTool)]),
+      'bg',
+    );
+    return [fromBackground, build(classGear.entries, 'cls')];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gear, toolChoice?.kind, background.backgroundTool, background.gearPicks, items, equipment, cls, classPicks]);
+  const gold = (gear?.gp ?? 0) + classGear.gp;
 
   const draft: Character & CreationPicks = useMemo(() => {
     const c = emptyCharacter('draft', null, rulesetId);
@@ -143,11 +157,11 @@ export function CharacterWizard({
     if (catalog?.classes.find((k) => k.id === classId)?.subclasses?.some((s) => s.id === subclassId)) c.subclassId = subclassId;
     for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
     c.skillProf = skills;
-    c.equipment = [...equipment, ...gearItems];
-    if (gear?.gp) c.coins = { gp: gear.gp };
+    c.equipment = [...equipment, ...classItems, ...gearItems];
+    if (gold) c.coins = { gp: gold };
     return { ...c, ...background };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems]);
+  }, [rulesetId, name, raceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems, classItems, gold]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   // a background has to be chosen wherever the rulebooks of the table have any
@@ -165,7 +179,7 @@ export function CharacterWizard({
     !!cls && (!subclassDue(cls, 1) || cls.subclasses!.some((s) => s.id === subclassId)),
     abilitiesOk,
     skills.length === Math.min(skillLimit, skillOptions.length),
-    true,
+    classGear.complete,
     true,
   ][step];
 
@@ -262,6 +276,7 @@ export function CharacterWizard({
                 onClick={() => {
                   setClassId(k.id);
                   setSkills([]);
+                  if (k.id !== classId) setClassPicks({ options: {}, entries: {} });
                 }}
               >
                 <b>{k.name}</b>
@@ -419,7 +434,8 @@ export function CharacterWizard({
 
         {step === 6 && (
           <div>
-            <p className="small">Válaszd ki a kezdő felszerelésedet a katalógusból (később a lapon bármikor módosítható).</p>
+            {cls && <ClassGearFields cls={cls} picks={classPicks} onChange={setClassPicks} />}
+            <p className="small">Bármi mást a katalógusból vehetsz fel (később a lapon bármikor módosítható).</p>
             <div className="equip">
               {equipment.map((e) => (
                 <div key={e.id} className="equip-row">
@@ -483,7 +499,7 @@ export function CharacterWizard({
             <p className="small">Képzettségek: {skills.map((s) => SKILLS.find((x) => x.id === s)?.name).join(', ') || '–'}</p>
             <p className="small">
               Felszerelés: {draft.equipment.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
-              {gear?.gp ? ` · ${gear.gp} GP` : ''}
+              {gold ? ` · ${gold} GP` : ''}
             </p>
             {error && <p className="error">{error}</p>}
           </div>

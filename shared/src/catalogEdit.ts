@@ -1,5 +1,6 @@
 // Validation for items and monsters written by world editors: whatever comes over the wire becomes a well-formed entry.
 import { ABILITIES, SKILLS, modifier, type Ability, type ClassDef, type RaceDef, type Trait } from './character';
+import { sanitizeClassGear } from './classGear';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
 import { SIZE_NAMES, crToNumber, type MonsterDef } from './monster';
 import { listRulesets } from './rulesets';
@@ -163,9 +164,11 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
       ? [{ id: str(s.id, 80) || `${id}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name, source: str(s.source, 20) || source, features }]
       : [];
   });
+  const startingEquipment = sanitizeClassGear(i.startingEquipment);
   const out: ClassDef = {
     id,
     name: str(i.name, 60),
+    ...(startingEquipment.length ? { startingEquipment } : {}),
     source,
     hitDie: int(i.hitDie, 4, 20, 8),
     saves: abilityList(i.saves).slice(0, 6),

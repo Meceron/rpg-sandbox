@@ -1,5 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import { crProficiency, crToNumber, modifier } from '@rpg/shared';
+import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText } from '@rpg/shared';
+import type { ClassGearGroup, GearEntry } from '@rpg/shared';
 import type { Ability, Catalog, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 import { convertSpells } from './spells';
 
@@ -217,6 +218,38 @@ const subclassText = (entries: J[]): string =>
  * The subclasses of one class from the books asked for. A feature may only point at further features ("refSubclassFeature"): those are
  * followed. Reprints of an older subclass for a newer class (_copy) are left out.
  */
+const titled = (s: string) => s.replace(/(^|[\s(-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|And) /g, (m) => m.toLowerCase());
+
+/** The "defaultData" of a class's starting equipment: groups of lettered options ("_" = no choice). */
+export function convertClassGear(cls: J): ClassGearGroup[] {
+  return ((cls.startingEquipment?.defaultData ?? []) as J[]).map((group) =>
+    Object.entries(group).map(([key, entries]) => {
+      const items: GearEntry[] = [];
+      let gp = 0;
+      for (const e of entries as J[]) {
+        if (typeof e !== 'string' && e.value !== undefined) {
+          gp += Math.round(e.value / 100);
+          continue;
+        }
+        const qty: number = (typeof e !== 'string' && e.quantity) || 1;
+        const types: string[] = typeof e === 'string' ? [] : (e.equipmentTypes ?? (e.equipmentType ? [e.equipmentType] : []));
+        if (types.length) {
+          const kinds = types.flatMap((t) => (GEAR_KINDS[t] ? [GEAR_KINDS[t]] : []));
+          const name = kinds.map((k) => k[0]).join(' / ') || types.join(' / ');
+          const choices = kinds.flatMap((k) => [...k[1]]);
+          // two "any martial weapon" are two questions, they may differ
+          for (let n = 0; n < qty; n++) items.push({ name, qty: 1, ...(choices.length ? { choices } : {}) });
+          continue;
+        }
+        const raw = String(typeof e === 'string' ? e : (e.item ?? e.special)).split('|')[0];
+        const counted = /^(.+?)\s*\((\d+)\)$/.exec(raw); // "arrows (20)"
+        items.push({ name: titled(counted ? counted[1] : raw), qty: counted ? Number(counted[2]) * qty : qty });
+      }
+      return { key: key === '_' ? 'A' : key.toUpperCase(), text: gearText(items, gp), items, gp };
+    }),
+  );
+}
+
 function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: ConvertReport): SubclassDef[] {
   const wanted = new Set((opts.subclassSources ?? opts.sources).map((s) => s.toLowerCase()));
   const features = new Map<string, J>();
@@ -294,10 +327,12 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
     }
 
     const subclasses = convertSubclasses(files, c, opts, report);
+    const startingEquipment = convertClassGear(full);
     out.push({
       id: makeId(c.name, c.source, opts),
       name: c.name,
       source: c.source,
+      ...(startingEquipment.length ? { startingEquipment } : {}),
       ...(subclasses.length ? { subclasses } : {}),
       hitDie: faces,
       saves,

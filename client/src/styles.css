@@ -2302,3 +2302,13 @@ svg.map.picking {
   max-height: 30vh;
   overflow: auto;
 }
+
+/* one question of a class's starting equipment */
+.gear-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

@@ -41,22 +41,28 @@ const subclassSources = opt('subclasses', sources.join(','))
   .map((s) => s.trim())
   .filter(Boolean);
 
-// --subclasses-only: an earlier import gets the subclasses added to its classes, everything else in the file stays as it was.
-if (args.includes('--subclasses-only')) {
+// --classes-only: an earlier import gets the subclasses and starting equipment of its classes, everything else in the file stays as it was.
+if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
   const index = (await getJson('class/index.json')) as Record<string, string>;
   const files = [];
   for (const file of Object.values(index)) files.push(await getJson(`class/${file}`));
   const old = JSON.parse(readFileSync(outFile, 'utf8'));
   const fresh = convertClasses(files, { sources, subclassSources }, { warnings: [] });
   let n = 0;
+  let geared = 0;
   for (const c of old.classes ?? []) {
-    const subclasses = fresh.find((f) => f.name === c.name && f.source === c.source)?.subclasses;
-    if (!subclasses) continue;
-    c.subclasses = subclasses;
-    n += subclasses.length;
+    const found = fresh.find((f) => f.name === c.name && f.source === c.source);
+    if (found?.subclasses) {
+      c.subclasses = found.subclasses;
+      n += found.subclasses.length;
+    }
+    if (found?.startingEquipment) {
+      c.startingEquipment = found.startingEquipment;
+      geared++;
+    }
   }
   writeFileSync(outFile, JSON.stringify(old, null, 1));
-  console.log(`${n} alosztály került a(z) ${outFile} osztályaiba.`);
+  console.log(`${n} alosztály és ${geared} osztály kezdőfelszerelése került a(z) ${outFile} fájlba.`);
   process.exit(0);
 }
 

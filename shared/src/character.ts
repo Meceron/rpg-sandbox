@@ -33,6 +33,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
 
+import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
@@ -80,6 +81,8 @@ export interface ClassDef {
   features: ClassFeature[];
   /** The subclasses to choose from, each with the features it brings by level. */
   subclasses?: SubclassDef[];
+  /** What a new hero of the class starts with. */
+  startingEquipment?: ClassGearGroup[];
 }
 
 export interface SubclassDef {
