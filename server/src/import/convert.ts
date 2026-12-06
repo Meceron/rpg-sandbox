@@ -1,6 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText } from '@rpg/shared';
-import type { ClassGearGroup, GearEntry } from '@rpg/shared';
+import type { ClassGearGroup, GearEntry, GrantedSpells } from '@rpg/shared';
 import type { Ability, Catalog, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 import { convertSpells } from './spells';
 
@@ -250,6 +250,33 @@ export function convertClassGear(cls: J): ClassGearGroup[] {
   );
 }
 
+/** "mage hand|xphb#c" is the spell "mage hand". */
+const subSpellName = (s: string) => s.split('|')[0].split('#')[0].trim().toLowerCase();
+
+/** The spells a subclass always has ready, by class level (a terrain or a choice to make is left to the player). */
+function subclassSpells(s: J): GrantedSpells[] {
+  const byLevel = new Map<number, string[]>();
+  for (const block of (s.additionalSpells ?? []) as J[]) {
+    if (block.name) continue; // one of several (a druid's terrain)
+    for (const [kind, levels] of Object.entries(block)) {
+      if (kind !== 'prepared' && kind !== 'known' && kind !== 'innate') continue;
+      for (const [level, value] of Object.entries(levels as J)) {
+        const list: unknown[] = Array.isArray(value) ? value : Array.isArray((value as J).ritual) ? (value as J).ritual : [];
+        const names = list.filter((n): n is string => typeof n === 'string').map(subSpellName);
+        if (Number(level) && names.length) byLevel.set(Number(level), [...(byLevel.get(Number(level)) ?? []), ...names]);
+      }
+    }
+  }
+  return [...byLevel].sort(([a], [b]) => a - b).map(([level, names]) => ({ level, names: [...new Set(names)] }));
+}
+
+/** A third caster (Eldritch Knight, Arcane Trickster): its ability, and the class list it draws on. */
+function subclassCaster(s: J): SubclassDef['caster'] {
+  if (s.casterProgression !== '1/3' || !ABILITY_IDS.has(s.spellcastingAbility)) return undefined;
+  const text = JSON.stringify(s.additionalSpells ?? []);
+  return { ability: s.spellcastingAbility as Ability, list: /class=(w+)/.exec(text)?.[1] ?? 'Wizard' };
+}
+
 function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: ConvertReport): SubclassDef[] {
   const wanted = new Set((opts.subclassSources ?? opts.sources).map((s) => s.toLowerCase()));
   const features = new Map<string, J>();
@@ -278,8 +305,17 @@ function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: Con
       for (const e of entries) if (e?.type === 'refSubclassFeature') walk(e.subclassFeature);
     };
     for (const entry of s.subclassFeatures ?? []) walk(typeof entry === 'string' ? entry : entry.subclassFeature);
+    const spells = subclassSpells(s);
+    const caster = subclassCaster(s);
     if (list.length)
-      out.push({ id: makeId(`${cls.name} ${s.name}`, s.source, opts), name: s.name, source: s.source, features: list.sort((a, b) => a.level - b.level) });
+      out.push({
+        id: makeId(`${cls.name} ${s.name}`, s.source, opts),
+        name: s.name,
+        source: s.source,
+        ...(spells.length ? { spells } : {}),
+        ...(caster ? { caster } : {}),
+        features: list.sort((a, b) => a.level - b.level),
+      });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

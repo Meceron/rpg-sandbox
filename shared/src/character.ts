@@ -34,7 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { ClassGearGroup } from './classGear';
-import { withSubclass } from './subclass';
+import { grantedSpellIds, withSubclass } from './subclass';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
@@ -81,14 +81,28 @@ export interface ClassDef {
   features: ClassFeature[];
   /** The subclasses to choose from, each with the features it brings by level. */
   subclasses?: SubclassDef[];
+  /** Spells the class (through its subclass) always has ready from a level on; filled in by the chosen subclass. */
+  grantedSpells?: GrantedSpells[];
+  /** The class whose spell list the hero chooses from, when it is not its own (an Eldritch Knight uses the wizard's). */
+  spellList?: string;
   /** What a new hero of the class starts with. */
   startingEquipment?: ClassGearGroup[];
+}
+
+export interface GrantedSpells {
+  level: number;
+  /** Spell names, lower case. */
+  names: string[];
 }
 
 export interface SubclassDef {
   id: string;
   name: string;
   source: string;
+  /** Spells always ready from a class level on (domain, oath, patron spells). */
+  spells?: GrantedSpells[];
+  /** A subclass that casts by itself (a third caster): the ability and the class list it chooses from. */
+  caster?: { ability: Ability; list: string };
   features: ClassFeature[];
 }
 
@@ -439,6 +453,7 @@ export function sanitizeCharacter(
       ...(typeof e?.itemId === 'string' && e.itemId ? { itemId: e.itemId.slice(0, 80) } : {}),
     };
   });
+  const level = clamp(i.level, 1, 20, 1);
   return {
     id: base.id,
     ownerId: base.ownerId,
@@ -451,7 +466,7 @@ export function sanitizeCharacter(
       catalog.classes.find((k) => k.id === i.classId),
       i.subclassId,
     ),
-    level: clamp(i.level, 1, 20, 1),
+    level,
     xp: clamp(i.xp, 0, 10_000_000, 0),
     abilities,
     skillProf,
@@ -465,15 +480,7 @@ export function sanitizeCharacter(
     ...(str(i.backstory, 4000) ? { backstory: str(i.backstory, 4000) } : {}),
     ...backgroundOf(i, catalog, base),
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
-    spells: [...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80))]
-      .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
-      // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed
-      .filter((s) => {
-        const cls = catalog.classes.find((k) => k.id === i.classId);
-        const spell = catalog.spells?.find((x) => x.id === s);
-        return !cls?.spellcasting || !spell || spellOnClassList(spell, cls.name);
-      })
-      .slice(0, 120),
+    spells: sheetSpells(i, catalog, level),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };
@@ -552,6 +559,22 @@ function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]
     ...(feats.length ? { feats } : {}),
     ...(Object.keys(choices).length ? { featChoices: choices } : {}),
   };
+}
+
+/** The spells of a sheet: the chosen ones of the class's list, and the ones its subclass always has ready (they cannot be put away). */
+function sheetSpells(i: Record<string, any>, catalog: Catalog, level: number): string[] {
+  const plain = catalog.classes.find((k) => k.id === i.classId);
+  const cls = plain && withSubclass(plain, subclassOf(plain, i.subclassId).subclassId);
+  const chosen = [
+    ...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80)),
+  ]
+    .filter((s) => !catalog.spells?.length || catalog.spells.some((x) => x.id === s))
+    // a spellcaster knows only spells of its own class list (of its rulebook); a class with no spellcasting is not narrowed
+    .filter((s) => {
+      const spell = catalog.spells?.find((x) => x.id === s);
+      return !cls?.spellcasting || !spell || spellOnClassList(spell, cls.spellList ?? cls.name);
+    });
+  return [...new Set([...grantedSpellIds(cls, level, catalog.spells ?? []), ...chosen])].slice(0, 120);
 }
 
 /** A real subclass of the class; where the table offers none at all (switched off for the world), the earlier choice is left on the sheet. */

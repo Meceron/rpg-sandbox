@@ -157,11 +157,32 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
       .slice(0, 200)
       .map((f) => (f.text ? f : { name: f.name, level: f.level }))
       .sort((a, b) => a.level - b.level);
+  const granted = (v: unknown) =>
+    (Array.isArray(v) ? v : []).slice(0, 20).flatMap((g: any) => {
+      const names = (Array.isArray(g?.names) ? g.names : [])
+        .map((n: unknown) => str(n, 60).toLowerCase())
+        .filter(Boolean)
+        .slice(0, 12);
+      return names.length ? [{ level: int(g.level, 1, 20, 1), names }] : [];
+    });
+  const casterOf = (v: any) => {
+    const ability = abilityList([v?.ability])[0];
+    return ability ? { ability, list: str(v.list, 40) || 'Wizard' } : undefined;
+  };
   const subclasses = (Array.isArray(i.subclasses) ? i.subclasses : []).slice(0, 60).flatMap((s: any) => {
     const name = str(s?.name, 60);
     const features = featureList(s?.features);
     return name && features.length
-      ? [{ id: str(s.id, 80) || `${id}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name, source: str(s.source, 20) || source, features }]
+      ? [
+          {
+            id: str(s.id, 80) || `${id}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            name,
+            source: str(s.source, 20) || source,
+            ...(granted(s?.spells).length ? { spells: granted(s.spells) } : {}),
+            ...(casterOf(s?.caster) ? { caster: casterOf(s.caster) } : {}),
+            features,
+          },
+        ]
       : [];
   });
   const startingEquipment = sanitizeClassGear(i.startingEquipment);

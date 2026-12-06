@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SPELL_SCHOOLS, spellOnClassList, type Character, type ClassDef, type SpellDef } from '@rpg/shared';
+import { SPELL_SCHOOLS, grantedSpellIds, spellOnClassList, type Character, type ClassDef, type SpellDef } from '@rpg/shared';
 import { api } from './api';
 
 // ---------- the spells of a ruleset (loaded once per ruleset) ----------
@@ -130,11 +130,12 @@ export function SpellPickerModal({
 export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange: (p: Partial<Character>) => void; cls?: ClassDef }) {
   const all = useSpells(draft.rulesetId, draft.worldId);
   // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
-  const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.name)) : all), [all, cls]);
+  const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.spellList ?? cls.name)) : all), [all, cls]);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
-  const mine = (spells ?? []).filter((s) => known.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  const granted = new Set(grantedSpellIds(cls, draft.level, all ?? [])); // the subclass's: always ready, not taken off
+  const mine = (all ?? []).filter((s) => known.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const toggle = (s: SpellDef) => onChange({ spells: known.has(s.id) ? [...known].filter((x) => x !== s.id) : [...known, s.id] });
   return (
     <>
@@ -150,9 +151,15 @@ export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange
             <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
               ⓘ
             </button>
-            <button className="danger" onClick={() => toggle(s)}>
-              ✕
-            </button>
+            {granted.has(s.id) ? (
+              <span className="chip" title="Az alosztályod adja">
+                alosztály
+              </span>
+            ) : (
+              <button className="danger" onClick={() => toggle(s)}>
+                ✕
+              </button>
+            )}
             {detail === s.id && (
               <div className="equip-detail">
                 <SpellDetail spell={s} />

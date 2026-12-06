@@ -91,7 +91,10 @@ export function LevelUpModal({
   const invocations = offered((f) => f.category === 'invocation');
   const spellNames = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
   const spellList = useMemo(
-    () => (all ?? []).filter((s) => s.level <= plan.maxSpellLevel && (!before.cls || spellOnClassList(s, before.cls.name)) && !draft.spells?.includes(s.id)),
+    () =>
+      (all ?? []).filter(
+        (s) => s.level <= plan.maxSpellLevel && (!before.cls || spellOnClassList(s, before.cls.spellList ?? before.cls.name)) && !draft.spells?.includes(s.id),
+      ),
     [all, plan.maxSpellLevel, before.cls, draft.spells],
   );
   const chosenFeat = catalog.feats?.find((f) => f.id === feat);

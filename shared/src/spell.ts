@@ -138,6 +138,29 @@ const HALF: number[][] = [
   [4, 3, 3, 3, 2],
   [4, 3, 3, 3, 2],
 ];
+/** Third casters (Eldritch Knight, Arcane Trickster): spell slots by character level. */
+const THIRD: number[][] = [
+  [],
+  [],
+  [2],
+  [3],
+  [3],
+  [3],
+  [4, 2],
+  [4, 2],
+  [4, 2],
+  [4, 3],
+  [4, 3],
+  [4, 3],
+  [4, 3, 2],
+  [4, 3, 2],
+  [4, 3, 2],
+  [4, 3, 3],
+  [4, 3, 3],
+  [4, 3, 3],
+  [4, 3, 3, 1],
+  [4, 3, 3, 1],
+];
 /** Pact magic (warlock): [number of slots, their level] by character level. */
 const PACT: [number, number][] = [
   [1, 1],
@@ -162,7 +185,7 @@ const PACT: [number, number][] = [
   [4, 5],
 ];
 
-export type CasterKind = 'full' | 'half' | 'pact' | 'none';
+export type CasterKind = 'full' | 'half' | 'third' | 'pact' | 'none';
 
 /** How a class casts: the full casters, the half casters, the warlock's pact magic, or not at all. */
 export function casterKind(classId: string, spellcasting: Ability | undefined, declared?: Exclude<CasterKind, 'none'>): CasterKind {
@@ -179,6 +202,7 @@ export function spellSlotsFor(kind: CasterKind, level: number): number[] {
   const l = Math.min(20, Math.max(1, Math.round(level)));
   if (kind === 'full') FULL[l - 1].forEach((n, i) => (out[i] = n));
   else if (kind === 'half') HALF[l - 1].forEach((n, i) => (out[i] = n));
+  else if (kind === 'third') THIRD[l - 1].forEach((n, i) => (out[i] = n));
   else if (kind === 'pact') {
     const [n, lv] = PACT[l - 1];
     out[lv - 1] = n;
