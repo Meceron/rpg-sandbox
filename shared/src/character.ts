@@ -35,6 +35,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 
 import type { ClassGearGroup } from './classGear';
 import { grantedSpellIds, withSubclass } from './subclass';
+import { subclassEffects } from './subclassEffects';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
@@ -323,6 +324,8 @@ export interface Derived {
   initiative: number;
   spellSaveDc?: number;
   spellAttack?: number;
+  /** The lowest d20 that is a critical hit with a weapon (19 for a Champion). */
+  critFrom: number;
   /** Spell slots by spell level (index 0 = 1st level): empty (all 0) for a non-caster. */
   spellSlots: number[];
   features: { source: string; name: string; text?: string; level?: number }[];
@@ -336,6 +339,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const background = catalog.backgrounds?.find((b) => b.id === c.backgroundId);
   const bonus = backgroundBonusFor(background, c.backgroundBonus);
   const fx = featEffects(c, catalog); // the feats whose effect is a number
+  const sx = subclassEffects(plain, c.subclassId, level); // and the chosen subclass
   const magic = magicTotals(c.equipment); // worn (and attuned) magic items
   const scores = {} as Record<Ability, number>;
   const mods = {} as Record<Ability, number>;
@@ -361,13 +365,16 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
 
   const hitDie = cls?.hitDie ?? 8;
   const perLevel = Math.floor(hitDie / 2) + 1 + mods.con;
-  const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + fx.hpPerLevel * level + c.hpBonus);
+  const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + (fx.hpPerLevel + sx.hpPerLevel) * level + c.hpBonus);
 
   // AC: best equipped armor (or 10 + Dex), + equipped shields, + manual bonus.
   const armor = c.equipment.filter((e) => e.kind === 'armor' && e.equipped).sort((a, b) => b.ac - a.ac)[0];
   const dexPart = armor ? (armor.dexCap === null ? mods.dex : Math.min(mods.dex, armor.dexCap)) : mods.dex;
-  const base = armor ? armor.ac : 10;
   const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + e.ac, 0);
+  // a natural armor (scales, an unarmored defense) counts only with no armor on, and only if it is better than 10
+  const natural =
+    !armor && sx.naturalAc && !(sx.naturalAc.noShield && shield) ? sx.naturalAc.base + sx.naturalAc.plus.reduce((s, a) => s + mods[a], 0) - 10 : 0;
+  const base = armor ? armor.ac : 10 + Math.max(0, natural);
   const ac = base + dexPart + shield + c.acBonus + (armor ? fx.armoredAc : 0) + magic.ac + (!armor && !shield ? magic.bareAc : 0);
 
   const spellMod = cls?.spellcasting ? mods[cls.spellcasting] : undefined;
@@ -414,6 +421,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
+    critFrom: sx.critFrom,
     features,
   };
 }

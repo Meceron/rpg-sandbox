@@ -268,8 +268,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
   if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
 
+  // a Champion's critical range, with a weapon or the fists
+  const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
   const attackWith = (bonus: number, d20?: number[]) =>
-    resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, rng: attackRng });
+    resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   let res = attackWith(opt.bonus);
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;

@@ -76,3 +76,58 @@ test('an Eldritch Knight casts as a third caster with the wizard list; a plain f
   assert.deepEqual(spellSlotsFor('third', 2), Array(9).fill(0));
   assert.deepEqual(spellSlotsFor('third', 19).slice(0, 4), [4, 3, 3, 1]);
 });
+
+test('subclass numbers: Draconic Resilience (HP and natural armor), the Dance bard, the Champion critical range', async () => {
+  const { resolveAttack } = await import('@rpg/shared');
+  const sub = (id: string, level: number, name: string, text: string) => ({ id, name: id, source: 'PHB', features: [{ level, name, text }] });
+  const cat = {
+    ...catalog,
+    classes: [
+      cls('sorcerer', {
+        subclasses: [sub('draconic', 1, 'Draconic Resilience', 'When you aren’t wearing armor, your AC equals 13 + your Dexterity modifier.')],
+      }),
+      cls('bard', { subclasses: [sub('dance', 3, 'Unarmored Defense', 'Your base Armor Class equals 10 plus your Dexterity and Charisma modifiers.')] }),
+      cls('fighter', {
+        subclasses: [
+          {
+            id: 'champ',
+            name: 'Champion',
+            source: 'PHB',
+            features: [
+              { level: 3, name: 'Improved Critical' },
+              { level: 15, name: 'Superior Critical' },
+            ],
+          },
+        ],
+      }),
+    ],
+  } as unknown as Catalog;
+  const hero = (classId: string, subclassId: string | undefined, level: number, abilities: object) =>
+    deriveStats(
+      sanitizeCharacter(
+        { name: 'H', classId, subclassId, level, abilities: { dex: 14, cha: 16, con: 10, ...abilities } },
+        cat,
+        { id: 'x', ownerId: 'o', rulesetId: 'dnd5e' },
+        () => 'e',
+      ),
+      cat,
+    );
+  const plain = hero('sorcerer', undefined, 5, {});
+  const dragon = hero('sorcerer', 'draconic', 5, {});
+  assert.equal(dragon.maxHp - plain.maxHp, 5, '+1 per level');
+  assert.equal(dragon.ac, 13 + 2, '13 + Dex');
+  assert.equal(plain.ac, 12);
+  assert.equal(hero('bard', 'dance', 2, {}).ac, 12, 'not yet: level 3');
+  assert.equal(hero('bard', 'dance', 3, {}).ac, 10 + 2 + 3, '10 + Dex + Cha');
+  assert.deepEqual(
+    [hero('fighter', 'champ', 2, {}).critFrom, hero('fighter', 'champ', 3, {}).critFrom, hero('fighter', 'champ', 15, {}).critFrom],
+    [20, 19, 18],
+  );
+  // a 19 is a critical hit only if it hits
+  const roll = (d20: number, ac: number) =>
+    resolveAttack({ bonus: 0, ac, mode: 'normal', damage: [{ dice: '1d8', flat: 0, type: 'slashing' }], d20: [d20], dmg: [[4]], critFrom: 19 });
+  assert.equal(roll(19, 15).crit, true);
+  assert.equal(roll(19, 25).hit, false);
+  assert.equal(roll(19, 25).crit, false, 'a miss is no critical hit');
+  assert.equal(roll(18, 10).crit, false);
+});

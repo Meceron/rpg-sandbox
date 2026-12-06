@@ -330,6 +330,8 @@ export interface AttackInput {
   /** The damage dice per part (as many values as the part has dice); missing parts are rolled with `rng`. */
   dmg?: number[][];
   autoCrit?: boolean;
+  /** The lowest d20 that is a critical hit (default 20). */
+  critFrom?: number;
   rng?: () => number;
 }
 
@@ -376,7 +378,8 @@ export function resolveAttack(input: AttackInput): AttackResult {
   const toHit = kept + input.bonus;
   const fumble = kept === 1;
   const hit = kept === 20 || (!fumble && toHit >= input.ac);
-  const crit = hit && (kept === 20 || !!input.autoCrit);
+  // a wider critical range (Champion) only makes a hit critical: a 19 still has to reach the armor class
+  const crit = hit && (kept >= (input.critFrom ?? 20) || !!input.autoCrit);
   const rolled = hit ? rollDamage(input.damage, input.dmg, rng, crit) : { damage: [] as DamageRoll[], total: 0 };
   return { mode: input.mode, d20, kept, bonus: input.bonus, toHit, ac: input.ac, crit, fumble, hit, damage: rolled.damage, total: rolled.total };
 }
