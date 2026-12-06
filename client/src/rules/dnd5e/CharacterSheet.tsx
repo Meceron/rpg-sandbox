@@ -131,7 +131,7 @@ export function CharacterSheet({
         </label>
         <label>
           Osztály
-          <select value={draft.classId} onChange={(e) => patch({ classId: e.target.value, subclassId: undefined })}>
+          <select value={draft.classId} disabled={!dm && !!draft.subclassId} onChange={(e) => patch({ classId: e.target.value, subclassId: undefined })}>
             <option value="">–</option>
             {catalog.classes.map((k) => (
               <option key={k.id} value={k.id}>
@@ -141,12 +141,12 @@ export function CharacterSheet({
             ))}
           </select>
         </label>
-        <SubclassField draft={draft} catalog={catalog} locked={!dm && !editable} onChange={(subclassId) => patch({ subclassId })} />
+        <SubclassField draft={draft} catalog={catalog} locked={!dm} onChange={(subclassId) => patch({ subclassId })} />
         <label>
           Szint
           <span className="row">
-            {/* a player's level is raised by the guided level-up; typing it over is the DM's, or opened on purpose */}
-            <Num width={48} value={draft.level} min={1} max={20} disabled={!dm && !editable} onChange={(n) => patch({ level: n })} />
+            {/* a player's level is raised by the guided level-up; typing it over is the DM's (the server holds to it) */}
+            <Num width={48} value={draft.level} min={1} max={20} disabled={!dm} onChange={(n) => patch({ level: n })} />
             {canLevelUp(draft) && (
               <button className="primary" disabled={!draft.classId} title="Végigvezet a következő szinten" onClick={() => setLevelling(true)}>
                 ⬆ Szintlépés
@@ -157,7 +157,7 @@ export function CharacterSheet({
         <label>
           XP
           <span className="row">
-            <Num width={80} value={draft.xp} min={0} onChange={(n) => patch({ xp: n })} />
+            <Num width={80} value={draft.xp} min={0} disabled={!dm} onChange={(n) => patch({ xp: n })} />
           </span>
         </label>
       </div>

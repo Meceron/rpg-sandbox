@@ -7,6 +7,8 @@ import {
   emptyShop,
   historyLine,
   mergeCatalogs,
+  lockProgress,
+  type Character,
   offsetToAxial,
   sanitizeCharacter,
   type ClassDef,
@@ -854,16 +856,16 @@ test('money: the DM gives and takes, a player passes their own to another hero o
 
 test('history: who changed money, XP and ability scores is kept on the hero; what a client sends as history is ignored', () => {
   const w = setup('fighter');
-  const { room, player, me, done } = w;
+  const { room, me, done } = w;
   try {
     const id = me.characterId!;
     const get = () => getCharacterBook().get(id)!;
     handleMessage(room, dm, { type: 'money', to: id, coins: { gp: 10 } });
-    handleMessage(room, player, { type: 'saveCharacter', character: { ...get(), xp: get().xp + 100, history: [] } });
+    handleMessage(room, dm, { type: 'saveCharacter', character: { ...get(), xp: get().xp + 100, history: [] } });
     const lines = get().history!.map(historyLine);
     assert.equal(lines.length, 2);
     assert.match(lines[0], /^DM, \+10 gp, \d{4}\.\d\d\.\d\d\. \d\d\.\d\d$/);
-    assert.match(lines[1], /\+100 xp \(\d+ xp → \d+ xp\)/);
+    assert.match(lines[1], /^DM, \+100 xp, /);
   } finally {
     done();
   }
@@ -997,6 +999,33 @@ test('a sheet saved from an old copy does not undo what happened meanwhile: a so
       ['Kő', 'Rope'],
     );
     assert.deepEqual(hero().coins, { gp: 7 });
+  } finally {
+    done();
+  }
+});
+
+test('progress lock: a player cannot type over XP, level or a chosen subclass; the DM can', () => {
+  const w = setup('fighter');
+  const { room, player, me, done } = w;
+  try {
+    const id = me.characterId!;
+    const get = () => structuredClone(getCharacterBook().get(id)!);
+    const save = (who: Actor, patch: object) => handleMessage(room, who, { type: 'saveCharacter', character: { ...get(), ...patch } });
+    save(player, { level: 12, xp: 999999 });
+    assert.deepEqual([get().level, get().xp], [5, 0]);
+    save(player, { level: 1 });
+    assert.equal(get().level, 5, 'no way down either');
+    save(dm, { xp: 14000 }); // level 6 is earned
+    save(player, { level: 9 });
+    assert.equal(get().level, 6, 'only as far as the XP goes');
+    save(dm, { level: 3 });
+    assert.equal(get().level, 3);
+    const cls = (extra: object): Character => ({ ...get(), ...extra });
+    const catalog = catalogOf('dnd5e-wow');
+    const chosen = cls({ subclassId: 'a' });
+    const swapped = lockProgress(chosen, cls({ classId: 'monk', subclassId: 'b' }), catalog);
+    assert.deepEqual([swapped.classId, swapped.subclassId], ['fighter', 'a']);
+    assert.equal(lockProgress(get(), cls({ subclassId: 'early' }), catalog).subclassId, undefined, 'not due');
   } finally {
     done();
   }

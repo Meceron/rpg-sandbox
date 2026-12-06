@@ -260,8 +260,6 @@ async function main() {
           name: spec.name,
           raceId: race ? spec.race : '',
           classId: cls ? spec.cls : '',
-          level: LEVEL,
-          xp: XP,
           abilities: spec.abilities,
           skillProf: skills.slice(0, count),
           equipment: equipmentOf(spec, items, itemIndex, warnings),
@@ -448,6 +446,9 @@ async function main() {
     const mineSpecs = PARTY.filter((c) => c.owner === owner);
     for (const spec of mineSpecs) {
       if (!conn.view.characters.some((c: any) => c.id === charIds[spec.name])) await conn.send({ type: 'attachCharacter', characterId: charIds[spec.name] });
+      // a new hero is level 1; the demo party's level is given by the DM
+      const sheet = conn.view.characters.find((c: any) => c.id === charIds[spec.name]);
+      if (sheet && sheet.level < LEVEL) await dm.send({ type: 'saveCharacter', character: { ...sheet, level: LEVEL, xp: XP } });
     }
     const first = charIds[mineSpecs[0].name];
     if (!conn.view.battle.tokens.some((t: any) => t.characterId === first)) await conn.send({ type: 'spawnCharacter', id: first });

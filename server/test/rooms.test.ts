@@ -211,7 +211,7 @@ test('characters: edits sync to the token and are shared with the account; detac
   handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
   const maxAtL1 = pc.maxHp;
   pc.hp = 2;
-  handleMessage(room, player, { type: 'saveCharacter', character: { ...sheet, level: 5, ownerId: 'hacker', rulesetId: 'other' } });
+  handleMessage(room, dm, { type: 'saveCharacter', character: { ...sheet, level: 5, ownerId: 'hacker', rulesetId: 'other' } });
   assert.ok(pc.maxHp > maxAtL1);
   assert.equal(pc.hp, 2, 'current HP is kept');
   assert.equal(pc.name, 'Jaina');
