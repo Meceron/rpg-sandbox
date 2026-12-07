@@ -647,6 +647,9 @@ label.inline {
 .skill.on {
   background: var(--accent-0);
 }
+.skill.given {
+  opacity: 0.45;
+}
 .skill-option {
   color: var(--gold);
   font-size: 9px;

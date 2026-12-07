@@ -238,7 +238,7 @@ export function LevelUpModal({
                   {chosenFeat && (
                     <>
                       <div className="btn-row">
-                        <FeatPicks feat={chosenFeat} draft={{ ...draft, featChoices }} onChange={(p) => setFeatChoices(p.featChoices)} />
+                        <FeatPicks feat={chosenFeat} draft={{ ...draft, featChoices }} catalog={catalog} onChange={(p) => setFeatChoices(p.featChoices)} />
                       </div>
                       <p className="pre small">{chosenFeat.text}</p>
                     </>

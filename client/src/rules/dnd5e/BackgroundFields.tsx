@@ -204,11 +204,18 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
 }
 
 /** What a feat asks the player to pick: the ability it raises (when there are several) and skills. */
-export function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Character; onChange: Patch }) {
+export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; draft: Character; catalog: Catalog; onChange: Patch }) {
   const options = featAbilityOptions(feat);
   const count = featSkillCount(feat);
   const choice = draft.featChoices?.[feat.id] ?? {};
   const set = (p: FeatChoice) => onChange({ featChoices: { ...draft.featChoices, [feat.id]: { ...choice, ...p } } });
+  // what the hero already has from elsewhere (the class, the background, another feat): greyed out, a second pick of it gives nothing
+  const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
+  const elsewhere = new Set([
+    ...draft.skillProf,
+    ...(background?.skills ?? []),
+    ...Object.entries(draft.featChoices ?? {}).flatMap(([id, c]) => (id === feat.id ? [] : (c.skills ?? []))),
+  ]);
   return (
     <>
       {options.length === 1 && <span className="muted small">+1 {ABILITY_NAMES[options[0]]}</span>}
@@ -234,11 +241,15 @@ export function FeatPicks({ feat, draft, onChange }: { feat: FeatDef; draft: Cha
         >
           <option value="">képzettség vagy szerszám…</option>
           <optgroup label="Képzettség">
-            {SKILLS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
+            {SKILLS.map((s) => {
+              const had = elsewhere.has(s.id) || (choice.skills ?? []).some((x, at) => x === s.id && at !== i);
+              return (
+                <option key={s.id} value={s.id} disabled={had && choice.skills?.[i] !== s.id}>
+                  {s.name}
+                  {had ? ' (már megvan)' : ''}
+                </option>
+              );
+            })}
           </optgroup>
           <optgroup label="Szerszám">
             {TOOLS.map((tool) => (
@@ -259,6 +270,7 @@ const hasInvocations = (draft: Character, catalog: Catalog): boolean =>
 
 /** One list of taken entries with its picker. */
 function FeatList({
+  catalog,
   title,
   add,
   entries,
@@ -267,6 +279,7 @@ function FeatList({
   onChange,
   blocked,
 }: {
+  catalog: Catalog;
   title: string;
   add: string;
   entries: string[];
@@ -285,7 +298,7 @@ function FeatList({
         return (
           <div key={`${id}-${i}`} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
-            {feat && <FeatPicks feat={feat} draft={draft} onChange={onChange} />}
+            {feat && <FeatPicks feat={feat} draft={draft} catalog={catalog} onChange={onChange} />}
             <span className="muted small">{feat?.prerequisite}</span>
             <button className="danger" onClick={() => onChange({ feats: taken.filter((_, at) => at !== taken.lastIndexOf(id)) })}>
               ✕
@@ -339,11 +352,12 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
       {given && (
         <div className="equip-row">
           <b className="grow">{given}</b>
-          {givenDef && <FeatPicks feat={givenDef} draft={draft} onChange={onChange} />}
+          {givenDef && <FeatPicks feat={givenDef} draft={draft} catalog={catalog} onChange={onChange} />}
           <span className="muted small">a háttérből ({background?.name})</span>
         </div>
       )}
       <FeatList
+        catalog={catalog}
         title=""
         add="+ Feat felvétele…"
         entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id))}
@@ -353,6 +367,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
       />
       {(dm || originLeft > 0 || idsIn(origins).length > 0) && (
         <FeatList
+          catalog={catalog}
           title="Eredet-feat"
           add={dm || originLeft > 0 ? '+ Eredet-feat választása…' : ''}
           entries={idsIn(origins)}
@@ -363,6 +378,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
       )}
       {invocations.length > 0 && (hasInvocations(draft, catalog) || idsIn(invocations).length > 0) && (
         <FeatList
+          catalog={catalog}
           title={`Invokációk (Warlock): ${used} / ${max}${used > max ? ' – több a szintnél' : ''}`}
           add={dm || used < max ? '+ Invokáció felvétele…' : ''}
           blocked={missing}

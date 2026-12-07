@@ -123,6 +123,8 @@ export function CharacterWizard({
   const chosenBackground = catalog?.backgrounds?.find((b) => b.id === background.backgroundId);
   const toolChoice = backgroundToolChoice(chosenBackground);
   const gearOptions = backgroundGear(chosenBackground);
+  // the skills the background and its feat already give: greyed out at the class's skills (a second pick of them gives nothing)
+  const skillsGiven = new Set([...(chosenBackground?.skills ?? []), ...Object.values(background.featChoices ?? {}).flatMap((c) => c.skills ?? [])]);
   const gear = gearOptions.length === 1 ? gearOptions[0] : gearOptions.find((o) => o.key === background.backgroundGear);
   const picksOk = !gear || gear.items.every((e, at) => !e.choices || !!background.gearPicks?.[at]);
   const classGear = chosenClassGear(cls, classPicks);
@@ -415,15 +417,23 @@ export function CharacterWizard({
             <div className="skills">
               {skillOptions.map((s) => {
                 const on = skills.includes(s.id);
+                const given = !on && skillsGiven.has(s.id);
                 return (
-                  <label key={s.id} className={`skill ${on ? 'on' : ''}`}>
+                  <label
+                    key={s.id}
+                    className={`skill ${on ? 'on' : ''} ${given ? 'given' : ''}`}
+                    title={given ? 'Ezt már megkaptad a háttérből vagy a feattől.' : undefined}
+                  >
                     <input
                       type="checkbox"
                       checked={on}
-                      disabled={!on && skills.length >= skillLimit}
+                      disabled={!on && (given || skills.length >= skillLimit)}
                       onChange={() => setSkills((l) => (on ? l.filter((x) => x !== s.id) : [...l, s.id]))}
                     />
-                    <span className="grow">{s.name}</span>
+                    <span className="grow">
+                      {s.name}
+                      {given ? ' (már megvan)' : ''}
+                    </span>
                     <span className="muted small">{ABILITY_NAMES[s.ability].slice(0, 3)}</span>
                   </label>
                 );
