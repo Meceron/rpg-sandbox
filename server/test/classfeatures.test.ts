@@ -100,6 +100,7 @@ const CLASSES = [
 ];
 const RACES: RaceDef[] = [
   { id: 'halforc', name: 'Félork', source: 'builtin', speed: 30, abilityBonus: {}, traits: [{ name: 'Relentless Endurance' }, { name: 'Savage Attacks' }] },
+  { id: 'human24', name: 'Human', source: 'builtin', speed: 30, abilityBonus: {}, traits: [{ name: 'Resourceful' }] },
 ];
 const ITEMS = [
   weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
@@ -1028,5 +1029,68 @@ test('progress lock: a player cannot type over XP, level or a chosen subclass; t
     assert.equal(lockProgress(get(), cls({ subclassId: 'early' }), catalog).subclassId, undefined, 'not due');
   } finally {
     done();
+  }
+});
+
+test('Lucky: luck points from the feat (2024: the proficiency bonus, 2014: three), spent at any time, back with a long rest', () => {
+  const w = setup('fighter', {}, [], 5);
+  const { room, player, me, done } = w;
+  try {
+    const feat = (id: string, text: string) => ({ id, name: 'Lucky', source: 'builtin', category: 'origin', text });
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [feat('lucky-24', 'You have a number of Luck Points equal to your Proficiency Bonus.'), feat('lucky-14', 'You have 3 luck points.')],
+      } as never),
+    );
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, backgroundId: undefined, feats: ['lucky-24'] });
+    use(room, player, me, 'lucky');
+    use(room, player, me, 'lucky');
+    use(room, player, me, 'lucky');
+    failsWith(() => use(room, player, me, 'lucky'), /nincs több használat/);
+    assert.ok(log(room).some((l) => l.includes('szerencsepontot használ') && l.includes('0 maradt')));
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    use(room, player, me, 'lucky');
+    // the 2014 feat: three points, whatever the level
+    book.put({ ...book.get(me.characterId!)!, backgroundId: undefined, level: 9, feats: ['lucky-14'] });
+    for (let i = 0; i < 3; i++) use(room, player, me, 'lucky-2014');
+    failsWith(() => use(room, player, me, 'lucky-2014'), /nincs több használat/);
+    failsWith(() => use(room, player, me, 'lucky'), /nincs ilyen/);
+  } finally {
+    done();
+  }
+});
+
+test('Heroic Inspiration: the DM gives it, its holder spends it or hands it to a companion; a 2024 Human gets it with a long rest', () => {
+  const w = setup('fighter', {}, [], 5);
+  const { room, player, mate, me, friend, done } = w;
+  const heroic = (actor: Actor, t: Token, op: string, targetId?: string) =>
+    handleMessage(room, actor, { type: 'rule', action: 'heroic', payload: { id: t.id, op, targetId } });
+  try {
+    failsWith(() => heroic(player, me, 'grant'), /a DM ad/);
+    failsWith(() => heroic(player, me, 'use'), /nem rendelkezik/);
+    heroic(dm, me, 'grant');
+    assert.equal(me.heroicInspiration, true);
+    failsWith(() => heroic(mate, me, 'use'), /nem a te karaktered/);
+    heroic(player, me, 'give', friend.id);
+    assert.equal(me.heroicInspiration, undefined);
+    assert.equal(friend.heroicInspiration, true);
+    heroic(dm, me, 'grant');
+    failsWith(() => heroic(player, me, 'give', friend.id), /már rendelkezik/);
+    heroic(player, me, 'use');
+    assert.equal(me.heroicInspiration, undefined);
+    assert.ok(log(room).some((l) => l.includes('felhasználta a hősi ihletét')));
+    // a long rest: nothing for a hero without Resourceful
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.equal(me.heroicInspiration, undefined);
+  } finally {
+    done();
+  }
+  const human = setup('fighter', {}, [], 5, 'human24');
+  try {
+    handleMessage(human.room, human.player, { type: 'longRest', id: human.me.id });
+    assert.equal(human.me.heroicInspiration, true);
+  } finally {
+    human.done();
   }
 });

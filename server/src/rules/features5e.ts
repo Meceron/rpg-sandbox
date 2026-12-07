@@ -3,7 +3,9 @@ import {
   deriveStats,
   featureMax,
   featureRecharge,
+  featKey,
   featureRulesFor,
+  heroFeats,
   normalizeFeatureName,
   type Character,
   type Derived,
@@ -28,8 +30,15 @@ export function heroOf(room: Room, t: Token): Hero | null {
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
-  const d = deriveStats(c, catalogOf(c.rulesetId, c.worldId));
-  return { c, d, rules: featureRulesFor(d.features), ctx: { level: Math.min(20, Math.max(1, c.level)), mods: d.mods } };
+  const catalog = catalogOf(c.rulesetId, c.worldId);
+  const d = deriveStats(c, catalog);
+  // the feats with uses: Lucky (2024: as many luck points as the proficiency bonus; 2014: three)
+  const feats = heroFeats(c, catalog)
+    .filter((f) => featKey(f.name) === 'lucky')
+    .map((f) => ({ source: f.name, name: /proficiency bonus/i.test(f.text) ? 'lucky' : 'lucky 2014' }));
+  // the sheet's own "Lucky" (the feat's name, a halfling's trait of the same name) is not the luck points: those come from the feat above
+  const own = d.features.filter((f) => normalizeFeatureName(f.name) !== 'lucky');
+  return { c, d, rules: featureRulesFor([...own, ...feats]), ctx: { level: Math.min(20, Math.max(1, c.level)), mods: d.mods } };
 }
 
 /** Uses left of a limited feature (null = no limit). */

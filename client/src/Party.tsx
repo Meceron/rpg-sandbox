@@ -57,6 +57,11 @@ export function PartyPanel({
                 <div className="party-head">
                   {t.portrait ? <Avatar file={t.portrait} name={t.name} size={28} /> : <span className="dot" style={{ background: t.color }} />}
                   <b className="grow ellipsis">{t.name}</b>
+                  {t.heroicInspiration && (
+                    <span title="Hősi ihlet" aria-label="Hősi ihlet">
+                      ✨
+                    </span>
+                  )}
                   {turn && <span className="chip small">köre</span>}
                   {initIdx >= 0 && !turn && <span className="muted small">#{initIdx + 1}</span>}
                 </div>

@@ -1289,13 +1289,55 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     delete t.raging;
     delete t.inspiration;
     delete t.sneakOn;
+    // a 2024 Human's Resourceful: Heroic Inspiration with every long rest
+    const hero = heroOf(room, t);
+    if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.heroicInspiration) {
+      t.heroicInspiration = true;
+      addLog(room, `✨ ${publicName(t)} hősi ihletet kapott (Resourceful).`, t.hidden);
+    }
     if (t.hitDiceUsed) {
-      const hero = heroOf(room, t);
       t.hitDiceUsed = hero ? Math.max(0, t.hitDiceUsed - Math.max(1, Math.floor(hero.ctx.level / 2))) : 0;
       if (!t.hitDiceUsed) delete t.hitDiceUsed;
     }
   }
   addLog(room, `🛏 ${publicName(t)} hosszan pihent: a varázshelyek, a képességek és az életerő visszatértek.`, t.hidden);
+}
+
+// ---------- Heroic Inspiration ----------
+
+/**
+ * Heroic Inspiration: the DM gives or takes it ("grant"); its holder spends it ("use": a reroll, the table reads the new die) or hands it to
+ * a companion who has none ("give").
+ */
+function doHeroic(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (t.kind !== 'pc' || t.summon) throw new UserError('Hősi ihletet csak hős kaphat.');
+  const name = publicName(t);
+  if (p.op === 'grant') {
+    if (actor.role !== 'dm') throw new UserError('Hősi ihletet a DM ad.');
+    t.heroicInspiration = !t.heroicInspiration;
+    if (!t.heroicInspiration) delete t.heroicInspiration;
+    addLog(room, t.heroicInspiration ? `✨ A DM hősi ihletet adott: ${name}.` : `✨ A DM elvette ${name} hősi ihletét.`, t.hidden);
+    return;
+  }
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  if (!t.heroicInspiration) throw new UserError(`${t.name} nem rendelkezik hősi ihlettel.`);
+  if (p.op === 'use') {
+    delete t.heroicInspiration;
+    addLog(room, `✨ ${name} felhasználta a hősi ihletét: egy kockáját újradobhatja.`, t.hidden);
+    return;
+  }
+  if (p.op === 'give') {
+    const to = findToken(room, String(p.targetId ?? ''));
+    if (to.id === t.id || to.kind !== 'pc' || to.summon || to.dead) throw new UserError('Csak egy másik élő hősnek adhatod át.');
+    if (to.heroicInspiration) throw new UserError(`${to.name} már rendelkezik hősi ihlettel.`);
+    delete t.heroicInspiration;
+    to.heroicInspiration = true;
+    addLog(room, `✨ ${name} átadta a hősi ihletét: ${publicName(to)}.`, t.hidden && to.hidden);
+    return;
+  }
+  throw new UserError('Ismeretlen művelet.');
 }
 
 // ---------- short rest ----------
@@ -1400,6 +1442,15 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   };
 
   switch (rule.key) {
+    case 'lucky':
+    case 'lucky-2014':
+      settle(1);
+      addLog(
+        room,
+        `🍀 ${name} szerencsepontot használ${rule.key === 'lucky' ? ' (előny, vagy hátrány az ellene dobott támadásra)' : ' (még egy d20, a jobbik számít)'}: ${(left ?? 1) - 1} maradt.`,
+        t.hidden,
+      );
+      return;
     case 'second-wind': {
       if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
       const roll = 1 + Math.floor(attackRng() * 10);
@@ -1503,7 +1554,7 @@ function maxSlotsOf(t: Token): number[] | null {
 export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
-  actions: { feature: doFeature, shortRest: doShortRest },
+  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic },
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));

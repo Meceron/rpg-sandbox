@@ -2,7 +2,7 @@
 // Arcane Recovery, Divine Smite, Uncanny Dodge, the Ki moves of the monk, Relentless Endurance and Savage Attacks of the half-orc. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
-import type { Ability, Derived } from './character';
+import { proficiencyBonus, type Ability, type Derived } from './character';
 
 /** What using the feature costs in a turn. `none` = nothing (it is automatic, or it only ends something). */
 export type FeatureCost = 'action' | 'bonus' | 'free' | 'none';
@@ -73,6 +73,25 @@ export const FEATURE_RULES: FeatureRule[] = [
     uses: (c) => 5 * c.level,
     recharge: 'long',
     summary: 'Akció: egy érintett lény életerejét állítod helyre a pontkészletedből (szint × 5 pont).',
+  },
+  // the Lucky feat (heroOf lists the hero's feats too): its luck points come back with a long rest
+  {
+    key: 'lucky',
+    label: 'Lucky',
+    names: ['lucky'],
+    cost: 'none',
+    uses: (c) => proficiencyBonus(c.level),
+    recharge: 'long',
+    summary: 'Szerencsepont: előny egy d20-próbára, vagy hátrány az ellened dobott támadásra.',
+  },
+  {
+    key: 'lucky-2014',
+    label: 'Lucky',
+    names: ['lucky 2014'],
+    cost: 'none',
+    uses: () => 3,
+    recharge: 'long',
+    summary: 'Szerencsepont: dobj még egy d20-at (támadás, próba, mentő, vagy az ellened dobott támadás), és válaszd, melyik számít.',
   },
   {
     key: 'bardic-inspiration',
