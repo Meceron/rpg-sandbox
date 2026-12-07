@@ -121,7 +121,8 @@ export function CharacterLibraryModal({
               <button key={c.id} className={`char-item ${selected === c.id && !creating ? 'sel' : ''}`} onClick={() => pick(c)}>
                 <b>{c.name}</b>
                 <span className="muted small">
-                  {c.level}. szint · {rulesetName(c.rulesetId)}
+                  {c.level}. szint · {c.worldId && c.worldId !== 'sandbox' && worldName(c.worldId) ? worldName(c.worldId) + ' · ' : ''}
+                  {rulesetName(c.rulesetId)}
                 </span>
               </button>
             ))}

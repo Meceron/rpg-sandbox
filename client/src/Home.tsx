@@ -104,6 +104,11 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const mine = (rooms ?? []).filter((r) => r.role === 'dm');
   const joined = (rooms ?? []).filter((r) => r.role === 'player');
   const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? getRuleset(id).name;
+  // the world the character was made in (when it has one of its own), then the full name of its rulebook
+  const bookOf = (c: Character) => {
+    const world = c.worldId && c.worldId !== 'sandbox' ? modules.get('world', c.worldId)?.name : '';
+    return (world ? world + ' · ' : '') + rulesetName(c.rulesetId);
+  };
   const copyLink = (code: string) => navigator.clipboard?.writeText(`${location.origin}/#${code}`);
 
   const removeRoom = async (r: RoomSummary) => {
@@ -368,7 +373,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
               <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
                 <b className="grow ellipsis">{c.name}</b>
                 <span className="muted small">
-                  {c.level}. szint · {rulesetName(c.rulesetId)}
+                  {c.level}. szint · {bookOf(c)}
                 </span>
               </li>
             ))}
