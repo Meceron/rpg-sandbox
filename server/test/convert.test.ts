@@ -118,6 +118,111 @@ test('classes: inherit from the copied base, own features override, tags strippe
   assert.ok(report.warnings.some((w) => w.includes('Missing One')));
 });
 
+test('subclasses: a copy by the class book is resolved (features too, with _mod); a reprint for a newer class is not', () => {
+  const cls = (name: string, source: string) => ({ name, source, hd: { faces: 8 }, classFeatures: [] });
+  const files = [
+    {
+      class: [cls('Cleric', 'XPHB'), cls('Priest', 'WoW'), cls('Sorcerer', 'XPHB'), cls('Evoker', 'WoW')],
+      subclass: [
+        {
+          name: 'Life Domain',
+          shortName: 'Life',
+          source: 'XPHB',
+          className: 'Cleric',
+          classSource: 'XPHB',
+          subclassFeatures: ['Life Domain|Cleric|XPHB|Life|XPHB|3'],
+        },
+        // a 2014 subclass reprinted for the 2024 class: stays out
+        {
+          name: 'Light Domain',
+          shortName: 'Light',
+          source: 'PHB',
+          className: 'Cleric',
+          classSource: 'XPHB',
+          _copy: { name: 'Light Domain', source: 'PHB', className: 'Cleric', classSource: 'PHB' },
+        },
+        {
+          name: 'Life Domain',
+          shortName: 'Life',
+          source: 'WoW',
+          className: 'Priest',
+          classSource: 'WoW',
+          _copy: { name: 'Life Domain', source: 'XPHB', className: 'Cleric', classSource: 'XPHB' },
+        },
+        {
+          name: 'Draconic',
+          shortName: 'Draconic',
+          source: 'XPHB',
+          className: 'Sorcerer',
+          classSource: 'XPHB',
+          subclassFeatures: ['Draconic|Sorcerer|XPHB|Draconic|XPHB|3'],
+        },
+        {
+          name: 'Draconic',
+          shortName: 'Draconic',
+          source: 'WoW',
+          className: 'Evoker',
+          classSource: 'WoW',
+          _copy: { name: 'Draconic', source: 'XPHB', className: 'Sorcerer', classSource: 'XPHB' },
+          subclassFeatures: ['Draconic|Evoker|WoW|Draconic|WoW|3'],
+        },
+      ],
+      subclassFeature: [
+        {
+          name: 'Life Domain',
+          source: 'XPHB',
+          className: 'Cleric',
+          classSource: 'XPHB',
+          subclassShortName: 'Life',
+          subclassSource: 'XPHB',
+          level: 3,
+          entries: ['Heal more.'],
+        },
+        {
+          name: 'Draconic',
+          source: 'XPHB',
+          className: 'Sorcerer',
+          classSource: 'XPHB',
+          subclassShortName: 'Draconic',
+          subclassSource: 'XPHB',
+          level: 3,
+          entries: ['Scales.', 'Sorcerer spells.'],
+        },
+        {
+          name: 'Draconic',
+          source: 'WoW',
+          className: 'Evoker',
+          classSource: 'WoW',
+          subclassShortName: 'Draconic',
+          subclassSource: 'WoW',
+          level: 3,
+          _copy: {
+            name: 'Draconic',
+            source: 'XPHB',
+            className: 'Sorcerer',
+            classSource: 'XPHB',
+            subclassShortName: 'Draconic',
+            subclassSource: 'XPHB',
+            level: 3,
+            _mod: { entries: { mode: 'replaceArr', replace: { index: 1 }, items: ['Evoker spells.'] } },
+          },
+        },
+      ],
+    },
+  ];
+  const { catalog, report } = convertCatalog({ races: { race: [] }, classFiles: files }, { sources: ['WoW'] });
+  const subs = Object.fromEntries(catalog.classes.map((c) => [c.name, c.subclasses?.map((s) => `${s.name}: ${s.features.map((f) => f.text).join(' ')}`)]));
+  assert.deepEqual(subs.Priest, ['Life Domain: Heal more.']);
+  assert.deepEqual(subs.Evoker, ['Draconic: Scales.\nEvoker spells.']);
+  assert.deepEqual(report.warnings, []);
+
+  const xphb = convertCatalog({ races: { race: [] }, classFiles: files }, { sources: ['XPHB'], subclassSources: ['XPHB', 'PHB'] }).catalog;
+  assert.deepEqual(
+    xphb.classes.find((c) => c.name === 'Cleric')?.subclasses?.map((s) => s.name),
+    ['Life Domain'],
+  );
+});
+
 test('multiple sources: the first gets plain ids, others a suffix', () => {
   const { catalog } = convertCatalog({ races, classFiles: [] }, { sources: ['WoW', 'XPHB'] });
   assert.deepEqual(catalog.races.map((r) => r.id).sort(), ['dwarf', 'dwarf-xphb', 'elf-xphb', 'orc']);

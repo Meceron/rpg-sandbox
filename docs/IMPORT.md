@@ -16,7 +16,7 @@ Az importerek a `DATA_DIR/catalog/*.json` fájlokba írnak (a letöltések a `da
 
 ## 5e.tools
 
-Nyilvános GitHub-tükörből: 17 WoW faj, 13 WoW osztály (tulajdonságokkal) és 86 WoW szörny; más forrás: `-- --source WoW,XPHB`. Fajokat és osztályokat csak ez ad (a wiki nem): a 2014-es PHB-ból 9 faj és 12 osztály, a 2024-esből 10 faj és 12 osztály. Alfajok és alosztályok nincsenek.
+Nyilvános GitHub-tükörből: 17 WoW faj, 13 WoW osztály (tulajdonságokkal) és 86 WoW szörny; más forrás: `-- --source WoW,XPHB`. Fajokat és osztályokat csak ez ad (a wiki nem): a 2014-es PHB-ból 9 faj és 12 osztály, a 2024-esből 10 faj és 12 osztály. Az alosztályokat is hozza (a WoW osztályok 30 specializációja nagyrészt a 2024-es PHB alosztályainak átvétele); egy meglévő importhoz: `-- --classes-only`. Alfajok nincsenek.
 
 ## Wiki (dnd5e.wikidot.com = 2014, dnd2024.wikidot.com = 2024)
 

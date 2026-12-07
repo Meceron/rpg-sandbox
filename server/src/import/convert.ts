@@ -84,7 +84,14 @@ function applyMods(target: J, mod: J, report: ConvertReport, who: string): void 
     let arr: J[] = Array.isArray(target.entries) ? [...target.entries] : [];
     for (const op of Array.isArray(ops) ? ops : [ops]) {
       const items: J[] = op.items === undefined ? [] : Array.isArray(op.items) ? op.items : [op.items];
-      const indexOfName = (n: J) => (typeof n === 'number' ? n : arr.findIndex((e) => e && typeof e === 'object' && e.name === n));
+      const indexOfName = (n: J) =>
+        typeof n === 'number'
+          ? n
+          : typeof n?.index === 'number' // { index: 3 }: by position
+            ? n.index < arr.length
+              ? n.index
+              : -1
+            : arr.findIndex((e) => e && typeof e === 'object' && e.name === n);
       switch (op.mode) {
         case 'replaceArr': {
           const i = indexOfName(op.replace);
@@ -220,7 +227,8 @@ const subclassText = (entries: J[]): string =>
 
 /**
  * The subclasses of one class from the books asked for. A feature may only point at further features ("refSubclassFeature"): those are
- * followed. Reprints of an older subclass for a newer class (_copy) are left out.
+ * followed. A copy (_copy) made by the class's own book is resolved (the WoW classes take most of theirs from the 2024 PHB); reprints
+ * of an older subclass for a newer class are left out.
  */
 const titled = (s: string) => s.replace(/(^|[\s(-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|And) /g, (m) => m.toLowerCase());
 
@@ -285,19 +293,49 @@ function subclassCaster(s: J): SubclassDef['caster'] {
 
 function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: ConvertReport): SubclassDef[] {
   const wanted = new Set((opts.subclassSources ?? opts.sources).map((s) => s.toLowerCase()));
+  const featureKey = (f: J) => [f.name, f.className, f.classSource, f.subclassShortName, f.subclassSource, f.level, f.source].join('|').toLowerCase();
   const features = new Map<string, J>();
-  for (const file of files)
-    for (const f of file.subclassFeature ?? [])
-      features.set([f.name, f.className, f.classSource, f.subclassShortName, f.subclassSource, f.level, f.source].join('|').toLowerCase(), f);
+  for (const file of files) for (const f of file.subclassFeature ?? []) features.set(featureKey(f), f);
+  // a copied feature (the WoW Evoker's Draconic Sorcery from the Sorcerer's, one entry swapped by _mod): the base with its own fields on top
+  const resolveFeature = (f: J | undefined, depth = 0): J | undefined => {
+    if (!f?._copy) return f;
+    const base = depth < 5 ? resolveFeature(features.get(featureKey(f._copy)), depth + 1) : undefined;
+    if (!base) return void report.warnings.push(`${f.name}|${f.className}|${f.source}: the feature it copies is not found`);
+    const { _copy: _, ...own } = f;
+    const merged = { ...structuredClone(base), ...own };
+    if (f._copy._mod) applyMods(merged, f._copy._mod, report, `${f.name}|${f.className}|${f.source}`);
+    return merged;
+  };
   const lookup = (ref: string) => {
     const [name, className, classSource, short, subSource, level, source] = ref.split('|');
     const sub = subSource || 'PHB';
-    return features.get([name, className, classSource || 'PHB', short, sub, level, source || sub].join('|').toLowerCase());
+    return resolveFeature(features.get([name, className, classSource || 'PHB', short, sub, level, source || sub].join('|').toLowerCase()));
+  };
+
+  const all: J[] = files.flatMap((f) => f.subclass ?? []);
+  const key = (x: J) => [x.name, x.source, x.className, x.classSource].join('|').toLowerCase();
+  const byKey = new Map(all.filter((x) => !x._copy).map((x) => [key(x), x]));
+  // a copy brings everything of the subclass it names, its own fields on top (_preserve "*": nothing is dropped)
+  const resolve = (x: J, depth = 0): J | undefined => {
+    if (!x._copy) return x;
+    const base = depth < 5 ? (byKey.get(key(x._copy)) ?? all.find((y) => y !== x && key(y) === key(x._copy))) : undefined;
+    const from = base && resolve(base, depth + 1);
+    if (!from) return undefined;
+    const { _copy: _, ...own } = x;
+    return { ...from, ...own };
   };
 
   const out: SubclassDef[] = [];
-  for (const s of files.flatMap((f) => f.subclass ?? [])) {
-    if (s._copy || s.className !== cls.name || s.classSource !== cls.source || !wanted.has(String(s.source).toLowerCase())) continue;
+  for (const raw of all) {
+    if (raw.className !== cls.name || raw.classSource !== cls.source || !wanted.has(String(raw.source).toLowerCase())) continue;
+    // A copy is taken when the book of the class makes it its own (the WoW Priest's Life Domain from the 2024 Cleric). A reprint of an
+    // older subclass for a newer class (a 2014 one on the 2024 Fighter) is not: its book is not the class's.
+    if (raw._copy && raw.source !== cls.source) continue;
+    const s = resolve(raw);
+    if (!s) {
+      report.warnings.push(`${raw.name}|${raw.source}: the subclass it copies is not found`);
+      continue;
+    }
     const list: ClassFeature[] = [];
     const seen = new Set<string>();
     const walk = (ref: string) => {
