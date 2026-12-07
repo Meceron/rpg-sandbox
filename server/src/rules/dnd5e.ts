@@ -49,6 +49,7 @@ import {
   RAGE_RESISTED,
   arcaneRecovery,
   casterKind,
+  spellReachFeet,
   featureRecharge,
   inspirationDie,
   rageDamage,
@@ -611,13 +612,6 @@ function casterInfo(room: Room, t: Token): CasterInfo {
   return { kind: 'plain', attackBonus: 5, saveDc: 13, mod: 3, level: 5, slots: Array(9).fill(0), known: null };
 }
 
-/** The range of a spell in feet from its text ("60 láb", "Érintés", "Önmaga (30 láb sugarú)"); null when it is not a distance. */
-function spellRangeFeet(range: string): number | null {
-  if (/^Érintés/i.test(range)) return 5;
-  const m = /(\d+)\s*láb/.exec(range);
-  return m ? Number(m[1]) : null;
-}
-
 function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast' }>): void {
   const b = room.battle;
   const cat = catalogOf(room.rulesetId, room.worldId);
@@ -657,7 +651,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   // the targets: one by one (seen, alive, in range) or, for an area spell, whoever stands in the template
   const feet = feetPerHex(room);
-  const reachFt = spellRangeFeet(spell.range);
+  const reachFt = spellReachFeet(spell.range);
   const needsTarget = !!(spell.attack || spell.save || spell.damage || spell.heal);
   const from = { q: caster.q, r: caster.r };
   let areaHexes: { q: number; r: number }[] | null = null;
@@ -693,6 +687,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (t.dead) throw new UserError(`${t.name} már halott.`);
       if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
       const d = distance(from, { q: t.q, r: t.r }) * feet;
+      if (reachFt === 0 && t.id !== caster.id) throw new UserError('Ez a varázslat csak magadra hat.');
       if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
     }
   }

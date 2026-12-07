@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  spellReachFeet,
   areaCells,
   areaBounds,
   parseTerrainRows,
@@ -26,7 +27,6 @@ type Send = (m: ClientMsg) => void;
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 
 /** The spell range in feet from its text ("60 láb", "Érintés"); null when it is not a distance. */
-const rangeFt = (r: string): number | null => (/^Érintés/i.test(r) ? 5 : /(\d+)\s*láb/.exec(r) ? Number(/(\d+)\s*láb/.exec(r)![1]) : null);
 
 /** Cast spells with the selected token: the slots, the spell book, the targets; the 3D dice throw, the server settles the rest. */
 export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
@@ -82,7 +82,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
 
   // an area spell: the template is put on the map (the click locks it); whoever stands in it is hit
   const area = spell?.area;
-  const reachFeet = spell ? rangeFt(spell.range) : null;
+  const reachFeet = spell ? spellReachFeet(spell.range) : null;
   const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
   const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
   useEffect(() => {
@@ -323,14 +323,16 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           {!area && needsTarget && (
             <div className="spell-targets">
               <span className="muted small">Célpontok{spell.attack || (!spell.save && !spell.heal) ? '' : ' (egy dobás, mindenki külön mentőt dob)'}:</span>
-              {others.map((t) => {
-                const d = distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet;
-                return (
-                  <label key={t.id} className="inline small">
-                    <input type="checkbox" checked={targets.includes(t.id)} onChange={() => toggleTarget(t.id)} /> {t.name} · {d} láb
-                  </label>
-                );
-              })}
+              {others
+                .filter((t) => reach === null || distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet <= reach || targets.includes(t.id))
+                .map((t) => {
+                  const d = distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet;
+                  return (
+                    <label key={t.id} className="inline small">
+                      <input type="checkbox" checked={targets.includes(t.id)} onChange={() => toggleTarget(t.id)} /> {t.name} · {d} láb
+                    </label>
+                  );
+                })}
             </div>
           )}
           <p className="muted small">

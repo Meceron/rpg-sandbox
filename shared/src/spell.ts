@@ -321,3 +321,14 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
       .slice(0, 20);
   return out;
 }
+
+/**
+ * The reach of a spell in feet, from its range text: "Önmaga" is the caster alone (0), "Érintés" the caster or a creature next to it (5), "60 láb"
+ * anyone within 60 feet, the caster too. Null: no distance to hold to ("Látótávolság", "Különleges", a self-centred area).
+ */
+export function spellReachFeet(range: string): number | null {
+  if (/^(Önmaga|self)$/i.test(range.trim())) return 0;
+  if (/^(Érintés|touch)/i.test(range)) return 5;
+  const m = /(\d+)\s*(láb|feet|ft)/i.exec(range);
+  return m ? Number(m[1]) : null;
+}

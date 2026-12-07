@@ -273,6 +273,10 @@ test('healing: heals with the casting modifier, wakes a downed hero; a higher sl
     assert.equal(friend.hp, 30, 'never above the maximum');
     handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 5) });
     assert.throws(() => handleMessage(room, player, cast(me.id, 'cure-wounds', { targetIds: [friend.id] })), /túl messze van/, 'a touch is 5 ft');
+    // a touch spell reaches the caster too, a distance spell as well
+    me.hp = 1;
+    handleMessage(room, player, cast(me.id, 'cure-wounds', { targetIds: [me.id], dmg: [[1, 1]] }));
+    assert.equal(me.hp, 1 + 2 + 3);
   } finally {
     done();
   }

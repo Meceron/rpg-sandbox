@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellSlotsFor, type SpellDef } from '../src/index';
+import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellReachFeet, spellSlotsFor, type SpellDef } from '../src/index';
 
 const spell = (p: Partial<SpellDef>): SpellDef => ({
   id: 's',
@@ -70,4 +70,12 @@ test('spellOnClassList: a spell is on the list of the classes it names (by class
   assert.equal(spellOnClassList({}, 'Cleric'), true, 'the 5e.tools import has no class lists');
   assert.equal(spellOnClassList({ classes: [] }, 'Cleric'), true);
   assert.equal(spellOnClassList({ classes: ['Wizard'] }, undefined), true, 'a sheet with no class yet');
+});
+
+test('spellReachFeet: self is the caster alone, touch is next to it, a distance is a distance, sight and a self area have none', () => {
+  assert.equal(spellReachFeet('Önmaga'), 0);
+  assert.equal(spellReachFeet('Érintés'), 5);
+  assert.equal(spellReachFeet('60 láb'), 60);
+  assert.equal(spellReachFeet('Önmaga (15 láb kúp)'), 15);
+  assert.equal(spellReachFeet('Látótávolság'), null);
 });
