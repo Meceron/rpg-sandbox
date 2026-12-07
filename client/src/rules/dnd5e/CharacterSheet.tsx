@@ -74,6 +74,7 @@ export function CharacterSheet({
   catalog,
   items,
   onChange,
+  onCommit,
   onPortrait,
   dm,
 }: {
@@ -81,6 +82,7 @@ export function CharacterSheet({
   catalog: Catalog;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;
+  onCommit?: (p: Partial<Character>) => void;
   onPortrait?: (file: string | null) => void;
   /** The sheet is edited by the DM of the adventure: the limits of the picks do not bind. */
   dm?: boolean;
@@ -167,8 +169,12 @@ export function CharacterSheet({
           draft={draft}
           catalog={catalog}
           onApply={(p) => {
-            patch(p);
-            setLevelled(draft.id);
+            // saved at once where the sheet can be saved; else it waits for the save button
+            if (onCommit) onCommit(p);
+            else {
+              patch(p);
+              setLevelled(draft.id);
+            }
           }}
           onClose={() => setLevelling(false)}
         />

@@ -44,6 +44,8 @@ interface Props {
   /** The login token: the pictures of the tokens are served to logged-in users (the token goes into the picture's URL). */
   imageKey?: string;
   onSelect: (id: string | null) => void;
+  /** A double click on a token: its character sheet. */
+  onOpen?: (id: string) => void;
   onMove: (id: string, q: number, r: number) => void;
   paintBrush: Terrain | null; // non-null = terrain paint tool active (DM)
   /** How the brush paints: cell by cell, a line, a rectangle, or a bucket fill. */
@@ -127,6 +129,7 @@ export function HexMap({
   targetId,
   imageKey,
   onSelect,
+  onOpen,
   onMove,
   paintBrush,
   brushShape = 'free',
@@ -343,6 +346,14 @@ export function HexMap({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => setHover(null)}
+        onDoubleClick={(e) => {
+          const h = !aim && !paintBrush && !onPickCell ? hexFromEvent(e) : null;
+          const tok = h && tokens.find((t) => t.q === h.q && t.r === h.r);
+          if (tok && onOpen) {
+            onSelect(tok.id);
+            onOpen(tok.id);
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           if (aim?.locked) return lockAim(null); // a right click takes the template back

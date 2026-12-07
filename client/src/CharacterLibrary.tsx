@@ -71,10 +71,10 @@ export function CharacterLibraryModal({
     }
   };
 
-  const save = () =>
+  const save = (c = draft) =>
     run(async () => {
-      if (!draft) return;
-      const saved = await api.updateCharacter(draft, base.current?.id === draft.id ? base.current : undefined);
+      if (!c) return;
+      const saved = await api.updateCharacter(c, base.current?.id === c.id ? base.current : undefined);
       setList((l) => l.map((c) => (c.id === saved.id ? saved : c)));
       setDraft(structuredClone(saved));
       base.current = saved;
@@ -184,6 +184,11 @@ export function CharacterLibraryModal({
                   szerez, az mindenhol megvan neki.
                 </p>
                 <Sheet
+                  onCommit={(p) => {
+                    const next = { ...draft, ...p };
+                    setDraft(next);
+                    void save(next);
+                  }}
                   draft={draft}
                   catalog={catalog}
                   items={items}
@@ -194,7 +199,7 @@ export function CharacterLibraryModal({
                   onPortrait={(f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
                 />
                 <div className="btn-row sticky">
-                  <button className="primary" disabled={!dirty || busy} onClick={save}>
+                  <button className="primary" disabled={!dirty || busy} onClick={() => save()}>
                     {dirty ? 'Mentés' : 'Mentve ✔'}
                   </button>
                   <button className="danger" disabled={busy} onClick={remove}>

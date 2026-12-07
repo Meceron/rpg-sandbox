@@ -107,6 +107,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [brushShape, setBrushShape] = useState<BrushShape>('free');
   const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [sheetOf, setSheetOf] = useState<string | null>(null); // the character a double click opened
   const [rewardOpen, setRewardOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
@@ -175,7 +176,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         >
           {copied ? '✔ Másolva' : '🔗 Meghívó link'}
         </button>
-        <button className="primary" onClick={() => setSheetsOpen(true)}>
+        <button className="primary" onClick={() => (setSheetOf(null), setSheetsOpen(true))}>
           📜 Karakterlap
         </button>
         {(isDm || view.world.maps.length > 0) && (
@@ -264,6 +265,12 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                   setPicking(false);
                 } else setSelectedId(id);
               }}
+              onOpen={(id) => {
+                const characterId = view.battle.tokens.find((t) => t.id === id)?.characterId;
+                if (!characterId || !view.characters.some((c) => c.id === characterId)) return;
+                setSheetOf(characterId);
+                setSheetsOpen(true);
+              }}
               onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
               paintBrush={isDm ? brush : null}
               brushShape={brushShape}
@@ -294,7 +301,18 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
-      {sheetsOpen && <CharactersModal view={view} send={send} items={items} onClose={() => setSheetsOpen(false)} />}
+      {sheetsOpen && (
+        <CharactersModal
+          view={view}
+          send={send}
+          items={items}
+          open={sheetOf}
+          onClose={() => {
+            setSheetsOpen(false);
+            setSheetOf(null);
+          }}
+        />
+      )}
       {shopOpen && (isDm || view.shop) && <ShopModal view={view} items={items} send={send} onClose={() => setShopOpen(false)} />}
       {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
       <DiceTray view={view} send={send} />

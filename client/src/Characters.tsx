@@ -11,7 +11,20 @@ type Send = (m: ClientMsg) => void;
  * The characters brought into this adventure. Players bring characters from their account library (same rulebook);
  * the sheet is the account's character, so edits here are shared with the player's other adventures.
  */
-export function CharactersModal({ view, send, items, onClose }: { view: RoomView; send: Send; items: ItemDef[] | null; onClose: () => void }) {
+export function CharactersModal({
+  view,
+  send,
+  items,
+  open,
+  onClose,
+}: {
+  view: RoomView;
+  send: Send;
+  items: ItemDef[] | null;
+  /** The sheet to show first (a double click on a token). */
+  open?: string | null;
+  onClose: () => void;
+}) {
   const isDm = view.you.role === 'dm';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -46,11 +59,12 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
     setDirty(false);
   };
 
-  // Open the first sheet by default.
+  // Open the asked sheet, else the first one.
   useEffect(() => {
-    if (selected === null && view.characters.length) pick(view.characters[0].id);
+    if (open && view.characters.some((c) => c.id === open) && open !== selected) pick(open);
+    else if (selected === null && view.characters.length) pick(view.characters[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.characters.length]);
+  }, [view.characters.length, open]);
 
   // Pull in server-side changes (DM edits, loot, a sale). With unsaved edits the draft takes over what happened to equipment, purse and XP,
   // so what is on screen is what saving will give.
@@ -68,13 +82,20 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
   const bringable = (library ?? []).filter((c) => canJoinTable(c, view.rulesetId, view.worldId) && !view.characters.some((x) => x.id === c.id));
   const otherBook = (library ?? []).filter((c) => !canJoinTable(c, view.rulesetId, view.worldId));
 
-  const store = () => {
-    if (!draft) return;
-    send({ type: 'saveCharacter', character: draft, ...(base.current?.id === draft.id ? { base: mergeBase(base.current) } : {}) });
-    base.current = draft; // a second save before the answer must not apply the same change again
+  const store = (c = draft) => {
+    if (!c) return;
+    send({ type: 'saveCharacter', character: c, ...(base.current?.id === c.id ? { base: mergeBase(base.current) } : {}) });
+    base.current = c; // a second save before the answer must not apply the same change again
     setDirty(false);
   };
-  const save = store;
+  const save = () => store();
+  /** A finished level-up: the change with the other unsaved edits, saved at once. */
+  const commit = (p: Partial<Character>) => {
+    if (!draft) return;
+    const next = { ...draft, ...p };
+    setDraft(next);
+    store(next);
+  };
   const spawn = () => {
     if (!draft) return;
     store();
@@ -147,6 +168,7 @@ export function CharactersModal({ view, send, items, onClose }: { view: RoomView
               <>
                 <Sheet
                   dm={isDm}
+                  onCommit={commit}
                   draft={draft}
                   catalog={catalog}
                   items={items}

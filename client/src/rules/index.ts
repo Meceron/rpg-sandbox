@@ -42,6 +42,8 @@ export interface SheetProps {
   catalog: Catalog;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;
+  /** Change and save at once (a finished level-up); absent: the change waits for the save button. */
+  onCommit?: (p: Partial<Character>) => void;
   /** Absent when the viewer may not change the picture. */
   onPortrait?: (file: string | null) => void;
 }
