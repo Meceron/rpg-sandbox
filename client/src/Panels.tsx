@@ -213,6 +213,21 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
 
       {hpKnown && rulesUiFor(view.rulesetId).tokenExtras.map((Extra, i) => <Extra key={i} view={view} send={send} token={token} canRoll={isDm || isOwner} />)}
 
+      {/* a summon (Mage Hand, Find Steed ...): its owner moves it in the caster's turn and can dismiss it */}
+      {token.summon && (
+        <div className="btn-row">
+          <span className="muted small grow">
+            ✨ Idézett: {token.summon.spell}
+            {token.summon.concentration ? ' (koncentráció)' : ''}
+          </span>
+          {!isDm && isOwner && (
+            <button className="danger" onClick={() => send({ type: 'removeToken', id: token.id })}>
+              Eltüntetés
+            </button>
+          )}
+        </div>
+      )}
+
       <p className="muted small">
         Sebesség: {token.speed} láb
         {view.battle.combat.active && ` · ebben a körben elhasznált: ${used} láb`}

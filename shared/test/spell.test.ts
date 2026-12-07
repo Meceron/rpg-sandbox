@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellReachFeet, spellSlotsFor, type SpellDef } from '../src/index';
+import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellReachFeet, spellSlotsFor, summonOf, type SpellDef } from '../src/index';
 
 const spell = (p: Partial<SpellDef>): SpellDef => ({
   id: 's',
@@ -78,4 +78,12 @@ test('spellReachFeet: self is the caster alone, touch is next to it, a distance 
   assert.equal(spellReachFeet('60 láb'), 60);
   assert.equal(spellReachFeet('Önmaga (15 láb kúp)'), 15);
   assert.equal(spellReachFeet('Látótávolság'), null);
+});
+
+test('summoning spells by name: things, creatures, and the conjurations that summon nothing', () => {
+  assert.deepEqual(summonOf({ name: 'Mage Hand' }), { name: 'Mage Hand', creature: false });
+  assert.deepEqual(summonOf({ name: 'Find Steed' }), { name: 'Find Steed', creature: true });
+  assert.deepEqual(summonOf({ name: 'Summon Beast (UA)' }), { name: 'Summon Beast', creature: true });
+  assert.equal(summonOf({ name: 'Conjure Barrage' }), null);
+  assert.equal(summonOf({ name: 'Fireball' }), null);
 });

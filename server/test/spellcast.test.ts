@@ -66,6 +66,8 @@ const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', ra
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
+const MAGE_HAND = spell({ id: 'mage-hand', name: 'Mage Hand', level: 0, range: '30 láb' });
+const SUMMON_BEAST = spell({ id: 'summon-beast', name: 'Summon Beast', level: 2, concentration: true, range: '90 láb' });
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
 const AREA_CONE = spell({
   id: 'area-cone',
@@ -143,7 +145,7 @@ function setup(
   const prev = getCatalog();
   setCatalog(
     mergeCatalogs(prev, {
-      spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE],
+      spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE, MAGE_HAND, SUMMON_BEAST],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
   );
@@ -476,6 +478,36 @@ test('area spell: a line from the caster; dead creatures are never hit; the old 
     assert.throws(() => handleMessage(room, player, cast(me.id, 'area-ball')), /Jelöld ki a területet/);
     handleMessage(room, player, cast(me.id, 'area-ball', { targetIds: [friend.id] }));
     assert.match(log(room).join('\n'), /Thrall: DEX mentő/);
+  } finally {
+    done();
+  }
+});
+
+test('a summoning spell leaves a placeholder token next to the caster: its owner moves it in the caster turn and dismisses it', () => {
+  const { room, player, mate, me, slow, done } = setup(['mage-hand', 'summon-beast', 'hold-person']);
+  try {
+    handleMessage(room, player, cast(me.id, 'mage-hand'));
+    const hand = () => room.battle.tokens.find((t) => t.summon?.by === me.id && t.summon.spell === 'Mage Hand');
+    assert.ok(hand());
+    assert.equal(hand()!.ownerId, me.ownerId);
+    assert.equal(hand()!.kind, 'pc');
+    assert.equal(hand()!.name, 'Mage Hand (Lyra)');
+    // a second cast of it moves the hand: still one
+    handleMessage(room, player, cast(me.id, 'mage-hand'));
+    assert.equal(room.battle.tokens.filter((t) => t.summon?.spell === 'Mage Hand').length, 1);
+    // nobody else may dismiss it; the owner may
+    assert.throws(() => handleMessage(room, mate, { type: 'removeToken', id: hand()!.id }), /csak a DM/);
+    handleMessage(room, player, { type: 'removeToken', id: hand()!.id });
+    assert.equal(hand(), undefined);
+    // a concentration summon goes when the concentration does
+    handleMessage(room, player, cast(me.id, 'summon-beast'));
+    assert.ok(room.battle.tokens.some((t) => t.summon?.spell === 'Summon Beast'));
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] }));
+    assert.equal(
+      room.battle.tokens.some((t) => t.summon?.spell === 'Summon Beast'),
+      false,
+    );
+    assert.ok(log(room).some((l) => /Summon Beast \(Lyra\) eltűnt/.test(l)));
   } finally {
     done();
   }

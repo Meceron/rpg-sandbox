@@ -50,6 +50,8 @@ export interface Token {
   /** The character's picture (a stored file name): the token's face. */
   portrait?: string;
   monsterId?: string | null; // bestiary entry this token was spawned from (DM-only information)
+  /** A placeholder left by a summoning spell (Mage Hand, Find Steed ...): the caster token and the spell. Moved in the caster's turn, dismissed by its owner, gone at 0 HP. */
+  summon?: { by: string; spell: string; concentration?: boolean };
   q: number;
   r: number;
   color: string;

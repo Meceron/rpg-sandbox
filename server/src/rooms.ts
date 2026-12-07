@@ -467,7 +467,7 @@ function ensureDm(actor: Actor): void {
 }
 
 function resetMovement(room: Room, id?: string): void {
-  for (const t of room.battle.tokens) if (!id || t.id === id) t.movementUsed = 0;
+  for (const t of room.battle.tokens) if (!id || t.id === id || t.summon?.by === id) t.movementUsed = 0; // a summon moves in its caster's turn
 }
 
 // ---------- message handling ----------
@@ -524,7 +524,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (blocked) throw new UserError(blocked);
       if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
       if (terrainAt(b.terrain, msg.q, msg.r) === 'lockeddoor') throw new UserError('Az ajtó zárva van.');
-      if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+      if (b.combat.active && b.combat.turnTokenId !== t.id && b.combat.turnTokenId !== t.summon?.by) throw new UserError('Nem a te köröd.');
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
       const budget = engineFor(room).moveBudget(room, t);
@@ -587,8 +587,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     }
 
     case 'removeToken': {
-      ensureDm(actor);
       const t = findToken(room, msg.id);
+      // a player may dismiss their own summon (Mage Hand, Find Steed ...); anything else is the DM's
+      if (!(t.summon && actor.role === 'player' && t.ownerId === actor.playerId)) ensureDm(actor);
       b.tokens = b.tokens.filter((x) => x.id !== t.id);
       if (b.combat.turnTokenId === t.id) advanceTurn(room, t.id);
       return;
@@ -1173,7 +1174,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       let token = b.tokens.find((t) => t.characterId === c.id);
       // The starter token created when a player joins is adopted instead of creating a duplicate.
-      token ??= c.ownerId ? b.tokens.find((t) => t.kind === 'pc' && t.ownerId === c.ownerId && !t.characterId) : undefined;
+      token ??= c.ownerId ? b.tokens.find((t) => t.kind === 'pc' && t.ownerId === c.ownerId && !t.characterId && !t.summon) : undefined;
       if (token) {
         token.characterId = c.id;
         syncTokenFromCharacter(room, token, c);

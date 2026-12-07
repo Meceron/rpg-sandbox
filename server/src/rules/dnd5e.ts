@@ -9,6 +9,8 @@ import {
   type Token,
   getRuleset,
   hexKey,
+  TERRAINS,
+  terrainAt,
   distance,
   inBounds,
   fogEnabled,
@@ -50,6 +52,8 @@ import {
   arcaneRecovery,
   casterKind,
   spellReachFeet,
+  summonOf,
+  type SummonInfo,
   invocationBoost,
   heroFeats,
   type CastBoost,
@@ -421,6 +425,69 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.concentration;
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
+  dismissSummons(room, t.id, (s) => !!s.concentration);
+}
+
+// ---------- summons: Mage Hand, Find Steed, Summon Beast, Spiritual Weapon ... ----------
+
+/** Take a caster's summons off the map (the ones `which` picks). */
+function dismissSummons(room: Room, casterId: string, which: (s: NonNullable<Token['summon']>) => boolean): void {
+  const b = room.battle;
+  const gone = b.tokens.filter((t) => t.summon?.by === casterId && which(t.summon));
+  if (!gone.length) return;
+  b.tokens = b.tokens.filter((t) => !gone.includes(t));
+  for (const t of gone) addLog(room, `✨ ${publicName(t)} eltűnt.`, t.hidden);
+}
+
+/** The free cell nearest to a token (walls and other tokens excluded), within 6 cells. */
+function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: number } | null {
+  const b = room.battle;
+  const taken = new Set(b.tokens.map((t) => hexKey(t.q, t.r)));
+  for (let d = 1; d <= 6; d++)
+    for (let q = at.q - d; q <= at.q + d; q++)
+      for (let r = at.r - d; r <= at.r + d; r++) {
+        if (distance(at, { q, r }) !== d || !inBounds(b.cols, b.rows, q, r) || taken.has(hexKey(q, r))) continue;
+        if (TERRAINS[terrainAt(b.terrain, q, r)].cost === null) continue;
+        return { q, r };
+      }
+  return null;
+}
+
+/** A summoning spell was cast: its placeholder token appears next to the caster (a new cast of the same spell replaces the old one). */
+function summon(room: Room, caster: Token, spell: SpellDef, info: SummonInfo): void {
+  dismissSummons(room, caster.id, (s) => s.spell === spell.name);
+  const spot = freeNear(room, caster);
+  if (!spot) {
+    addLog(room, `✨ ${spell.name}: nincs szabad hely ${publicName(caster)} mellett, a DM teheti le.`, caster.hidden);
+    return;
+  }
+  const hp = info.creature ? 10 : 1;
+  room.battle.tokens.push({
+    id: randomBytes(4).toString('hex'),
+    name: cleanStr(`${info.name} (${caster.name})`, 40, info.name),
+    kind: caster.kind,
+    ownerId: caster.ownerId,
+    characterId: null,
+    monsterId: null,
+    summon: { by: caster.id, spell: spell.name, ...(spell.concentration ? { concentration: true } : {}) },
+    q: spot.q,
+    r: spot.r,
+    color: caster.color,
+    hp,
+    maxHp: hp,
+    ac: 10,
+    speed: 30,
+    initBonus: 0,
+    initiative: null,
+    conditions: [],
+    hidden: caster.hidden,
+    movementUsed: 0,
+  });
+  addLog(
+    room,
+    `✨ ${publicName(caster)} megidézte: ${info.name}. (Helyőrző token: az értékeit a DM állítja be; a gazdája a saját körében mozgatja.)`,
+    caster.hidden,
+  );
 }
 
 // ---------- areas that stay: Spirit Guardians, Moonbeam, Hunger of Hadar ... ----------
@@ -883,6 +950,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     caster.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
+  const summoned = summonOf(spell);
+  if (summoned) summon(room, caster, spell, summoned);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
   room.rollSeq += 1;
@@ -1072,6 +1141,12 @@ function addCondition(t: Token, id: string): void {
 function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
   delete t.raging; // a fallen hero cannot rage on
+  if (t.summon) {
+    // a summoned thing or creature is not a hero: at 0 HP it is gone
+    room.battle.tokens = room.battle.tokens.filter((x) => x.id !== t.id);
+    addLog(room, `✨ ${publicName(t)} szertefoszlott.`, t.hidden);
+    return;
+  }
   if (t.kind === 'npc') {
     killToken(room, t);
     return;

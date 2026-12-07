@@ -26,7 +26,7 @@ export function PartyPanel({
   }, [view.rulesetId, view.worldId]);
 
   const { tokens, combat } = view.battle;
-  const heroes = tokens.filter((t) => t.kind === 'pc');
+  const heroes = tokens.filter((t) => t.kind === 'pc' && !t.summon); // a summon is no hero of the party
   const turnOrder = initiativeOrder([...tokens]);
   const player = (id: string | null) => view.players.find((p) => p.id === id);
   const sheetOf = (t: TokenView) => view.characters.find((c) => c.id === t.characterId);
