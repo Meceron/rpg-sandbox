@@ -18,6 +18,7 @@ import {
   type Ability,
   type BackgroundDef,
   type Catalog,
+  deriveStats,
   invocationAsksCantrip,
   invocationCantrips,
   type Character,
@@ -369,7 +370,8 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
   const max = invocationMax(draft, catalog);
   const used = idsIn(invocations).length;
   const spellNames = (draft.spells ?? []).map((id) => spells?.find((s) => s.id === id)?.name ?? '');
-  const missing = (f: FeatDef) => (dm ? '' : unmetPrerequisites(f, draft, catalog, spellNames).join(', '));
+  const scores = deriveStats(draft, catalog).scores;
+  const missing = (f: FeatDef) => (dm ? '' : unmetPrerequisites(f, draft, catalog, spellNames, scores).join(', '));
   return (
     <>
       <h4>Feat-ek</h4>
@@ -386,6 +388,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
         add="+ Feat felvétele…"
         entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id))}
         offer={others}
+        blocked={missing}
         draft={draft}
         onChange={onChange}
       />

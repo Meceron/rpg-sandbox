@@ -1,6 +1,6 @@
 // What a hero may newly take: how many Warlock invocations the level gives, what an invocation asks for, and how many origin feats may be
 // picked. Used by the sheet (to offer) and by the server (to accept a save). A DM may go past all of it (house rules).
-import type { Catalog, Character } from './character';
+import { ABILITY_NAMES, type Ability, type Catalog, type Character } from './character';
 import { featKey, type FeatDef } from './background';
 import { originAllowance } from './featRules';
 
@@ -34,14 +34,28 @@ export function invocationMax(c: Pick<Character, 'classId' | 'level'>, catalog: 
 
 export const isRepeatable = (feat: Pick<FeatDef, 'text'>): boolean => /\bRepeatable\b/.test(feat.text);
 
+// The armor training of the classes (by name; a class of a data pack is not checked). Light: everybody but these; shields like medium.
+const NO_ARMOR = ['sorcerer', 'wizard', 'monk'];
+const MEDIUM = ['barbarian', 'cleric', 'druid', 'fighter', 'paladin', 'ranger', 'artificer'];
+const HEAVY = ['fighter', 'paladin'];
+const KNOWN = [...NO_ARMOR, ...MEDIUM, 'bard', 'rogue', 'warlock'];
+const ABILITY_WORDS: Record<string, Ability> = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
+
 /**
- * What of an invocation's prerequisite the hero does not meet, as texts to show. Only the forms that can be read are checked (a level,
- * another invocation, the Eldritch Blast cantrip); anything else is left to the table.
+ * What of a feat's prerequisite the hero does not meet, as texts to show. Only the forms that can be read are checked: a level (an epic boon
+ * wants the 19th), ability scores (only when `scores` is given), spellcasting, a Fighting Style, armor training, a race, another invocation,
+ * the Eldritch Blast cantrip. Anything else (another feat, an alignment, a campaign) is left to the table.
  */
-export function unmetPrerequisites(feat: FeatDef, c: Pick<Character, 'level' | 'feats'>, catalog: Catalog, spellNames: string[]): string[] {
+export function unmetPrerequisites(
+  feat: FeatDef,
+  c: Pick<Character, 'level' | 'feats'> & Partial<Pick<Character, 'classId' | 'subclassId' | 'raceId'>>,
+  catalog: Catalog,
+  spellNames: string[],
+  scores?: Record<Ability, number>,
+): string[] {
   const text = feat.prerequisite ?? '';
   const out: string[] = [];
-  const level = Number(/level\s+(\d+)\+/i.exec(text)?.[1] ?? /(\d+)(?:st|nd|rd|th)[ -]level/i.exec(text)?.[1] ?? 0);
+  const level = Number(/level\s+(\d+)\+/i.exec(text)?.[1] ?? /(\d+)(?:st|nd|rd|th)[ -]level/i.exec(text)?.[1] ?? (feat.category === 'epic' ? 19 : 0));
   if (level > c.level) out.push(`${level}. szint`);
   const taken = (c.feats ?? []).map((id) => catalog.feats?.find((f) => f.id === id)?.name.toLowerCase());
   for (const other of catalog.feats ?? []) {
@@ -50,15 +64,50 @@ export function unmetPrerequisites(feat: FeatDef, c: Pick<Character, 'level' | '
       out.push(other.name);
   }
   if (/eldritch blast/i.test(text) && !spellNames.some((n) => /^eldritch blast$/i.test(n))) out.push('Eldritch Blast trükk');
+
+  const cls = catalog.classes.find((k) => k.id === c.classId);
+  const sub = cls?.subclasses?.find((x) => x.id === c.subclassId);
+  const clsKey = cls ? featKey(cls.name) : '';
+  for (const part of text
+    .split(/[,;]/)
+    .map((p) => p.trim())
+    .filter(Boolean)) {
+    // "Strength or Dexterity 13+", "Intelligence 13 or higher": any of the named abilities will do
+    const min = /\b(\d+)\s*(?:\+|or higher)/i.exec(part);
+    const named = (part.toLowerCase().match(/strength|dexterity|constitution|intelligence|wisdom|charisma/g) ?? []).map((w) => ABILITY_WORDS[w]);
+    if (min && named.length && !/level/i.test(part)) {
+      if (scores && !named.some((a) => scores[a] >= Number(min[1]))) out.push(`${named.map((a) => ABILITY_NAMES[a]).join(' vagy ')} ${min[1]}+`);
+      continue;
+    }
+    if (/spellcasting|pact magic|ability to cast at least one spell/i.test(part)) {
+      if (cls && !cls.spellcasting && !cls.caster && !sub?.caster && !spellNames.length) out.push('varázslás');
+      continue;
+    }
+    if (/fighting style feature/i.test(part)) {
+      if (cls && !cls.features.some((x) => /^fighting style/i.test(x.name.trim()) && x.level <= c.level)) out.push('Fighting Style');
+      continue;
+    }
+    const armor = /(light|medium|heavy) armor training|proficiency with (light|medium|heavy) armor|shield training/i.exec(part);
+    if (armor) {
+      const kind = (armor[1] ?? armor[2] ?? 'shield').toLowerCase();
+      const has = kind === 'light' ? !NO_ARMOR.includes(clsKey) : kind === 'heavy' ? HEAVY.includes(clsKey) : MEDIUM.includes(clsKey);
+      if (KNOWN.includes(clsKey) && !has) out.push(part);
+      continue;
+    }
+    // a race of the 2014 books ("Elf", "Half-orc", "Dwarf"): the hero's race must be it
+    const raceKey = featKey(part);
+    const race = catalog.races.find((x) => x.id === c.raceId);
+    if (c.raceId !== undefined && catalog.races.some((x) => featKey(x.name) === raceKey) && (!race || featKey(race.name) !== raceKey)) out.push(part);
+  }
   return [...new Set(out)];
 }
 
 /**
  * The feats a save may hold: what the character already had stays; a NEW invocation needs a free place and its prerequisite, a new origin
- * feat a free allowance. Only an invocation that says Repeatable may be there twice.
+ * feat a free allowance, any other new feat its prerequisite (the ability scores are left to the sheet). Only an invocation that says Repeatable may be there twice.
  */
 export function allowedFeats(
-  next: Pick<Character, 'classId' | 'level' | 'raceId' | 'feats'>,
+  next: Pick<Character, 'classId' | 'level' | 'raceId' | 'feats'> & Partial<Pick<Character, 'subclassId'>>,
   before: string[],
   catalog: Catalog,
   spellNames: string[],
@@ -77,15 +126,17 @@ export function allowedFeats(
     const feat = find(id);
     if (!feat || (out.includes(id) && !(feat.category === 'invocation' && isRepeatable(feat)))) continue;
     if (wasThere(id)) out.push(id);
-    else if (feat.category === 'invocation' || feat.category === 'origin') fresh.push(feat);
-    else out.push(id);
+    else fresh.push(feat);
   }
   for (const feat of fresh) {
+    if (out.includes(feat.id) && !(feat.category === 'invocation' && isRepeatable(feat))) continue; // the same feat twice
     const sheet = { ...next, feats: [...out, ...(featKey(feat.name) === 'lessonsofthefirstones' ? [feat.id] : [])] };
     if (feat.category === 'invocation') {
       const have = out.filter((id) => find(id)?.category === 'invocation').length;
-      if (have >= invocationMax(next, catalog) || unmetPrerequisites(feat, { level: next.level, feats: wanted }, catalog, spellNames).length) continue;
-    } else if (out.filter((id) => find(id)?.category === 'origin').length >= originAllowance(sheet, catalog)) continue;
+      if (have >= invocationMax(next, catalog) || unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue;
+    } else if (feat.category === 'origin') {
+      if (out.filter((id) => find(id)?.category === 'origin').length >= originAllowance(sheet, catalog)) continue;
+    } else if (unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue; // a level, spellcasting, a Fighting Style ...
     out.push(feat.id);
   }
   return out;

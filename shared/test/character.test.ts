@@ -13,6 +13,7 @@ import {
   magicPlus,
   originAllowance,
   allowedFeats,
+  unmetPrerequisites,
   invocationMax,
   payCoins,
   sanitizeClassDef,
@@ -551,4 +552,46 @@ test('subclass: due from its first feature level, its features join the class, t
     sanitizeCharacter({ ...next, subclassId }, catalog, { id: 's', ownerId: null, rulesetId: 'dnd5e-wow' }, () => 'e').subclassId;
   assert.deepEqual([keep('life'), keep('nope')], ['life', undefined]);
   assert.equal(sanitizeClassDef(cls, 'p', 'b')!.subclasses![0].features.length, 1);
+});
+
+test('feat prerequisites: level, an epic boon at 19, ability scores, spellcasting, a Fighting Style, armor training, a race', () => {
+  const feat = (id: string, prerequisite: string, category = 'general') => ({ id, name: id, source: 'XPHB', category, prerequisite, text: '' });
+  const catalog = {
+    races: [
+      { id: 'elf', name: 'Elf' },
+      { id: 'dwarf', name: 'Dwarf' },
+    ],
+    classes: [
+      { id: 'wiz', name: 'Wizard', spellcasting: 'int', features: [] },
+      { id: 'fig', name: 'Fighter', features: [{ name: 'Fighting Style', level: 1 }] },
+    ],
+    feats: [
+      feat('grappler', 'Level 4+, Strength or Dexterity 13+'),
+      feat('boon', '', 'epic'),
+      feat('warcaster', 'Level 4+, Spellcasting or Pact Magic Feature'),
+      feat('archery', 'Fighting Style Feature', 'fighting-style'),
+      feat('heavy', 'Level 4+, Medium Armor Training'),
+      feat('elvenacc', 'Elf'),
+    ],
+  } as unknown as Catalog;
+  const f = (id: string) => catalog.feats!.find((x) => x.id === id)!;
+  const wiz = { classId: 'wiz', raceId: 'dwarf', level: 1, feats: [] };
+  const fig = { classId: 'fig', raceId: 'elf', level: 4, feats: [] };
+  const scores = { str: 8, dex: 12, con: 14, int: 16, wis: 10, cha: 10 };
+  assert.deepEqual(unmetPrerequisites(f('grappler'), wiz, catalog, [], scores), ['4. szint', 'Erő vagy Ügyesség 13+']);
+  assert.deepEqual(unmetPrerequisites(f('grappler'), fig, catalog, [], { ...scores, dex: 13 }), []);
+  assert.deepEqual(unmetPrerequisites(f('grappler'), fig, catalog, []), [], 'no scores given: not checked');
+  assert.deepEqual(unmetPrerequisites(f('boon'), fig, catalog, []), ['19. szint']);
+  assert.deepEqual(unmetPrerequisites(f('warcaster'), fig, catalog, []), ['varázslás']);
+  assert.deepEqual(unmetPrerequisites(f('warcaster'), { ...wiz, level: 4 }, catalog, []), []);
+  assert.deepEqual(unmetPrerequisites(f('archery'), { ...wiz, level: 4 }, catalog, []), ['Fighting Style']);
+  assert.deepEqual(unmetPrerequisites(f('archery'), fig, catalog, []), []);
+  assert.deepEqual(unmetPrerequisites(f('heavy'), { ...wiz, level: 4 }, catalog, []), ['Medium Armor Training']);
+  assert.deepEqual(unmetPrerequisites(f('heavy'), fig, catalog, []), []);
+  assert.deepEqual(unmetPrerequisites(f('elvenacc'), wiz, catalog, []), ['Elf']);
+  assert.deepEqual(unmetPrerequisites(f('elvenacc'), fig, catalog, []), []);
+  // the server: a new feat whose level, spellcasting or Fighting Style is missing is not taken; what was there stays
+  assert.deepEqual(allowedFeats({ ...wiz, feats: ['grappler', 'warcaster', 'archery'] }, [], catalog, []), []);
+  assert.deepEqual(allowedFeats({ ...wiz, level: 4, feats: ['grappler', 'warcaster', 'archery'] }, [], catalog, []), ['grappler', 'warcaster']);
+  assert.deepEqual(allowedFeats({ ...wiz, feats: ['boon'] }, ['boon'], catalog, []), ['boon']);
 });

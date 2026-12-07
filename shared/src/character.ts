@@ -564,7 +564,13 @@ function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]
   const known = (Array.isArray(i.feats) ? (i.feats as unknown[]) : []).filter((f): f is string => !!catalog.feats?.some((x) => x.id === f)).slice(0, 30);
   // a DM may go past the limits (house rules); anybody else keeps what was there and adds only what the hero may take
   const spellNames = (Array.isArray(i.spells) ? (i.spells as unknown[]) : []).map((id) => catalog.spells?.find((s) => s.id === id)?.name ?? '');
-  const sheet = { classId: String(i.classId ?? ''), raceId: String(i.raceId ?? ''), level: Number(i.level) || 1, feats: known };
+  const sheet = {
+    classId: String(i.classId ?? ''),
+    subclassId: String(i.subclassId ?? ''),
+    raceId: String(i.raceId ?? ''),
+    level: Number(i.level) || 1,
+    feats: known,
+  };
   const feats = base.dm ? known : allowedFeats(sheet, base.previousFeats ?? [], catalog, spellNames);
   const choices = sanitizeFeatChoices({ backgroundId: background?.id, feats }, i.featChoices, catalog);
   return {

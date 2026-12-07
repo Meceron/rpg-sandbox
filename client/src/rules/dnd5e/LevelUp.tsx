@@ -229,11 +229,16 @@ export function LevelUpModal({
                 <>
                   <select value={feat} aria-label="Feat" onChange={(e) => setFeat(e.target.value)}>
                     <option value="">– válassz feat-et –</option>
-                    {feats.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
-                      </option>
-                    ))}
+                    {feats.map((f) => {
+                      // the level reached now counts; the ability scores are the ones before this level's raise
+                      const missing = unmetPrerequisites(f, later, catalog, spellNames, before.scores).join(', ');
+                      return (
+                        <option key={f.id} value={f.id} disabled={!!missing}>
+                          {f.name} ({f.source}){f.prerequisite ? ` – ${f.prerequisite}` : ''}
+                          {missing ? ` ✖ hiányzik: ${missing}` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                   {chosenFeat && (
                     <>
