@@ -2,11 +2,14 @@
 // names, and reads from the text which edition it is (the 2014 and the 2024 feats of one name differ) and which ability it raises by 1.
 import { ABILITIES, SKILLS, type Ability, type Catalog, type Character } from './character';
 import { featKey, type FeatDef } from './background';
+import { invocationAsksCantrip } from './invocations';
 
 /** What the player picked for a feat that asks. */
 export interface FeatChoice {
   ability?: Ability;
   skills?: string[];
+  /** The cantrip an invocation works on (2024 Agonizing Blast, Eldritch Spear: "choose one of your known Warlock cantrips"). */
+  spell?: string;
 }
 
 const WORDS: Record<string, Ability> = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
@@ -126,13 +129,15 @@ export function featEffects(c: Pick<Character, 'feats' | 'backgroundId' | 'featC
 
 /** The picks of a saved sheet: only for feats the hero has, and only what the feat allows. */
 export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>, input: unknown, catalog: Catalog): Record<string, FeatChoice> {
-  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown }>;
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown; spell?: unknown }>;
   const out: Record<string, FeatChoice> = {};
   for (const feat of heroFeats(c, catalog)) {
     const ability = featAbilityOptions(feat).find((a) => a === raw[feat.id]?.ability);
     const picked = Array.isArray(raw[feat.id]?.skills) ? (raw[feat.id].skills as unknown[]) : [];
     const skills = [...new Set(picked)].filter((s): s is string => typeof s === 'string' && isPick(s)).slice(0, featSkillCount(feat));
-    if (ability || skills.length) out[feat.id] = { ...(ability ? { ability } : {}), ...(skills.length ? { skills } : {}) };
+    const spell = invocationAsksCantrip(feat) && typeof raw[feat.id]?.spell === 'string' ? String(raw[feat.id].spell).slice(0, 80) : '';
+    if (ability || skills.length || spell)
+      out[feat.id] = { ...(ability ? { ability } : {}), ...(skills.length ? { skills } : {}), ...(spell ? { spell } : {}) };
   }
   return out;
 }

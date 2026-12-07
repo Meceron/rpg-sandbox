@@ -24,6 +24,7 @@ export * from './sheetMerge';
 export * from './progressLock';
 export * from './subclassEffects';
 export * from './spellGrants';
+export * from './invocations';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';

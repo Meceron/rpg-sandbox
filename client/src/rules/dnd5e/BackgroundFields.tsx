@@ -18,6 +18,8 @@ import {
   type Ability,
   type BackgroundDef,
   type Catalog,
+  invocationAsksCantrip,
+  invocationCantrips,
   type Character,
   type FeatChoice,
   type FeatDef,
@@ -211,6 +213,16 @@ export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; d
   const set = (p: FeatChoice) => onChange({ featChoices: { ...draft.featChoices, [feat.id]: { ...choice, ...p } } });
   // what the hero already has from elsewhere (the class, the background, another feat): greyed out, a second pick of it gives nothing
   const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
+  // an invocation that works on one cantrip (2024 Agonizing Blast, Eldritch Spear): one of the hero's damaging cantrips
+  const spells = useSpells(draft.rulesetId, draft.worldId);
+  const asksCantrip = invocationAsksCantrip(feat);
+  const cantrips =
+    asksCantrip && spells
+      ? invocationCantrips(
+          feat,
+          spells.filter((sp) => draft.spells?.includes(sp.id)),
+        )
+      : [];
   const elsewhere = new Set([
     ...draft.skillProf,
     ...(background?.skills ?? []),
@@ -218,6 +230,18 @@ export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; d
   ]);
   return (
     <>
+      {asksCantrip && (
+        <select value={choice.spell ?? ''} onChange={(e) => set({ spell: e.target.value || undefined })} title="Melyik trükködre hat">
+          <option value="">Eldritch Blast</option>
+          {cantrips
+            .filter((sp) => !/^eldritch blast$/i.test(sp.name))
+            .map((sp) => (
+              <option key={sp.id} value={sp.id}>
+                {sp.name}
+              </option>
+            ))}
+        </select>
+      )}
       {options.length === 1 && <span className="muted small">+1 {ABILITY_NAMES[options[0]]}</span>}
       {options.length > 1 && (
         <select value={choice.ability ?? ''} onChange={(e) => set({ ability: (e.target.value || undefined) as Ability | undefined })}>

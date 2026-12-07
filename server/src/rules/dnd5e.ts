@@ -50,6 +50,10 @@ import {
   arcaneRecovery,
   casterKind,
   spellReachFeet,
+  invocationBoost,
+  heroFeats,
+  type CastBoost,
+  type SpellDef,
   featureRecharge,
   inspirationDie,
   rageDamage,
@@ -572,6 +576,8 @@ interface CasterInfo {
   /** Spell slots by spell level; known spells (null = any). */
   slots: number[];
   known: Set<string> | null;
+  /** A hero: what its invocations add to a cantrip (Agonizing Blast, Eldritch Spear). */
+  boost?: (spell: SpellDef) => CastBoost;
 }
 
 function casterInfo(room: Room, t: Token): CasterInfo {
@@ -590,6 +596,7 @@ function casterInfo(room: Room, t: Token): CasterInfo {
         level: c.level,
         slots: d.spellSlots,
         known: new Set(c.spells ?? []),
+        boost: (spell) => invocationBoost(c, heroFeats(c, cat), spell, d.mods.cha),
       };
     }
   }
@@ -651,7 +658,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   // the targets: one by one (seen, alive, in range) or, for an area spell, whoever stands in the template
   const feet = feetPerHex(room);
-  const reachFt = spellReachFeet(spell.range);
+  const boost = info.boost?.(spell);
+  const reachFt = boost ? boost.reachFt : spellReachFeet(spell.range);
   const needsTarget = !!(spell.attack || spell.save || spell.damage || spell.heal);
   const from = { q: caster.q, r: caster.r };
   let areaHexes: { q: number; r: number }[] | null = null;
@@ -696,6 +704,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const mod = info.mod;
   const healDice = spell.heal ? spellHealDice(spell, slot) : null;
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
+  if (boost?.flat && !healDice && parts.length) parts[0] = { ...parts[0], flat: parts[0].flat + boost.flat };
   const fits =
     Array.isArray(msg.dmg) &&
     msg.dmg.length === parts.length &&

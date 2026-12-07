@@ -17,7 +17,10 @@ import { api } from './api';
 const cache = new Map<string, Promise<SpellDef[]>>();
 
 /** The books of a world changed (world editor): ask for the spells again. */
-export const clearSpellCache = (): void => cache.clear();
+export const clearSpellCache = (): void => {
+  cache.clear();
+  catalogs.clear();
+};
 
 export function useSpells(rulesetId: string, worldId?: string): SpellDef[] | null {
   const [spells, setSpells] = useState<SpellDef[] | null>(null);
@@ -35,6 +38,31 @@ export function useSpells(rulesetId: string, worldId?: string): SpellDef[] | nul
     };
   }, [rulesetId, worldId]);
   return spells;
+}
+
+// ---------- the catalog of a ruleset (races, classes, feats; loaded once per ruleset) ----------
+
+const catalogs = new Map<string, Promise<Catalog | null>>();
+
+export function useCatalog(rulesetId: string, worldId?: string): Catalog | null {
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  useEffect(() => {
+    let live = true;
+    const key = `${rulesetId}|${worldId ?? ''}`;
+    if (!catalogs.has(key))
+      catalogs.set(
+        key,
+        api.catalog(rulesetId, worldId).catch(() => {
+          catalogs.delete(key);
+          return null;
+        }),
+      );
+    void catalogs.get(key)!.then((c) => live && setCatalog(c));
+    return () => {
+      live = false;
+    };
+  }, [rulesetId, worldId]);
+  return catalog;
 }
 
 export const levelLabel = (l: number): string => (l === 0 ? 'Trükk' : `${l}. szint`);

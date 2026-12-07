@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
+  deriveStats,
+  heroFeats,
+  invocationBoost,
   areaCells,
   areaBounds,
   parseTerrainRows,
@@ -20,17 +23,16 @@ import {
 } from '@rpg/shared';
 import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { getAim, lockAim, setAim, useAim } from '../../aimStore';
-import { SpellDetail, SpellPickerModal, levelLabel, useSpells } from '../../Spells';
+import { SpellDetail, SpellPickerModal, levelLabel, useCatalog, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 
-/** The spell range in feet from its text ("60 láb", "Érintés"); null when it is not a distance. */
-
 /** Cast spells with the selected token: the slots, the spell book, the targets; the 3D dice throw, the server settles the rest. */
 export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
   const spells = useSpells(view.rulesetId, view.worldId);
+  const catalog = useCatalog(view.rulesetId, view.worldId);
   const isDm = view.you.role === 'dm';
   const [sel, setSel] = useState<string | null>(null);
   const [slot, setSlot] = useState(0);
@@ -82,7 +84,12 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
 
   // an area spell: the template is put on the map (the click locks it); whoever stands in it is hit
   const area = spell?.area;
-  const reachFeet = spell ? spellReachFeet(spell.range) : null;
+  // the hero's invocations: Agonizing Blast's damage, Eldritch Spear's range
+  const boost = useMemo(
+    () => (spell && sheet && catalog ? invocationBoost(sheet, heroFeats(sheet, catalog), spell, deriveStats(sheet, catalog).mods.cha) : null),
+    [spell, sheet, catalog],
+  );
+  const reachFeet = spell ? (boost ? boost.reachFt : spellReachFeet(spell.range)) : null;
   const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
   const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
   useEffect(() => {
@@ -119,7 +126,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const parts: DamagePart[] = spell?.heal
     ? [{ dice: spellHealDice(spell, slot) ?? '', flat: 0, type: 'gyógyítás' }]
     : spell
-      ? spellDamage(spell, slot, level)
+      ? spellDamage(spell, slot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
       : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
   const reach = reachFeet;
