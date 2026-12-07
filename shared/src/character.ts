@@ -34,7 +34,8 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import type { ClassGearGroup } from './classGear';
-import { grantedSpellIds, withSubclass } from './subclass';
+import { withSubclass } from './subclass';
+import { sanitizeSpellPicks, spellGrants } from './spellGrants';
 import { subclassEffects } from './subclassEffects';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
@@ -62,6 +63,8 @@ export interface RaceDef {
   size?: string;
   abilityBonus: Partial<Record<Ability, number>>;
   traits: Trait[];
+  /** Spells the race gives by character level (a cantrip at the first, a spell at the third ...). */
+  spells?: GrantedSpells[];
 }
 
 export interface ClassFeature extends Trait {
@@ -250,6 +253,8 @@ export interface Character {
   feats?: string[];
   /** What was picked for the feats that ask (the ability they raise, skills), by feat id. */
   featChoices?: Record<string, FeatChoice>;
+  /** Spells picked for a race, feat or invocation that lets the hero choose ("<grant>|<choice>" -> spell ids). */
+  spellPicks?: Record<string, string[]>;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -462,6 +467,7 @@ export function sanitizeCharacter(
     };
   });
   const level = clamp(i.level, 1, 20, 1);
+  const bg = backgroundOf(i, catalog, base);
   return {
     id: base.id,
     ownerId: base.ownerId,
@@ -486,9 +492,9 @@ export function sanitizeCharacter(
     notes: str(i.notes, 4000),
     ...(str(i.backgroundTool, 60) ? { backgroundTool: str(i.backgroundTool, 60) } : {}),
     ...(str(i.backstory, 4000) ? { backstory: str(i.backstory, 4000) } : {}),
-    ...backgroundOf(i, catalog, base),
+    ...bg,
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
-    spells: sheetSpells(i, catalog, level),
+    ...spellsOf(i, catalog, level, bg.feats),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };
@@ -569,10 +575,16 @@ function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]
   };
 }
 
-/** The spells of a sheet: the chosen ones of the class's list, and the ones its subclass always has ready (they cannot be put away). */
-function sheetSpells(i: Record<string, any>, catalog: Catalog, level: number): string[] {
+/**
+ * The spells of a sheet: the chosen ones of the class's list, and the ones the race, the feats and the subclass give or let pick (those are kept
+ * whatever the class list says; the fixed ones cannot be put away).
+ */
+function spellsOf(i: Record<string, any>, catalog: Catalog, level: number, feats: string[] | undefined): Pick<Character, 'spells' | 'spellPicks'> {
   const plain = catalog.classes.find((k) => k.id === i.classId);
-  const cls = plain && withSubclass(plain, subclassOf(plain, i.subclassId).subclassId);
+  const subclassId = subclassOf(plain, i.subclassId).subclassId;
+  const cls = plain && withSubclass(plain, subclassId);
+  const grants = spellGrants({ level, raceId: i.raceId, classId: i.classId, subclassId, feats, backgroundId: i.backgroundId }, catalog);
+  const picks = sanitizeSpellPicks(i.spellPicks, grants, catalog.spells ?? []);
   const chosen = [
     ...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80)),
   ]
@@ -582,7 +594,8 @@ function sheetSpells(i: Record<string, any>, catalog: Catalog, level: number): s
       const spell = catalog.spells?.find((x) => x.id === s);
       return !cls?.spellcasting || !spell || spellOnClassList(spell, cls.spellList ?? cls.name);
     });
-  return [...new Set([...grantedSpellIds(cls, level, catalog.spells ?? []), ...chosen])].slice(0, 120);
+  const spells = [...new Set([...grants.flatMap((g) => g.spells), ...Object.values(picks).flat(), ...chosen])].slice(0, 120);
+  return { spells, ...(Object.keys(picks).length ? { spellPicks: picks } : {}) };
 }
 
 /** A real subclass of the class; where the table offers none at all (switched off for the world), the earlier choice is left on the sheet. */

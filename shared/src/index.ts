@@ -23,6 +23,7 @@ export * from './classGear';
 export * from './sheetMerge';
 export * from './progressLock';
 export * from './subclassEffects';
+export * from './spellGrants';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';

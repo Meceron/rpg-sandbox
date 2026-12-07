@@ -182,10 +182,14 @@ export function convertRaces(raw: J, opts: ConvertOptions, report: ConvertReport
       size: Array.isArray(full.size) ? full.size[0] : full.size,
       abilityBonus,
       traits,
+      ...(raceSpells(full).length ? { spells: raceSpells(full) } : {}),
     });
   }
   return out;
 }
+
+/** The spells a race gives by level (a lineage to choose, an Elf's or a Tiefling's of 2024, is left out). */
+const raceSpells = (r: J): GrantedSpells[] => subclassSpells({ additionalSpells: r.additionalSpells });
 
 // ---------- classes ----------
 
@@ -261,7 +265,9 @@ function subclassSpells(s: J): GrantedSpells[] {
     for (const [kind, levels] of Object.entries(block)) {
       if (kind !== 'prepared' && kind !== 'known' && kind !== 'innate') continue;
       for (const [level, value] of Object.entries(levels as J)) {
-        const list: unknown[] = Array.isArray(value) ? value : Array.isArray((value as J).ritual) ? (value as J).ritual : [];
+        const v = value as J;
+        const daily = v && typeof v === 'object' && v.daily ? Object.values(v.daily).flat() : [];
+        const list: unknown[] = Array.isArray(value) ? value : Array.isArray(v.ritual) ? v.ritual : daily;
         const names = list.filter((n): n is string => typeof n === 'string').map(subSpellName);
         if (Number(level) && names.length) byLevel.set(Number(level), [...(byLevel.get(Number(level)) ?? []), ...names]);
       }

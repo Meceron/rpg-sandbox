@@ -331,7 +331,7 @@ export function CharacterSheet({
       </p>
 
       <FeatField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
-      <SpellBook draft={draft} onChange={patch} cls={d.cls} />
+      <SpellBook draft={draft} onChange={patch} catalog={catalog} />
 
       <Purse coins={draft.coins} onChange={(coins) => patch({ coins })} />
 

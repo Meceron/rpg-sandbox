@@ -1,0 +1,109 @@
+// Spells a hero has from somewhere else than the class list: the race, a feat, an invocation, the subclass. Some are fixed ("you know the
+// thaumaturgy cantrip"), some are picked ("two cantrips of your choice from the Cleric, Druid, or Wizard spell list"). They are on the sheet
+// whatever the class list says.
+import type { Catalog, Character, GrantedSpells } from './character';
+import { featKey } from './background';
+import { heroFeats } from './featRules';
+import { spellOnClassList, type SpellDef } from './spell';
+import { withSubclass } from './subclass';
+
+/** Spells to pick for a grant: how many, of which level, from which class lists or schools. */
+export interface SpellChoice {
+  key: string;
+  count: number;
+  level: number;
+  /** Class lists the spell may come from (any of them); none: any list. */
+  lists?: string[];
+  /** Schools (A C D E I N T V); none: any school. */
+  schools?: string[];
+}
+
+export interface SpellGrant {
+  /** "race", "subclass", "feat:<id>". */
+  key: string;
+  /** Where it comes from, for the sheet. */
+  label: string;
+  /** The fixed spells (ids) at the hero's level. */
+  spells: string[];
+  choices: SpellChoice[];
+}
+
+type Spell = Pick<SpellDef, 'id' | 'name' | 'source' | 'level' | 'school' | 'classes'>;
+
+/** Spell ids by name, a book's own spell preferred. */
+function idsOf(names: string[], spells: readonly Spell[], source?: string): string[] {
+  return names.flatMap((name) => {
+    const found = spells.filter((s) => s.name.toLowerCase() === name.toLowerCase());
+    const hit = found.find((s) => s.source === source) ?? found[0];
+    return hit ? [hit.id] : [];
+  });
+}
+
+const byLevel = (list: GrantedSpells[] | undefined, level: number): string[] => (list ?? []).filter((g) => g.level <= level).flatMap((g) => g.names);
+
+/** The spells a feat's or an invocation's text gives by name: "you learn the Misty Step spell", "cast Mage Armor on yourself at will". */
+export function spellsInText(text: string, spells: readonly Spell[]): string[] {
+  const names = new Set(spells.map((s) => s.name.toLowerCase()));
+  const out: string[] = [];
+  for (const m of text.matchAll(
+    /\b(?:cast|learn|know)\s+(?:the\s+)?([A-Za-z'’ /]+?)(?=\s+(?:spell|cantrip|at will|on yourself|once|without|and\b)|[,.;:(])/gi,
+  )) {
+    const name = m[1].replace(/’/g, "'").trim().toLowerCase();
+    if (names.has(name) && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/** Feats that let the hero pick spells; the rest give only what their text names. */
+const FEAT_CHOICES: Record<string, (source: string) => SpellChoice[]> = {
+  magicinitiate: (source) => {
+    const lists = source === 'XPHB' ? ['Cleric', 'Druid', 'Wizard'] : ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Warlock', 'Wizard'];
+    return [
+      { key: 'cantrips', count: 2, level: 0, lists },
+      { key: 'spell', count: 1, level: 1, lists },
+    ];
+  },
+  feytouched: () => [{ key: 'spell', count: 1, level: 1, schools: ['D', 'E'] }],
+  shadowtouched: () => [{ key: 'spell', count: 1, level: 1, schools: ['I', 'N'] }],
+  pactofthetome: () => [{ key: 'cantrips', count: 3, level: 0 }],
+};
+
+export function spellGrants(c: Pick<Character, 'level' | 'raceId' | 'classId' | 'subclassId' | 'feats' | 'backgroundId'>, catalog: Catalog): SpellGrant[] {
+  const spells: Spell[] = catalog.spells ?? [];
+  const out: SpellGrant[] = [];
+  const race = catalog.races.find((r) => r.id === c.raceId);
+  if (race?.spells?.length) out.push({ key: 'race', label: race.name, spells: idsOf(byLevel(race.spells, c.level), spells, race.source), choices: [] });
+  const plain = catalog.classes.find((k) => k.id === c.classId);
+  const cls = plain && withSubclass(plain, c.subclassId);
+  if (cls?.grantedSpells?.length) {
+    const sub = plain?.subclasses?.find((s) => s.id === c.subclassId);
+    out.push({ key: 'subclass', label: sub?.name ?? 'Alosztály', spells: idsOf(byLevel(cls.grantedSpells, c.level), spells, cls.source), choices: [] });
+  }
+  for (const feat of heroFeats(c, catalog)) {
+    const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat.source) ?? [];
+    const fixed = idsOf(spellsInText(feat.text, spells), spells, feat.source);
+    if (fixed.length || choices.length) out.push({ key: `feat:${feat.id}`, label: feat.name, spells: fixed, choices });
+  }
+  return out;
+}
+
+/** May the spell be picked for the choice? */
+export const fitsChoice = (s: Spell, choice: SpellChoice): boolean =>
+  s.level === choice.level && (!choice.schools || choice.schools.includes(s.school)) && (!choice.lists || choice.lists.some((l) => spellOnClassList(s, l)));
+
+/** The picks of a sheet, kept only where a grant still asks for them and the spells fit. */
+export function sanitizeSpellPicks(input: unknown, grants: SpellGrant[], spells: readonly Spell[]): Record<string, string[]> {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const out: Record<string, string[]> = {};
+  for (const g of grants)
+    for (const choice of g.choices) {
+      const key = `${g.key}|${choice.key}`;
+      const ids = (Array.isArray(raw[key]) ? (raw[key] as unknown[]) : []).filter((id): id is string => typeof id === 'string');
+      const ok = [...new Set(ids)].filter((id) => {
+        const s = spells.find((x) => x.id === id);
+        return !!s && fitsChoice(s, choice);
+      });
+      if (ok.length) out[key] = ok.slice(0, choice.count);
+    }
+  return out;
+}

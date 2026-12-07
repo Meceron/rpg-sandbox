@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SPELL_SCHOOLS, grantedSpellIds, spellOnClassList, type Character, type ClassDef, type SpellDef } from '@rpg/shared';
+import {
+  SPELL_SCHOOLS,
+  fitsChoice,
+  spellGrants,
+  spellOnClassList,
+  withSubclass,
+  type Catalog,
+  type Character,
+  type SpellChoice,
+  type SpellDef,
+} from '@rpg/shared';
 import { api } from './api';
 
 // ---------- the spells of a ruleset (loaded once per ruleset) ----------
@@ -126,17 +136,36 @@ export function SpellPickerModal({
   );
 }
 
-/** The spell book on a character sheet: the cantrips and spells the hero knows. */
-export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange: (p: Partial<Character>) => void; cls?: ClassDef }) {
+/** The spell book on a character sheet: the cantrips and spells the hero knows, and the ones its race, feats and subclass give. */
+export function SpellBook({ draft, onChange, catalog }: { draft: Character; onChange: (p: Partial<Character>) => void; catalog: Catalog }) {
   const all = useSpells(draft.rulesetId, draft.worldId);
+  const plain = catalog.classes.find((k) => k.id === draft.classId);
+  const cls = plain && withSubclass(plain, draft.subclassId);
   // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
   const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.spellList ?? cls.name)) : all), [all, cls]);
+  const grants = useMemo(() => (all ? spellGrants(draft, { ...catalog, spells: all }) : []), [draft, catalog, all]);
   const [open, setOpen] = useState(false);
+  const [choosing, setChoosing] = useState<{ key: string; label: string; choice: SpellChoice } | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
-  const granted = new Set(grantedSpellIds(cls, draft.level, all ?? [])); // the subclass's: always ready, not taken off
-  const mine = (all ?? []).filter((s) => known.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  const picks = draft.spellPicks ?? {};
+  // where a spell comes from, when it is not the class list: fixed ones are not taken off, picked ones are taken off in their own place
+  const fixedBy = new Map(grants.flatMap((g) => g.spells.map((id) => [id, g.label] as const)));
+  const pickedBy = new Map(grants.flatMap((g) => g.choices.flatMap((c) => (picks[`${g.key}|${c.key}`] ?? []).map((id) => [id, g.label] as const))));
+  const mine = (all ?? []).filter((s) => known.has(s.id) || fixedBy.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const toggle = (s: SpellDef) => onChange({ spells: known.has(s.id) ? [...known].filter((x) => x !== s.id) : [...known, s.id] });
+  const togglePick = (key: string, choice: SpellChoice, s: SpellDef) => {
+    const now = picks[key] ?? [];
+    const on = now.includes(s.id);
+    if (!on && now.length >= choice.count) return;
+    const next = on ? now.filter((x) => x !== s.id) : [...now, s.id];
+    onChange({
+      spellPicks: { ...picks, [key]: next },
+      spells: on ? [...known].filter((x) => x !== s.id) : [...new Set([...known, s.id])],
+    });
+  };
+  const choiceText = (c: SpellChoice) =>
+    `${c.count} ${c.level ? `${c.level}. szintű varázslat` : 'trükk'}${c.lists ? ` (${c.lists.join(', ')})` : ''}${c.schools ? ` (${c.schools.map((x) => SPELL_SCHOOLS[x]).join(', ')})` : ''}`;
   return (
     <>
       <h4>Varázslatok</h4>
@@ -151,9 +180,13 @@ export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange
             <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
               ⓘ
             </button>
-            {granted.has(s.id) ? (
-              <span className="chip" title="Az alosztályod adja">
-                alosztály
+            {fixedBy.has(s.id) ? (
+              <span className="chip" title="Ez adja, nem vehető le">
+                {fixedBy.get(s.id)}
+              </span>
+            ) : pickedBy.has(s.id) ? (
+              <span className="chip" title="Ennél választottad; ott cserélheted">
+                {pickedBy.get(s.id)}
               </span>
             ) : (
               <button className="danger" onClick={() => toggle(s)}>
@@ -168,6 +201,17 @@ export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange
           </div>
         ))}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
+        {grants.flatMap((g) =>
+          g.choices.map((c) => {
+            const key = `${g.key}|${c.key}`;
+            return (
+              <p key={key} className="small">
+                <b>{g.label}:</b> {choiceText(c)} – {(picks[key] ?? []).length}/{c.count} kiválasztva{' '}
+                <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
+              </p>
+            );
+          }),
+        )}
         <button onClick={() => setOpen(true)}>✨ Varázslat felvétele…</button>
       </div>
       {open && (
@@ -177,6 +221,15 @@ export function SpellBook({ draft, onChange, cls }: { draft: Character; onChange
           picked={known}
           onPick={toggle}
           onClose={() => setOpen(false)}
+        />
+      )}
+      {choosing && (
+        <SpellPickerModal
+          spells={(all ?? []).filter((s) => fitsChoice(s, choosing.choice))}
+          title={`${choosing.label}: ${choiceText(choosing.choice)}`}
+          picked={new Set(picks[choosing.key] ?? [])}
+          onPick={(s) => togglePick(choosing.key, choosing.choice, s)}
+          onClose={() => setChoosing(null)}
         />
       )}
     </>

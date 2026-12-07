@@ -140,6 +140,14 @@ export function sanitizeRaceDef(input: unknown, id: string, source: string): Rac
   }
   const out: RaceDef = { id, name: str(i.name, 60), source, speed: int(i.speed, 0, 120, 30), abilityBonus, traits: traits(i.traits) };
   if (typeof i.size === 'string' && i.size.trim()) out.size = str(i.size, 20);
+  const spells = (Array.isArray(i.spells) ? i.spells : []).slice(0, 20).flatMap((g: any) => {
+    const names = (Array.isArray(g?.names) ? g.names : [])
+      .map((n: unknown) => str(n, 60).toLowerCase())
+      .filter(Boolean)
+      .slice(0, 12);
+    return names.length ? [{ level: int(g.level, 1, 20, 1), names }] : [];
+  });
+  if (spells.length) out.spells = spells;
   return out;
 }
 

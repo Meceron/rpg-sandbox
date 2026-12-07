@@ -4,7 +4,7 @@
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { convertCatalog, convertClasses } from './convert';
+import { convertCatalog, convertClasses, convertRaces } from './convert';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -60,6 +60,12 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
       c.startingEquipment = found.startingEquipment;
       geared++;
     }
+  }
+  const races = convertRaces(await getJson('races.json'), { sources }, { warnings: [] });
+  for (const r of old.races ?? []) {
+    const spells = races.find((x) => x.name === r.name && x.source === r.source)?.spells;
+    if (spells) r.spells = spells;
+    else delete r.spells;
   }
   writeFileSync(outFile, JSON.stringify(old, null, 1));
   console.log(`${n} alosztály és ${geared} osztály kezdőfelszerelése került a(z) ${outFile} fájlba.`);
