@@ -687,6 +687,23 @@ button.skill-expert.is {
   flex-wrap: wrap;
   width: 100%;
 }
+.features-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.features summary {
+  cursor: pointer;
+}
+.features details[open] > summary {
+  margin-bottom: 2px;
+}
+.features details > div {
+  white-space: pre-line;
+  padding-left: 14px;
+}
 .features {
   list-style: none;
   padding: 0;

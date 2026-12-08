@@ -101,6 +101,8 @@ export function CharacterSheet({
   dm?: boolean;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  // the features are folded; "all open / all closed" sets them together (a new key makes each entry start again from it)
+  const [featuresOpen, setFeaturesOpen] = useState({ open: false, gen: 0 });
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
   const d = useMemo(() => deriveStats(draft, catalog), [draft, catalog]);
   const patch = onChange;
@@ -467,17 +469,33 @@ export function CharacterSheet({
         <button onClick={() => setPickerOpen(true)}>🎒 Katalógusból</button>
       </div>
 
-      <h4>Képességek, tulajdonságok</h4>
+      <div className="features-head">
+        <h4>Képességek, tulajdonságok</h4>
+        {d.features.length > 0 && (
+          <span className="btn-row">
+            <button className="small" onClick={() => setFeaturesOpen((s) => ({ open: true, gen: s.gen + 1 }))}>
+              ▾ Mind kinyit
+            </button>
+            <button className="small" onClick={() => setFeaturesOpen((s) => ({ open: false, gen: s.gen + 1 }))}>
+              ▸ Mind becsuk
+            </button>
+          </span>
+        )}
+      </div>
       {d.features.length ? (
         <ul className="features">
           {d.features.map((f, i) => (
-            <li key={i}>
-              <b>{f.name}</b>{' '}
-              <span className="muted small">
-                {f.source}
-                {f.level ? ` · ${f.level}. szint` : ''}
-              </span>
-              {f.text && <div className="small">{f.text}</div>}
+            <li key={`${i}-${featuresOpen.gen}`}>
+              <details open={featuresOpen.open}>
+                <summary>
+                  <b>{f.name}</b>{' '}
+                  <span className="muted small">
+                    {f.source}
+                    {f.level ? ` · ${f.level}. szint` : ''}
+                  </span>
+                </summary>
+                {f.text ? <div className="small">{f.text}</div> : <div className="muted small">Nincs leírása.</div>}
+              </details>
             </li>
           ))}
         </ul>
