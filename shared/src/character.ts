@@ -49,7 +49,7 @@ import { backgroundToolText } from './backgroundChoices';
 import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
-import { LANGUAGE_MAX, sanitizeLanguages, type LanguageDef } from './language';
+import { LANGUAGE_MAX, baseLanguageOf, sanitizeLanguages, type BaseLanguage, type LanguageDef } from './language';
 
 // ---------- catalog (rules data; imported or built-in) ----------
 
@@ -306,8 +306,10 @@ export interface Character {
   pendingPrepared?: string[];
   /** Spells copied into a spellbook for gold (over its free size; they do not raise the prepared limit). */
   bookCopies?: string[];
-  /** The languages picked besides Common (catalog ids); no rule effect. */
+  /** The languages picked besides the base language (catalog ids); no rule effect. */
   languages?: string[];
+  /** The base language of a WoW hero of no side (Pandaren, Dracthyr ...): Common or Orcish; the others have their side's. */
+  baseLanguage?: BaseLanguage;
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
   ext?: Record<string, unknown>;
 }
@@ -551,8 +553,9 @@ export function sanitizeCharacter(
     ...bg,
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
     ...spellsOf(i, catalog, level, bg.feats),
-    ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX).length
-      ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX) }
+    ...(i.baseLanguage === 'common' || i.baseLanguage === 'orcish' ? { baseLanguage: i.baseLanguage as BaseLanguage } : {}),
+    ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)).length
+      ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)) }
       : {}),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),

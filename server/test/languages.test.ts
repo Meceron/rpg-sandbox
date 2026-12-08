@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { catalogFor, languageFits, mergeByName, mergeCatalogs, sanitizeCharacter, sanitizeLanguages, type Catalog } from '@rpg/shared';
+import {
+  baseLanguageOf,
+  catalogFor,
+  factionOf,
+  languageFits,
+  languageOpen,
+  mergeByName,
+  mergeCatalogs,
+  sanitizeCharacter,
+  sanitizeLanguages,
+  type Catalog,
+} from '@rpg/shared';
 import { convertLanguages } from '../src/import/convert';
 import { buildLexiconPackFrom } from '../src/pack-build';
 import { readPack } from '../src/packs';
@@ -92,4 +103,61 @@ test('a lexicon pack carries its languages', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('WoW: the side gives the base language (Common / Orcish, a choice for a people of no side), the general languages are the side’s', () => {
+  const langs = convertLanguages(RAW, ['WoW']);
+  const races = [
+    { id: 'human', name: 'Human', source: 'WoW', speed: 30, abilityBonus: {}, traits: [] },
+    { id: 'orc', name: 'Orc', source: 'WoW', speed: 30, abilityBonus: {}, traits: [] },
+    { id: 'pandaren', name: 'Pandaren', source: 'WoW', speed: 30, abilityBonus: {}, traits: [] },
+    {
+      id: 'elf',
+      name: 'Elf',
+      source: 'WoW',
+      speed: 30,
+      abilityBonus: {},
+      traits: [],
+      subraces: [
+        { id: 'blood-elf', name: 'Blood Elf', source: 'WoW', abilityBonus: {}, traits: [] },
+        { id: 'night-elf', name: 'Night Elf', source: 'WoW', abilityBonus: {}, traits: [] },
+      ],
+    },
+  ];
+  const cat = { races, languages: langs };
+  assert.equal(baseLanguageOf({ raceId: 'human' }, cat), 'Common');
+  assert.equal(baseLanguageOf({ raceId: 'orc' }, cat), 'Orcish');
+  assert.equal(baseLanguageOf({ raceId: 'pandaren' }, cat), 'Common', 'no side, none chosen: Common');
+  assert.equal(baseLanguageOf({ raceId: 'pandaren', baseLanguage: 'orcish' }, cat), 'Orcish');
+  assert.equal(baseLanguageOf({ raceId: 'elf', subraceId: 'blood-elf' }, cat), 'Orcish', 'the lineage decides');
+  assert.equal(baseLanguageOf({ raceId: 'elf', subraceId: 'night-elf', baseLanguage: 'orcish' }, cat), 'Common', 'a side does not choose');
+  assert.equal(baseLanguageOf({ raceId: 'orc' }, { races, languages: langs.filter((l) => l.name !== 'Orcish') }), 'Common', 'a world without Orcish');
+  assert.equal(factionOf('Elf'), 'neutral');
+
+  const lang = (name: string) => langs.find((l) => l.name === name)!;
+  assert.ok(!languageOpen(lang('Darnassian'), 'horde', 'Orcish'), "the Alliance's general language is not the Horde's");
+  assert.ok(languageOpen(lang('Darnassian'), 'horde', 'Orcish', true), "a people's own language is open (a Void Elf's Thalassian)");
+  assert.ok(languageOpen(lang("Shath'Yar"), 'horde', 'Orcish'), 'the rare ones are everybody’s');
+  assert.ok(!languageOpen(lang('Darnassian'), 'neutral', 'Orcish'), 'a Pandaren of Orcish learns the Horde’s general languages');
+  assert.ok(languageOpen(lang('Darnassian'), 'neutral', 'Common'), '... and of Common the Alliance’s');
+  assert.ok(!languageOpen(lang('Orcish'), 'horde', 'Orcish'), 'the base language is not picked');
+
+  // the sheet: the base language is not among the picked ones, Common is when it is not the base
+  const full = mergeCatalogs({ races, languages: langs } as Partial<Catalog>);
+  const id = (name: string) => lang(name).id;
+  const orc = sanitizeCharacter(
+    { name: 'O', raceId: 'orc', languages: [id('Orcish'), id('Common')] },
+    full,
+    { id: 'o', ownerId: null, rulesetId: 'x' },
+    () => 'e',
+  );
+  assert.deepEqual(orc.languages, [id('Common')]);
+  const panda = sanitizeCharacter(
+    { name: 'P', raceId: 'pandaren', baseLanguage: 'orcish', languages: [id('Orcish'), id('Common')] }, // the sheet keeps Common (no side check on the server)
+    full,
+    { id: 'p', ownerId: null, rulesetId: 'x' },
+    () => 'e',
+  );
+  assert.equal(panda.baseLanguage, 'orcish');
+  assert.deepEqual(panda.languages, [id('Common')]);
 });
