@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { featFreeCast, featSpellsOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, type Catalog, type FeatDef, type SpellDef } from '@rpg/shared';
+import {
+  featFreeCast,
+  featSpellsOf,
+  mergeCatalogs,
+  raceAsksCastAbility,
+  raceFreeCast,
+  raceSpellAbility,
+  offsetToAxial,
+  sanitizeCharacter,
+  type Catalog,
+  type FeatDef,
+  type SpellDef,
+} from '@rpg/shared';
 import { addPlayer, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
 
 const spell = (id: string, name: string, level: number): SpellDef => ({
@@ -82,6 +94,96 @@ test("in play: a feat's spell is cast once without a slot, the long rest gives i
     assert.throws(() => cast({ slot: 2 }), /Nincs szabad 2\. szintű/, 'a fighter has no slots');
     cast({ featFree: true });
     assert.ok(room.log.some((l) => /hely nélkül: Fey Touched/.test(l.text)));
+    assert.throws(() => cast({ featFree: true }), /már elhasználtad/);
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    cast({ featFree: true });
+  } finally {
+    setCatalog(prev);
+    setAttackRng(Math.random);
+  }
+});
+
+const TIEFLING = {
+  id: 'tief',
+  name: 'Tiefling',
+  source: 'builtin',
+  speed: 30,
+  abilityBonus: { cha: 2 },
+  traits: [
+    {
+      name: 'Infernal Legacy',
+      text: 'You know the thaumaturgy cantrip. Once you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell with this trait; you regain the ability to cast it when you finish a long rest. Once you reach 5th level, you can also cast the darkness spell once per day with this trait; you regain the ability to cast it when you finish a long rest. Charisma is your spellcasting ability for these spells.',
+    },
+  ],
+  spells: [
+    { level: 1, names: ['thaumaturgy'] },
+    { level: 3, names: ['hellish rebuke'] },
+    { level: 5, names: ['darkness'] },
+  ],
+};
+const HARANIR = {
+  id: 'haranir',
+  name: 'Haranir',
+  source: 'WoW',
+  speed: 30,
+  abilityBonus: {},
+  traits: [
+    {
+      name: 'Haranir Magic',
+      text: 'You know the Druidcraft cantrip.\nWhen you reach character level 3, you learn the Entangle spell. You always have it prepared. You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Long Rest.\nIntelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select this species).',
+    },
+  ],
+  spells: [{ level: 3, names: ['entangle'] }],
+};
+const raceCatalog: Partial<Catalog> = {
+  ...catalog,
+  races: [TIEFLING, HARANIR],
+  spells: [spell('thaum', 'Thaumaturgy', 0), spell('rebuke', 'Hellish Rebuke', 1), spell('dark', 'Darkness', 2), spell('entangle', 'Entangle', 1)],
+};
+
+test("a race's spells: free once per long rest, at the level its text says, with the race's ability", () => {
+  assert.deepEqual(raceFreeCast(TIEFLING, 'Hellish Rebuke'), { free: 'long', level: 2 });
+  assert.deepEqual(raceFreeCast(TIEFLING, 'Darkness'), { free: 'long' });
+  assert.equal(raceSpellAbility(TIEFLING), 'cha');
+  assert.equal(raceSpellAbility(HARANIR), undefined, 'a choice is not one ability');
+  assert.ok(raceAsksCastAbility(HARANIR) && !raceAsksCastAbility(TIEFLING));
+  const cat = mergeCatalogs(raceCatalog);
+  const make = (raceId: string, extra: object = {}) =>
+    sanitizeCharacter({ name: 'X', classId: 'blade', raceId, level: 5, ...extra }, cat, { id: 'x', ownerId: null, rulesetId: 'x' }, () => 'e');
+  const tief = featSpellsOf(make('tief'), cat);
+  assert.deepEqual(tief.get('rebuke'), { spellId: 'rebuke', featId: 'race', feat: 'Tiefling', ability: 'cha', free: 'long', level: 2 });
+  assert.equal(tief.get('dark')?.free, 'long');
+  const har = make('haranir', { raceCastWith: 'wis', abilities: { int: 16 } });
+  assert.equal(har.raceCastWith, 'wis');
+  assert.equal(featSpellsOf(har, cat).get('entangle')?.ability, 'wis', 'the chosen ability');
+  assert.equal(featSpellsOf(make('haranir', { abilities: { int: 16 } }), cat).get('entangle')?.ability, 'int', 'none chosen: the best mental one');
+  assert.equal(make('tief', { raceCastWith: 'str' }).raceCastWith, undefined);
+});
+
+test('in play: a Tiefling casts Darkness once without a slot, the long rest gives it back', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, raceCatalog));
+  setAttackRng(() => 0.5);
+  try {
+    const room: Room = createRoom('FTS002', 'Teszt', 'dnd5e-wow', 'u-dm');
+    const p = addPlayer(room, 'Robi', 'u-robi-tief');
+    const player: Actor = { role: 'player', playerId: p.id };
+    const sheet = sanitizeCharacter(
+      { name: 'Robi', classId: 'blade', raceId: 'tief', level: 5 },
+      catalogOf('dnd5e-wow'),
+      { id: 'tief-hero', ownerId: p.id, rulesetId: 'dnd5e-wow' },
+      () => 'e',
+    );
+    assert.ok(sheet.spells?.includes('dark'), 'the race gives the spell');
+    getCharacterBook().put(sheet);
+    handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+    handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+    const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+    handleMessage(room, { role: 'dm', playerId: null }, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 5) });
+    const cast = (extra: object) => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'dark', targetIds: [], ...extra });
+    assert.throws(() => cast({ slot: 2 }), /Nincs szabad 2\. szintű/);
+    cast({ featFree: true });
+    assert.ok(room.log.some((l) => /hely nélkül: Tiefling/.test(l.text)));
     assert.throws(() => cast({ featFree: true }), /már elhasználtad/);
     handleMessage(room, player, { type: 'longRest', id: me.id });
     cast({ featFree: true });

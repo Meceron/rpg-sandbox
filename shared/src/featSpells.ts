@@ -1,19 +1,53 @@
 // The spells a feat or an invocation gives (Fey Touched, Shadow Touched, Magic Initiate, Armor of Shadows ...): cast without a slot once per
 // long rest ("you can cast it once without a spell slot ... until you finish a Long Rest") or at will, with the feat's own spellcasting ability
-// ("the ability increased by this feat", "Intelligence, Wisdom, or Charisma ... choose when you select this feat").
-import { deriveStats, type Ability, type Catalog, type Character } from './character';
+// ("the ability increased by this feat", "Intelligence, Wisdom, or Charisma ... choose when you select this feat"). A race's spells the same way
+// (a Tiefling's Hellish Rebuke "as a 2nd-level spell ... you regain the ability to cast it when you finish a long rest", Charisma).
+import { deriveStats, type Ability, type Catalog, type Character, type RaceDef } from './character';
 import { MENTAL, heroFeats } from './featRules';
 import { spellGrants } from './spellGrants';
 import { withSubclass } from './subclass';
 
 export interface FeatSpell {
   spellId: string;
+  /** The feat's id, or "race" for the race's spells. */
   featId: string;
-  /** The feat's name, for the sheet and the log. */
+  /** The feat's (or the race's) name, for the sheet and the log. */
   feat: string;
   /** How it is cast without a slot: once per long rest, at will; none: only with a slot. */
   free?: 'long' | 'atwill';
+  /** The level a free cast is cast at, when the text says ("as a 2nd-level spell"); none: the spell's own. */
+  level?: number;
   ability: Ability;
+}
+
+const ABILITY_WORDS: Record<string, Ability> = { intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Does the race let the player choose the ability of its spells ("Intelligence, Wisdom, or Charisma is your spellcasting ability")? */
+export const raceAsksCastAbility = (race: Pick<RaceDef, 'traits'> | undefined): boolean =>
+  !!race?.traits.some((t) => /Intelligence, Wisdom, or Charisma is your spellcasting ability/i.test(t.text ?? ''));
+
+/** The one ability a race's spells use ("Charisma is your spellcasting ability for ..."), if its text names one. */
+export function raceSpellAbility(race: Pick<RaceDef, 'traits'>): Ability | undefined {
+  for (const t of race.traits) {
+    const m = /(?<!or |, )\b(Intelligence|Wisdom|Charisma) is your spellcasting ability/i.exec(t.text ?? '');
+    if (m) return ABILITY_WORDS[m[1].toLowerCase()];
+  }
+  return undefined;
+}
+
+/** How a race's trait lets one of its spells be cast without a slot, and at which level ("as a 2nd-level spell"). */
+export function raceFreeCast(race: Pick<RaceDef, 'traits'>, spellName: string): Pick<FeatSpell, 'free' | 'level'> {
+  const name = new RegExp(`\\b${escapeRe(spellName)}\\b`, 'i');
+  const trait = race.traits.find((t) => name.test(t.text ?? ''));
+  if (!trait) return {};
+  const text = trait.text ?? '';
+  const sentence = text.split(/(?<=[.;])\s+|\n/).find((x) => name.test(x)) ?? '';
+  const at = new RegExp(`\\b${escapeRe(spellName)} spell as a (\\d)(?:st|nd|rd|th)-level spell`, 'i').exec(text);
+  const level = at ? { level: Number(at[1]) } : {};
+  if (/\bat will\b/i.test(sentence)) return { free: 'atwill', ...level };
+  const once = /\bonce\b|without (?:expending )?a spell slot|regain the ability to cast/i.test(text);
+  return once && /long rest/i.test(text) ? { free: 'long', ...level } : level;
 }
 
 /** How a feat's text lets its spells be cast without a slot. */
@@ -26,7 +60,7 @@ export function featFreeCast(text: string): FeatSpell['free'] {
 /** The key a once-per-long-rest free cast is counted under (Token.featureUsed). */
 export const featSpellKey = (spellId: string): string => `featspell:${spellId}`;
 
-/** The spells the hero's feats give, by spell id (the first feat that gives a spell wins). Needs the spells in the catalog. */
+/** The spells the hero's feats and race give, by spell id (the first feat that gives a spell wins, the race comes last). Needs the spells in the catalog. */
 export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSpell> {
   const out = new Map<string, FeatSpell>();
   const feats = new Map(heroFeats(c, catalog).map((f) => [f.id, f]));
@@ -34,7 +68,8 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
   const plain = catalog.classes.find((k) => k.id === c.classId);
   const classAbility = plain && withSubclass(plain, c.subclassId).spellcasting;
   const best = MENTAL.reduce((a, b) => (d.mods[b] > d.mods[a] ? b : a));
-  for (const g of spellGrants(c, catalog)) {
+  const grants = spellGrants(c, catalog);
+  for (const g of grants) {
     const feat = g.key.startsWith('feat:') ? feats.get(g.key.slice(5)) : undefined;
     if (!feat) continue;
     const choice = c.featChoices?.[feat.id];
@@ -51,6 +86,20 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
       .flatMap(([, ids]) => ids);
     for (const spellId of [...g.spells, ...picked])
       if (!out.has(spellId)) out.set(spellId, { spellId, featId: feat.id, feat: feat.name, ability, ...(free ? { free } : {}) });
+  }
+  const race = catalog.races.find((r) => r.id === c.raceId);
+  const raceGrant = grants.find((g) => g.key === 'race');
+  if (race && raceGrant) {
+    const chosen = raceAsksCastAbility(race) && c.raceCastWith && MENTAL.includes(c.raceCastWith) ? c.raceCastWith : undefined;
+    const ability = chosen ?? raceSpellAbility(race) ?? best;
+    const picked = Object.entries(c.spellPicks ?? {})
+      .filter(([key]) => key.startsWith('race|'))
+      .flatMap(([, ids]) => ids);
+    for (const spellId of [...raceGrant.spells, ...picked]) {
+      if (out.has(spellId)) continue;
+      const spell = catalog.spells?.find((s) => s.id === spellId);
+      out.set(spellId, { spellId, featId: 'race', feat: race.name, ability, ...(spell ? raceFreeCast(race, spell.name) : {}) });
+    }
   }
   return out;
 }

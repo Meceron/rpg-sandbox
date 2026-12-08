@@ -263,6 +263,8 @@ export interface Character {
   feats?: string[];
   /** What was picked for the feats that ask (the ability they raise, skills), by feat id. */
   featChoices?: Record<string, FeatChoice>;
+  /** The ability the race's spells are cast with, when the race lets the player choose (Intelligence, Wisdom or Charisma). */
+  raceCastWith?: Ability;
   /** Spells picked for a race, feat or invocation that lets the hero choose ("<grant>|<choice>" -> spell ids). */
   spellPicks?: Record<string, string[]>;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
@@ -493,6 +495,7 @@ export function sanitizeCharacter(
     ...(base.worldId ? { worldId: base.worldId } : {}),
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
+    ...(['int', 'wis', 'cha'].includes(i.raceCastWith) ? { raceCastWith: i.raceCastWith as Ability } : {}),
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
     ...subclassOf(
       catalog.classes.find((k) => k.id === i.classId),

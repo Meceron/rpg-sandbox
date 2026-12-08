@@ -140,9 +140,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const level = sheet?.level ?? 5;
   const parts: DamagePart[] = spell?.heal
-    ? [{ dice: spellHealDice(spell, useFeatFree ? spell.level : slot) ?? '', flat: 0, type: 'gyógyítás' }]
+    ? [{ dice: spellHealDice(spell, useFeatFree ? (fsp?.level ?? spell.level) : slot) ?? '', flat: 0, type: 'gyógyítás' }]
     : spell
-      ? spellDamage(spell, useFeatFree ? spell.level : slot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
+      ? spellDamage(spell, useFeatFree ? (fsp?.level ?? spell.level) : slot, level).map((p, i) =>
+          i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p,
+        )
       : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
   const reach = reachFeet;
@@ -216,7 +218,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         type: 'cast',
         casterId: token.id,
         spellId: spell.id,
-        ...(spell.level > 0 ? { slot: useFeatFree ? spell.level : slot } : {}),
+        ...(spell.level > 0 ? { slot: useFeatFree ? (fsp?.level ?? spell.level) : slot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
         targetIds: hit,
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),

@@ -715,12 +715,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (stuck) throw new UserError(`${caster.name} most nem tud varázsolni (${condName(stuck)}).`);
   }
   let info = casterInfo(room, caster);
-  // a feat's spell is cast with the feat's ability (with a slot too), and may be cast without a slot as the feat says
+  // a feat's or the race's spell is cast with its own ability (with a slot too), and may be cast without a slot as the text says
   const featSpell = info.featSpells?.get(spell.id);
   if (featSpell && info.withAbility) info = { ...info, ...info.withAbility(featSpell.ability) };
   const featFree = !!msg.featFree && spell.level > 0;
   if (featFree) {
-    if (!featSpell?.free) throw new UserError('Ezt a varázslatot nem adja feat hely nélküli kasztolásra.');
+    if (!featSpell?.free) throw new UserError('Ezt a varázslatot nem adja feat vagy a fajod hely nélküli kasztolásra.');
     if (featSpell.free === 'long' && caster.featureUsed?.[featSpellKey(spell.id)])
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
@@ -733,7 +733,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     );
 
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
-  const slot = spell.level === 0 ? 0 : featFree ? spell.level : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+  const slot = spell.level === 0 ? 0 : featFree ? (featSpell?.level ?? spell.level) : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
   const free = info.kind !== 'pc' || spell.level === 0 || featFree || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 

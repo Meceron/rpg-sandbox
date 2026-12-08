@@ -17,6 +17,8 @@ import {
   equipmentFromItem,
   fmtMod,
   canLevelUp,
+  MENTAL,
+  raceAsksCastAbility,
 } from '@rpg/shared';
 import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
@@ -140,6 +142,21 @@ export function CharacterSheet({
               </option>
             ))}
           </select>
+          {raceAsksCastAbility(catalog.races.find((r) => r.id === draft.raceId)) && (
+            <select
+              value={draft.raceCastWith ?? ''}
+              aria-label="A faj varázslatainak varázsképessége"
+              title="A faj varázslatainak varázsképessége"
+              onChange={(e) => patch({ raceCastWith: (e.target.value || undefined) as Ability | undefined })}
+            >
+              <option value="">varázsképesség…</option>
+              {MENTAL.map((a) => (
+                <option key={a} value={a}>
+                  {ABILITY_NAMES[a]}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <label>
           Osztály
