@@ -65,6 +65,12 @@ export function useCatalog(rulesetId: string, worldId?: string): Catalog | null 
   return catalog;
 }
 
+/** The casting time short enough for a row ("1 reakció, which you take when ..." -> "1 reakció"); the full text goes into a tooltip. */
+export const castingShort = (text: string): string => {
+  const first = text.split(',')[0].trim();
+  return first.length > 24 ? first.slice(0, 23) + '…' : first;
+};
+
 export const levelLabel = (l: number): string => (l === 0 ? 'Trükk' : `${l}. szint`);
 
 /** One spell in full: how it is cast and what it says. */
@@ -201,9 +207,9 @@ export function SpellBook({ draft, onChange, catalog }: { draft: Character; onCh
         {mine.map((s) => (
           <div key={s.id} className="equip-row">
             <b className="grow">{s.name}</b>
-            <span className="muted small">
+            <span className="muted small nowrap" title={s.castingText}>
               {levelLabel(s.level)}
-              {s.concentration ? ' · konc.' : ''} · {s.castingText}
+              {s.concentration ? ' · konc.' : ''} · {castingShort(s.castingText)}
             </span>
             <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
               ⓘ

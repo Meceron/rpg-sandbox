@@ -23,7 +23,7 @@ import {
 } from '@rpg/shared';
 import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { getAim, lockAim, setAim, useAim } from '../../aimStore';
-import { SpellDetail, SpellPickerModal, levelLabel, useCatalog, useSpells } from '../../Spells';
+import { SpellDetail, SpellPickerModal, castingShort, levelLabel, useCatalog, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
 
@@ -279,7 +279,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         <>
           <details className="dm-edit">
             <summary>
-              {spell.name} – {levelLabel(spell.level)}, {spell.castingText}, {spell.range}
+              {spell.name} – {levelLabel(spell.level)}, {castingShort(spell.castingText)}, {spell.range}
             </summary>
             <SpellDetail spell={spell} />
           </details>

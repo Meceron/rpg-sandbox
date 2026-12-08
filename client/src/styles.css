@@ -2315,3 +2315,8 @@ svg.map.picking {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+/* a short label that must stay on one line (a spell row's level and casting time) */
+.nowrap {
+  white-space: nowrap;
+}
