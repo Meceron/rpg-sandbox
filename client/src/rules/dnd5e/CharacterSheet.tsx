@@ -4,6 +4,7 @@ import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
 import {
+  offered,
   ABILITIES,
   ABILITY_NAMES,
   ATTUNE_MAX,
@@ -138,7 +139,7 @@ export function CharacterSheet({
           Faj
           <select value={draft.raceId} onChange={(e) => patch({ raceId: e.target.value, subraceId: undefined })}>
             <option value="">–</option>
-            {catalog.races.map((r) => (
+            {offered(catalog.races, draft.raceId).map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
                 {r.source !== 'builtin' ? ` (${r.source})` : ''}
@@ -182,7 +183,7 @@ export function CharacterSheet({
           Osztály
           <select value={draft.classId} disabled={!dm && !!draft.subclassId} onChange={(e) => patch({ classId: e.target.value, subclassId: undefined })}>
             <option value="">–</option>
-            {catalog.classes.map((k) => (
+            {offered(catalog.classes, draft.classId).map((k) => (
               <option key={k.id} value={k.id}>
                 {k.name}
                 {k.source !== 'builtin' ? ` (${k.source})` : ''}

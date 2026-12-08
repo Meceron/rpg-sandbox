@@ -1,6 +1,6 @@
 // What a hero may newly take: how many Warlock invocations the level gives, what an invocation asks for, and how many origin feats may be
 // picked. Used by the sheet (to offer) and by the server (to accept a save). A DM may go past all of it (house rules).
-import { ABILITY_NAMES, type Ability, type Catalog, type Character } from './character';
+import { isShadowed, ABILITY_NAMES, type Ability, type Catalog, type Character } from './character';
 import { featKey, type FeatDef } from './background';
 import { originAllowance } from './featRules';
 
@@ -64,6 +64,7 @@ export function unmetPrerequisites(
     const name = other.name.toLowerCase();
     if (
       other.category === 'invocation' &&
+      !isShadowed(other) &&
       other.id !== feat.id &&
       (name.startsWith('pact of') ? text.toLowerCase().includes(name) : parts.includes(name)) &&
       !taken.includes(name)

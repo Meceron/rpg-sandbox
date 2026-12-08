@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  offered,
   ABILITIES,
   ABILITY_NAMES,
   POINT_BUY_BUDGET,
@@ -230,7 +231,7 @@ export function CharacterWizard({
 
         {step === 1 && (
           <div className="pick-grid">
-            {(catalog?.races ?? []).map((r) => (
+            {offered(catalog?.races ?? []).map((r) => (
               <button
                 key={r.id}
                 className={`pick ${raceId === r.id ? 'sel' : ''}`}
@@ -303,7 +304,7 @@ export function CharacterWizard({
 
         {step === 3 && (
           <div className="pick-grid">
-            {(catalog?.classes ?? []).map((k) => (
+            {offered(catalog?.classes ?? []).map((k) => (
               <button
                 key={k.id}
                 className={`pick ${classId === k.id ? 'sel' : ''}`}

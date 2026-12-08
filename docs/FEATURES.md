@@ -13,6 +13,7 @@
 
 - **Világ, majd szabálykönyv:** új kalandnál és új karakternél először a világot választod. Ha a világ saját könyvekből áll, szabálykönyvet nem kell választani.
 - **Világ több könyvből:** a világszerkesztő **📚 Szabályok** fülén egy világ több könyvből rakható össze ([WORLD.md](WORLD.md)).
+- **Melyik könyv dominál:** ha két könyvben van azonos nevű faj, osztály, háttér, feat, varázslat vagy nyelv, a sorrendben **későbbi** könyvé az érvényes (pl. Azerothban a WoW-ot a lista aljára téve a WoW Elf marad, a PHB-s Elf nem választható). A kiszorított bejegyzést a karakterlap, a karakterkészítő, a szintlépés és a varázslatválasztó nem kínálja, de a már vele készült karakter megtartja (a lapon továbbra is látszik és menthető). Szörnyből és tárgyból csak a győztes marad.
 - **Szabálykönyvek:** a faj-, osztály-, háttér-, feat-, szörny-, tárgy- és varázslatlista a kaland szabálykönyvéhez és világához igazodik, a szerveren érvényesítve. A csupasz keretrendszerben: „D&D 5e”, „2014 szabályok”, „2024 szabályok” és „World of Warcraft” (a telepített csomagokból).
 
 ## Karakter

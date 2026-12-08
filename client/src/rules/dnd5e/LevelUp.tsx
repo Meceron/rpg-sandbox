@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  offered,
   ABILITIES,
   ABILITY_NAMES,
   applyLevelUp,
@@ -85,12 +86,15 @@ export function LevelUpModal({
   const room = (a: Ability, already: number) => before.scores[a] + already < 20;
 
   const known = new Set(draft.feats ?? []);
-  const offered = (of: (f: FeatDef) => boolean) => (catalog.feats ?? []).filter((f) => of(f) && !known.has(f.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const feats = offered(
+  const offeredFeats = (of: (f: FeatDef) => boolean) =>
+    offered(catalog.feats ?? [])
+      .filter((f) => of(f) && !known.has(f.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const feats = offeredFeats(
     (f) => f.category !== 'invocation' && f.category !== 'origin' && (plan.epic || f.category !== 'epic') && featKey(f.name) !== 'abilityscoreimprovement',
   );
   const later = { ...draft, level: plan.level };
-  const invocations = offered((f) => f.category === 'invocation');
+  const invocations = offeredFeats((f) => f.category === 'invocation');
   const spellNames = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
   const spellList = useMemo(
     () =>

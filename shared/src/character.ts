@@ -158,12 +158,14 @@ export interface Catalog {
 }
 
 /**
- * Several books in one world: where two of them have an entry of the same name (a Fireball, a Wizard), only the one of the later book in
- * `order` (the source codes) stays. Names are compared without case and punctuation.
+ * Several books in one world: where two of them have an entry of the same name (a Fireball, a Wizard), the one of the later book in
+ * `order` (the source codes) wins. Names are compared without case and punctuation. The losers of what a sheet points at (races,
+ * classes, backgrounds, feats, spells, languages) stay at the end of the list, marked `shadowed`: a hero who already has one keeps it
+ * (the sheet and the server still find it by id), but the pickers do not offer it again (offered()). Monsters and items just go.
  */
 export function mergeByName(c: Catalog, order: string[]): Catalog {
   const rank = new Map(order.map((s, i) => [s.toLowerCase(), i]));
-  const merge = <T extends { name: string; source: string }>(list: T[]): T[] => {
+  const merge = <T extends { name: string; source: string }>(list: T[], keepLosers: boolean): T[] => {
     const best = new Map<string, T>();
     for (const e of list) {
       const key = e.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -171,19 +173,29 @@ export function mergeByName(c: Catalog, order: string[]): Catalog {
       if (!old || (rank.get(e.source.toLowerCase()) ?? -1) > (rank.get(old.source.toLowerCase()) ?? -1)) best.set(key, e);
     }
     const kept = new Set(best.values());
-    return list.filter((e) => kept.has(e));
+    const winners = list.filter((e) => kept.has(e));
+    return keepLosers ? [...winners, ...list.filter((e) => !kept.has(e)).map((e) => ({ ...e, shadowed: true }))] : winners;
   };
   return {
-    races: merge(c.races),
-    classes: merge(c.classes),
-    monsters: merge(c.monsters),
-    items: merge(c.items),
-    spells: merge(c.spells),
-    backgrounds: merge(c.backgrounds ?? []),
-    feats: merge(c.feats ?? []),
-    languages: merge(c.languages ?? []),
+    races: merge(c.races, true),
+    classes: merge(c.classes, true),
+    monsters: merge(c.monsters, false),
+    items: merge(c.items, false),
+    spells: merge(c.spells, true),
+    backgrounds: merge(c.backgrounds ?? [], true),
+    feats: merge(c.feats ?? [], true),
+    languages: merge(c.languages ?? [], true),
   };
 }
+
+/** Was the entry hidden by a later book's of the same name (mergeByName)? */
+export const isShadowed = (e: object): boolean => (e as { shadowed?: unknown }).shadowed === true;
+
+/** The entries a picker offers: not the shadowed ones, but those the hero already has (`keep`) stay, so the picker can show them. */
+export const offered = <T extends { id: string }>(list: readonly T[], keep: string | readonly (string | undefined)[] = []): T[] => {
+  const kept = new Set(typeof keep === 'string' ? [keep] : keep);
+  return list.filter((e) => !isShadowed(e) || kept.has(e.id));
+};
 
 /** The part of a catalog that belongs to a ruleset's rulebooks ("builtin" fallback entries are always allowed). */
 export function catalogFor(c: Catalog, sources: string[], itemSources: string[] = sources, spellSources: string[] = sources): Catalog {

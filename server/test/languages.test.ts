@@ -10,6 +10,7 @@ import {
   languageFits,
   languageOpen,
   mergeByName,
+  isShadowed,
   mergeCatalogs,
   sanitizeCharacter,
   sanitizeLanguages,
@@ -49,7 +50,7 @@ test('the languages of the chosen books, each under its own book, so a world wit
   );
   assert.deepEqual(
     mergeByName(mergeCatalogs({ languages: both }), ['XPHB', 'WoW'])
-      .languages!.filter((l) => l.name === 'Orcish')
+      .languages!.filter((l) => l.name === 'Orcish' && !isShadowed(l))
       .map((l) => l.source),
     ['WoW'],
     'the world keeps one Orcish, from its later book',

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  isShadowed,
   BOOK_COPY_CP_PER_LEVEL,
   SPELL_SCHOOLS,
   coinText,
@@ -121,11 +122,13 @@ export function SpellPickerModal({
   const [sel, setSel] = useState<string | null>(null);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
+    // a spell hidden by a later book of the world is not offered again (one already picked still shows)
     return (spells ?? [])
+      .filter((s) => !isShadowed(s) || !!picked?.has(s.id))
       .filter((s) => (level === '' || s.level === level) && (!q || s.name.toLowerCase().includes(q)))
       .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
       .slice(0, 300);
-  }, [spells, query, level]);
+  }, [spells, query, level, picked]);
   const selected = (spells ?? []).find((s) => s.id === sel) ?? null;
   return (
     <div className="modal-back top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

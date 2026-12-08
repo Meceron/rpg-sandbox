@@ -1,4 +1,5 @@
 import {
+  isShadowed,
   FACTION_NAMES,
   LANGUAGE_PICKS,
   LANGUAGE_TYPE_NAMES,
@@ -35,7 +36,7 @@ export function LanguageField({ catalog, draft, onChange, dm }: { catalog: Catal
   const spoken = new Set(picked.map((id) => byId(id)?.name.toLowerCase()));
   const seen = new Set<string>();
   const free = all
-    .filter((l) => !spoken.has(l.name.toLowerCase()) && !seen.has(l.name.toLowerCase()) && seen.add(l.name.toLowerCase()))
+    .filter((l) => !isShadowed(l) && !spoken.has(l.name.toLowerCase()) && !seen.has(l.name.toLowerCase()) && seen.add(l.name.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
   // a WoW Human or Orc has no language of their own besides the base one (Common, Orcish): the sign languages are general ones for them
   const ownGroup = !faction || !/^(human|orc)$/i.test(raceDef?.name ?? '');

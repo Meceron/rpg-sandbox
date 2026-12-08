@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSpells } from '../../Spells';
 import {
+  offered,
   ABILITIES,
   ABILITY_NAMES,
   SKILLS,
@@ -126,7 +127,7 @@ function ToolSelect({ background, draft, onChange, disabled }: { background: Bac
 
 /** The background step of the creation: a card for each, the chosen one in full. */
 export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalog; draft: Character & CreationPicks; onChange: Patch }) {
-  const list = [...(catalog.backgrounds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const list = offered(catalog.backgrounds ?? [], draft.backgroundId).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return <p className="muted small">Ehhez a szabálykönyvhöz nincs háttér; az előtörténetet itt is megírhatod.</p>;
   const background = list.find((b) => b.id === draft.backgroundId);
   return (
@@ -159,7 +160,7 @@ export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalo
  * hero was made, so it is locked and opened only on purpose. */
 export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
   const [unlocked, setUnlocked] = useState<string | null>(null); // for one character: another one starts locked again
-  const list = [...(catalog.backgrounds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const list = offered(catalog.backgrounds ?? [], draft.backgroundId).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   const background = list.find((b) => b.id === draft.backgroundId);
   const locked = !!background && unlocked !== draft.id;
@@ -371,7 +372,7 @@ function FeatList({
 /** The feats taken besides the background's own, and the invocations; their text shows among the features. */
 export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; draft: Character; onChange: Patch; dm?: boolean }) {
   const spells = useSpells(draft.rulesetId, draft.worldId);
-  const list = [...(catalog.feats ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const list = offered(catalog.feats ?? [], draft.feats ?? []).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
   const taken = draft.feats ?? [];
   // the feat the background gives is on the sheet by itself: it follows the background, so it cannot be removed here

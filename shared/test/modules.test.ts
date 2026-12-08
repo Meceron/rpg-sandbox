@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ModuleError, ModuleRegistry, mergeByName, canJoinTable, chooseWorld, modules, validateModule, type Module } from '../src/index';
+import { ModuleError, ModuleRegistry, mergeByName, isShadowed, offered, canJoinTable, chooseWorld, modules, validateModule, type Module } from '../src/index';
 
 const rules = {
   kind: 'rules',
@@ -152,7 +152,7 @@ test('a world with books of its own is made of exactly those, in order; an edito
   assert.deepEqual(r.ruleset('open', 'azeroth')!.spellSources, ['WoW'], 'back to the manifest list');
 });
 
-test('mergeByName: of two books with an entry of the same name the later one in the order stays', () => {
+test('mergeByName: of two books with an entry of the same name the later one in the order is offered, the other stays shadowed', () => {
   const e = (id: string, name: string, source: string) => ({ id, name, source });
   const catalog = {
     races: [],
@@ -162,12 +162,32 @@ test('mergeByName: of two books with an entry of the same name the later one in 
     spells: [e('f1', 'Fireball', 'PHB14'), e('f2', 'fire-ball', 'PHB24'), e('s', 'Shield', 'PHB14')],
   };
   assert.deepEqual(
-    mergeByName(catalog as never, ['PHB14', 'PHB24']).spells.map((s) => s.id),
-    ['f2', 's'],
+    mergeByName(catalog as never, ['PHB14', 'PHB24']).spells.map((s) => [s.id, isShadowed(s)]),
+    [
+      ['f2', false],
+      ['s', false],
+      ['f1', true],
+    ],
+    'the loser stays at the end, for heroes who already have it',
+  );
+  const merged = mergeByName(catalog as never, ['PHB24', 'PHB14']);
+  assert.deepEqual(
+    offered(merged.spells).map((s) => s.id),
+    ['f1', 's'],
   );
   assert.deepEqual(
-    mergeByName(catalog as never, ['PHB24', 'PHB14']).spells.map((s) => s.id),
-    ['f1', 's'],
+    offered(merged.spells, 'f2').map((s) => s.id),
+    ['f1', 's', 'f2'],
+    'the shadowed entry a hero already has is still in the list',
+  );
+  const monsters = mergeByName({ ...catalog, spells: [], monsters: [e('m1', 'Wolf', 'PHB14'), e('m2', 'Wolf', 'PHB24')] } as never, [
+    'PHB14',
+    'PHB24',
+  ]).monsters;
+  assert.deepEqual(
+    monsters.map((m) => m.id),
+    ['m2'],
+    'monsters and items keep only the winner',
   );
 });
 
