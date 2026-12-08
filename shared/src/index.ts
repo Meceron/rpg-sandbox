@@ -29,6 +29,7 @@ export * from './summon';
 export * from './language';
 export * from './spellPrep';
 export * from './spellReady';
+export * from './featSpells';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';

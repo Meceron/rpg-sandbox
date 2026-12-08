@@ -444,6 +444,8 @@ export type ClientMsg =
       d20?: number[];
       dmg?: number[][];
       free?: boolean;
+      /** Cast a feat's spell without a slot (once per long rest, or at will, as the feat says). */
+      featFree?: boolean;
       attackBonus?: number;
       saveDc?: number;
     }

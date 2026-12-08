@@ -6,6 +6,8 @@ import {
   SKILLS,
   backgroundBonusFor,
   featAbilityOptions,
+  featAsksCastAbility,
+  MENTAL,
   featKey,
   featSkillCount,
   invocationMax,
@@ -241,6 +243,21 @@ export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; d
                 {sp.name}
               </option>
             ))}
+        </select>
+      )}
+      {featAsksCastAbility(feat) && (
+        <select
+          value={choice.castWith ?? ''}
+          aria-label={`${feat.name}: varázsképesség`}
+          title="A feat varázslatainak varázsképessége"
+          onChange={(e) => set({ castWith: (e.target.value || undefined) as Ability | undefined })}
+        >
+          <option value="">varázsképesség…</option>
+          {MENTAL.map((a) => (
+            <option key={a} value={a}>
+              {ABILITY_NAMES[a]}
+            </option>
+          ))}
         </select>
       )}
       {options.length === 1 && <span className="muted small">+1 {ABILITY_NAMES[options[0]]}</span>}

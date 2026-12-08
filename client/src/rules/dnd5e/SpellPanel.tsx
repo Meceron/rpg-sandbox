@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
   deriveStats,
+  featSpellKey,
+  featSpellsOf,
+  castableSpells,
   heroFeats,
   invocationBoost,
   areaCells,
@@ -40,6 +43,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [anyOpen, setAnyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
+  const [featFree, setFeatFree] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
   const aimState = useAim();
   const pending = useRef<number | null>(null);
@@ -90,6 +94,18 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     [spell, sheet, catalog],
   );
   const reachFeet = spell ? (boost ? boost.reachFt : spellReachFeet(spell.range)) : null;
+  // the hero's feat spells (cast without a slot as the feat says) and the spells ready now (prepared)
+  const withSpells = useMemo(() => (catalog && spells ? { ...catalog, spells } : null), [catalog, spells]);
+  const featSpells = useMemo(() => (sheet && withSpells ? featSpellsOf(sheet, withSpells) : null), [sheet, withSpells]);
+  const castable = useMemo(() => (sheet && withSpells ? castableSpells(sheet, withSpells) : null), [sheet, withSpells]);
+  const fsp = spell && spell.level > 0 ? featSpells?.get(spell.id) : undefined;
+  const featFreeLeft = fsp?.free === 'atwill' || (fsp?.free === 'long' && !token?.featureUsed?.[featSpellKey(fsp.spellId)]);
+  const useFeatFree = !!fsp?.free && featFree && featFreeLeft;
+  useEffect(() => {
+    // a feat's spell with no free slot left: offer the free cast first
+    setFeatFree(!!fsp?.free && featFreeLeft && !(max && spell && [...Array(10 - spell.level).keys()].some((k) => freeSlots(spell.level + k) > 0)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, token?.id]);
   const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
   const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
   useEffect(() => {
@@ -124,9 +140,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const level = sheet?.level ?? 5;
   const parts: DamagePart[] = spell?.heal
-    ? [{ dice: spellHealDice(spell, slot) ?? '', flat: 0, type: 'gyógyítás' }]
+    ? [{ dice: spellHealDice(spell, useFeatFree ? spell.level : slot) ?? '', flat: 0, type: 'gyógyítás' }]
     : spell
-      ? spellDamage(spell, slot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
+      ? spellDamage(spell, useFeatFree ? spell.level : slot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
       : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
   const reach = reachFeet;
@@ -140,7 +156,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
-  else if (!isDm && !(spell.level === 0 || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
+  else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs felkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
+  else if (!isDm && !(spell.level === 0 || useFeatFree || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && spell.castingTime === 'longer') block = 'Csak harcon kívül.';
   else if (!isDm && combat.active && spell.castingTime === 'action' && (!ownTurn || token.actionUsed))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
@@ -199,7 +216,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         type: 'cast',
         casterId: token.id,
         spellId: spell.id,
-        ...(spell.level > 0 ? { slot } : {}),
+        ...(spell.level > 0 ? { slot: useFeatFree ? spell.level : slot } : {}),
+        ...(useFeatFree ? { featFree: true } : {}),
         targetIds: hit,
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
@@ -283,7 +301,16 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
             </summary>
             <SpellDetail spell={spell} />
           </details>
-          {spell.level > 0 && max && (
+          {fsp?.free && (
+            <label
+              className="inline small"
+              title={`${fsp.feat}: ${fsp.free === 'atwill' ? 'tetszés szerint, hely nélkül' : 'hosszú pihenőnként egyszer hely nélkül'}`}
+            >
+              <input type="checkbox" checked={useFeatFree} disabled={!featFreeLeft} onChange={(e) => setFeatFree(e.target.checked)} /> Hely nélkül ({fsp.feat}
+              {fsp.free === 'long' ? (featFreeLeft ? ', 1/hosszú pihenő' : ', elhasználva') : ', tetszés szerint'})
+            </label>
+          )}
+          {spell.level > 0 && max && !useFeatFree && (
             <label>
               Hely szintje
               <select value={slot} onChange={(e) => setSlot(Number(e.target.value))}>

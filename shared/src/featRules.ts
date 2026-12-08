@@ -10,7 +10,15 @@ export interface FeatChoice {
   skills?: string[];
   /** The cantrip an invocation works on (2024 Agonizing Blast, Eldritch Spear: "choose one of your known Warlock cantrips"). */
   spell?: string;
+  /** The spellcasting ability of the feat's spells, where the feat lets it be chosen (2024 Magic Initiate: Int, Wis or Cha). */
+  castWith?: Ability;
 }
+
+/** The abilities a feat's spells may be cast with. */
+export const MENTAL: readonly Ability[] = ['int', 'wis', 'cha'];
+
+/** Does the feat let the player choose its spellcasting ability (Intelligence, Wisdom, or Charisma)? */
+export const featAsksCastAbility = (feat: Pick<FeatDef, 'text'>): boolean => /Intelligence, Wisdom, or Charisma is your spellcasting ability/i.test(feat.text);
 
 const WORDS: Record<string, Ability> = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
 const NAME = '(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)';
@@ -129,15 +137,21 @@ export function featEffects(c: Pick<Character, 'feats' | 'backgroundId' | 'featC
 
 /** The picks of a saved sheet: only for feats the hero has, and only what the feat allows. */
 export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>, input: unknown, catalog: Catalog): Record<string, FeatChoice> {
-  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown; spell?: unknown }>;
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown; spell?: unknown; castWith?: unknown }>;
   const out: Record<string, FeatChoice> = {};
   for (const feat of heroFeats(c, catalog)) {
     const ability = featAbilityOptions(feat).find((a) => a === raw[feat.id]?.ability);
     const picked = Array.isArray(raw[feat.id]?.skills) ? (raw[feat.id].skills as unknown[]) : [];
     const skills = [...new Set(picked)].filter((s): s is string => typeof s === 'string' && isPick(s)).slice(0, featSkillCount(feat));
     const spell = invocationAsksCantrip(feat) && typeof raw[feat.id]?.spell === 'string' ? String(raw[feat.id].spell).slice(0, 80) : '';
-    if (ability || skills.length || spell)
-      out[feat.id] = { ...(ability ? { ability } : {}), ...(skills.length ? { skills } : {}), ...(spell ? { spell } : {}) };
+    const castWith = featAsksCastAbility(feat) ? MENTAL.find((a) => a === raw[feat.id]?.castWith) : undefined;
+    if (ability || skills.length || spell || castWith)
+      out[feat.id] = {
+        ...(ability ? { ability } : {}),
+        ...(skills.length ? { skills } : {}),
+        ...(spell ? { spell } : {}),
+        ...(castWith ? { castWith } : {}),
+      };
   }
   return out;
 }

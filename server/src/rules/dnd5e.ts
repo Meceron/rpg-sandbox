@@ -58,7 +58,10 @@ import {
   heroFeats,
   type CastBoost,
   type SpellDef,
+  type FeatSpell,
   applyPendingPrepared,
+  featSpellKey,
+  featSpellsOf,
   castableSpells,
   featureRecharge,
   inspirationDie,
@@ -649,6 +652,10 @@ interface CasterInfo {
   sheet?: Set<string>;
   /** A hero: what its invocations add to a cantrip (Agonizing Blast, Eldritch Spear). */
   boost?: (spell: SpellDef) => CastBoost;
+  /** A hero: the spells its feats give (free casts, the feat's own ability). */
+  featSpells?: Map<string, FeatSpell>;
+  /** The attack bonus, DC and modifier with another spellcasting ability (a feat's spells). */
+  withAbility?: (a: Ability) => Pick<CasterInfo, 'attackBonus' | 'saveDc' | 'mod'>;
 }
 
 function casterInfo(room: Room, t: Token): CasterInfo {
@@ -669,6 +676,8 @@ function casterInfo(room: Room, t: Token): CasterInfo {
         known: castableSpells(c, cat) ?? new Set(c.spells ?? []),
         sheet: new Set(c.spells ?? []),
         boost: (spell) => invocationBoost(c, heroFeats(c, cat), spell, d.mods.cha),
+        featSpells: featSpellsOf(c, cat),
+        withAbility: (a) => ({ attackBonus: d.proficiency + d.mods[a], saveDc: 8 + d.proficiency + d.mods[a], mod: d.mods[a] }),
       };
     }
   }
@@ -705,7 +714,16 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     const stuck = caster.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${caster.name} most nem tud varázsolni (${condName(stuck)}).`);
   }
-  const info = casterInfo(room, caster);
+  let info = casterInfo(room, caster);
+  // a feat's spell is cast with the feat's ability (with a slot too), and may be cast without a slot as the feat says
+  const featSpell = info.featSpells?.get(spell.id);
+  if (featSpell && info.withAbility) info = { ...info, ...info.withAbility(featSpell.ability) };
+  const featFree = !!msg.featFree && spell.level > 0;
+  if (featFree) {
+    if (!featSpell?.free) throw new UserError('Ezt a varázslatot nem adja feat hely nélküli kasztolásra.');
+    if (featSpell.free === 'long' && caster.featureUsed?.[featSpellKey(spell.id)])
+      throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
+  }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
   if (!isDm && !info.known?.has(spell.id))
     throw new UserError(
@@ -715,8 +733,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     );
 
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
-  const slot = spell.level === 0 ? 0 : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
-  const free = info.kind !== 'pc' || spell.level === 0 || (isDm && !!msg.free);
+  const slot = spell.level === 0 ? 0 : featFree ? spell.level : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+  const free = info.kind !== 'pc' || spell.level === 0 || featFree || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes
@@ -827,9 +845,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     caster.slotsUsed ??= Array(9).fill(0);
     caster.slotsUsed[slot - 1] += 1;
   }
+  if (featFree && featSpell?.free === 'long') caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: 1 };
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
-  const upcast = slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
+  const upcast = featFree ? ` (hely nélkül: ${featSpell!.feat})` : slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
   addLog(
     room,
     `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
