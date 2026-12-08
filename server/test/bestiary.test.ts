@@ -114,6 +114,8 @@ test('dd2024: an SRD 5.2.1 monster page -> a bestiary entry of the SRD52 book', 
     ['Legendary Actions', 'Tail'],
   );
   assert.equal(monsterAttacks(m.actions)[0].bonus, 6, 'the 2024 attack is clickable');
+  const minus = parseDd2024Monster(DRAKE.replace("9 (2d4 + 4)", '1 (1d4 − 1)'), "x").monster!;
+  assert.deepEqual(monsterAttacks(minus.actions)[0].damage, [{ dice: "1d4", flat: -1, type: "Slashing" }], "the typographic minus");
   assert.equal(parseDd2024Monster('<html></html>', 'x').monster, null);
 });
 

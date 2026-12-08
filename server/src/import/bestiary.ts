@@ -109,7 +109,9 @@ function assemble(
   const perception = skills.find((s) => /^perception/i.test(s))?.match(/[+-]\d+/)?.[0];
   const passive = passiveText ? Number(/\d+/.exec(passiveText)?.[0]) : 10 + (perception !== undefined ? Number(perception) : modifier(f.abilities.wis));
   const cr = crOf(f.cr);
-  const clean = (list: Trait[]) => list.map((t) => (t.text ? { name: t.name, text: t.text.replace(/\n{2,}/g, '\n').trim() } : { name: t.name }));
+  // the typographic minus ("1d4 − 1") is a plain one, or the attack parser would not read the damage
+  const clean = (list: Trait[]) =>
+    list.map((t) => (t.text ? { name: t.name, text: t.text.replace(/−/g, '-').replace(/\n{2,}/g, '\n').trim() } : { name: t.name }));
   return {
     id,
     name,
