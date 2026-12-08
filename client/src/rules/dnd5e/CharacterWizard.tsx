@@ -31,9 +31,9 @@ import { api } from '../../api';
 import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
-import { BackgroundPicker, type CreationPicks } from './BackgroundFields';
+import { BackgroundPicker, FeatField, type CreationPicks } from './BackgroundFields';
 import { ClassGearFields, chosenClassGear, type ClassPicks } from './ClassGearFields';
-const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
+const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Feat-ek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
 
@@ -186,6 +186,7 @@ export function CharacterWizard({
     // a class that chooses its subclass at the 1st level asks for it here
     !!cls && (!subclassDue(cls, 1) || cls.subclasses!.some((s) => s.id === subclassId)),
     abilitiesOk,
+    true, // the feats (origin feat, invocations) may be taken later too; the server keeps to the limits
     skills.length === Math.min(skillLimit, skillOptions.length),
     classGear.complete,
     true,
@@ -433,14 +434,24 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 6 && gear && (
+        {step === 7 && gear && (
           <p className="muted small">
             A háttérből{gearOptions.length > 1 ? ` (a ${gear.key} lehetőség)` : ''}:{' '}
             {gearItems.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
             {gear.gp ? ` · ${gear.gp} GP` : ''}
           </p>
         )}
-        {step === 5 && (
+        {step === 5 && catalog && (
+          <div className="wizard-feats">
+            <p className="muted small">
+              A háttér featje magától jár. Ha az osztályod, a fajod vagy egy feat továbbiakat ad (pl. Warlock: Eldritch Invocation, Variant Human: egy feat),
+              itt választhatod ki őket; később a lapon is lehet.
+            </p>
+            <FeatField catalog={catalog} draft={{ ...draft, ...(worldId ? { worldId } : {}) }} onChange={(p) => setBackground((b) => ({ ...b, ...p }))} />
+          </div>
+        )}
+
+        {step === 6 && (
           <div>
             <p className="small">
               Válassz <b>{Math.min(skillLimit, skillOptions.length)}</b> képzettséget az osztályodhoz ({cls?.name}). Kiválasztva: <b>{skills.length}</b>.
@@ -473,7 +484,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 6 && (
+        {step === 7 && (
           <div>
             {cls && <ClassGearFields cls={cls} picks={classPicks} onChange={setClassPicks} />}
             <p className="small">Bármi mást a katalógusból vehetsz fel (később a lapon bármikor módosítható).</p>
@@ -505,7 +516,7 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 7 && derived && (
+        {step === 8 && derived && (
           <div>
             <h3>
               {draft.name} – {race?.name}
@@ -539,6 +550,15 @@ export function CharacterWizard({
               Képességek: {ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${derived.scores[a]} (${fmtMod(derived.mods[a])})`).join(' · ')}
             </p>
             <p className="small">Képzettségek: {skills.map((s) => SKILLS.find((x) => x.id === s)?.name).join(', ') || '–'}</p>
+            <p className="small">
+              Feat-ek:{' '}
+              {[
+                catalog?.backgrounds?.find((b) => b.id === draft.backgroundId)?.feat,
+                ...(draft.feats ?? []).map((id) => catalog?.feats?.find((f) => f.id === id)?.name ?? id),
+              ]
+                .filter(Boolean)
+                .join(', ') || '–'}
+            </p>
             <p className="small">
               Felszerelés: {draft.equipment.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
               {gold ? ` · ${gold} GP` : ''}
