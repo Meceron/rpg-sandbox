@@ -5,6 +5,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { convertCatalog, convertClasses, convertInvocations, convertLanguages, convertRaces } from './convert';
+import { addSpellClasses, type SpellClassLookup } from './spells';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -121,6 +122,18 @@ if (args.includes('--languages-only')) {
   process.exit(0);
 }
 
+// the class lists of the spells (which class may take which spell): a file of their own in 5e.tools
+const spellLookup = async () => (await getJson('generated/gendata-spell-source-lookup.json')) as SpellClassLookup;
+
+// --spell-lists-only: the spells of an earlier import get their class lists; everything else in the file stays as it was.
+if (args.includes('--spell-lists-only')) {
+  const old = JSON.parse(readFileSync(outFile, 'utf8'));
+  const n = addSpellClasses(old.spells ?? [], await spellLookup());
+  writeFileSync(outFile, JSON.stringify(old, null, 1));
+  console.log(`${n} / ${(old.spells ?? []).length} varázslat kapott osztálylistát a(z) ${outFile} fájlban.`);
+  process.exit(0);
+}
+
 console.log(`Importing sources: ${sources.join(', ')}  ->  ${outFile}`);
 const races = await getJson('races.json');
 const index = (await getJson('class/index.json')) as Record<string, string>;
@@ -158,6 +171,8 @@ for (const src of spellSources) {
 }
 
 const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources, subclassSources });
+const listed = addSpellClasses(catalog.spells ?? [], await spellLookup());
+console.log(`${listed} varázslat kapott osztálylistát`);
 const invocationFeats = await invocations();
 if (invocationFeats.length) catalog.feats = invocationFeats;
 const languageDefs = await languages();

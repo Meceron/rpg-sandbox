@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { convertSpell, convertSpells } from '../src/import/spells';
+import { addSpellClasses, convertSpell, convertSpells, spellClasses } from '../src/import/spells';
+import type { SpellDef } from '@rpg/shared';
 
 const FIREBALL = {
   name: 'Fireball',
@@ -236,4 +237,25 @@ test('convertSpell: an area that stays (starts its turn there / enters for the f
     ['XPHB'],
   )!;
   assert.equal(burst.persistent, undefined, 'an instant spell leaves nothing behind');
+});
+
+test('spell class lists: from the 5e.tools lookup, every book that lists the spell counts; an unknown spell keeps what it had', () => {
+  const lookup = {
+    xphb: {
+      'eldritch blast': { class: { XPHB: { Warlock: true }, WoW: { Warlock: { definedInSources: ['WoW'] } } } },
+      guidance: { class: { XPHB: { Cleric: true, Druid: true }, WoW: { Priest: { definedInSources: ['WoW'] } } } },
+    },
+  };
+  assert.deepEqual(spellClasses(lookup, 'XPHB', 'Eldritch Blast'), ['Warlock']);
+  assert.deepEqual(spellClasses(lookup, 'XPHB', 'Guidance'), ['Cleric', 'Druid', 'Priest']);
+  assert.equal(spellClasses(lookup, 'WoW', 'Guidance'), undefined);
+  const spells = [
+    { name: 'Guidance', source: 'XPHB' },
+    { name: 'Arcane Pulse', source: 'WoW', classes: ['Mage'] },
+  ] as SpellDef[];
+  assert.equal(addSpellClasses(spells, lookup), 1);
+  assert.deepEqual(
+    spells.map((s) => s.classes),
+    [['Cleric', 'Druid', 'Priest'], ['Mage']],
+  );
 });

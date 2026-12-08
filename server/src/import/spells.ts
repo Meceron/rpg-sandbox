@@ -261,3 +261,29 @@ export function convertSpells(files: J[], sources: string[]): SpellDef[] {
     }
   return out;
 }
+
+/**
+ * 5e.tools keeps the class lists of the spells apart from the spells, in data/generated/gendata-spell-source-lookup.json: spell source →
+ * spell name → class book → class. A book may put a spell of another book on its class's list (the WoW book puts XPHB spells on the Priest
+ * list); all of them count. Only the classes proper: the optional expanded lists (classVariant) are left out.
+ */
+export type SpellClassLookup = Record<string, Record<string, { class?: Record<string, Record<string, unknown>> }>>;
+
+export function spellClasses(lookup: SpellClassLookup, source: string, name: string): string[] | undefined {
+  const entry = lookup[source.toLowerCase()]?.[name.toLowerCase()];
+  const names = [...new Set(Object.values(entry?.class ?? {}).flatMap((byClass) => Object.keys(byClass)))].sort();
+  return names.length ? names : undefined;
+}
+
+/** Puts the class lists onto converted spells; a spell the lookup does not know keeps what it had. Returns how many got a list. */
+export function addSpellClasses(spells: SpellDef[], lookup: SpellClassLookup): number {
+  let n = 0;
+  for (const s of spells) {
+    const classes = spellClasses(lookup, s.source, s.name);
+    if (classes) {
+      s.classes = classes;
+      n++;
+    }
+  }
+  return n;
+}
