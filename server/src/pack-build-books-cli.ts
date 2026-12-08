@@ -41,7 +41,9 @@ function bestiaryBooks(): typeof BOOKS {
   const found = new Map<string, { name: string; edition: string; license?: string; attribution?: string }>();
   for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => /^bestiary-.*\.json$/.test(x)) : []) {
     try {
-      const meta = JSON.parse(readFileSync(path.join(dir, f), 'utf8'))._meta as { books?: Record<string, { name: string; edition: string; license?: string; attribution?: string }> };
+      const meta = JSON.parse(readFileSync(path.join(dir, f), 'utf8'))._meta as {
+        books?: Record<string, { name: string; edition: string; license?: string; attribution?: string }>;
+      };
       for (const [code, info] of Object.entries(meta?.books ?? {})) if (!found.has(code)) found.set(code, info);
     } catch {
       /* the loader reports a broken catalog file */

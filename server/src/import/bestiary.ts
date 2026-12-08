@@ -64,9 +64,10 @@ const crOf = (s: string): string => /^\s*(\d+\s*\/\s*\d+|\d+)/.exec(s)?.[1].repl
 
 /** "Medium undead, any evil alignment", "Medium swarm of Tiny beasts, unaligned", "Large Dragon" -> size code + type. */
 export function sizeAndType(kind: string): { size: string; type: string } {
-  const m = /^(tiny|small|medium|large|huge|gargantuan)(?:\s+or\s+(?:tiny|small|medium|large|huge|gargantuan))?\s+(?:swarm of (?:tiny|small|medium|large|huge|gargantuan)\s+)?([a-z]+)/i.exec(
-    kind.trim(),
-  );
+  const m =
+    /^(tiny|small|medium|large|huge|gargantuan)(?:\s+or\s+(?:tiny|small|medium|large|huge|gargantuan))?\s+(?:swarm of (?:tiny|small|medium|large|huge|gargantuan)\s+)?([a-z]+)/i.exec(
+      kind.trim(),
+    );
   if (!m) return { size: 'M', type: 'humanoid' };
   let type = m[2].toLowerCase();
   if (/swarm of/i.test(kind) && type.endsWith('s')) type = type.slice(0, -1);
@@ -111,7 +112,20 @@ function assemble(
   const cr = crOf(f.cr);
   // the typographic minus ("1d4 − 1") is a plain one, or the attack parser would not read the damage
   const clean = (list: Trait[]) =>
-    list.map((t) => (t.text ? { name: t.name, text: t.text.replace(/−/g, '-').replace(/\n{2,}/g, '\n').trim() } : { name: t.name }));
+    list.map((t) =>
+      t.text
+        ? {
+            name: t.name,
+            text: t.text
+              .replace(/−/g, '-')
+              // the wiki's typing slips: "1 d6" -> "1d6", "+ 12 to hit" -> "+12 to hit"
+              .replace(/\b(\d+) d(\d+)\b/g, '$1d$2')
+              .replace(/([+-]) (\d+) to hit/g, '$1$2 to hit')
+              .replace(/\n{2,}/g, '\n')
+              .trim(),
+          }
+        : { name: t.name },
+    );
   return {
     id,
     name,
@@ -350,7 +364,8 @@ export function parseDd2024Monster(html: string, slug: string): BestiaryParse {
   if (!ac || !hp) return { monster: null, warning: `${name}: nincs Armor Class / Hit Points` };
 
   const abilities = {} as Record<Ability, number>;
-  for (const m of (props.get('ability scores') ?? '').matchAll(/\b(STR|DEX|CON|INT|WIS|CHA)\s+(\d+)/gi)) abilities[m[1].toLowerCase() as Ability] = Number(m[2]);
+  for (const m of (props.get('ability scores') ?? '').matchAll(/\b(STR|DEX|CON|INT|WIS|CHA)\s+(\d+)/gi))
+    abilities[m[1].toLowerCase() as Ability] = Number(m[2]);
   if (ABILITIES.some((a) => !Number.isFinite(abilities[a]))) return { monster: null, warning: `${name}: nincs 6 képesség` };
 
   // the 2024 stat block has one "Immunities" line: the damage types, then the conditions

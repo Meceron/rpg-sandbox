@@ -78,6 +78,12 @@ test('dndroll: a slip in the ability table (Constitution twice, no Charisma) is 
   assert.deepEqual(parseDndrollCreature(slip, 'g', () => 'MM').monster!.abilities, { str: 16, dex: 14, con: 15, int: 3, wis: 12, cha: 6 });
 });
 
+test('dndroll: the typing slips of the wiki ("1 d6", "+ 12 to hit") do not hide an attack', () => {
+  const slip = GLOOMHOUND.replace('+5 to hit', '+ 5 to hit').replace('(1d10 + 3)', '(1 d10 + 3)');
+  const [bite] = monsterAttacks(parseDndrollCreature(slip, 'g', () => 'MM').monster!.actions);
+  assert.deepEqual([bite.bonus, bite.damage[0].dice], [5, '1d10']);
+});
+
 test('dndroll: not a stat block, a missing source line', () => {
   assert.equal(parseDndrollCreature(WIKI('<p>Just a list of creatures.</p>'), 'x', () => 'X').monster, null);
   const noSource = parseDndrollCreature(GLOOMHOUND.replace('<p><em>Source: Monster Manual</em></p>', ''), 'g', (b) => (b ? 'MM' : 'HB14'));
@@ -105,7 +111,14 @@ test('dd2024: an SRD 5.2.1 monster page -> a bestiary entry of the SRD52 book', 
   assert.deepEqual([m.id, m.name, m.source, m.size, m.type, m.cr], ['srd52-test-ember-drake', 'Test Ember Drake', 'SRD52', 'L', 'dragon', '4']);
   assert.deepEqual([m.ac, m.hp, m.hpFormula, m.speed], [16, 60, '8d10 + 16', 30]);
   assert.deepEqual(m.abilities, { str: 18, dex: 12, con: 15, int: 8, wis: 11, cha: 10 });
-  assert.deepEqual([m.immune, m.conditionImmune], [['fire', 'poison'], ['charmed', 'poisoned']], 'one 2024 "Immunities" line, split');
+  assert.deepEqual(
+    [m.immune, m.conditionImmune],
+    [
+      ['fire', 'poison'],
+      ['charmed', 'poisoned'],
+    ],
+    'one 2024 "Immunities" line, split',
+  );
   assert.deepEqual([m.senses, m.passive, m.languages], [['Darkvision 60 ft'], 12, []]);
   assert.deepEqual(
     m.actions.map((a) => [a.name, a.text]),
@@ -119,8 +132,8 @@ test('dd2024: an SRD 5.2.1 monster page -> a bestiary entry of the SRD52 book', 
     ['Legendary Actions', 'Tail'],
   );
   assert.equal(monsterAttacks(m.actions)[0].bonus, 6, 'the 2024 attack is clickable');
-  const minus = parseDd2024Monster(DRAKE.replace("9 (2d4 + 4)", '1 (1d4 − 1)'), "x").monster!;
-  assert.deepEqual(monsterAttacks(minus.actions)[0].damage, [{ dice: "1d4", flat: -1, type: "Slashing" }], "the typographic minus");
+  const minus = parseDd2024Monster(DRAKE.replace('9 (2d4 + 4)', '1 (1d4 − 1)'), 'x').monster!;
+  assert.deepEqual(monsterAttacks(minus.actions)[0].damage, [{ dice: '1d4', flat: -1, type: 'Slashing' }], 'the typographic minus');
   assert.equal(parseDd2024Monster('<html></html>', 'x').monster, null);
 });
 
@@ -129,6 +142,9 @@ test('helpers: lists, kind line, book name, link lists', () => {
   assert.deepEqual(sizeAndType('Medium swarm of Tiny beasts, unaligned'), { size: 'M', type: 'beast' });
   assert.deepEqual(sizeAndType('Small or Medium humanoid (any race), any alignment'), { size: 'S', type: 'humanoid' });
   assert.equal(sourceBookName("Source: Volo's Guide to Monsters, page 207"), "Volo's Guide to Monsters");
-  assert.deepEqual(dd2024Slugs('<a href="/monsters/goblin">x</a><a href="/monsters/type/beast">t</a><a href="/monsters/cr/2">c</a><a href="/monsters/goblin">x</a>'), ['goblin']);
+  assert.deepEqual(
+    dd2024Slugs('<a href="/monsters/goblin">x</a><a href="/monsters/type/beast">t</a><a href="/monsters/cr/2">c</a><a href="/monsters/goblin">x</a>'),
+    ['goblin'],
+  );
   assert.deepEqual(dndrollSlugs(WIKI('<a href="/creatures:ape">Ape</a><a href="/creatures:beasts">B</a>'), ['beasts']), ['ape']);
 });

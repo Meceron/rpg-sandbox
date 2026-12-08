@@ -70,8 +70,7 @@ export interface BookInfo {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const keyOf = (name: string, source: string) =>
-  `${slugOf(name.replace(/\s*\(legacy\)\s*$/i, '')).replace(/-/g, '')}|${source.toLowerCase()}`;
+const keyOf = (name: string, source: string) => `${slugOf(name.replace(/\s*\(legacy\)\s*$/i, '')).replace(/-/g, '')}|${source.toLowerCase()}`;
 const tally = (list: { source: string }[]) =>
   Object.entries(list.reduce<Record<string, number>>((m, e) => ({ ...m, [e.source]: (m[e.source] ?? 0) + 1 }), {}))
     .sort((a, b) => b[1] - a[1])
@@ -162,7 +161,11 @@ const bookList: { id: string; name: string; published?: string; adventure: boole
   ...((await getJson('adventures.json')).adventure ?? []).map((b: any) => ({ id: b.id, name: b.name, published: b.published, adventure: true })),
 ];
 const bookById = new Map(bookList.map((b) => [b.id.toLowerCase(), b]));
-const normBook = (s: string) => s.toLowerCase().replace(/\((19|20)\d\d\)/g, '').replace(/[^a-z0-9]+/g, '');
+const normBook = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\((19|20)\d\d\)/g, '')
+    .replace(/[^a-z0-9]+/g, '');
 const exactName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 /**
  * A book by its name: the exact name first ("Monster Manual (2025)"); a name without the year ("Monster Manual") is the earliest edition of
@@ -190,7 +193,7 @@ if (from.includes('5etools')) {
     : bookArg.map((b) => codeOf(b) ?? (console.log(`  (nincs bestiary a(z) ${b} könyvhöz)`), '')).filter(Boolean);
   // a creature may be a copy of one in another book ("_copy"): those books are read too, but not exported
   const files = new Map<string, any>();
-  for (let todo = [...wanted]; todo.length; ) {
+  for (let todo = [...wanted]; todo.length;) {
     const code = todo.shift()!;
     if (files.has(code)) continue;
     const f = await getJson(`bestiary/${index[code]}`);
