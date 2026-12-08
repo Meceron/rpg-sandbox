@@ -93,29 +93,31 @@ async function getJson(rel: string): Promise<any> {
 
 /** A web page, from the cache (gzipped) or the site: politely, one at a time per worker with a pause. Null when it is not there. */
 async function getPage(dir: string, name: string, url: string): Promise<string | null> {
-  const file = path.join(dir, `${name.replace(/[^a-z0-9_-]+/gi, '_')}.html.gz`);
+  const file = pageFile(dir, name);
   if (!refresh && existsSync(file)) return gunzipSync(readFileSync(file)).toString('utf8');
+  if (!refresh && existsSync(`${file}.404`)) return null; // a link to a page the wiki does not have (asked once, not again)
   const html = await get(url);
-  if (html) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(file, gzipSync(html));
-  }
+  mkdirSync(dir, { recursive: true });
+  if (html) writeFileSync(file, gzipSync(html));
+  else writeFileSync(`${file}.404`, '');
   return html;
 }
+const pageFile = (dir: string, name: string) => path.join(dir, `${name.replace(/[^a-z0-9_-]+/gi, '_')}.html.gz`);
 
 /** Download a list of pages with a few workers; what came back, in the order asked. */
 async function getPages(dir: string, items: { name: string; url: string }[], workers: number, pauseMs: number, label: string) {
   const out = new Map<string, string>();
   const failed: string[] = [];
+  let missing = 0;
   const todo = [...items];
   let done = 0;
   const worker = async () => {
     for (let it = todo.shift(); it; it = todo.shift()) {
-      const cached = !refresh && existsSync(path.join(dir, `${it.name.replace(/[^a-z0-9_-]+/gi, '_')}.html.gz`));
+      const cached = !refresh && (existsSync(pageFile(dir, it.name)) || existsSync(`${pageFile(dir, it.name)}.404`));
       try {
         const html = await getPage(dir, it.name, it.url);
         if (html) out.set(it.name, html);
-        else failed.push(`${it.name} (404)`);
+        else missing++;
       } catch (e) {
         failed.push(`${it.name} (${(e as Error).message})`);
       }
@@ -124,6 +126,7 @@ async function getPages(dir: string, items: { name: string; url: string }[], wor
     }
   };
   await Promise.all(Array.from({ length: workers }, worker));
+  if (missing) console.log(`  ${missing} link nem létező oldalra mutat (404)`);
   if (failed.length) console.log(`  ${failed.length} oldal nem jött le (pl. ${failed.slice(0, 3).join('; ')})`);
   return out;
 }
@@ -160,7 +163,17 @@ const bookList: { id: string; name: string; published?: string; adventure: boole
 ];
 const bookById = new Map(bookList.map((b) => [b.id.toLowerCase(), b]));
 const normBook = (s: string) => s.toLowerCase().replace(/\((19|20)\d\d\)/g, '').replace(/[^a-z0-9]+/g, '');
-const bookByName = new Map(bookList.map((b) => [normBook(b.name), b]));
+const exactName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/**
+ * A book by its name: the exact name first ("Monster Manual (2025)"); a name without the year ("Monster Manual") is the earliest edition of
+ * that title, as the 2014 wiki means it.
+ */
+const bookByName = new Map<string, (typeof bookList)[number]>();
+for (const b of [...bookList].sort((x, y) => (x.published ?? '').localeCompare(y.published ?? ''))) {
+  if (!bookByName.has(normBook(b.name))) bookByName.set(normBook(b.name), b);
+}
+for (const b of bookList) bookByName.set(`=${exactName(b.name)}`, b);
+const findBook = (name: string) => bookByName.get(`=${exactName(name)}`) ?? bookByName.get(normBook(name));
 const infoOf = (code: string, fallbackName = code): BookInfo => {
   const b = bookById.get(code.toLowerCase());
   return { name: b?.name ?? fallbackName, edition: (b?.published ?? '') >= EDITION_2024_FROM ? '2024' : '2014' };
@@ -253,7 +266,7 @@ if (from.includes('dndroll')) {
   );
   const books: Record<string, BookInfo> = {};
   const bookCode = (name: string): string => {
-    const b = bookByName.get(normBook(name));
+    const b = findBook(name);
     const code = b?.id ?? sourceCode(name ? `Source: ${name}` : null, '2014');
     books[code] ??= b ? infoOf(code) : { name: name || 'Homebrew', edition: '2014' };
     return code;

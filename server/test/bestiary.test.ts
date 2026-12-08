@@ -73,6 +73,11 @@ test('dndroll: a 2014 creature page -> a bestiary entry under the code of its bo
   assert.deepEqual([bite.name, bite.bonus, bite.damage.length], ['Bite', 5, 2]);
 });
 
+test('dndroll: a slip in the ability table (Constitution twice, no Charisma) is read in row order', () => {
+  const slip = GLOOMHOUND.replace('<td>Charisma</td><td>6</td>', '<td>Constitution</td><td>6</td>');
+  assert.deepEqual(parseDndrollCreature(slip, 'g', () => 'MM').monster!.abilities, { str: 16, dex: 14, con: 15, int: 3, wis: 12, cha: 6 });
+});
+
 test('dndroll: not a stat block, a missing source line', () => {
   assert.equal(parseDndrollCreature(WIKI('<p>Just a list of creatures.</p>'), 'x', () => 'X').monster, null);
   const noSource = parseDndrollCreature(GLOOMHOUND.replace('<p><em>Source: Monster Manual</em></p>', ''), 'g', (b) => (b ? 'MM' : 'HB14'));

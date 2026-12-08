@@ -232,6 +232,11 @@ export function parseDndrollCreature(html: string, slug: string, bookCode: (book
     if (i >= 0) abilities[ABILITIES[i]] = Number(/\d+/.exec(r.cells[1] ?? '')?.[0]);
   }
   if (ABILITIES.some((a) => !Number.isFinite(abilities[a]))) {
+    // a slip of the wiki ("Constitution" twice, no "Charisma"): six score rows are read in their order
+    const scores = rows.filter((r) => !r.head && /^\s*\d+\s*$/.test(r.cells[1] ?? '')).map((r) => Number(r.cells[1]));
+    if (scores.length === 6) ABILITIES.forEach((a, i) => (abilities[a] = scores[i]));
+  }
+  if (ABILITIES.some((a) => !Number.isFinite(abilities[a]))) {
     const row = rows.find((r) => r.cells.length >= 6 && r.cells.slice(0, 6).every((c) => /^\s*\d+/.test(c)));
     if (row) ABILITIES.forEach((a, i) => (abilities[a] = Number(/\d+/.exec(row.cells[i])?.[0])));
   }
