@@ -62,6 +62,11 @@ export function PartyPanel({
                       ✨
                     </span>
                   )}
+                  {t.resourceful && (
+                    <span title="Resourceful-pont" aria-label="Resourceful-pont">
+                      🌟
+                    </span>
+                  )}
                   {turn && <span className="chip small">köre</span>}
                   {initIdx >= 0 && !turn && <span className="muted small">#{initIdx + 1}</span>}
                 </div>

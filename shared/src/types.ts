@@ -103,8 +103,10 @@ export interface Token {
   raging?: boolean;
   /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */
   inspiration?: number;
-  /** Heroic Inspiration: the DM gives it (a 2024 Human gets it with every long rest), its holder spends it on a reroll or hands it to a companion. */
+  /** Heroic Inspiration: the DM gives it, its holder spends it on a reroll or hands it to a companion. */
   heroicInspiration?: boolean;
+  /** The point of a 2024 Human's Resourceful (every long rest): held apart from the DM's Heroic Inspiration, used and handed on the same way. */
+  resourceful?: boolean;
   /** The turn ("round:token") the Sneak Attack was last used in: once per turn. */
   sneakOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */

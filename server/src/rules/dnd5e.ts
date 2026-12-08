@@ -1318,11 +1318,11 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     delete t.raging;
     delete t.inspiration;
     delete t.sneakOn;
-    // a 2024 Human's Resourceful: Heroic Inspiration with every long rest
+    // a 2024 Human's Resourceful: its own point with every long rest, apart from the DM's Heroic Inspiration (one of each at most)
     const hero = heroOf(room, t);
-    if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.heroicInspiration) {
-      t.heroicInspiration = true;
-      addLog(room, `✨ ${publicName(t)} hősi ihletet kapott (Resourceful).`, t.hidden);
+    if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.resourceful) {
+      t.resourceful = true;
+      addLog(room, `✨ ${publicName(t)} Resourceful-pontot kapott (hősi ihlet).`, t.hidden);
     }
     // the prepared spells the player asked for take effect
     const c = t.characterId ? getCharacterBook().get(t.characterId) : undefined;
@@ -1342,34 +1342,40 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
 
 /**
  * Heroic Inspiration: the DM gives or takes it ("grant"); its holder spends it ("use": a reroll, the table reads the new die) or hands it to
- * a companion who has none ("give").
+ * a companion who has none ("give"). kind "resourceful": the 2024 Human's Resourceful point, a second one held apart, the same way.
  */
 function doHeroic(room: Room, actor: Actor, payload: unknown): void {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const t = findToken(room, String(p.id ?? ''));
   if (t.kind !== 'pc' || t.summon) throw new UserError('Hősi ihletet csak hős kaphat.');
   const name = publicName(t);
+  const field = p.kind === 'resourceful' ? 'resourceful' : 'heroicInspiration';
+  const whatOf = field === 'resourceful' ? 'Resourceful-pontját' : 'hősi ihletét';
   if (p.op === 'grant') {
     if (actor.role !== 'dm') throw new UserError('Hősi ihletet a DM ad.');
-    t.heroicInspiration = !t.heroicInspiration;
-    if (!t.heroicInspiration) delete t.heroicInspiration;
-    addLog(room, t.heroicInspiration ? `✨ A DM hősi ihletet adott: ${name}.` : `✨ A DM elvette ${name} hősi ihletét.`, t.hidden);
+    if (t[field]) delete t[field];
+    else t[field] = true;
+    addLog(
+      room,
+      t[field] ? `✨ A DM ${field === 'resourceful' ? 'Resourceful-pontot' : 'hősi ihletet'} adott: ${name}.` : `✨ A DM elvette ${name} ${whatOf}.`,
+      t.hidden,
+    );
     return;
   }
   if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-  if (!t.heroicInspiration) throw new UserError(`${t.name} nem rendelkezik hősi ihlettel.`);
+  if (!t[field]) throw new UserError(`${t.name} nem rendelkezik ${field === 'resourceful' ? 'Resourceful-ponttal' : 'hősi ihlettel'}.`);
   if (p.op === 'use') {
-    delete t.heroicInspiration;
-    addLog(room, `✨ ${name} felhasználta a hősi ihletét: egy kockáját újradobhatja.`, t.hidden);
+    delete t[field];
+    addLog(room, `✨ ${name} felhasználta a ${whatOf}: egy kockáját újradobhatja.`, t.hidden);
     return;
   }
   if (p.op === 'give') {
     const to = findToken(room, String(p.targetId ?? ''));
     if (to.id === t.id || to.kind !== 'pc' || to.summon || to.dead) throw new UserError('Csak egy másik élő hősnek adhatod át.');
-    if (to.heroicInspiration) throw new UserError(`${to.name} már rendelkezik hősi ihlettel.`);
-    delete t.heroicInspiration;
-    to.heroicInspiration = true;
-    addLog(room, `✨ ${name} átadta a hősi ihletét: ${publicName(to)}.`, t.hidden && to.hidden);
+    if (to[field]) throw new UserError(`${to.name} már rendelkezik ${field === 'resourceful' ? 'Resourceful-ponttal' : 'hősi ihlettel'}.`);
+    delete t[field];
+    to[field] = true;
+    addLog(room, `✨ ${name} átadta a ${whatOf}: ${publicName(to)}.`, t.hidden && to.hidden);
     return;
   }
   throw new UserError('Ismeretlen művelet.');

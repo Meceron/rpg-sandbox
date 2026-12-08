@@ -1061,7 +1061,7 @@ test('Lucky: luck points from the feat (2024: the proficiency bonus, 2014: three
   }
 });
 
-test('Heroic Inspiration: the DM gives it, its holder spends it or hands it to a companion; a 2024 Human gets it with a long rest', () => {
+test('Heroic Inspiration: the DM gives it, its holder spends it or hands it to a companion; a 2024 Human gets a Resourceful point of its own with a long rest', () => {
   const w = setup('fighter', {}, [], 5);
   const { room, player, mate, me, friend, done } = w;
   const heroic = (actor: Actor, t: Token, op: string, targetId?: string) =>
@@ -1087,9 +1087,22 @@ test('Heroic Inspiration: the DM gives it, its holder spends it or hands it to a
     done();
   }
   const human = setup('fighter', {}, [], 5, 'human24');
+  const kinded = (actor: Actor, t: Token, op: string, targetId?: string) =>
+    handleMessage(human.room, actor, { type: 'rule', action: 'heroic', payload: { id: t.id, kind: 'resourceful', op, targetId } });
   try {
+    handleMessage(human.room, dm, { type: 'rule', action: 'heroic', payload: { id: human.me.id, op: 'grant' } });
     handleMessage(human.room, human.player, { type: 'longRest', id: human.me.id });
+    assert.equal(human.me.resourceful, true, 'the Resourceful point');
+    assert.equal(human.me.heroicInspiration, true, "the DM's stays: one of each");
+    kinded(human.player, human.me, 'give', human.friend.id);
+    assert.equal(human.me.resourceful, undefined);
+    assert.equal(human.friend.resourceful, true, 'handed on like the other');
     assert.equal(human.me.heroicInspiration, true);
+    handleMessage(human.room, human.player, { type: 'longRest', id: human.me.id });
+    failsWith(() => kinded(human.player, human.me, 'give', human.friend.id), /már rendelkezik Resourceful-ponttal/);
+    kinded(human.player, human.me, 'use');
+    assert.equal(human.me.resourceful, undefined);
+    assert.ok(log(human.room).some((l) => l.includes('felhasználta a Resourceful-pontját')));
   } finally {
     human.done();
   }

@@ -30,10 +30,41 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const block = (f: FeatureView): string =>
     featureBlock(f, { isDm, stuck, combatActive: combat.active, ownTurn, bonusUsed: !!token.bonusUsed, actionUsed: !!token.actionUsed });
   const run = (key: string, extra: Record<string, unknown> = {}) => send({ type: 'rule', action: 'feature', payload: { id: token.id, key, ...extra } });
-  const heroic = (op: 'use' | 'give' | 'grant', targetId?: string) =>
-    send({ type: 'rule', action: 'heroic', payload: { id: token.id, op, ...(targetId ? { targetId } : {}) } });
-  // who could take this hero's Heroic Inspiration: another living hero without one (a summon is no hero)
-  const takers = others.filter((t) => !t.summon && !t.heroicInspiration);
+  const heroic = (kind: 'heroic' | 'resourceful', op: 'use' | 'give' | 'grant', targetId?: string) =>
+    send({ type: 'rule', action: 'heroic', payload: { id: token.id, kind, op, ...(targetId ? { targetId } : {}) } });
+  /** A point of inspiration: the DM's Heroic Inspiration, or a 2024 Human's Resourceful point (one of each at most). */
+  const inspirationRow = (kind: 'heroic' | 'resourceful') => {
+    const has = kind === 'heroic' ? !!token.heroicInspiration : !!token.resourceful;
+    // who could take it: another living hero without one of this kind (a summon is no hero)
+    const takers = others.filter((t) => !t.summon && !(kind === 'heroic' ? t.heroicInspiration : t.resourceful));
+    const name = kind === 'heroic' ? 'Hősi ihlet' : 'Resourceful-pont';
+    return (
+      <div key={kind} className="feature-row heroic-row">
+        <span
+          className="grow small"
+          title={
+            kind === 'heroic'
+              ? 'Hősi ihlet: egy kockát újradobhatsz. A DM adja, és átadható egy társadnak.'
+              : 'Resourceful (2024-es ember): minden hosszú pihenővel egy hősi ihlet-pont, a DM-étől külön; ugyanúgy újradobásra, átadható.'
+          }
+        >
+          {kind === 'heroic' ? '✨' : '🌟'} {name}: <b>{has ? 'van' : 'nincs'}</b>
+        </span>
+        {has && <button onClick={() => heroic(kind, 'use')}>Felhasználás</button>}
+        {has && takers.length > 0 && (
+          <select value="" aria-label={`${name} átadása`} onChange={(e) => e.target.value && heroic(kind, 'give', e.target.value)}>
+            <option value="">Átadás…</option>
+            {takers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {isDm && <button onClick={() => heroic(kind, 'grant')}>{has ? 'Elvétel' : 'Adás'}</button>}
+      </div>
+    );
+  };
   const rest = () => send({ type: 'rule', action: 'shortRest', payload: { id: token.id, dice } });
   const cunning = (kind: 'dash' | 'disengage' | 'hide') => send({ type: 'turnAction', id: token.id, kind, bonus: true });
 
@@ -54,26 +85,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
           {token.flurry ? `👊 Ütéssorozat: még ${token.flurry} ütés` : ''}
         </p>
       )}
-      <div className="feature-row heroic-row">
-        <span
-          className="grow small"
-          title="Hősi ihlet: egy kockát újradobhatsz. A DM adja (a 2024-es ember minden hosszú pihenővel kap), és átadható egy társadnak."
-        >
-          ✨ Hősi ihlet: <b>{token.heroicInspiration ? 'van' : 'nincs'}</b>
-        </span>
-        {token.heroicInspiration && <button onClick={() => heroic('use')}>Felhasználás</button>}
-        {token.heroicInspiration && takers.length > 0 && (
-          <select value="" aria-label="Hősi ihlet átadása" onChange={(e) => e.target.value && heroic('give', e.target.value)}>
-            <option value="">Átadás…</option>
-            {takers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        )}
-        {isDm && <button onClick={() => heroic('grant')}>{token.heroicInspiration ? 'Elvétel' : 'Adás'}</button>}
-      </div>
+      {inspirationRow('heroic')}
+      {(token.resourceful || isDm) && inspirationRow('resourceful')}
       {features
         .filter((f) => !f.auto)
         .map((f) => {
