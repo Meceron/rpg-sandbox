@@ -1,6 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  BOOK_COPY_CP_PER_LEVEL,
   SPELL_SCHOOLS,
+  coinText,
+  fromCopper,
+  payCoins,
   fitsChoice,
   spellGrants,
   spellOnClassList,
@@ -98,6 +102,7 @@ export function SpellPickerModal({
   title,
   picked,
   blocked,
+  extra,
   onPick,
   onClose,
 }: {
@@ -106,6 +111,8 @@ export function SpellPickerModal({
   picked?: Set<string>;
   /** Why a spell cannot be taken now ('' = it can). */
   blocked?: (s: SpellDef) => string;
+  /** Another way to take a spell (copying it into a spellbook for gold). */
+  extra?: (s: SpellDef) => ReactNode;
   onPick: (s: SpellDef) => void;
   onClose: () => void;
 }) {
@@ -163,6 +170,7 @@ export function SpellPickerModal({
                     {picked?.has(selected.id) ? 'Elvétel' : 'Kiválasztás'}
                   </button>
                   {blocked?.(selected) && <span className="muted small">{blocked(selected)}</span>}
+                  {extra?.(selected)}
                 </div>
               </>
             ) : (
@@ -199,9 +207,24 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
     const l = ready.limits;
     if (s.level === 0) return l.cantrips !== undefined && ready.cantrips.length >= l.cantrips ? `a trükkök száma betelt (${l.cantrips})` : '';
     const max = ready.prep.mode === 'known' ? l.spells : ready.prep.mode === 'book' ? l.book : undefined;
-    return max !== undefined && ready.leveled.length >= max
+    return max !== undefined && ready.leveled.length - ready.copies.length >= max
       ? `${ready.prep.mode === 'book' ? 'a varázskönyv' : 'az ismert varázslatok száma'} betelt (${max})`
       : '';
+  };
+  // a full spellbook: a spell found may be copied in for gold (50 GP a level); it does not raise the prepared limit
+  const copyButton = (s: SpellDef) => {
+    if (ready?.prep.mode !== 'book' || s.level === 0 || known.has(s.id) || !full(s)) return null;
+    const cost = fromCopper(s.level * BOOK_COPY_CP_PER_LEVEL);
+    const purse = payCoins(draft.coins, cost);
+    return (
+      <button
+        disabled={!purse}
+        title={purse ? 'A varázskönyvbe másolod; az ára lekerül az erszényből' : 'Nincs elég pénzed'}
+        onClick={() => purse && onChange({ spells: [...known, s.id], bookCopies: [...ready.copies, s.id], coins: purse })}
+      >
+        📜 Bemásolás ({coinText(cost)})
+      </button>
+    );
   };
   // the prepared list asked for: it takes effect at the next long rest. A sheet with no list yet takes its first one at once: until then its
   // spells count as prepared up to the limit (what the server keeps of them)
@@ -253,7 +276,9 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
     ready &&
     [
       ready.limits.cantrips !== undefined && `Trükkök ${ready.cantrips.length}/${ready.limits.cantrips}`,
-      ready.prep.mode === 'book' && ready.limits.book !== undefined && `Varázskönyv ${ready.leveled.length}/${ready.limits.book}`,
+      ready.prep.mode === 'book' &&
+        ready.limits.book !== undefined &&
+        `Varázskönyv ${ready.leveled.length - ready.copies.length}/${ready.limits.book}${ready.copies.length ? ` +${ready.copies.length} másolt` : ''}`,
       ready.limits.spells !== undefined &&
         (keeps ? `Felkészítve ${wish.size}/${ready.limits.spells}` : `Ismert ${ready.leveled.length}/${ready.limits.spells}`),
     ].filter(Boolean);
@@ -338,6 +363,7 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
           title={`${cls?.spellcasting ? `Varázslatok: ${cls.name}` : 'Varázslatok'}${counters?.length ? ` (${counters.join(' · ')})` : ''}`}
           picked={known}
           blocked={full}
+          extra={copyButton}
           onPick={toggle}
           onClose={() => setOpen(false)}
         />

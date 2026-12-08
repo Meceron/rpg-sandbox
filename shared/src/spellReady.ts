@@ -1,9 +1,13 @@
 // Which spells a hero has ready (5e), by the class's spell table (spellPrep): the ones always ready (race, subclass, feats), the class's
 // cantrips, and the spells prepared. A change of the prepared ones a player makes waits for the next long rest (or the DM's yes).
 import { deriveStats, type Catalog, type Character } from './character';
+import { coinValue } from './money';
 import { spellGrants } from './spellGrants';
 import { bookSize, prepLimits, type SpellPrep } from './spellPrep';
 import { withSubclass } from './subclass';
+
+/** Copying a spell into a spellbook: 50 GP a spell level (in copper). */
+export const BOOK_COPY_CP_PER_LEVEL = 5000;
 
 export interface SpellReadiness {
   prep: SpellPrep;
@@ -18,6 +22,8 @@ export interface SpellReadiness {
   prepared: Set<string>;
   /** The prepared list asked for, waiting for a long rest. */
   pending?: Set<string>;
+  /** A spellbook's spells copied in for gold: over the book's free size. */
+  copies: string[];
 }
 
 /** The readiness of a hero's spells; null when the class keeps no spell table (no limit, every spell on the sheet is ready). Needs the spells in the catalog. */
@@ -38,7 +44,8 @@ export function spellReadiness(c: Character, catalog: Catalog): SpellReadiness |
   const keeps = prep.mode !== 'known';
   const prepared = new Set(keeps && c.prepared ? leveled.filter((id) => c.prepared!.includes(id)) : leveled);
   const pending = keeps && c.pendingPrepared ? new Set(leveled.filter((id) => c.pendingPrepared!.includes(id))) : undefined;
-  return { prep, always, cantrips, leveled, limits, prepared, ...(pending ? { pending } : {}) };
+  const copies = prep.mode === 'book' ? leveled.filter((id) => c.bookCopies?.includes(id)) : [];
+  return { prep, always, cantrips, leveled, limits, prepared, ...(pending ? { pending } : {}), copies };
 }
 
 /** The spells a hero may cast now; null: any spell of the sheet (no spell table). */
@@ -66,10 +73,19 @@ export function lockSpells(before: Character, after: Character, catalog: Catalog
   if (!r) return after;
   const had = before.spells ?? [];
   const cantrips = capped(r.cantrips, had, r.limits.cantrips);
-  const leveled = capped(r.leveled, had, r.prep.mode === 'known' ? r.limits.spells : r.prep.mode === 'book' ? r.limits.book : undefined);
+  // a spellbook: the copies are paid for (the purse is lighter by their price than it was), the other spells fit its free size
+  const levelOf = new Map((catalog.spells ?? []).map((s) => [s.id, s.level]));
+  const fresh = r.copies.filter((id) => !before.bookCopies?.includes(id));
+  const price = fresh.reduce((sum, id) => sum + (levelOf.get(id) ?? 1) * BOOK_COPY_CP_PER_LEVEL, 0);
+  const paid = coinValue(before.coins) - coinValue(after.coins) >= price;
+  const copies = paid ? r.copies : r.copies.filter((id) => !fresh.includes(id));
+  const free = r.leveled.filter((id) => !copies.includes(id));
+  const leveled = [...capped(free, had, r.prep.mode === 'known' ? r.limits.spells : r.prep.mode === 'book' ? r.limits.book : undefined), ...copies];
   const out: Character = { ...after, spells: (after.spells ?? []).filter((id) => r.always.has(id) || cantrips.includes(id) || leveled.includes(id)) };
   delete out.prepared;
   delete out.pendingPrepared;
+  delete out.bookCopies;
+  if (copies.length) out.bookCopies = copies;
   if (r.prep.mode === 'known') return out;
   const mine = (list: string[] | undefined) => list?.filter((id) => leveled.includes(id));
   if (!before.prepared) {

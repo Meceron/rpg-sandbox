@@ -271,6 +271,8 @@ export interface Character {
   prepared?: string[];
   /** The prepared list the player asked for: it takes effect at the next long rest, or when the DM says yes. */
   pendingPrepared?: string[];
+  /** Spells copied into a spellbook for gold (over its free size; they do not raise the prepared limit). */
+  bookCopies?: string[];
   /** The languages picked besides Common (catalog ids); no rule effect. */
   languages?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -609,7 +611,7 @@ function spellsOf(
   catalog: Catalog,
   level: number,
   feats: string[] | undefined,
-): Pick<Character, 'spells' | 'spellPicks' | 'prepared' | 'pendingPrepared'> {
+): Pick<Character, 'spells' | 'spellPicks' | 'prepared' | 'pendingPrepared' | 'bookCopies'> {
   const plain = catalog.classes.find((k) => k.id === i.classId);
   const subclassId = subclassOf(plain, i.subclassId).subclassId;
   const cls = plain && withSubclass(plain, subclassId);
@@ -629,11 +631,13 @@ function spellsOf(
   const of = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((s): s is string => typeof s === 'string' && spells.includes(s)))] : undefined);
   const prepared = of(i.prepared);
   const pending = of(i.pendingPrepared);
+  const copies = of(i.bookCopies);
   return {
     spells,
     ...(Object.keys(picks).length ? { spellPicks: picks } : {}),
     ...(prepared ? { prepared } : {}),
     ...(pending ? { pendingPrepared: pending } : {}),
+    ...(copies?.length ? { bookCopies: copies } : {}),
   };
 }
 

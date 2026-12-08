@@ -142,3 +142,18 @@ test('a level up: a known caster learns new spells up to its table and may swap 
   const greedy = lockSpells(k, hero(cat, { ...k, ...applyLevelUp(k, cat, { hp: 5, spells: ['s3', 's4'] }) }), cat);
   assert.deepEqual(greedy.spells, ['s1', 's2', 's3'], 'without a swap only one new spell fits');
 });
+
+test('a spellbook: a spell over its free size is copied in for gold (50 GP a level); an unpaid copy is not kept', () => {
+  const cat = catalogWith({ mode: 'book', count: T(() => 1), book: T((l) => (l === 1 ? 2 : 2)) });
+  const w = hero(cat, { spells: ['s1', 's2'], prepared: ['s1'], coins: { gp: 60 } });
+  const paid = lockSpells(w, hero(cat, { ...w, spells: ['s1', 's2', 's3'], bookCopies: ['s3'], coins: { gp: 10 } }), cat);
+  assert.deepEqual(paid.spells, ['s1', 's2', 's3']);
+  assert.deepEqual(paid.bookCopies, ['s3']);
+  assert.deepEqual(spellReadiness(paid, cat)!.copies, ['s3']);
+  assert.deepEqual(paid.prepared, ['s1'], 'a copy raises no prepared limit');
+  const unpaid = lockSpells(w, hero(cat, { ...w, spells: ['s1', 's2', 's3'], bookCopies: ['s3'] }), cat);
+  assert.deepEqual(unpaid.spells, ['s1', 's2'], 'the purse is as heavy as before: no copy');
+  assert.equal(unpaid.bookCopies, undefined);
+  const kept = lockSpells(paid, hero(cat, { ...paid, notes: 'x' }), cat);
+  assert.deepEqual(kept.bookCopies, ['s3'], 'a copy paid once stays');
+});
