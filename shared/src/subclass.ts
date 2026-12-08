@@ -22,5 +22,6 @@ export function withSubclass(cls: ClassDef, subclassId: string | undefined): Cla
     features,
     ...(sub.spells?.length ? { grantedSpells: sub.spells } : {}),
     ...(sub.caster ? { spellcasting: sub.caster.ability, caster: 'third' as const, spellList: sub.caster.list } : {}),
+    ...(sub.spellPrep ? { spellPrep: sub.spellPrep } : {}),
   };
 }

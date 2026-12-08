@@ -1,6 +1,7 @@
 // Validation for items and monsters written by world editors: whatever comes over the wire becomes a well-formed entry.
 import { ABILITIES, SKILLS, modifier, type Ability, type ClassDef, type RaceDef, type Trait } from './character';
 import { sanitizeClassGear } from './classGear';
+import { sanitizeSpellPrep } from './spellPrep';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
 import { SIZE_NAMES, crToNumber, type MonsterDef } from './monster';
 import { listRulesets } from './rulesets';
@@ -188,6 +189,7 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
             source: str(s.source, 20) || source,
             ...(granted(s?.spells).length ? { spells: granted(s.spells) } : {}),
             ...(casterOf(s?.caster) ? { caster: casterOf(s.caster) } : {}),
+            ...(sanitizeSpellPrep(s?.spellPrep) ? { spellPrep: sanitizeSpellPrep(s.spellPrep) } : {}),
             features,
           },
         ]
@@ -207,6 +209,7 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
       : [],
     features: featureList(i.features),
     ...(subclasses.length ? { subclasses } : {}),
+    ...(sanitizeSpellPrep(i.spellPrep) ? { spellPrep: sanitizeSpellPrep(i.spellPrep) } : {}),
   };
   const casting = abilityList([i.spellcasting])[0];
   if (casting) {

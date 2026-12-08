@@ -1,6 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef } from '@rpg/shared';
-import type { ClassGearGroup, GearEntry, GrantedSpells } from '@rpg/shared';
+import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef, sanitizeSpellPrep } from '@rpg/shared';
+import type { ClassGearGroup, GearEntry, GrantedSpells, SpellPrep } from '@rpg/shared';
 import type {
   Ability,
   Catalog,
@@ -301,7 +301,36 @@ function subclassSpells(s: J): GrantedSpells[] {
 function subclassCaster(s: J): SubclassDef['caster'] {
   if (s.casterProgression !== '1/3' || !ABILITY_IDS.has(s.spellcastingAbility)) return undefined;
   const text = JSON.stringify(s.additionalSpells ?? []);
-  return { ability: s.spellcastingAbility as Ability, list: /class=(w+)/.exec(text)?.[1] ?? 'Wizard' };
+  return { ability: s.spellcastingAbility as Ability, list: /class=(\w+)/.exec(text)?.[1] ?? 'Wizard' };
+}
+
+/**
+ * How a class (or a third-caster subclass) of 5etools gets its spells ready, from its tables: a spellbook (spellsKnownProgressionFixed),
+ * learned spells (spellsKnownProgression, or a 2024 class that swaps on a level up), or the whole list prepared on a long rest (the 2024
+ * preparedSpellsProgression, the 2014 "level + modifier" formula).
+ */
+export function convertSpellPrep(c: J): SpellPrep | undefined {
+  const formula = /<\$level\$>\s*(\/\s*2)?\s*\+\s*<\$(\w{3})_mod\$>/.exec(String(c.preparedSpells ?? ''));
+  const book = c.spellsKnownProgressionFixed;
+  const known = c.spellsKnownProgression;
+  const prepared = c.preparedSpellsProgression;
+  const mode = book
+    ? 'book'
+    : known || c.preparedSpellsChange === 'level'
+      ? 'known'
+      : prepared || formula
+        ? 'list'
+        : c.cantripProgression
+          ? 'known'
+          : undefined;
+  if (!mode) return undefined;
+  return sanitizeSpellPrep({
+    mode,
+    cantrips: c.cantripProgression,
+    count: prepared ?? known,
+    book,
+    formula: formula && ABILITY_IDS.has(formula[2]) ? { ability: formula[2], half: !!formula[1], roundUp: /artificer/i.test(String(c.name)) } : undefined,
+  });
 }
 
 function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: ConvertReport): SubclassDef[] {
@@ -371,6 +400,7 @@ function convertSubclasses(files: J[], cls: J, opts: ConvertOptions, report: Con
         source: s.source,
         ...(spells.length ? { spells } : {}),
         ...(caster ? { caster } : {}),
+        ...(caster && convertSpellPrep(s) ? { spellPrep: convertSpellPrep(s) } : {}),
         features: list.sort((a, b) => a.level - b.level),
       });
   }
@@ -432,6 +462,7 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
       skillCount,
       skillOptions,
       spellcasting: ABILITY_IDS.has(full.spellcastingAbility) ? (full.spellcastingAbility as Ability) : undefined,
+      ...(ABILITY_IDS.has(full.spellcastingAbility) && convertSpellPrep(full) ? { spellPrep: convertSpellPrep(full) } : {}),
       features: feats.sort((a, b) => a.level - b.level),
     });
   }

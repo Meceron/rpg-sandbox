@@ -27,6 +27,7 @@ export * from './spellGrants';
 export * from './invocations';
 export * from './summon';
 export * from './language';
+export * from './spellPrep';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';

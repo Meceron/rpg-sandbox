@@ -41,7 +41,7 @@ const subclassSources = opt('subclasses', sources.join(','))
   .map((s) => s.trim())
   .filter(Boolean);
 
-// --classes-only: an earlier import gets the subclasses and starting equipment of its classes, everything else in the file stays as it was.
+// --classes-only: an earlier import gets the subclasses, starting equipment and spell tables of its classes, everything else in the file stays as it was.
 if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
   const index = (await getJson('class/index.json')) as Record<string, string>;
   const files = [];
@@ -50,6 +50,7 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
   const fresh = convertClasses(files, { sources, subclassSources }, { warnings: [] });
   let n = 0;
   let geared = 0;
+  let tabled = 0;
   for (const c of old.classes ?? []) {
     const found = fresh.find((f) => f.name === c.name && f.source === c.source);
     if (found?.subclasses) {
@@ -60,6 +61,10 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
       c.startingEquipment = found.startingEquipment;
       geared++;
     }
+    if (found?.spellPrep) {
+      c.spellPrep = found.spellPrep;
+      tabled++;
+    } else delete c.spellPrep;
   }
   const races = convertRaces(await getJson('races.json'), { sources }, { warnings: [] });
   for (const r of old.races ?? []) {
@@ -68,7 +73,7 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
     else delete r.spells;
   }
   writeFileSync(outFile, JSON.stringify(old, null, 1));
-  console.log(`${n} alosztály és ${geared} osztály kezdőfelszerelése került a(z) ${outFile} fájlba.`);
+  console.log(`${n} alosztály, ${geared} osztály kezdőfelszerelése és ${tabled} osztály varázslat-táblája került a(z) ${outFile} fájlba.`);
   process.exit(0);
 }
 

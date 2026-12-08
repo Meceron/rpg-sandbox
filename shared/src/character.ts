@@ -33,6 +33,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
 
+import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
 import { sanitizeSpellPicks, spellGrants } from './spellGrants';
@@ -90,6 +91,8 @@ export interface ClassDef {
   grantedSpells?: GrantedSpells[];
   /** The class whose spell list the hero chooses from, when it is not its own (an Eldritch Knight uses the wizard's). */
   spellList?: string;
+  /** How the class gets its spells ready and how many (from the books' class tables); none: no limit is kept. */
+  spellPrep?: SpellPrep;
   /** What a new hero of the class starts with. */
   startingEquipment?: ClassGearGroup[];
 }
@@ -108,6 +111,8 @@ export interface SubclassDef {
   spells?: GrantedSpells[];
   /** A subclass that casts by itself (a third caster): the ability and the class list it chooses from. */
   caster?: { ability: Ability; list: string };
+  /** The third caster's own spell table (it replaces the class's, which has none). */
+  spellPrep?: SpellPrep;
   features: ClassFeature[];
 }
 
