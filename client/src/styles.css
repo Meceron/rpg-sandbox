@@ -2320,3 +2320,21 @@ svg.map.picking {
 .nowrap {
   white-space: nowrap;
 }
+
+/* the languages of a sheet: chips with a small remove button, the picker after them */
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0;
+}
+.chip-x {
+  padding: 0 4px;
+  min-height: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}

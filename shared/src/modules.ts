@@ -12,8 +12,8 @@
 export type ModuleKind = 'rules' | 'world' | 'lexicon' | 'preset';
 
 /** The kinds of entries a lexicon can hold. */
-export type LexiconKind = 'races' | 'classes' | 'monsters' | 'items' | 'spells' | 'backgrounds' | 'feats';
-export const LEXICON_KINDS: LexiconKind[] = ['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats'];
+export type LexiconKind = 'races' | 'classes' | 'monsters' | 'items' | 'spells' | 'backgrounds' | 'feats' | 'languages';
+export const LEXICON_KINDS: LexiconKind[] = ['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats', 'languages'];
 
 export interface ConditionDef {
   id: string;
@@ -386,7 +386,7 @@ export class ModuleRegistry {
       hexFeet: rules.hexFeet,
       initiativeDie: rules.initiativeDie,
       conditions: rules.conditions,
-      sources: books(['races', 'classes', 'monsters', 'backgrounds', 'feats']),
+      sources: books(['races', 'classes', 'monsters', 'backgrounds', 'feats', 'languages']),
       itemSources: books(['items']),
       spellSources: books(['spells']),
       rulesModule: rules.id,

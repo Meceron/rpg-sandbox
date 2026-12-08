@@ -11,6 +11,7 @@ const KINDS: [LexiconKind, string][] = [
   ['spells', 'varázslat'],
   ['backgrounds', 'háttér'],
   ['feats', 'feat'],
+  ['languages', 'nyelv'],
 ];
 
 type Book = WorldBooks['lexicons'][number];

@@ -76,4 +76,17 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
   await expect(page.getByRole('button', { name: /Páncélos Pál/ })).toBeVisible();
   await expect(stat(page, 'AC')).toHaveText('18');
+
+  // the languages of the world: Common is given, two more are picked (the select goes away), a picked one can be taken back
+  const langs = page.locator('.languages');
+  await expect(langs.locator('.chip').first()).toHaveText('Common');
+  const pick = langs.getByLabel('Nyelv felvétele');
+  await expect(pick.locator('option', { hasText: 'Common' })).toHaveCount(0);
+  await pick.selectOption({ label: 'Dwarven – Dwarves' });
+  await pick.selectOption({ label: "Shath'Yar – Old Gods" });
+  await expect(pick).toHaveCount(0);
+  await expect(langs).toContainText('Dwarven');
+  await langs.getByRole('button', { name: 'Dwarven törlése' }).click();
+  await expect(langs.getByLabel('Nyelv felvétele')).toBeVisible();
+  if (process.env.SHOT) await langs.screenshot({ path: process.env.SHOT });
 });

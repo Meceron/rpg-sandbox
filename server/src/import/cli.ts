@@ -4,7 +4,7 @@
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { convertCatalog, convertClasses, convertInvocations, convertRaces } from './convert';
+import { convertCatalog, convertClasses, convertInvocations, convertLanguages, convertRaces } from './convert';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -92,6 +92,22 @@ if (args.includes('--invocations-only')) {
   process.exit(0);
 }
 
+// --languages WoW (or PHB,XPHB): the languages of these books (languages.json), each under its own book. --languages-only puts them into an
+// earlier import and leaves the rest of it as it was.
+const languageSources = opt('languages', '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const languages = async () => (languageSources.length ? convertLanguages(await getJson('languages.json'), languageSources) : []);
+if (args.includes('--languages-only')) {
+  if (!languageSources.length) throw new Error('Add meg a könyveket: --languages WoW');
+  const old = JSON.parse(readFileSync(outFile, 'utf8'));
+  old.languages = await languages();
+  writeFileSync(outFile, JSON.stringify(old, null, 1));
+  console.log(`${old.languages.length} nyelv került a(z) ${outFile} fájlba (${languageSources.join(', ')}).`);
+  process.exit(0);
+}
+
 console.log(`Importing sources: ${sources.join(', ')}  ->  ${outFile}`);
 const races = await getJson('races.json');
 const index = (await getJson('class/index.json')) as Record<string, string>;
@@ -131,6 +147,8 @@ for (const src of spellSources) {
 const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources, subclassSources });
 const invocationFeats = await invocations();
 if (invocationFeats.length) catalog.feats = invocationFeats;
+const languageDefs = await languages();
+if (languageDefs.length) catalog.languages = languageDefs;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,

@@ -48,6 +48,7 @@ try {
       spells: of(catalog.spells),
       backgrounds: of(catalog.backgrounds ?? []),
       feats: of(catalog.feats ?? []),
+      languages: of(catalog.languages ?? []),
     };
     if (!Object.values(entries).some((l) => l.length)) {
       console.log(`  (${book.source}: nincs egyetlen bejegyzés sem a katalógusban, kihagyom; előbb: npm run import:wikidot -w server)`);
@@ -65,6 +66,7 @@ try {
           entries.monsters.length && `${entries.monsters.length} szörny`,
           entries.backgrounds.length && `${entries.backgrounds.length} háttér`,
           entries.feats.length && `${entries.feats.length} feat`,
+          entries.languages.length && `${entries.languages.length} nyelv`,
         ]
           .filter(Boolean)
           .join(', ')}.`,

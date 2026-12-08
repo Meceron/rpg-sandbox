@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PortraitEditor } from '../../Portrait';
 import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
+import { LanguageField } from './LanguageField';
 import {
   ABILITIES,
   ABILITY_NAMES,
@@ -181,6 +182,7 @@ export function CharacterSheet({
       )}
 
       <BackgroundField catalog={catalog} draft={draft} onChange={patch} />
+      <LanguageField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
 
       <h4>Képességek</h4>
       <div className="abilities">

@@ -45,6 +45,7 @@ export function buildLexiconPack(
       spells: mine(own.spells),
       backgrounds: mine(own.backgrounds ?? []),
       feats: mine(own.feats ?? []),
+      languages: mine(own.languages ?? []),
     },
     info,
   );
@@ -94,6 +95,7 @@ function check(zip: Buffer, kind: 'world' | 'lexicon', id: string): Record<strin
         spells: pack.catalog.spells.length,
         ...(pack.catalog.backgrounds?.length ? { backgrounds: pack.catalog.backgrounds.length } : {}),
         ...(pack.catalog.feats?.length ? { feats: pack.catalog.feats.length } : {}),
+        ...(pack.catalog.languages?.length ? { languages: pack.catalog.languages.length } : {}),
         images: pack.catalogImages.size,
       };
 }

@@ -93,6 +93,8 @@ test('planImports: the built-in lexicons give one 5etools, one wc5e and one wiki
     'WoW,XPHB',
     '--invocations',
     'WoW,XPHB',
+    '--languages',
+    'WoW',
   ]);
   assert.deepEqual(notes, [], 'every built-in lexicon has an importer');
   // asking for the XPHB book alone runs the WoW importer that brings it
@@ -132,7 +134,7 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
     spells: [],
   } as never;
   const [book, none] = lexiconStatus(r, cat);
-  assert.deepEqual(book.counts, { backgrounds: 0, feats: 0, races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
+  assert.deepEqual(book.counts, { backgrounds: 0, feats: 0, languages: 0, races: 0, classes: 0, monsters: 2, items: 1, spells: 0 });
   assert.equal(book.importable, true);
   assert.equal(book.empty, false);
   assert.equal(none.importable, false);

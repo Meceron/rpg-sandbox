@@ -1,7 +1,20 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText } from '@rpg/shared';
+import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef } from '@rpg/shared';
 import type { ClassGearGroup, GearEntry, GrantedSpells } from '@rpg/shared';
-import type { Ability, Catalog, FeatDef, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
+import type {
+  Ability,
+  Catalog,
+  FeatDef,
+  LanguageDef,
+  ClassDef,
+  ClassFeature,
+  SubclassDef,
+  ItemCategory,
+  ItemDef,
+  MonsterDef,
+  RaceDef,
+  Trait,
+} from '@rpg/shared';
 import { convertSpells } from './spells';
 
 type J = any; // raw 5etools data is loosely typed on purpose
@@ -753,6 +766,25 @@ export function convertInvocations(raw: J, sources: string[], ownSource: string)
         ...(prerequisite ? { prerequisite } : {}),
         text: clip(flattenEntries(o.entries), 3000),
       });
+    }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- languages (languages.json) ----------
+
+/** The languages of the given books, each under its own book; the first book of `sources` wins a name found in more than one. */
+export function convertLanguages(raw: J, sources: string[]): LanguageDef[] {
+  const out = new Map<string, LanguageDef>();
+  for (const src of sources.map((s) => s.toLowerCase()))
+    for (const l of (raw?.language ?? []).filter((x: J) => String(x.source).toLowerCase() === src)) {
+      const key = `${String(l.name).toLowerCase()}|${src}`;
+      if (out.has(key)) continue;
+      const def = sanitizeLanguageDef(
+        { name: stripTags(String(l.name)), type: l.type, origin: l.origin ? stripTags(String(l.origin)) : undefined },
+        `language-${slug(l.name)}-${src}`,
+        String(l.source),
+      );
+      if (def) out.set(key, def);
     }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -159,6 +159,13 @@ export const FIXTURE = {
     spell({ name: 'Cure Wounds', level: 1, school: 'V', range: 'Érintés', heal: { dice: '1d8', addMod: true }, higherDice: '1d8' }),
     spell({ name: 'Shield', level: 1, school: 'V', castingTime: 'reaction', range: 'Önmaga' }),
   ],
+  languages: [
+    { id: 'language-common-wow', name: 'Common', source: 'WoW', type: 'standard', origin: 'Humans' },
+    { id: 'language-darnassian-wow', name: 'Darnassian', source: 'WoW', type: 'standard', origin: 'Night elves' },
+    { id: 'language-dwarven-wow', name: 'Dwarven', source: 'WoW', type: 'standard', origin: 'Dwarves' },
+    { id: 'language-orcish-wow', name: 'Orcish', source: 'WoW', type: 'standard', origin: 'Orcs' },
+    { id: 'language-shath-yar-wow', name: "Shath'Yar", source: 'WoW', type: 'rare', origin: 'Old Gods' },
+  ],
 };
 
 /** Write the fixture where the importer's catalog files live, before the server starts. */

@@ -47,6 +47,7 @@ import { backgroundToolText } from './backgroundChoices';
 import { allowedFeats } from './featLimits';
 import { featEffects, sanitizeFeatChoices, toolPicks, type FeatChoice } from './featRules';
 import { backgroundBonusFor, featKey, type BackgroundDef, type FeatDef } from './background';
+import { LANGUAGE_MAX, sanitizeLanguages, type LanguageDef } from './language';
 
 // ---------- catalog (rules data; imported or built-in) ----------
 
@@ -118,6 +119,8 @@ export interface Catalog {
   spells: SpellDef[];
   backgrounds?: BackgroundDef[];
   feats?: FeatDef[];
+  /** The languages of the world's books (Common among them, when a book has it). */
+  languages?: LanguageDef[];
 }
 
 /**
@@ -144,6 +147,7 @@ export function mergeByName(c: Catalog, order: string[]): Catalog {
     spells: merge(c.spells),
     backgrounds: merge(c.backgrounds ?? []),
     feats: merge(c.feats ?? []),
+    languages: merge(c.languages ?? []),
   };
 }
 
@@ -160,13 +164,14 @@ export function catalogFor(c: Catalog, sources: string[], itemSources: string[] 
     spells: keep(c.spells ?? [], allow(spellSources)),
     backgrounds: keep(c.backgrounds ?? [], main),
     feats: keep(c.feats ?? [], main),
+    languages: keep(c.languages ?? [], main),
   };
 }
 
 /** Merge catalogs; later ones override earlier ones by id. */
 export function mergeCatalogs(...parts: Partial<Catalog>[]): Catalog {
   const out: Catalog = { races: [], classes: [], monsters: [], items: [], spells: [] };
-  for (const key of ['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats'] as const) {
+  for (const key of ['races', 'classes', 'monsters', 'items', 'spells', 'backgrounds', 'feats', 'languages'] as const) {
     const map = new Map<string, { id: string }>();
     for (const p of parts) for (const e of p[key] ?? []) map.set(e.id, e);
     (out as unknown as Record<string, { id: string }[]>)[key] = [...map.values()];
@@ -257,6 +262,8 @@ export interface Character {
   spellPicks?: Record<string, string[]>;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
+  /** The languages picked besides Common (catalog ids); no rule effect. */
+  languages?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
   ext?: Record<string, unknown>;
 }
@@ -495,6 +502,9 @@ export function sanitizeCharacter(
     ...bg,
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
     ...spellsOf(i, catalog, level, bg.feats),
+    ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX).length
+      ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX) }
+      : {}),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };

@@ -26,6 +26,7 @@ export * from './subclassEffects';
 export * from './spellGrants';
 export * from './invocations';
 export * from './summon';
+export * from './language';
 export * from './classGear';
 export * from './levelUp';
 export * from './shop';
