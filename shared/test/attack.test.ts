@@ -55,6 +55,18 @@ test('parseMonsterAttack: real statblock actions (melee, ranged, both, extra dam
   const minus = parseMonsterAttack(act('Peck', 'Melee Weapon Attack: +1 to hit, reach 5 ft., one target. Hit: 1 (1d4 - 1) bludgeoning damage.'))!;
   assert.deepEqual([minus.bonus, minus.damage[0]], [1, { dice: '1d4', flat: -1, type: 'bludgeoning' }]);
 
+  // the 2024 wording, and the 5e.tools importer's Hungarian one
+  const roll = parseMonsterAttack(act('Rend', 'Melee Attack Roll: +14, reach 10 ft. Hit: 13 (1d10 + 8) Slashing damage plus 5 (2d4) Fire damage.'))!;
+  assert.deepEqual([roll.bonus, roll.reach, roll.range, roll.damage.length], [14, 10, null, 2]);
+  const either = parseMonsterAttack(act('Spear', 'Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. Hit: 5 (1d6 + 2) Piercing damage.'))!;
+  assert.deepEqual([either.bonus, either.reach, either.range], [4, 5, [20, 60]]);
+  const hu = parseMonsterAttack(act('Cleaver', 'Közelharci támadás: +9, reach 10 ft. Találat: 21 (3d10 + 5) Slashing damage plus 7 (2d6) Necrotic damage.'))!;
+  assert.deepEqual([hu.bonus, hu.reach, hu.range, hu.damage[1]], [9, 10, null, { dice: '2d6', flat: 0, type: 'Necrotic' }]);
+  const huBoth = parseMonsterAttack(act('Dagger', 'Közel- vagy távolsági támadás: +13, reach 5 ft. or range 20/60 ft. Találat: 11 (2d4 + 6) Piercing damage.'))!;
+  assert.deepEqual([huBoth.bonus, huBoth.reach, huBoth.range], [13, 5, [20, 60]]);
+  const huRanged = parseMonsterAttack(act('Bow', 'Távolsági támadás: +9, range 120 ft. Találat: 13 (2d8 + 5) Bludgeoning damage.'))!;
+  assert.deepEqual([huRanged.reach, huRanged.range], [null, [120, 120]]);
+
   assert.equal(parseMonsterAttack(act('Multiattack', 'The dragon makes three attacks.')), null);
   assert.equal(parseMonsterAttack(act('Breath', 'The dragon exhales fire. Each creature must make a DC 15 Dexterity saving throw.')), null);
   assert.equal(

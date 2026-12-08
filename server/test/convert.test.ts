@@ -325,6 +325,13 @@ test('monsters: stats, 2024 initiative, speeds, lists, source filter', () => {
   assert.equal(a.traits[0].text, 'Aura DC 16, 4d6 Poison damage.');
   assert.equal(a.actions[0].text, 'Közelharci támadás: +9, reach 10 ft. Találat: 21 (3d10 + 5) Slashing damage.');
   assert.equal(a.legendary[0].name, 'Slam');
+  // the 2014 attack tags come out in the wording the attack parser reads
+  assert.equal(
+    stripTags('{@atk mw} {@hit 5} to hit, reach 5 ft. {@h}6 ({@damage 1d6 + 3}) bludgeoning damage.'),
+    'Melee Weapon Attack: +5 to hit, reach 5 ft. Találat: 6 (1d6 + 3) bludgeoning damage.',
+  );
+  assert.equal(stripTags('{@atk mw,rw} {@hit 4} to hit'), 'Melee or Ranged Weapon Attack: +4 to hit');
+  assert.equal(stripTags('{@atk rs} {@hit 7} to hit'), 'Ranged Spell Attack: +7 to hit');
 
   const d = catalog.monsters[1];
   assert.equal(d.type, 'fiend');

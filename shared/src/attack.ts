@@ -63,7 +63,7 @@ export function parseDamageExpr(expr: string, type = ''): DamagePart | null {
 
 /** The damage that follows "Hit:" in a statblock action: "5 (1d6 + 2) piercing damage plus 3 (1d6) fire damage". */
 function hitDamage(text: string): DamagePart[] {
-  const hit = /Hit:\s*/i.exec(text);
+  const hit = /(?:Hit|Találat):\s*/i.exec(text);
   if (!hit) return [];
   let rest = text.slice(hit.index + hit[0].length);
   const parts: DamagePart[] = [];
@@ -83,22 +83,35 @@ function hitDamage(text: string): DamagePart[] {
   return parts.slice(0, ATTACK_LIMITS.parts);
 }
 
+/**
+ * The attack head of a statblock action, in the three wordings the catalog holds: the 2014 one ("Melee Weapon Attack: +4 to hit"), the
+ * 2024 one ("Melee or Ranged Attack Roll: +5") and the 5e.tools importer's Hungarian one ("Közel- vagy távolsági támadás: +5").
+ */
+function attackHead(text: string): { kinds: string[]; bonus: number } | null {
+  const en = /(Melee|Ranged)(?:\s+or\s+(Melee|Ranged))?\s+(?:(?:Weapon|Spell)\s+Attack:\s*([+-]\d+)\s+to hit|Attack Roll:\s*([+-]\d+))/i.exec(text);
+  if (en) return { kinds: [en[1], en[2]].filter(Boolean).map((k) => k.toLowerCase()), bonus: Number(en[3] ?? en[4]) };
+  const hu = /(Közelharci|Távolsági|Közel- vagy távolsági)\s+támadás:\s*([+-]\d+)/i.exec(text);
+  if (!hu) return null;
+  const w = hu[1].toLowerCase();
+  return { kinds: w.startsWith('közel-') ? ['melee', 'ranged'] : [w.startsWith('közel') ? 'melee' : 'ranged'], bonus: Number(hu[2]) };
+}
+
 /** A statblock action ("Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: ...") as an attack; null for everything else. */
 export function parseMonsterAttack(action: Trait, index = 0): AttackOption | null {
   const text = action.text ?? '';
-  const head = /(Melee|Ranged)(?:\s+or\s+(Melee|Ranged))?\s+(?:Weapon|Spell)\s+Attack:\s*([+-]\d+)\s+to hit/i.exec(text);
+  const head = attackHead(text);
   if (!head) return null;
   const damage = hitDamage(text);
   if (!damage.length) return null;
   const reach = /reach\s+(\d+)\s*ft/i.exec(text);
   const range = /range\s+(\d+)(?:\s*\/\s*(\d+))?\s*ft/i.exec(text);
-  const kinds = [head[1], head[2]].filter(Boolean).map((k) => k.toLowerCase());
+  const kinds = head.kinds;
   const melee = kinds.includes('melee') || !!reach;
   const ranged = kinds.includes('ranged') || !!range;
   return {
     id: `m${index}`,
     name: action.name.slice(0, ATTACK_LIMITS.name),
-    bonus: Number(head[3]),
+    bonus: head.bonus,
     damage,
     reach: melee ? (reach ? Number(reach[1]) : 5) : null,
     range: ranged ? (range ? [Number(range[1]), Number(range[2] ?? range[1])] : [30, 30]) : null,

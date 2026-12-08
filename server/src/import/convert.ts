@@ -41,6 +41,12 @@ export function stripTags(s: string): string {
     .replace(/\{@atkr m,r\}/g, 'Közel- vagy távolsági támadás:')
     .replace(/\{@atkr m\}/g, 'Közelharci támadás:')
     .replace(/\{@atkr r\}/g, 'Távolsági támadás:')
+    // the 2014 books: "{@atk mw} {@hit 5} to hit" -> "Melee Weapon Attack: +5 to hit" (the wording the attack parser reads)
+    .replace(/\{@atk ([mrsw,]+)\}/g, (_m, k: string) => {
+      const kinds = k.split(',');
+      const where = [...new Set(kinds.map((x) => (x[0] === 'm' ? 'Melee' : 'Ranged')))].join(' or ');
+      return `${where} ${kinds.some((x) => x.endsWith('s')) ? 'Spell' : 'Weapon'} Attack:`;
+    })
     .replace(/\{@hit (-?\d+)\}/g, (_m, n: string) => (Number(n) >= 0 ? `+${n}` : n))
     .replace(/\{@dc (\d+)\}/g, 'DC $1')
     .replace(/\{@actSave (\w+)\}/g, (_m, a: string) => `${a.toUpperCase()} mentő`)
