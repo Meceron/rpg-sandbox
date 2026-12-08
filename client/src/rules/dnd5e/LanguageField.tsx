@@ -22,7 +22,7 @@ export function LanguageField({ catalog, draft, onChange, dm }: { catalog: Catal
   const rest = free.filter((l) => !fits.includes(l));
   const group = (label: string, list: LanguageDef[]) =>
     list.length > 0 && (
-      <optgroup label={label}>
+      <optgroup key={label} label={label}>
         {list.map((l) => (
           <option key={l.id} value={l.id}>
             {l.name}

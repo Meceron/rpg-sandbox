@@ -26,6 +26,15 @@ import { SubclassField } from './SubclassField';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
+/** Where a skill the hero did not tick comes from: the background, or a feat whose picks hold it (those are changed at the feat). */
+export function skillSource(draft: Character, catalog: Catalog, skill: string): { name: string; feat: boolean } | undefined {
+  const background = catalog.backgrounds?.find((b) => b.id === draft.backgroundId);
+  if (background?.skills.includes(skill)) return { name: background.name, feat: false };
+  const featId = Object.entries(draft.featChoices ?? {}).find(([, c]) => c.skills?.includes(skill))?.[0];
+  if (featId) return { name: catalog.feats?.find((f) => f.id === featId)?.name ?? 'Feat', feat: true };
+  return undefined;
+}
+
 export function Num({
   value,
   onChange,
@@ -288,11 +297,16 @@ export function CharacterSheet({
       </h4>
       <div className="skills">
         {d.skills.map((s) => {
-          // proficient without having been ticked: the background or a feat gives it
+          // proficient without having been ticked: the background or a feat gives it, and it is changed there (the box says where)
           const given = s.prof && !draft.skillProf.includes(s.id);
+          const from = given ? skillSource(draft, catalog, s.id) : undefined;
           const option = !!d.cls?.skillOptions.includes(s.id);
           return (
-            <div key={s.id} className={`skill ${s.prof ? 'on' : ''}`}>
+            <div
+              key={s.id}
+              className={`skill ${s.prof ? 'on' : ''}`}
+              title={from ? `${from.name} adja – ${from.feat ? 'a Feat-ek résznél cserélhető' : 'a háttérrel jár'}` : undefined}
+            >
               <input
                 type="checkbox"
                 checked={s.prof}
@@ -303,6 +317,7 @@ export function CharacterSheet({
               />
               <span className="grow ellipsis">
                 {s.name}
+                {from && <span className="muted small"> ({from.name})</span>}
                 {option && (
                   <span className="skill-option" title="Az osztályod választhatja">
                     {' '}
