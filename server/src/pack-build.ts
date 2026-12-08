@@ -92,6 +92,8 @@ function check(zip: Buffer, kind: 'world' | 'lexicon', id: string): Record<strin
         monsters: pack.catalog.monsters.length,
         items: pack.catalog.items.length,
         spells: pack.catalog.spells.length,
+        ...(pack.catalog.backgrounds?.length ? { backgrounds: pack.catalog.backgrounds.length } : {}),
+        ...(pack.catalog.feats?.length ? { feats: pack.catalog.feats.length } : {}),
         images: pack.catalogImages.size,
       };
 }
