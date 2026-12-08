@@ -10,6 +10,7 @@ Az importerek a `DATA_DIR/catalog/*.json` fájlokba írnak (a letöltések a `da
 | A PHB-k fajai és osztályai (2014 és 2024) | `npm run import:5etools -w server -- --source PHB,XPHB --items NONE --spells NONE` |
 | Varázslatok, tárgyak, hátterek, feat-ek (két wiki) | `npm run import:wikidot -w server` |
 | Warcraft 5E bestiary | `npm run import:wc5e -w server` |
+| Bestiary-könyvek (5e.tools, dd2024.fr, dndroll wiki) | `npm run import:bestiary -w server` |
 | Minden lexikon, ami importálható | `npm run import:module -w server` |
 
 Újraletöltés mindegyiknél: `-- --refresh`.
@@ -32,6 +33,18 @@ Egy kiadás: `-- --edition 2014`. Az első futás kb. 4500 oldalt tölt le (40 M
 ## Warcraft 5E bestiary
 
 A [wc5etools](https://github.com/orjanbp/wc5etools) MIT licencű repójából: +171 szörny (állatok, élőhalottak, gnollok, koboldok, murlocok, trollok, elementálok, sárkányok…) a WC5E forrással, a WoW szabálykönyv mellé. Futtatás: `docker compose exec server npm run import:wc5e -w server` (újraletöltés: `-- --refresh`). A ~180 markdown statblockot (kb. 260 KB) a `data/import-cache/wc5e` mappába tölti, és a `data/catalog/wc5e.json`-t írja; a már meglévő WoW szörnyek névegyezés esetén nem duplázódnak. A szerver magától újratölti, a szerkesztő a világszerkesztőben módosíthatja őket
+
+## Bestiary-könyvek
+
+Három helyről, ebben a sorrendben; amit egy korábbi már hozott ugyanabból a könyvből (név + könyv), azt a későbbi nem adja hozzá másodszor:
+
+| Honnan | Mit | Katalógusfájl |
+| --- | --- | --- |
+| [5e.tools](https://5e.tools/bestiary.html) (a GitHub-tükör) | a szörnykönyvek és a bestiary-fejezetes szabálykönyvek: MM, XMM (2025), VGM, MTF, MPMM, FTD, BGG, BMT, MOT, MPP, DMG, XDMG, TCE, XGE, EGW, GGR, ERLW, VRGR, SCC (kb. 2000 szörny); más könyvek: `-- --books MM,XMM`, minden könyv és kaland: `-- --books ALL` | `bestiary-5etools.json` |
+| [dd2024.fr](https://dd2024.fr/monsters) | a 2024-es SRD 5.2.1 330 szörnye, saját könyvként (`SRD52`); CC BY 4.0, a csomag leírása tartalmazza a kötelező forrásmegjelölést | `bestiary-dd2024.json` |
+| [dndroll wiki](https://dndroll.wikidot.com/creatures) | 2014-es lények; mindegyik a lapján megnevezett könyvbe kerül (a könyv kódja az 5e.tools-é), így főleg az 5e.tools-ból hiányzó kalandok és kiegészítők lényeit hozza | `bestiary-dndroll.json` |
+
+Egy hely: `-- --from dd2024` (vagy `5etools`, `dndroll`, vesszővel többet). Az első futás kb. 3000 oldalt tölt le a két weboldalról (a dd2024-ről egyesével, másodpercenként egyet, a wikiről kettesével fél másodperces szünettel; kb. fél óra), a többi a gyorsítótárból jön. A szövegek az 5e.tools és a statblockok szövegezését tartják (2014: „Melee Weapon Attack: +5 to hit”, 2024: „Melee Attack Roll: +14”), a támadások mindkettőből kattinthatók. Utána a zipek: `npm run pack:build-books -w server -- --bestiary` ([INSTALL.md](INSTALL.md)).
 
 ## Csomagok készítése
 

@@ -17,7 +17,7 @@ const PAUSE_MS = 500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** GET with retries (429 and 5xx wait longer each time); the body text, or null for a 404. */
-async function get(url: string): Promise<string | null> {
+export async function get(url: string): Promise<string | null> {
   for (let attempt = 1; attempt <= 6; attempt++) {
     try {
       const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xml' }, signal: AbortSignal.timeout(30000) });
