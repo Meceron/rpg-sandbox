@@ -62,6 +62,10 @@ export interface LevelUpChoice {
   spells?: string[];
   /** A learned spell given up for a new one (a caster that knows its spells may swap one on a level up). */
   replace?: string;
+  /** A spell picked for a feat, swapped for another of the same choice (the feat text allows it on a new level). */
+  pickSwaps?: { key: string; from: string; to: string }[];
+  /** An invocation given up for another (a Warlock may swap one on a level up). */
+  invocationSwap?: { from: string; to: string };
 }
 
 /** The fields of the sheet that change by the level-up. */
@@ -69,16 +73,28 @@ export function applyLevelUp(c: Character, catalog: Catalog, choice: LevelUpChoi
   const plan = levelUpPlan(c, catalog);
   const abilities = { ...c.abilities };
   for (const [a, n] of Object.entries(choice.abilities ?? {})) abilities[a as Ability] += n;
+  let spells = [...new Set([...(c.spells ?? []).filter((id) => id !== choice.replace), ...(choice.spells ?? [])])];
+  // a swapped pick leaves the sheet the way unpicking it on the sheet does, and the new one comes in its place
+  const swaps = (choice.pickSwaps ?? []).filter((s) => s.from && s.to && c.spellPicks?.[s.key]?.includes(s.from));
+  const spellPicks = { ...c.spellPicks };
+  for (const s of swaps) {
+    spellPicks[s.key] = spellPicks[s.key].map((id) => (id === s.from ? s.to : id));
+    spells = [...new Set([...spells.filter((id) => id !== s.from), s.to])];
+  }
+  const inv = choice.invocationSwap && c.feats?.includes(choice.invocationSwap.from) ? choice.invocationSwap : undefined;
+  const feats = [...(c.feats ?? []).filter((id) => id !== inv?.from), ...(choice.feat ? [choice.feat] : []), ...(inv ? [inv.to] : [])];
+  const featChoices = { ...c.featChoices };
+  if (inv) delete featChoices[inv.from];
   return {
     level: plan.level,
     ...(choice.subclassId ? { subclassId: choice.subclassId } : {}),
     // the sheet counts the average for every level; a roll is the difference
     hpBonus: c.hpBonus + (choice.hp - plan.average),
     abilities,
-    ...(choice.feat ? { feats: [...(c.feats ?? []), choice.feat] } : {}),
+    ...(choice.feat || inv ? { feats } : {}),
+    ...(inv ? { featChoices } : {}),
+    ...(swaps.length ? { spellPicks } : {}),
     ...(choice.expertise?.length ? { expertise: [...new Set([...c.expertise, ...choice.expertise])] } : {}),
-    ...(choice.spells?.length || choice.replace
-      ? { spells: [...new Set([...(c.spells ?? []).filter((id) => id !== choice.replace), ...(choice.spells ?? [])])] }
-      : {}),
+    ...(choice.spells?.length || choice.replace || swaps.length ? { spells } : {}),
   };
 }

@@ -56,9 +56,10 @@ export function spellsInText(text: string, spells: readonly Spell[]): string[] {
 }
 
 /** Feats that let the hero pick spells; the rest give only what their text names. */
-const FEAT_CHOICES: Record<string, (source: string) => SpellChoice[]> = {
-  magicinitiate: (source) => {
-    const lists = source === 'XPHB' ? ['Cleric', 'Druid', 'Wizard'] : ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Warlock', 'Wizard'];
+const FEAT_CHOICES: Record<string, (feat: { text: string }) => SpellChoice[]> = {
+  // the 2024 feat names its three lists (whatever the book is called: XPHB, PHB24); the 2014 one names the class lists of six
+  magicinitiate: (feat) => {
+    const lists = /cleric, druid, or wizard/i.test(feat.text) ? ['Cleric', 'Druid', 'Wizard'] : ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Warlock', 'Wizard'];
     return [
       { key: 'cantrips', count: 2, level: 0, lists },
       { key: 'spell', count: 1, level: 1, lists },
@@ -85,7 +86,7 @@ export function spellGrants(
     out.push({ key: 'subclass', label: sub?.name ?? 'Alosztály', spells: idsOf(byLevel(cls.grantedSpells, c.level), spells, cls.source), choices: [] });
   }
   for (const feat of heroFeats(c, catalog)) {
-    const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat.source) ?? [];
+    const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat) ?? [];
     const fixed = idsOf(spellsInText(feat.text, spells), spells, feat.source);
     if (fixed.length || choices.length) out.push({ key: `feat:${feat.id}`, label: feat.name, spells: fixed, choices });
   }
@@ -111,4 +112,29 @@ export function sanitizeSpellPicks(input: unknown, grants: SpellGrant[], spells:
       if (ok.length) out[key] = ok.slice(0, choice.count);
     }
   return out;
+}
+
+/** A feat whose text lets one of its chosen spells be swapped on a new level (2024 Magic Initiate). */
+export const swapsPickOnLevelUp = (feat: { text: string }): boolean =>
+  /whenever you gain a (?:new )?level, you (?:can|may) replace one of the spells you chose/i.test(feat.text);
+
+/** The picks a level-up may swap: one spell per such feat, for a same-level spell that fits the same choice. */
+export interface PickSwap {
+  /** The grant ("feat:<id>"): one swap each. */
+  grant: string;
+  label: string;
+  /** The picks of the grant, by "grant|choice" key. */
+  choices: { key: string; choice: SpellChoice; picked: string[] }[];
+}
+
+export function levelUpPickSwaps(c: Parameters<typeof spellGrants>[0] & Pick<Character, 'spellPicks'>, catalog: Catalog): PickSwap[] {
+  const picks = c.spellPicks ?? {};
+  return spellGrants(c, catalog).flatMap((g) => {
+    const feat = g.key.startsWith('feat:') ? catalog.feats?.find((f) => `feat:${f.id}` === g.key) : undefined;
+    if (!feat || !swapsPickOnLevelUp(feat)) return [];
+    const choices = g.choices
+      .map((choice) => ({ key: `${g.key}|${choice.key}`, choice, picked: picks[`${g.key}|${choice.key}`] ?? [] }))
+      .filter((x) => x.picked.length);
+    return choices.length ? [{ grant: g.key, label: g.label, choices }] : [];
+  });
 }

@@ -149,3 +149,12 @@ export function allowedFeats(
   }
   return out;
 }
+
+/** The invocations a level-up may give up (a Warlock swaps one on a level up): a held one no other held invocation needs. */
+export function droppableInvocations(c: Character, catalog: Catalog, spellNames: string[]): FeatDef[] {
+  const held = (c.feats ?? []).map((id) => catalog.feats?.find((f) => f.id === id)).filter((f): f is FeatDef => f?.category === 'invocation');
+  return held.filter((drop) => {
+    const without = { ...c, feats: (c.feats ?? []).filter((id) => id !== drop.id) };
+    return held.every((other) => other.id === drop.id || !unmetPrerequisites(other, without, catalog, spellNames).length);
+  });
+}

@@ -5,8 +5,11 @@ import {
   ABILITY_NAMES,
   applyLevelUp,
   deriveStats,
+  droppableInvocations,
   featKey,
+  fitsChoice,
   invocationMax,
+  levelUpPickSwaps,
   levelUpPlan,
   spellOnClassList,
   spellReadiness,
@@ -19,7 +22,7 @@ import {
 import { SpellPickerModal, levelLabel, useSpells } from '../../Spells';
 import { FeatPicks } from './BackgroundFields';
 
-type Step = 'subclass' | 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'spells' | 'summary';
+type Step = 'subclass' | 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'swap' | 'spells' | 'summary';
 const STEP_NAMES: Record<Step, string> = {
   subclass: 'Alosztály',
   features: 'Újdonságok',
@@ -27,6 +30,7 @@ const STEP_NAMES: Record<Step, string> = {
   improve: 'Képesség vagy feat',
   expertise: 'Szakértelem',
   invocation: 'Invokáció',
+  swap: 'Cserék',
   spells: 'Varázslatok',
   summary: 'Összegzés',
 };
@@ -62,7 +66,14 @@ export function LevelUpModal({
   const [spells, setSpells] = useState<string[]>([]);
   const [replace, setReplace] = useState('');
   const [picker, setPicker] = useState(false);
+  // what the feats and the class let the hero swap on a level up: one spell picked for a feat (2024 Magic Initiate), one invocation
+  const [pickSwap, setPickSwap] = useState<Record<string, { key: string; from: string; to: string }>>({});
+  const [swapPicker, setSwapPicker] = useState('');
+  const [invSwap, setInvSwap] = useState({ from: '', to: '' });
 
+  const spellNamesNow = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
+  const pickSwaps = useMemo(() => (all ? levelUpPickSwaps(draft, { ...catalog, spells: all }) : []), [all, draft, catalog]);
+  const droppable = droppableInvocations(draft, catalog, spellNamesNow);
   const newInvocations = invocationMax({ classId: draft.classId, level: plan.level }, catalog) - invocationMax(draft, catalog);
   const subclasses = before.cls?.subclasses ?? [];
   const subclass = subclasses.find((s) => s.id === subclassId);
@@ -75,6 +86,7 @@ export function LevelUpModal({
     ...(plan.improvement || plan.epic ? (['improve'] as const) : []),
     ...(plan.expertise ? (['expertise'] as const) : []),
     ...(newInvocations > 0 ? (['invocation'] as const) : []),
+    ...(pickSwaps.length || droppable.length ? (['swap'] as const) : []),
     ...(plan.caster ? (['spells'] as const) : []),
     'summary',
   ];
@@ -130,6 +142,26 @@ export function LevelUpModal({
             ? 'nincs több új varázslat ezen a szinten'
             : '';
   const chosenFeat = catalog.feats?.find((f) => f.id === feat);
+  const nameOfSpell = (id: string) => all?.find((s) => s.id === id)?.name ?? id;
+  const nameOfFeat = (id: string) => catalog.feats?.find((f) => f.id === id)?.name ?? id;
+  // the invocation taken in place of the one given up: not held, not the one picked new this level, its prerequisites met without the old one
+  const heldNames = new Set((draft.feats ?? []).map((id) => nameOfFeat(id).toLowerCase()));
+  const swapInvocations = invSwap.from
+    ? invocations.filter(
+        (f) =>
+          f.id !== invocation &&
+          !heldNames.has(f.name.toLowerCase()) &&
+          !unmetPrerequisites(
+            f,
+            { ...later, feats: [...(draft.feats ?? []).filter((id) => id !== invSwap.from), ...(invocation ? [invocation] : [])] },
+            catalog,
+            spellNames,
+          ).length,
+      )
+    : [];
+  const swapping = pickSwaps.find((p) => p.grant === swapPicker);
+  const swapChoice = swapping?.choices.find((c) => c.key === pickSwap[swapPicker]?.key);
+  const pickSwapsDone = Object.values(pickSwap).filter((p) => p.from && p.to);
   const rolled = useRoll ? die : null;
   const hp = rolled ?? plan.average;
   const gained = Math.max(1, hp + plan.conMod);
@@ -145,12 +177,26 @@ export function LevelUpModal({
           ? expertise.length === Math.min(plan.expertise, before.skills.filter((s) => s.prof && !s.expert).length)
           : step === 'invocation'
             ? !!invocation || !invocations.length
-            : true;
+            : step === 'swap'
+              ? !invSwap.from || !!invSwap.to
+              : true;
 
   const apply = () => {
     const picked = [...(mode === 'feat' && feat ? [feat] : []), ...(invocation ? [invocation] : [])];
-    const patch = applyLevelUp(draft, catalog, { hp, subclassId, abilities: raised, expertise, spells, ...(replace ? { replace } : {}) });
-    onApply({ ...patch, ...(picked.length ? { feats: [...(draft.feats ?? []), ...picked], featChoices } : {}) });
+    const patch = applyLevelUp({ ...draft, featChoices }, catalog, {
+      hp,
+      subclassId,
+      abilities: raised,
+      expertise,
+      spells,
+      ...(replace ? { replace } : {}),
+      pickSwaps: pickSwapsDone,
+      ...(invSwap.from && invSwap.to ? { invocationSwap: invSwap } : {}),
+    });
+    onApply({
+      ...patch,
+      ...(picked.length || patch.feats ? { feats: [...(patch.feats ?? draft.feats ?? []), ...picked], featChoices: patch.featChoices ?? featChoices } : {}),
+    });
     onClose();
   };
 
@@ -323,6 +369,65 @@ export function LevelUpModal({
             </>
           )}
 
+          {step === 'swap' && (
+            <>
+              {pickSwaps.map((p) => {
+                const cur = pickSwap[p.grant];
+                return (
+                  <div key={p.grant} className="btn-row">
+                    <label className="small">
+                      <b>{p.label}:</b> egy választott varázslatát lecserélheted (azonos szintűre, ugyanarról a listáról){' '}
+                      <select
+                        value={cur?.from ? `${cur.key}::${cur.from}` : ''}
+                        aria-label={`${p.label}: lecserélt varázslat`}
+                        onChange={(e) => {
+                          const [key, from] = e.target.value.split('::');
+                          setPickSwap((m) => ({ ...m, [p.grant]: { key: key ?? '', from: from ?? '', to: '' } }));
+                        }}
+                      >
+                        <option value="">– nem cserélek –</option>
+                        {p.choices.flatMap((c) =>
+                          c.picked.map((id) => (
+                            <option key={`${c.key}::${id}`} value={`${c.key}::${id}`}>
+                              {nameOfSpell(id)}
+                            </option>
+                          )),
+                        )}
+                      </select>
+                    </label>
+                    {cur?.from && <button onClick={() => setSwapPicker(p.grant)}>{cur.to ? `→ ${nameOfSpell(cur.to)}` : 'Új választása…'}</button>}
+                  </div>
+                );
+              })}
+              {droppable.length > 0 && (
+                <div className="btn-row">
+                  <label className="small">
+                    Egy invokációt lecserélheted:{' '}
+                    <select value={invSwap.from} aria-label="Lecserélt invokáció" onChange={(e) => setInvSwap({ from: e.target.value, to: '' })}>
+                      <option value="">– nem cserélek –</option>
+                      {droppable.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {invSwap.from && (
+                    <select value={invSwap.to} aria-label="Új invokáció" onChange={(e) => setInvSwap((v) => ({ ...v, to: e.target.value }))}>
+                      <option value="">– helyette –</option>
+                      {swapInvocations.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+              {invSwap.to && <p className="pre small">{catalog.feats?.find((f) => f.id === invSwap.to)?.text}</p>}
+            </>
+          )}
+
           {step === 'spells' && (
             <>
               <p>
@@ -393,6 +498,16 @@ export function LevelUpModal({
               {expertise.length > 0 && <li>Szakértelem: {expertise.map((id) => before.skills.find((s) => s.id === id)?.name).join(', ')}</li>}
               {spells.length > 0 && <li>Új varázslatok: {spells.map((id) => all?.find((s) => s.id === id)?.name).join(', ')}</li>}
               {replace && <li>Lecserélve: {all?.find((s) => s.id === replace)?.name}</li>}
+              {pickSwapsDone.map((p) => (
+                <li key={p.key}>
+                  Csere: {nameOfSpell(p.from)} → {nameOfSpell(p.to)}
+                </li>
+              ))}
+              {invSwap.from && invSwap.to && (
+                <li>
+                  Invokáció csere: {nameOfFeat(invSwap.from)} → {nameOfFeat(invSwap.to)}
+                </li>
+              )}
             </ul>
           )}
 
@@ -421,6 +536,18 @@ export function LevelUpModal({
           blocked={spellBlocked}
           onPick={(s) => !spellBlocked(s) && setSpells((l) => (l.includes(s.id) ? l.filter((x) => x !== s.id) : [...l, s.id]))}
           onClose={() => setPicker(false)}
+        />
+      )}
+      {swapping && swapChoice && (
+        <SpellPickerModal
+          spells={(all ?? []).filter((s) => fitsChoice(s, swapChoice.choice) && !swapChoice.picked.some((id) => id === s.id || nameOfSpell(id) === s.name))}
+          title={`${swapping.label}: csere`}
+          picked={new Set(pickSwap[swapping.grant]?.to ? [pickSwap[swapping.grant].to] : [])}
+          onPick={(s) => {
+            setPickSwap((m) => ({ ...m, [swapping.grant]: { ...m[swapping.grant], to: s.id } }));
+            setSwapPicker('');
+          }}
+          onClose={() => setSwapPicker('')}
         />
       )}
     </div>
