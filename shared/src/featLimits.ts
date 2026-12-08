@@ -57,10 +57,17 @@ export function unmetPrerequisites(
   const out: string[] = [];
   const level = Number(/level\s+(\d+)\+/i.exec(text)?.[1] ?? /(\d+)(?:st|nd|rd|th)[ -]level/i.exec(text)?.[1] ?? (feat.category === 'epic' ? 19 : 0));
   if (level > c.level) out.push(`${level}. szint`);
+  // another invocation named in the prerequisite: a Pact anywhere in it, any other as an item of its own ("Level 12+ Warlock, Thirsting Blade")
+  const parts = text.split(/[,;]/).map((p) => p.trim().toLowerCase());
   const taken = (c.feats ?? []).map((id) => catalog.feats?.find((f) => f.id === id)?.name.toLowerCase());
   for (const other of catalog.feats ?? []) {
     const name = other.name.toLowerCase();
-    if (other.category === 'invocation' && other.id !== feat.id && name.startsWith('pact of') && text.toLowerCase().includes(name) && !taken.includes(name))
+    if (
+      other.category === 'invocation' &&
+      other.id !== feat.id &&
+      (name.startsWith('pact of') ? text.toLowerCase().includes(name) : parts.includes(name)) &&
+      !taken.includes(name)
+    )
       out.push(other.name);
   }
   if (/eldritch blast/i.test(text) && !spellNames.some((n) => /^eldritch blast$/i.test(n))) out.push('Eldritch Blast trükk');

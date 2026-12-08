@@ -84,7 +84,16 @@ test('planImports: the built-in lexicons give one 5etools, one wc5e and one wiki
       ['--edition', '2024'],
     ],
   );
-  assert.deepEqual(steps.find((s) => s.tool === '5etools')!.args, ['--source', 'WoW', '--items', 'WoW,XPHB', '--spells', 'WoW,XPHB']);
+  assert.deepEqual(steps.find((s) => s.tool === '5etools')!.args, [
+    '--source',
+    'WoW',
+    '--items',
+    'WoW,XPHB',
+    '--spells',
+    'WoW,XPHB',
+    '--invocations',
+    'WoW,XPHB',
+  ]);
   assert.deepEqual(notes, [], 'every built-in lexicon has an importer');
   // asking for the XPHB book alone runs the WoW importer that brings it
   assert.deepEqual(

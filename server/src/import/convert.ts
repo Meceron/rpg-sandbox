@@ -1,7 +1,7 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText } from '@rpg/shared';
 import type { ClassGearGroup, GearEntry, GrantedSpells } from '@rpg/shared';
-import type { Ability, Catalog, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
+import type { Ability, Catalog, FeatDef, ClassDef, ClassFeature, SubclassDef, ItemCategory, ItemDef, MonsterDef, RaceDef, Trait } from '@rpg/shared';
 import { convertSpells } from './spells';
 
 type J = any; // raw 5etools data is loosely typed on purpose
@@ -694,4 +694,65 @@ export function convertCatalog(
     },
     report,
   };
+}
+
+// ---------- Warlock invocations (optionalfeatures.json, feature type "EI") ----------
+
+const title = (s: string): string => s.replace(/\b([a-z])/g, (c) => c.toUpperCase()).replace(/\b(Of|The)\b/g, (w) => w.toLowerCase());
+
+/**
+ * The prerequisite of an optional feature as the text the sheet reads ("Level 5+ Warlock, Pact of the Legion, Eldritch Blast cantrip"); the
+ * alternatives (rare) joined with "or". `names` turns a "pact of the legion|wow" reference into the feature's own name.
+ */
+export function prerequisiteText(list: J[] | undefined, names: Map<string, string>): string {
+  const one = (p: J): string => {
+    const out: string[] = [];
+    if (p.level !== undefined) {
+      const level = typeof p.level === 'number' ? p.level : p.level.level;
+      const cls = typeof p.level === 'object' ? p.level.class?.name : '';
+      out.push(`Level ${level}+${cls ? ` ${cls}` : ''}`);
+    }
+    if (p.pact) out.push(`Pact of the ${p.pact}`);
+    for (const ref of p.optionalfeature ?? []) {
+      const key = String(ref).split('|')[0].toLowerCase();
+      out.push(names.get(key) ?? title(key));
+    }
+    for (const s of p.spell ?? []) {
+      if (typeof s === 'string') {
+        const [name, kind] = s.split('|')[0].split('#');
+        out.push(`${title(name)}${kind === 'c' ? ' cantrip' : ''}`);
+      } else if (s?.entry) out.push(stripTags(String(s.entry)));
+    }
+    if (p.otherSummary?.entry) out.push(stripTags(String(p.otherSummary.entry)));
+    else if (typeof p.other === 'string') out.push(stripTags(p.other));
+    return out.join(', ');
+  };
+  return (list ?? []).map(one).filter(Boolean).join(' or ');
+}
+
+/**
+ * The Eldritch Invocations of the given books as feats of the catalog (category "invocation"). They are filed under the catalog's own
+ * source (`ownSource`: a WoW catalog offers the 2024 invocations its Warlock is made of as its own), with an id that names both books so
+ * they never clash with the same invocation of another catalog. The first book of `sources` wins a name found in more than one.
+ */
+export function convertInvocations(raw: J, sources: string[], ownSource: string): FeatDef[] {
+  const all: J[] = (raw?.optionalfeature ?? []).filter((o: J) => (o.featureType ?? []).includes('EI'));
+  const names = new Map<string, string>(all.map((o) => [String(o.name).toLowerCase(), String(o.name)]));
+  const wanted = sources.map((s) => s.toLowerCase());
+  const out = new Map<string, FeatDef>();
+  for (const src of wanted)
+    for (const o of all.filter((x) => String(x.source).toLowerCase() === src)) {
+      const key = String(o.name).toLowerCase();
+      if (out.has(key)) continue;
+      const prerequisite = prerequisiteText(o.prerequisite, names);
+      out.set(key, {
+        id: `invocation-${slug(o.name)}-${ownSource.toLowerCase()}${src === ownSource.toLowerCase() ? '' : `-${src}`}`,
+        name: stripTags(String(o.name)),
+        source: ownSource,
+        category: 'invocation',
+        ...(prerequisite ? { prerequisite } : {}),
+        text: clip(flattenEntries(o.entries), 3000),
+      });
+    }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

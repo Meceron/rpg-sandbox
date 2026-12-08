@@ -4,7 +4,7 @@
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { convertCatalog, convertClasses, convertRaces } from './convert';
+import { convertCatalog, convertClasses, convertInvocations, convertRaces } from './convert';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -72,6 +72,26 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
   process.exit(0);
 }
 
+// --invocations WoW,XPHB: the Warlock invocations of these books (optionalfeatures.json) become feats of the catalog, under its own source.
+// A WoW Warlock is the 2024 one reskinned: it takes the 2024 invocations too. Without the flag a full import makes no invocations (the PHB
+// books get theirs from the wikidot import).
+const invocationSources = opt('invocations', '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const invocations = async () => (invocationSources.length ? convertInvocations(await getJson('optionalfeatures.json'), invocationSources, sources[0]) : []);
+
+// --invocations-only: only the invocations of an earlier import are made again; its other feats and everything else stay as they were.
+if (args.includes('--invocations-only')) {
+  if (!invocationSources.length) throw new Error('Add meg a könyveket: --invocations WoW,XPHB');
+  const old = JSON.parse(readFileSync(outFile, 'utf8'));
+  const fresh = await invocations();
+  old.feats = [...(old.feats ?? []).filter((x: { category?: string }) => x.category !== 'invocation'), ...fresh];
+  writeFileSync(outFile, JSON.stringify(old, null, 1));
+  console.log(`${fresh.length} invocation került a(z) ${outFile} fájlba (${invocationSources.join(', ')}).`);
+  process.exit(0);
+}
+
 console.log(`Importing sources: ${sources.join(', ')}  ->  ${outFile}`);
 const races = await getJson('races.json');
 const index = (await getJson('class/index.json')) as Record<string, string>;
@@ -109,6 +129,8 @@ for (const src of spellSources) {
 }
 
 const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources, subclassSources });
+const invocationFeats = await invocations();
+if (invocationFeats.length) catalog.feats = invocationFeats;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,

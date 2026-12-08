@@ -9,6 +9,6 @@
   "rules": ["dnd5e"],
   "import": {
     "tool": "5etools",
-    "args": ["--source", "WoW", "--items", "WoW,XPHB", "--spells", "WoW,XPHB"]
+    "args": ["--source", "WoW", "--items", "WoW,XPHB", "--spells", "WoW,XPHB", "--invocations", "WoW,XPHB"]
   }
 }
