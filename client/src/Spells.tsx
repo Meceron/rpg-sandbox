@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SPELL_SCHOOLS,
   fitsChoice,
   spellGrants,
   spellOnClassList,
+  spellReadiness,
   withSubclass,
   type Catalog,
   type Character,
@@ -96,12 +97,15 @@ export function SpellPickerModal({
   spells,
   title,
   picked,
+  blocked,
   onPick,
   onClose,
 }: {
   spells: SpellDef[] | null;
   title: string;
   picked?: Set<string>;
+  /** Why a spell cannot be taken now ('' = it can). */
+  blocked?: (s: SpellDef) => string;
   onPick: (s: SpellDef) => void;
   onClose: () => void;
 }) {
@@ -155,9 +159,10 @@ export function SpellPickerModal({
                 <h3>{selected.name}</h3>
                 <SpellDetail spell={selected} />
                 <div className="btn-row">
-                  <button className="primary" onClick={() => onPick(selected)}>
+                  <button className="primary" disabled={!!blocked?.(selected)} onClick={() => onPick(selected)}>
                     {picked?.has(selected.id) ? 'Elvétel' : 'Kiválasztás'}
                   </button>
+                  {blocked?.(selected) && <span className="muted small">{blocked(selected)}</span>}
                 </div>
               </>
             ) : (
@@ -171,13 +176,15 @@ export function SpellPickerModal({
 }
 
 /** The spell book on a character sheet: the cantrips and spells the hero knows, and the ones its race, feats and subclass give. */
-export function SpellBook({ draft, onChange, catalog }: { draft: Character; onChange: (p: Partial<Character>) => void; catalog: Catalog }) {
+export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; onChange: (p: Partial<Character>) => void; catalog: Catalog; dm?: boolean }) {
   const all = useSpells(draft.rulesetId, draft.worldId);
   const plain = catalog.classes.find((k) => k.id === draft.classId);
   const cls = plain && withSubclass(plain, draft.subclassId);
   // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
   const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.spellList ?? cls.name)) : all), [all, cls]);
   const grants = useMemo(() => (all ? spellGrants(draft, { ...catalog, spells: all }) : []), [draft, catalog, all]);
+  // the class's spell table: how many cantrips / spells, which are prepared, what waits for a long rest (null: no table, no limit)
+  const ready = useMemo(() => (all ? spellReadiness(draft, { ...catalog, spells: all }) : null), [draft, catalog, all]);
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState<{ key: string; label: string; choice: SpellChoice } | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
@@ -187,7 +194,69 @@ export function SpellBook({ draft, onChange, catalog }: { draft: Character; onCh
   const fixedBy = new Map(grants.flatMap((g) => g.spells.map((id) => [id, g.label] as const)));
   const pickedBy = new Map(grants.flatMap((g) => g.choices.flatMap((c) => (picks[`${g.key}|${c.key}`] ?? []).map((id) => [id, g.label] as const))));
   const mine = (all ?? []).filter((s) => known.has(s.id) || fixedBy.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  const toggle = (s: SpellDef) => onChange({ spells: known.has(s.id) ? [...known].filter((x) => x !== s.id) : [...known, s.id] });
+  const full = (s: SpellDef): string => {
+    if (!ready || known.has(s.id)) return '';
+    const l = ready.limits;
+    if (s.level === 0) return l.cantrips !== undefined && ready.cantrips.length >= l.cantrips ? `a trükkök száma betelt (${l.cantrips})` : '';
+    const max = ready.prep.mode === 'known' ? l.spells : ready.prep.mode === 'book' ? l.book : undefined;
+    return max !== undefined && ready.leveled.length >= max
+      ? `${ready.prep.mode === 'book' ? 'a varázskönyv' : 'az ismert varázslatok száma'} betelt (${max})`
+      : '';
+  };
+  // the prepared list asked for: it takes effect at the next long rest. A sheet with no list yet takes its first one at once: until then its
+  // spells count as prepared up to the limit (what the server keeps of them)
+  const keeps = !!ready && ready.prep.mode !== 'known';
+  // the sheet came without a list (a new hero, an old sheet): its first list is set here, the save takes it at once. Written into both fields:
+  // if the server has a list by now after all, the same list waits for the long rest there
+  const opened = useRef<{ id: string; first: boolean } | null>(null);
+  if (opened.current?.id !== draft.id) opened.current = { id: draft.id, first: !draft.prepared };
+  const firstList = opened.current.first;
+  const wish = !ready
+    ? new Set<string>()
+    : (ready.pending ?? (!draft.prepared && keeps ? new Set(ready.leveled.slice(0, ready.limits.spells ?? ready.leveled.length)) : ready.prepared));
+  const room = (n: number) => ready?.limits.spells === undefined || n < ready.limits.spells;
+  const toggle = (s: SpellDef) => {
+    if (full(s)) return;
+    if (known.has(s.id)) return onChange({ spells: [...known].filter((x) => x !== s.id) });
+    // a new spell of a sheet with no list yet is prepared while there is room
+    const prepare = keeps && firstList && s.level > 0 && room(wish.size);
+    onChange({ spells: [...known, s.id], ...(prepare ? { prepared: [...wish, s.id], pendingPrepared: [...wish, s.id] } : {}) });
+  };
+  const togglePrepared = (id: string) => {
+    if (!ready) return;
+    const on = wish.has(id);
+    if (!on && !room(wish.size)) return;
+    const next = on ? [...wish].filter((x) => x !== id) : [...wish, id];
+    onChange(firstList ? { prepared: next, pendingPrepared: next } : { pendingPrepared: next });
+  };
+  const approve = () => onChange({ prepared: [...wish], pendingPrepared: undefined });
+  const added = !firstList && ready?.pending ? [...ready.pending].filter((id) => !ready.prepared.has(id)) : [];
+  const dropped = !firstList && ready?.pending ? [...ready.prepared].filter((id) => !ready.pending!.has(id)) : [];
+  const nameOf = (id: string) => (all ?? []).find((x) => x.id === id)?.name ?? id;
+  /** The state of a spell: always ready (given), prepared, or not; the wish shows where it differs. */
+  const state = (s: SpellDef): { cls: string; title: string; click?: () => void } => {
+    const from = fixedBy.get(s.id) ?? pickedBy.get(s.id);
+    if (from) return { cls: 'always', title: `Mindig felkészítve – ${from} adja${pickedBy.has(s.id) ? ' (ott választottad, ott cserélheted)' : ''}` };
+    if (s.level === 0 || !ready) return { cls: 'on', title: s.level === 0 ? 'Trükk: mindig kész' : 'Felvett varázslat' };
+    if (!keeps) return { cls: 'on', title: 'Ismert varázslat: mindig felkészítve' };
+    const now = firstList ? wish.has(s.id) : ready.prepared.has(s.id);
+    const wanted = wish.has(s.id);
+    const title =
+      now === wanted
+        ? `${now ? 'Felkészítve' : 'Nincs felkészítve'} – kattints a cseréhez${firstList ? '' : ' (a következő hosszú pihenőnél lép életbe)'}`
+        : wanted
+          ? 'A következő hosszú pihenőnél felkészíted – kattints a visszavonáshoz'
+          : 'A következő hosszú pihenőnél leveszed – kattints a visszavonáshoz';
+    return { cls: `${wanted ? 'on' : 'off'}${now !== wanted ? ' pending' : ''}`, title, click: () => togglePrepared(s.id) };
+  };
+  const counters =
+    ready &&
+    [
+      ready.limits.cantrips !== undefined && `Trükkök ${ready.cantrips.length}/${ready.limits.cantrips}`,
+      ready.prep.mode === 'book' && ready.limits.book !== undefined && `Varázskönyv ${ready.leveled.length}/${ready.limits.book}`,
+      ready.limits.spells !== undefined &&
+        (keeps ? `Felkészítve ${wish.size}/${ready.limits.spells}` : `Ismert ${ready.leveled.length}/${ready.limits.spells}`),
+    ].filter(Boolean);
   const togglePick = (key: string, choice: SpellChoice, s: SpellDef) => {
     const now = picks[key] ?? [];
     const on = now.includes(s.id);
@@ -202,38 +271,53 @@ export function SpellBook({ draft, onChange, catalog }: { draft: Character; onCh
     `${c.count} ${c.level ? `${c.level}. szintű varázslat` : 'trükk'}${c.lists ? ` (${c.lists.join(', ')})` : ''}${c.schools ? ` (${c.schools.map((x) => SPELL_SCHOOLS[x]).join(', ')})` : ''}`;
   return (
     <>
-      <h4>Varázslatok</h4>
-      <div className="equip">
-        {mine.map((s) => (
-          <div key={s.id} className="equip-row">
-            <b className="grow">{s.name}</b>
-            <span className="muted small nowrap" title={s.castingText}>
-              {levelLabel(s.level)}
-              {s.concentration ? ' · konc.' : ''} · {castingShort(s.castingText)}
-            </span>
-            <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
-              ⓘ
+      <h4>Varázslatok {counters && counters.length > 0 && <span className="muted small">({counters.join(' · ')})</span>}</h4>
+      {(added.length > 0 || dropped.length > 0) && (
+        <p className="small pending-prep">
+          A következő hosszú pihenőnél: {added.length > 0 && <>felkészíted: {added.map(nameOf).join(', ')}</>}
+          {added.length > 0 && dropped.length > 0 && '; '}
+          {dropped.length > 0 && <>leveszed: {dropped.map(nameOf).join(', ')}</>}.{' '}
+          {dm && (
+            <button className="primary" onClick={approve}>
+              ✔ Jóváhagyás most
             </button>
-            {fixedBy.has(s.id) ? (
-              <span className="chip" title="Ez adja, nem vehető le">
-                {fixedBy.get(s.id)}
+          )}
+        </p>
+      )}
+      <div className="equip">
+        {mine.map((s) => {
+          const st = state(s);
+          return (
+            <div key={s.id} className="equip-row">
+              <button
+                type="button"
+                className={`prep-state ${st.cls}`}
+                title={st.title}
+                aria-label={`${s.name}: ${st.title}`}
+                disabled={!st.click}
+                onClick={st.click}
+              />
+              <b className="grow">{s.name}</b>
+              <span className="muted small nowrap" title={s.castingText}>
+                {levelLabel(s.level)}
+                {s.concentration ? ' · konc.' : ''} · {castingShort(s.castingText)}
               </span>
-            ) : pickedBy.has(s.id) ? (
-              <span className="chip" title="Ennél választottad; ott cserélheted">
-                {pickedBy.get(s.id)}
-              </span>
-            ) : (
-              <button className="danger" onClick={() => toggle(s)}>
-                ✕
+              <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
+                ⓘ
               </button>
-            )}
-            {detail === s.id && (
-              <div className="equip-detail">
-                <SpellDetail spell={s} />
-              </div>
-            )}
-          </div>
-        ))}
+              {!fixedBy.has(s.id) && !pickedBy.has(s.id) && (
+                <button className="danger" title="Levétel a lapról" onClick={() => toggle(s)}>
+                  ✕
+                </button>
+              )}
+              {detail === s.id && (
+                <div className="equip-detail">
+                  <SpellDetail spell={s} />
+                </div>
+              )}
+            </div>
+          );
+        })}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
         {grants.flatMap((g) =>
           g.choices.map((c) => {
@@ -251,8 +335,9 @@ export function SpellBook({ draft, onChange, catalog }: { draft: Character; onCh
       {open && (
         <SpellPickerModal
           spells={spells}
-          title={cls?.spellcasting ? `Varázslatok: ${cls.name}` : 'Varázslatok'}
+          title={`${cls?.spellcasting ? `Varázslatok: ${cls.name}` : 'Varázslatok'}${counters?.length ? ` (${counters.join(' · ')})` : ''}`}
           picked={known}
+          blocked={full}
           onPick={toggle}
           onClose={() => setOpen(false)}
         />

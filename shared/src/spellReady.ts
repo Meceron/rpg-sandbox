@@ -59,7 +59,7 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 /**
  * A player's save, by the spell table: no more cantrips and spells (the book) than the level allows (what the sheet had is kept), and the
  * prepared list is not changed at once: the new one waits in pendingPrepared for a long rest or the DM. The first prepared list of a sheet is
- * taken at once. The DM's saves do not come here.
+ * taken at once (a sheet that sends none: its spells, up to the limit). The DM's saves do not come here.
  */
 export function lockSpells(before: Character, after: Character, catalog: Catalog): Character {
   const r = spellReadiness(after, catalog);
@@ -73,8 +73,8 @@ export function lockSpells(before: Character, after: Character, catalog: Catalog
   if (r.prep.mode === 'known') return out;
   const mine = (list: string[] | undefined) => list?.filter((id) => leveled.includes(id));
   if (!before.prepared) {
-    const first = mine(after.pendingPrepared ?? after.prepared);
-    if (first) out.prepared = capped(first, [], r.limits.spells);
+    // the sheet's first list (an old sheet that kept none: its spells, up to the limit), so no more is ready than the table allows
+    out.prepared = capped(mine(after.pendingPrepared ?? after.prepared) ?? leveled, [], r.limits.spells);
     return out;
   }
   const prepared = mine(before.prepared)!;

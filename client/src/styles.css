@@ -2338,3 +2338,36 @@ svg.map.picking {
   line-height: 1;
   cursor: pointer;
 }
+
+/* a spell's prepared state on the sheet: always ready (given), prepared, not prepared; a dashed edge waits for a long rest */
+.prep-state {
+  width: 16px;
+  height: 18px;
+  min-width: 16px;
+  padding: 0;
+  border-radius: 2px 4px 4px 2px;
+  border: 2px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.prep-state.on {
+  background: var(--text);
+  border-color: var(--text);
+}
+.prep-state.always {
+  background: var(--red);
+  border-color: var(--red);
+  cursor: default;
+}
+.prep-state.pending {
+  border-style: dashed;
+  border-color: var(--gold);
+}
+.prep-state:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.pending-prep {
+  border-left: 3px solid var(--gold);
+  padding-left: 8px;
+}

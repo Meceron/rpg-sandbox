@@ -75,6 +75,8 @@ test('a preparing class: the first prepared list is taken at once, a change wait
   const back = lockSpells(swap, hero(cat, { spells: swap.spells, prepared: ['s1', 's2'], pendingPrepared: ['s2', 's1'] }), cat);
   assert.equal(back.pendingPrepared, undefined, 'asking for what is ready clears the wish');
 
+  assert.deepEqual(lockSpells(before, hero(cat, { spells: before.spells }), cat).prepared, ['s1', 's2'], 'an old sheet: its spells up to the limit');
+
   const more = lockSpells(first, hero(cat, { spells: [...first.spells!, 'c3'] }), cat);
   assert.deepEqual(more.spells, first.spells, 'a third cantrip is over the limit');
 });
