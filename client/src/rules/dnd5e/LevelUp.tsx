@@ -8,6 +8,7 @@ import {
   invocationMax,
   levelUpPlan,
   spellOnClassList,
+  spellReadiness,
   unmetPrerequisites,
   type Ability,
   type Catalog,
@@ -58,6 +59,7 @@ export function LevelUpModal({
   const [expertise, setExpertise] = useState<string[]>([]);
   const [invocation, setInvocation] = useState('');
   const [spells, setSpells] = useState<string[]>([]);
+  const [replace, setReplace] = useState('');
   const [picker, setPicker] = useState(false);
 
   const newInvocations = invocationMax({ classId: draft.classId, level: plan.level }, catalog) - invocationMax(draft, catalog);
@@ -97,6 +99,32 @@ export function LevelUpModal({
       ),
     [all, plan.maxSpellLevel, before.cls, draft.spells],
   );
+  // the class's spell table at the new level: how many new cantrips and spells (learned / into the book) come, one learned may be swapped
+  const ready = useMemo(
+    () => (all ? spellReadiness({ ...draft, level: plan.level, ...(subclassId ? { subclassId } : {}) }, { ...catalog, spells: all }) : null),
+    [all, draft, plan.level, subclassId, catalog],
+  );
+  const readyBefore = useMemo(() => (all ? spellReadiness(draft, { ...catalog, spells: all }) : null), [all, draft, catalog]);
+  const levelOf = (id: string) => all?.find((s) => s.id === id)?.level ?? 1;
+  const learns = ready && ready.prep.mode !== 'list';
+  const swaps = ready?.prep.mode === 'known' && ready.leveled.length > 0;
+  const leveledMax = ready?.prep.mode === 'known' ? ready.limits.spells : ready?.prep.mode === 'book' ? ready.limits.book : undefined;
+  const cantripRoom = ready?.limits.cantrips === undefined ? Infinity : Math.max(0, ready.limits.cantrips - ready.cantrips.length);
+  const spellRoom = leveledMax === undefined ? Infinity : Math.max(0, leveledMax - ready!.leveled.length) + (replace ? 1 : 0);
+  const newCantrips = spells.filter((id) => levelOf(id) === 0);
+  const newSpells = spells.filter((id) => levelOf(id) > 0);
+  const spellBlocked = (s: { id: string; level: number }) =>
+    spells.includes(s.id)
+      ? ''
+      : s.level === 0
+        ? newCantrips.length >= cantripRoom
+          ? 'nincs több új trükk ezen a szinten'
+          : ''
+        : !learns && ready
+          ? 'ez az osztály a teljes listájából készít fel: a lapon választod ki'
+          : newSpells.length >= spellRoom
+            ? 'nincs több új varázslat ezen a szinten'
+            : '';
   const chosenFeat = catalog.feats?.find((f) => f.id === feat);
   const rolled = useRoll ? die : null;
   const hp = rolled ?? plan.average;
@@ -117,7 +145,7 @@ export function LevelUpModal({
 
   const apply = () => {
     const picked = [...(mode === 'feat' && feat ? [feat] : []), ...(invocation ? [invocation] : [])];
-    const patch = applyLevelUp(draft, catalog, { hp, subclassId, abilities: raised, expertise, spells });
+    const patch = applyLevelUp(draft, catalog, { hp, subclassId, abilities: raised, expertise, spells, ...(replace ? { replace } : {}) });
     onApply({ ...patch, ...(picked.length ? { feats: [...(draft.feats ?? []), ...picked], featChoices } : {}) });
     onClose();
   };
@@ -300,9 +328,38 @@ export function LevelUpModal({
                   .filter(Boolean)
                   .join(' · ') || 'nincs'}
               </p>
-              <p className="muted small">
-                Vedd fel az új varázslataidat (legfeljebb {levelLabel(plan.maxSpellLevel)}); a darabszámot az osztályod szabálya adja.
-              </p>
+              {ready ? (
+                <p className="muted small">
+                  {[
+                    ready.limits.cantrips !== undefined && `Új trükk: ${newCantrips.length}/${cantripRoom}`,
+                    ready.prep.mode === 'known' && `Új varázslat: ${newSpells.length}/${spellRoom}`,
+                    ready.prep.mode === 'book' && `A varázskönyvbe: ${newSpells.length}/${spellRoom}`,
+                    ready.prep.mode !== 'known' &&
+                      ready.limits.spells !== undefined &&
+                      `Felkészíthető: ${readyBefore?.limits.spells ?? 0} → ${ready.limits.spells}${ready.prep.mode === 'list' ? ' (a lapon választod ki, a következő hosszú pihenőnél lép életbe)' : ''}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}{' '}
+                  (legfeljebb {levelLabel(plan.maxSpellLevel)})
+                </p>
+              ) : (
+                <p className="muted small">
+                  Vedd fel az új varázslataidat (legfeljebb {levelLabel(plan.maxSpellLevel)}); a darabszámot az osztályod szabálya adja.
+                </p>
+              )}
+              {swaps && (
+                <label className="small">
+                  Egy tanult varázslatot lecserélhetsz:{' '}
+                  <select value={replace} aria-label="Lecserélt varázslat" onChange={(e) => setReplace(e.target.value)}>
+                    <option value="">– nem cserélek –</option>
+                    {ready!.leveled.map((id) => (
+                      <option key={id} value={id}>
+                        {all?.find((s) => s.id === id)?.name ?? id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {spells.map((id) => (
                 <div key={id} className="equip-row">
                   <b className="grow">{all?.find((s) => s.id === id)?.name}</b>
@@ -331,6 +388,7 @@ export function LevelUpModal({
               {invocation && <li>Invokáció: {catalog.feats?.find((f) => f.id === invocation)?.name}</li>}
               {expertise.length > 0 && <li>Szakértelem: {expertise.map((id) => before.skills.find((s) => s.id === id)?.name).join(', ')}</li>}
               {spells.length > 0 && <li>Új varázslatok: {spells.map((id) => all?.find((s) => s.id === id)?.name).join(', ')}</li>}
+              {replace && <li>Lecserélve: {all?.find((s) => s.id === replace)?.name}</li>}
             </ul>
           )}
 
@@ -356,7 +414,8 @@ export function LevelUpModal({
           spells={spellList}
           title="Új varázslatok"
           picked={new Set(spells)}
-          onPick={(s) => setSpells((l) => (l.includes(s.id) ? l.filter((x) => x !== s.id) : [...l, s.id]))}
+          blocked={spellBlocked}
+          onPick={(s) => !spellBlocked(s) && setSpells((l) => (l.includes(s.id) ? l.filter((x) => x !== s.id) : [...l, s.id]))}
           onClose={() => setPicker(false)}
         />
       )}

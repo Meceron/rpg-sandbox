@@ -60,6 +60,8 @@ export interface LevelUpChoice {
   feat?: string;
   expertise?: string[];
   spells?: string[];
+  /** A learned spell given up for a new one (a caster that knows its spells may swap one on a level up). */
+  replace?: string;
 }
 
 /** The fields of the sheet that change by the level-up. */
@@ -75,6 +77,8 @@ export function applyLevelUp(c: Character, catalog: Catalog, choice: LevelUpChoi
     abilities,
     ...(choice.feat ? { feats: [...(c.feats ?? []), choice.feat] } : {}),
     ...(choice.expertise?.length ? { expertise: [...new Set([...c.expertise, ...choice.expertise])] } : {}),
-    ...(choice.spells?.length ? { spells: [...new Set([...(c.spells ?? []), ...choice.spells])] } : {}),
+    ...(choice.spells?.length || choice.replace
+      ? { spells: [...new Set([...(c.spells ?? []).filter((id) => id !== choice.replace), ...(choice.spells ?? [])])] }
+      : {}),
   };
 }

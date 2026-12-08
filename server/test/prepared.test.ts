@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyLevelUp,
   lockSpells,
   mergeCatalogs,
   offsetToAxial,
@@ -128,4 +129,16 @@ test('in play: an unprepared spell cannot be cast; the long rest makes the asked
     setCatalog(prev);
     setAttackRng(Math.random);
   }
+});
+
+test('a level up: a known caster learns new spells up to its table and may swap one; the server keeps it to the new level', () => {
+  const cat = catalogWith({ mode: 'known', count: T((l) => l + 1) });
+  const k = hero(cat, { spells: ['s1', 's2'], xp: 300 });
+  const patch = applyLevelUp(k, cat, { hp: 5, spells: ['s3', 's4'], replace: 's1' });
+  assert.equal(patch.level, 2);
+  assert.deepEqual(patch.spells, ['s2', 's3', 's4']);
+  const saved = lockSpells(k, hero(cat, { ...k, ...patch }), cat);
+  assert.deepEqual(saved.spells, ['s2', 's3', 's4'], 'level 2: three learned spells');
+  const greedy = lockSpells(k, hero(cat, { ...k, ...applyLevelUp(k, cat, { hp: 5, spells: ['s3', 's4'] }) }), cat);
+  assert.deepEqual(greedy.spells, ['s1', 's2', 's3'], 'without a swap only one new spell fits');
 });
