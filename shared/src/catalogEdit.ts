@@ -1,5 +1,16 @@
 // Validation for items and monsters written by world editors: whatever comes over the wire becomes a well-formed entry.
-import { ABILITIES, SKILLS, modifier, type Ability, type ClassDef, type RaceDef, type Trait } from './character';
+import {
+  ABILITIES,
+  SKILLS,
+  modifier,
+  type Ability,
+  type ClassDef,
+  type GrantedSpells,
+  type RaceDef,
+  type RaceSpellChoice,
+  type SubraceDef,
+  type Trait,
+} from './character';
 import { sanitizeClassGear } from './classGear';
 import { sanitizeSpellPrep } from './spellPrep';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
@@ -134,23 +145,74 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
 export function sanitizeRaceDef(input: unknown, id: string, source: string): RaceDef | null {
   const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
   if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
-  const abilityBonus: RaceDef['abilityBonus'] = {};
-  for (const a of ABILITIES) {
-    const n = int(i.abilityBonus?.[a], -5, 5, 0);
-    if (n) abilityBonus[a] = n;
-  }
-  const out: RaceDef = { id, name: str(i.name, 60), source, speed: int(i.speed, 0, 120, 30), abilityBonus, traits: traits(i.traits) };
+  const out: RaceDef = { id, name: str(i.name, 60), source, speed: int(i.speed, 0, 120, 30), abilityBonus: bonusOf(i.abilityBonus), traits: traits(i.traits) };
   if (typeof i.size === 'string' && i.size.trim()) out.size = str(i.size, 20);
-  const spells = (Array.isArray(i.spells) ? i.spells : []).slice(0, 20).flatMap((g: any) => {
+  const spells = grantedOf(i.spells);
+  if (spells.length) out.spells = spells;
+  const choices = choicesOf(i.spellChoices);
+  if (choices.length) out.spellChoices = choices;
+  const ids = new Set<string>();
+  const subraces = (Array.isArray(i.subraces) ? i.subraces : []).slice(0, 40).flatMap((x: any): SubraceDef[] => {
+    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim()) return [];
+    const sid = str(x.id || x.name, 60)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    if (!sid || ids.has(sid)) return [];
+    ids.add(sid);
+    const sub: SubraceDef = {
+      id: sid,
+      name: str(x.name, 60),
+      source: str(x.source, 20) || source,
+      abilityBonus: bonusOf(x.abilityBonus),
+      traits: traits(x.traits),
+    };
+    if (x.replacesBonus === true) sub.replacesBonus = true;
+    const replaces = (Array.isArray(x.replaces) ? x.replaces : [])
+      .map((n: unknown) => str(n, 60))
+      .filter(Boolean)
+      .slice(0, 10);
+    if (replaces.length) sub.replaces = replaces;
+    if (x.speed !== undefined) sub.speed = int(x.speed, 0, 120, 30);
+    const subSpells = grantedOf(x.spells);
+    if (subSpells.length) sub.spells = subSpells;
+    const subChoices = choicesOf(x.spellChoices);
+    if (subChoices.length) sub.spellChoices = subChoices;
+    return [sub];
+  });
+  if (subraces.length) out.subraces = subraces;
+  return out;
+}
+
+function bonusOf(input: any): RaceDef['abilityBonus'] {
+  const out: RaceDef['abilityBonus'] = {};
+  for (const a of ABILITIES) {
+    const n = int(input?.[a], -5, 5, 0);
+    if (n) out[a] = n;
+  }
+  return out;
+}
+
+/** Spells by character level, by name (lower case). */
+const grantedOf = (input: unknown): GrantedSpells[] =>
+  (Array.isArray(input) ? input : []).slice(0, 20).flatMap((g: any) => {
     const names = (Array.isArray(g?.names) ? g.names : [])
       .map((n: unknown) => str(n, 60).toLowerCase())
       .filter(Boolean)
       .slice(0, 12);
     return names.length ? [{ level: int(g.level, 1, 20, 1), names }] : [];
   });
-  if (spells.length) out.spells = spells;
-  return out;
-}
+
+/** Spells to pick: how many, of which level, from which class lists. */
+const choicesOf = (input: unknown): RaceSpellChoice[] =>
+  (Array.isArray(input) ? input : []).slice(0, 6).flatMap((c: any, n: number): RaceSpellChoice[] => {
+    if (!c || typeof c !== 'object') return [];
+    const lists = (Array.isArray(c.lists) ? c.lists : [])
+      .map((l: unknown) => str(l, 30))
+      .filter(Boolean)
+      .slice(0, 8);
+    return [{ key: str(c.key, 20) || `pick${n + 1}`, count: int(c.count, 1, 4, 1), level: int(c.level, 0, 9, 0), ...(lists.length ? { lists } : {}) }];
+  });
 
 /** A class from outside (a data pack) cleaned into a well-formed ClassDef; id and source are set by the caller. Null when it is not a class. */
 export function sanitizeClassDef(input: unknown, id: string, source: string): ClassDef | null {

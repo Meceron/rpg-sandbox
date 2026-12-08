@@ -73,6 +73,7 @@ import {
   isDoor,
   mergeSheet,
   lockProgress,
+  raceLabel,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
@@ -1638,7 +1639,7 @@ function partyOf(room: Room): PartyMember[] {
         playerName: room.players[playerId]?.name ?? '',
         name: c.name,
         ...(c.portrait ? { portrait: c.portrait } : {}),
-        race: cat.races.find((r) => r.id === c.raceId)?.name ?? '',
+        race: raceLabel(c, cat),
         className: cat.classes.find((k) => k.id === c.classId)?.name ?? '',
         level: c.level,
         ...(token ? { tokenId: token.id } : {}),

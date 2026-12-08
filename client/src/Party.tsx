@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRuleset, initiativeOrder, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { getRuleset, initiativeOrder, raceLabel, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
 import { Avatar } from './Portrait';
 
@@ -43,7 +43,7 @@ export function PartyPanel({
           {heroes.map((t) => {
             const sheet = sheetOf(t);
             const owner = player(t.ownerId);
-            const race = catalog?.races.find((r) => r.id === sheet?.raceId)?.name;
+            const race = catalog && sheet ? raceLabel(sheet, catalog) : undefined;
             const cls = catalog?.classes.find((k) => k.id === sheet?.classId)?.name;
             const pct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : 1;
             const turn = combat.active && combat.turnTokenId === t.id;

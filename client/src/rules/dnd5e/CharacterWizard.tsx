@@ -25,6 +25,7 @@ import {
   pointBuyCost,
   pointBuySpent,
   rollAbilityPool,
+  withSubrace,
 } from '@rpg/shared';
 import { api } from '../../api';
 import { ItemPickerModal } from '../../Items';
@@ -55,6 +56,7 @@ export function CharacterWizard({
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [raceId, setRaceId] = useState('');
+  const [subraceId, setSubraceId] = useState('');
   const [classId, setClassId] = useState('');
   const [subclassId, setSubclassId] = useState('');
   const [background, setBackground] = useState<Partial<Character> & CreationPicks>({}); // the background and what was chosen with it
@@ -90,7 +92,10 @@ export function CharacterWizard({
       .catch(() => setItems([]));
   }, [rulesetId, worldId]);
 
-  const race = catalog?.races.find((r) => r.id === raceId);
+  const baseRace = catalog?.races.find((r) => r.id === raceId);
+  const subraces = baseRace?.subraces ?? [];
+  // the race as it is with the chosen subrace or lineage (its bonuses, traits and spells)
+  const race = baseRace && withSubrace(baseRace, subraceId);
   const cls = catalog?.classes.find((k) => k.id === classId);
 
   // ability scores according to the chosen method
@@ -155,6 +160,7 @@ export function CharacterWizard({
     const c = emptyCharacter('draft', null, rulesetId);
     c.name = name.trim() || 'Új karakter';
     c.raceId = raceId;
+    if (subraces.some((s) => s.id === subraceId)) c.subraceId = subraceId;
     c.classId = classId;
     if (catalog?.classes.find((k) => k.id === classId)?.subclasses?.some((s) => s.id === subclassId)) c.subclassId = subclassId;
     for (const a of ABILITIES) c.abilities[a] = scores[a] ?? 10;
@@ -163,7 +169,7 @@ export function CharacterWizard({
     if (gold) c.coins = { gp: gold };
     return { ...c, ...background };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems, classItems, gold]);
+  }, [rulesetId, name, raceId, subraceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems, classItems, gold]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   // a background has to be chosen wherever the rulebooks of the table have any
@@ -175,7 +181,7 @@ export function CharacterWizard({
     picksOk;
   const canNext = [
     !!rulesetId && name.trim().length > 0,
-    !!race,
+    !!race && (!subraces.length || subraces.some((s) => s.id === subraceId)),
     backgroundOk,
     // a class that chooses its subclass at the 1st level asks for it here
     !!cls && (!subclassDue(cls, 1) || cls.subclasses!.some((s) => s.id === subclassId)),
@@ -224,7 +230,14 @@ export function CharacterWizard({
         {step === 1 && (
           <div className="pick-grid">
             {(catalog?.races ?? []).map((r) => (
-              <button key={r.id} className={`pick ${raceId === r.id ? 'sel' : ''}`} onClick={() => setRaceId(r.id)}>
+              <button
+                key={r.id}
+                className={`pick ${raceId === r.id ? 'sel' : ''}`}
+                onClick={() => {
+                  setRaceId(r.id);
+                  if (r.id !== raceId) setSubraceId('');
+                }}
+              >
                 <b>{r.name}</b>
                 <span className="muted small">
                   Sebesség {r.speed} láb · {r.size ?? 'M'}
@@ -240,6 +253,24 @@ export function CharacterWizard({
             {race && (
               <div className="pick-detail">
                 <h3>{race.name}</h3>
+                {subraces.length > 0 && (
+                  <label>
+                    Alfaj / leszármazási ág
+                    <select value={subraceId} onChange={(e) => setSubraceId(e.target.value)}>
+                      <option value="">válassz…</option>
+                      {subraces.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                          {Object.keys(s.abilityBonus).length
+                            ? ` (${Object.entries(s.abilityBonus)
+                                .map(([k, v]) => `${ABILITY_NAMES[k as Ability].slice(0, 3)} ${fmtMod(v as number)}`)
+                                .join(', ')})`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {!Object.keys(race.abilityBonus).length && (
                   <p className="muted small">Ennek a fajnak nincs fix képességbónusza (a 2024-es szabályok szerint a háttér adja).</p>
                 )}
@@ -477,7 +508,8 @@ export function CharacterWizard({
         {step === 7 && derived && (
           <div>
             <h3>
-              {draft.name} – {race?.name} {cls?.name}
+              {draft.name} – {race?.name}
+              {subraces.find((s) => s.id === subraceId) ? ` (${subraces.find((s) => s.id === subraceId)!.name})` : ''} {cls?.name}
             </h3>
             <div className="stats">
               <div className="stat">

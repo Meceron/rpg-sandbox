@@ -67,13 +67,21 @@ if (args.includes('--classes-only') || args.includes('--subclasses-only')) {
     } else delete c.spellPrep;
   }
   const races = convertRaces(await getJson('races.json'), { sources }, { warnings: [] });
+  let subraces = 0;
+  // the races keep their (maybe hand-edited) text; their spells and subraces / lineages are made again
   for (const r of old.races ?? []) {
-    const spells = races.find((x) => x.name === r.name && x.source === r.source)?.spells;
-    if (spells) r.spells = spells;
+    const found = races.find((x) => x.name === r.name && x.source === r.source);
+    if (found?.spells) r.spells = found.spells;
     else delete r.spells;
+    if (found?.subraces) {
+      r.subraces = found.subraces;
+      subraces += found.subraces.length;
+    } else delete r.subraces;
   }
   writeFileSync(outFile, JSON.stringify(old, null, 1));
-  console.log(`${n} alosztály, ${geared} osztály kezdőfelszerelése és ${tabled} osztály varázslat-táblája került a(z) ${outFile} fájlba.`);
+  console.log(
+    `${n} alosztály, ${geared} osztály kezdőfelszerelése, ${tabled} osztály varázslat-táblája és ${subraces} alfaj / leszármazási ág került a(z) ${outFile} fájlba.`,
+  );
   process.exit(0);
 }
 

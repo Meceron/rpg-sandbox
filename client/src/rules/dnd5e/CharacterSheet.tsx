@@ -19,6 +19,7 @@ import {
   canLevelUp,
   MENTAL,
   raceAsksCastAbility,
+  raceOf,
 } from '@rpg/shared';
 import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
@@ -133,7 +134,7 @@ export function CharacterSheet({
         </label>
         <label>
           Faj
-          <select value={draft.raceId} onChange={(e) => patch({ raceId: e.target.value })}>
+          <select value={draft.raceId} onChange={(e) => patch({ raceId: e.target.value, subraceId: undefined })}>
             <option value="">–</option>
             {catalog.races.map((r) => (
               <option key={r.id} value={r.id}>
@@ -142,7 +143,24 @@ export function CharacterSheet({
               </option>
             ))}
           </select>
-          {raceAsksCastAbility(catalog.races.find((r) => r.id === draft.raceId)) && (
+          {!!catalog.races.find((r) => r.id === draft.raceId)?.subraces?.length && (
+            <select
+              value={draft.subraceId ?? ''}
+              aria-label="Alfaj / leszármazási ág"
+              title="Alfaj / leszármazási ág"
+              onChange={(e) => patch({ subraceId: e.target.value || undefined })}
+            >
+              <option value="">alfaj / ág…</option>
+              {catalog.races
+                .find((r) => r.id === draft.raceId)!
+                .subraces!.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+            </select>
+          )}
+          {raceAsksCastAbility(raceOf(draft, catalog)) && (
             <select
               value={draft.raceCastWith ?? ''}
               aria-label="A faj varázslatainak varázsképessége"

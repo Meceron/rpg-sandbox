@@ -1,6 +1,6 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
 import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef, sanitizeSpellPrep } from '@rpg/shared';
-import type { ClassGearGroup, GearEntry, GrantedSpells, SpellPrep } from '@rpg/shared';
+import type { ClassGearGroup, GearEntry, GrantedSpells, RaceSpellChoice, SpellPrep, SubraceDef } from '@rpg/shared';
 import type {
   Ability,
   Catalog,
@@ -194,6 +194,7 @@ export function convertRaces(raw: J, opts: ConvertOptions, report: ConvertReport
     for (const block of own) {
       for (const [k, v] of Object.entries<J>(block)) if (ABILITY_IDS.has(k) && typeof v === 'number') abilityBonus[k as Ability] = v;
     }
+    const subraces = convertSubraces(raw, r, full, wanted);
     out.push({
       id: makeId(r.name, r.source, opts),
       name: r.name,
@@ -203,13 +204,144 @@ export function convertRaces(raw: J, opts: ConvertOptions, report: ConvertReport
       abilityBonus,
       traits,
       ...(raceSpells(full).length ? { spells: raceSpells(full) } : {}),
+      ...(subraces.length ? { subraces } : {}),
     });
   }
   return out;
 }
 
-/** The spells a race gives by level (a lineage to choose, an Elf's or a Tiefling's of 2024, is left out). */
+/** The spells a race gives by level (a lineage to choose, an Elf's or a Tiefling's of 2024, is a subrace: convertSubraces). */
 const raceSpells = (r: J): GrantedSpells[] => subclassSpells({ additionalSpells: r.additionalSpells });
+
+const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
+/** Fixed ability bonuses of a 5etools "ability" list ({ "wis": 1 }); a choice ("choose") is left to the player. */
+function fixedBonus(list: J): Partial<Record<Ability, number>> {
+  const out: Partial<Record<Ability, number>> = {};
+  for (const block of (Array.isArray(list) ? list : []) as J[])
+    for (const [k, v] of Object.entries<J>(block ?? {})) if (ABILITY_KEYS.includes(k) && typeof v === 'number') out[k as Ability] = v;
+  return out;
+}
+
+/** The spells to pick of an additionalSpells block: { "_": [{ "choose": "level=0|class=Wizard" }] } -> a cantrip of the Wizard list. */
+function spellChoicesOf(blocks: J[]): RaceSpellChoice[] {
+  const out: RaceSpellChoice[] = [];
+  const walk = (node: J) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (typeof node.choose === 'string') {
+      const f = Object.fromEntries(node.choose.split('|').map((p: string) => p.split('=')));
+      const level = Number(f.level);
+      if (Number.isInteger(level)) {
+        const lists = f.class
+          ? String(f.class)
+              .split(';')
+              .map((x: string) => x.trim())
+          : undefined;
+        out.push({ key: `pick${out.length + 1}`, count: Number(node.count) || 1, level, ...(lists ? { lists } : {}) });
+      }
+      return;
+    }
+    Object.values(node).forEach(walk);
+  };
+  for (const b of blocks) for (const kind of ['known', 'prepared', 'innate']) walk(b?.[kind]);
+  return out;
+}
+
+/** A named lineage's text: its row of the race's lineage table (or its item of the lineage list), with the rules said for all lineages. */
+function lineageTrait(full: J, name: string): Trait | null {
+  const same = (x: unknown) =>
+    stripTags(String(x ?? ''))
+      .replace(/\.$/, '')
+      .trim()
+      .toLowerCase() === name.toLowerCase();
+  for (const e of (full.entries ?? []) as J[]) {
+    if (!e || typeof e !== 'object' || !e.name) continue;
+    const general = ((e.entries ?? []) as J[]).filter((x) => typeof x === 'string').map((x) => stripTags(x));
+    let found: string | null = null;
+    const walk = (node: J) => {
+      if (found || !node || typeof node !== 'object') return;
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (node.type === 'table' && Array.isArray(node.rows)) {
+        const row = (node.rows as J[]).find((r) => Array.isArray(r) && same(flattenEntries(r[0])));
+        if (row) {
+          const labels: string[] = node.colLabels ?? [];
+          found = row
+            .slice(1)
+            .map((cell: J, i: number) => (i === 0 ? flattenEntries(cell) : `${stripTags(labels[i + 1] ?? '')}: ${flattenEntries(cell)}`))
+            .join('\n');
+        }
+        return;
+      }
+      if (node.name && same(node.name) && node !== e) {
+        found = flattenEntries(node.entries ?? node.entry);
+        return;
+      }
+      walk(node.entries ?? node.items);
+    };
+    walk(e.entries);
+    if (found) return { name: `${name} (${stripTags(e.name)})`, text: clip([found, ...general].join('\n')) };
+  }
+  return null;
+}
+
+/**
+ * The subraces of a race: the 2014 ones of the books asked for (Hill Dwarf, Drow; the unnamed "subrace" that only holds the race's own
+ * bonuses is not one), and the named lineages of a 2024-style species (its additionalSpells blocks with a name: Drow, Abyssal, Blood Elf).
+ */
+export function convertSubraces(raw: J, r: J, full: J, wanted: Set<string>): SubraceDef[] {
+  const out: SubraceDef[] = [];
+  const taken = new Set<string>();
+  const add = (s: SubraceDef) => {
+    if (taken.has(s.id)) return;
+    taken.add(s.id);
+    out.push(s);
+  };
+  for (const s of (raw.subrace ?? []) as J[]) {
+    if (!s.name || s.raceName !== r.name || s.raceSource !== r.source || !wanted.has(String(s.source).toLowerCase())) continue;
+    const entries = ((s.entries ?? []) as J[]).filter((e) => e && typeof e === 'object' && e.name);
+    const spells = subclassSpells({ additionalSpells: s.additionalSpells });
+    const choices = spellChoicesOf(s.additionalSpells ?? []);
+    const replaces = entries.map((e) => e.data?.overwrite).filter((x): x is string => typeof x === 'string');
+    // a choice of abilities instead of the race's fixed ones (the Variant Human's "two different scores of your choice")
+    const choose = ((s.ability ?? []) as J[]).find((b) => b?.choose)?.choose;
+    const chooseText = choose
+      ? `${choose.count ?? 1} different ability score${(choose.count ?? 1) > 1 ? 's' : ''} of your choice increase by ${choose.amount ?? 1}.`
+      : '';
+    add({
+      id: slug(s.name),
+      name: stripTags(s.name),
+      source: s.source,
+      abilityBonus: fixedBonus(s.ability),
+      traits: [
+        ...(chooseText ? [{ name: 'Ability Score Increase', text: chooseText }] : []),
+        ...entries.map((e) => ({ name: stripTags(e.name), text: clip(flattenEntries(e.entries ?? e.entry)) })),
+      ],
+      ...(choose && !full.ability ? { replacesBonus: true } : {}),
+      ...(replaces.length ? { replaces } : {}),
+      ...(s.speed ? { speed: speedOf(s.speed) } : {}),
+      ...(spells.length ? { spells } : {}),
+      ...(choices.length ? { spellChoices: choices } : {}),
+    });
+  }
+  for (const block of (full.additionalSpells ?? []) as J[]) {
+    if (!block?.name) continue;
+    const name = stripTags(String(block.name));
+    const spells = subclassSpells({ additionalSpells: [{ ...block, name: undefined }] });
+    const choices = spellChoicesOf([block]);
+    const trait = lineageTrait(full, name);
+    add({
+      id: slug(name),
+      name,
+      source: r.source,
+      abilityBonus: {},
+      traits: trait ? [trait] : [],
+      ...(spells.length ? { spells } : {}),
+      ...(choices.length ? { spellChoices: choices } : {}),
+    });
+  }
+  return out;
+}
 
 // ---------- classes ----------
 

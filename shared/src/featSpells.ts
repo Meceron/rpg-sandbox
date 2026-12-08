@@ -6,6 +6,7 @@ import { deriveStats, type Ability, type Catalog, type Character, type RaceDef }
 import { MENTAL, heroFeats } from './featRules';
 import { spellGrants } from './spellGrants';
 import { withSubclass } from './subclass';
+import { raceOf } from './race';
 
 export interface FeatSpell {
   spellId: string;
@@ -87,7 +88,7 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
     for (const spellId of [...g.spells, ...picked])
       if (!out.has(spellId)) out.set(spellId, { spellId, featId: feat.id, feat: feat.name, ability, ...(free ? { free } : {}) });
   }
-  const race = catalog.races.find((r) => r.id === c.raceId);
+  const race = raceOf(c, catalog);
   const raceGrant = grants.find((g) => g.key === 'race');
   if (race && raceGrant) {
     const chosen = raceAsksCastAbility(race) && c.raceCastWith && MENTAL.includes(c.raceCastWith) ? c.raceCastWith : undefined;

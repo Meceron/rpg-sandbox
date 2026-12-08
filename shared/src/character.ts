@@ -36,6 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
+import { raceOf, subraceOf } from './race';
 import { sanitizeSpellPicks, spellGrants } from './spellGrants';
 import { subclassEffects } from './subclassEffects';
 import type { MonsterDef } from './monster';
@@ -67,6 +68,34 @@ export interface RaceDef {
   traits: Trait[];
   /** Spells the race gives by character level (a cantrip at the first, a spell at the third ...). */
   spells?: GrantedSpells[];
+  /** Spells to pick ("a cantrip of your choice from the Wizard spell list"); kept under "race|<key>" in Character.spellPicks. */
+  spellChoices?: RaceSpellChoice[];
+  /** The subraces (2014: Hill Dwarf, Wood Elf) or lineages (2024: Drow, Abyssal Legacy; WoW: Blood Elf) to choose from. */
+  subraces?: SubraceDef[];
+}
+
+export interface RaceSpellChoice {
+  key: string;
+  count: number;
+  level: number;
+  /** Class lists the spell may come from; none: any list. */
+  lists?: string[];
+}
+
+/** A subrace or lineage: what it adds to its race (bonuses, traits, spells), and the race's traits it replaces. */
+export interface SubraceDef {
+  id: string;
+  name: string;
+  source: string;
+  abilityBonus: Partial<Record<Ability, number>>;
+  traits: Trait[];
+  /** The race's own ability bonuses do not apply (the 2014 Variant Human: two of your choice instead of +1 to all). */
+  replacesBonus?: boolean;
+  /** Names of the race's traits the subrace's own take the place of. */
+  replaces?: string[];
+  speed?: number;
+  spells?: GrantedSpells[];
+  spellChoices?: RaceSpellChoice[];
 }
 
 export interface ClassFeature extends Trait {
@@ -235,6 +264,8 @@ export interface Character {
   worldId?: string;
   name: string;
   raceId: string;
+  /** The chosen subrace or lineage of the race (RaceDef.subraces). */
+  subraceId?: string;
   classId: string;
   subclassId?: string;
   level: number;
@@ -357,7 +388,7 @@ export interface Derived {
 }
 
 export function deriveStats(c: Character, catalog: Catalog): Derived {
-  const race = catalog.races.find((r) => r.id === c.raceId);
+  const race = raceOf(c, catalog);
   const plain = catalog.classes.find((k) => k.id === c.classId);
   const cls = plain && withSubclass(plain, c.subclassId);
   const level = Math.min(20, Math.max(1, c.level));
@@ -495,6 +526,10 @@ export function sanitizeCharacter(
     ...(base.worldId ? { worldId: base.worldId } : {}),
     name: str(i.name, 40, 'Névtelen'),
     raceId: catalog.races.some((r) => r.id === i.raceId) ? i.raceId : '',
+    ...subraceOf(
+      catalog.races.find((r) => r.id === i.raceId),
+      i.subraceId,
+    ),
     ...(['int', 'wis', 'cha'].includes(i.raceCastWith) ? { raceCastWith: i.raceCastWith as Ability } : {}),
     classId: catalog.classes.some((k) => k.id === i.classId) ? i.classId : '',
     ...subclassOf(
@@ -618,7 +653,18 @@ function spellsOf(
   const plain = catalog.classes.find((k) => k.id === i.classId);
   const subclassId = subclassOf(plain, i.subclassId).subclassId;
   const cls = plain && withSubclass(plain, subclassId);
-  const grants = spellGrants({ level, raceId: i.raceId, classId: i.classId, subclassId, feats, backgroundId: i.backgroundId }, catalog);
+  const grants = spellGrants(
+    {
+      level,
+      raceId: i.raceId,
+      subraceId: typeof i.subraceId === 'string' ? i.subraceId : undefined,
+      classId: i.classId,
+      subclassId,
+      feats,
+      backgroundId: i.backgroundId,
+    },
+    catalog,
+  );
   const picks = sanitizeSpellPicks(i.spellPicks, grants, catalog.spells ?? []);
   const chosen = [
     ...new Set((Array.isArray(i.spells) ? i.spells : []).filter((s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 80)),

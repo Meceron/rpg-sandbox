@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canJoinTable, mergeBase, mergeSheet, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
+import { canJoinTable, mergeBase, mergeSheet, raceLabel, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
 import { api } from './api';
 import { MoneyTransfer } from './MoneyTransfer';
 import { sheetFor } from './rules';
@@ -115,7 +115,7 @@ export function CharactersModal({
         <div className="modal-body">
           <nav className="char-list">
             {view.characters.map((c) => {
-              const race = catalog?.races.find((r) => r.id === c.raceId)?.name;
+              const race = catalog ? raceLabel(c, catalog) : undefined;
               const cls = catalog?.classes.find((k) => k.id === c.classId)?.name;
               return (
                 <button key={c.id} className={`char-item ${selected === c.id ? 'sel' : ''}`} onClick={() => pick(c.id)}>

@@ -34,6 +34,7 @@ export * from './classGear';
 export * from './levelUp';
 export * from './shop';
 export * from './subclass';
+export * from './race';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './vision';

@@ -6,6 +6,7 @@ import { featKey } from './background';
 import { heroFeats } from './featRules';
 import { spellOnClassList, type SpellDef } from './spell';
 import { withSubclass } from './subclass';
+import { raceOf } from './race';
 
 /** Spells to pick for a grant: how many, of which level, from which class lists or schools. */
 export interface SpellChoice {
@@ -68,11 +69,15 @@ const FEAT_CHOICES: Record<string, (source: string) => SpellChoice[]> = {
   pactofthetome: () => [{ key: 'cantrips', count: 3, level: 0 }],
 };
 
-export function spellGrants(c: Pick<Character, 'level' | 'raceId' | 'classId' | 'subclassId' | 'feats' | 'backgroundId'>, catalog: Catalog): SpellGrant[] {
+export function spellGrants(
+  c: Pick<Character, 'level' | 'raceId' | 'subraceId' | 'classId' | 'subclassId' | 'feats' | 'backgroundId'>,
+  catalog: Catalog,
+): SpellGrant[] {
   const spells: Spell[] = catalog.spells ?? [];
   const out: SpellGrant[] = [];
-  const race = catalog.races.find((r) => r.id === c.raceId);
-  if (race?.spells?.length) out.push({ key: 'race', label: race.name, spells: idsOf(byLevel(race.spells, c.level), spells, race.source), choices: [] });
+  const race = raceOf(c, catalog);
+  if (race?.spells?.length || race?.spellChoices?.length)
+    out.push({ key: 'race', label: race.name, spells: idsOf(byLevel(race.spells, c.level), spells, race.source), choices: race.spellChoices ?? [] });
   const plain = catalog.classes.find((k) => k.id === c.classId);
   const cls = plain && withSubclass(plain, c.subclassId);
   if (cls?.grantedSpells?.length) {
