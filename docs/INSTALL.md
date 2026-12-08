@@ -42,6 +42,7 @@ docker compose -f docker-compose.prod.yml up --build -d     # -> http://localhos
 | `dnd5e-2014-phb`, `dnd5e-2024-phb` | fajok, osztályok, hátterek, feat-ek, varázslatok, tárgyak | `npm run pack:build-books -w server` |
 | `dnd5e-2014-dmg`, `dnd5e-2024-dmg` | mágikus tárgyak | ugyanaz |
 | `dnd5e-2014-xge`, `dnd5e-2014-tce` | további varázslatok, tárgyak, feat-ek | ugyanaz |
+| `dnd5e-2014-mm`, `dnd5e-2024-xmm`, `dnd5e-2024-srd52`, `dnd5e-2014-vgm`… | bestiary-könyvek: szörnyek | `npm run import:bestiary -w server`, majd `npm run pack:build-books -w server -- --bestiary` |
 | `wow-dnd-5e-world`, `wow-dnd-5e-rules` | az Azeroth atlasz, illetve a WoW fajok, osztályok, szörnyek | `npm run pack:build -w server` |
 | `theme-warcraft` | a „Warcraft portál” téma képei | `node scripts/build-theme-zip.mjs` |
 
@@ -49,7 +50,7 @@ A zipek **harmadik fél anyagát** tartalmazzák: maradjanak nálad, ne kerülje
 
 ### Szabálykönyv-zipek
 
-`pack:build-books` a `DATA_DIR/pack-build` mappába ír, könyvenként egy csomagot (forráskódok: `PHB14`, `PHB24`, `DMG14`, `DMG24`, `XGE14`, `TCE14`); előtte az importok kellenek ([IMPORT.md](IMPORT.md)). Opciók: `-- --books PHB,XPHB --version 1.1 --author "Név" --out /data/pack-build`.
+`pack:build-books` a `DATA_DIR/pack-build` mappába ír, könyvenként egy csomagot (forráskódok: `PHB14`, `PHB24`, `DMG14`, `DMG24`, `XGE14`, `TCE14`, a bestiary-könyveknél a könyv kódja és a kiadás: `MM14`, `MM24` = a 2025-ös Monster Manual, `VGM14`, `MPMM14`…, az SRD-é `SRD52`); előtte az importok kellenek ([IMPORT.md](IMPORT.md)). Opciók: `-- --books PHB,XPHB --version 1.1 --author "Név" --out /data/pack-build`; `-- --bestiary`: csak a bestiary-könyvek. A 2014-es könyvek a 2014-es, a 2024-es (és későbbi) könyvek a 2024-es szabálykönyv alatt jelennek meg. Egy szerverre legfeljebb 50 csomag telepíthető: csak azokat a bestiary-könyveket tedd fel, amelyekkel játszotok.
 
 **Telepítés bejelentkezés nélkül** (a kezelő a szerveren): `docker compose cp ./data/pack-build/. server:/tmp/packs`, majd `docker compose exec server npm run pack:install -w server -- /tmp/packs/dnd5e-2014-phb.zip ...` (`--update`: a telepített lexikont cseréli), végül `docker compose restart server`. A fejlesztői példányon, ahol a 2024-es PHB az 5e.tools importból is megvan, a `dnd5e-2024-phb` ugyanazokat a varázslatokat másodszor hozza; ott hagyd ki.
 

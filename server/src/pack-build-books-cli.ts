@@ -2,9 +2,10 @@
 // play the 2014 or the 2024 D&D 5e rules.
 //   docker compose exec server npm run pack:build-books -w server
 //   docker compose exec server npm run pack:build-books -w server -- --books PHB,XPHB --version 1.1 --author "Valaki" --out /data/pack-build
+//   docker compose exec server npm run pack:build-books -w server -- --bestiary      (only the bestiary books of `npm run import:bestiary`)
 // Each book is a pack of its own (a pack has one source code), so a table installs only the ones it wants. The zips are read back with the
 // installer's own code. They are third party material (the rulebooks' text): they stay on your machine (DATA_DIR/pack-build, not in git).
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Catalog } from '@rpg/shared';
 import { loadCatalog } from './catalog';
@@ -21,7 +22,7 @@ const version = opt('version', '1.0');
 const author = opt('author', '');
 
 /** The books: the source code in the catalog, and the id / source code / name the pack gets (not the module ids or sources of the repo, so a dev server can install them too). */
-const BOOKS = [
+const BOOKS: { source: string; id: string; code: string; name: string; license?: string; attribution?: string }[] = [
   { source: 'PHB', id: 'dnd5e-2014-phb', code: 'PHB14', name: "Player's Handbook (2014)" },
   { source: 'XPHB', id: 'dnd5e-2024-phb', code: 'PHB24', name: "Player's Handbook (2024)" },
   { source: 'DMG', id: 'dnd5e-2014-dmg', code: 'DMG14', name: "Dungeon Master's Guide (2014)" },
@@ -29,6 +30,43 @@ const BOOKS = [
   { source: 'XGE', id: 'dnd5e-2014-xge', code: 'XGE14', name: "Xanathar's Guide to Everything" },
   { source: 'TCE', id: 'dnd5e-2014-tce', code: 'TCE14', name: "Tasha's Cauldron of Everything" },
 ];
+
+/**
+ * The bestiary books (`npm run import:bestiary`): each catalog/bestiary-*.json names its books in `_meta.books` (name, edition, license).
+ * A book that is already above (DMG, XGE...) keeps its pack: its monsters simply join it. The pack's edition picks the rule book that
+ * shows it (the dnd5e-2014- / dnd5e-2024- prefix); the source code gets the edition too (MM14, MM24 = the 2025 Monster Manual).
+ */
+function bestiaryBooks(): typeof BOOKS {
+  const dir = path.join(DATA_DIR, 'catalog');
+  const found = new Map<string, { name: string; edition: string; license?: string; attribution?: string }>();
+  for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => /^bestiary-.*\.json$/.test(x)) : []) {
+    try {
+      const meta = JSON.parse(readFileSync(path.join(dir, f), 'utf8'))._meta as { books?: Record<string, { name: string; edition: string; license?: string; attribution?: string }> };
+      for (const [code, info] of Object.entries(meta?.books ?? {})) if (!found.has(code)) found.set(code, info);
+    } catch {
+      /* the loader reports a broken catalog file */
+    }
+  }
+  const taken = new Set(BOOKS.map((b) => b.source.toLowerCase()));
+  return [...found]
+    .filter(([code]) => !taken.has(code.toLowerCase()))
+    .map(([code, info]) => {
+      const ed = info.edition === '2024' ? '2024' : '2014';
+      const bare = /^SRD\d/i.test(code) ? code : `${code.replace(/^X(?=MM$)/, '')}${ed.slice(2)}`;
+      return {
+        source: code,
+        id: `dnd5e-${ed}-${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        code: bare.slice(0, 16),
+        name: info.name,
+        ...(info.license ? { license: info.license } : {}),
+        ...(info.attribution ? { attribution: info.attribution } : {}),
+      };
+    });
+}
+const bestiary = bestiaryBooks();
+if (args.includes('--bestiary')) BOOKS.length = 0;
+BOOKS.push(...bestiary);
+
 const wanted = opt('books', BOOKS.map((b) => b.source).join(','))
   .split(',')
   .map((s) => s.trim().toLowerCase())
@@ -69,10 +107,11 @@ try {
           entries.languages.length && `${entries.languages.length} nyelv`,
         ]
           .filter(Boolean)
-          .join(', ')}.`,
+          .join(', ')}.${book.attribution ? ` ${book.attribution}` : ''}`,
         source: book.code,
         version,
         ...(author ? { author } : {}),
+        ...(book.license ? { license: book.license } : {}),
         rules: ['dnd5e'],
       }),
     );
