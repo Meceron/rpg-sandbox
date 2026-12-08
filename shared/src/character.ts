@@ -267,6 +267,10 @@ export interface Character {
   spellPicks?: Record<string, string[]>;
   /** Spell ids of the sheet (cantrips and the known / prepared spells). */
   spells?: string[];
+  /** The level 1+ class spells prepared now (a class that prepares: list or spellbook); none kept yet: all of them are. */
+  prepared?: string[];
+  /** The prepared list the player asked for: it takes effect at the next long rest, or when the DM says yes. */
+  pendingPrepared?: string[];
   /** The languages picked besides Common (catalog ids); no rule effect. */
   languages?: string[];
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -600,7 +604,12 @@ function backgroundOf(i: any, catalog: Catalog, base: { previousFeats?: string[]
  * The spells of a sheet: the chosen ones of the class's list, and the ones the race, the feats and the subclass give or let pick (those are kept
  * whatever the class list says; the fixed ones cannot be put away).
  */
-function spellsOf(i: Record<string, any>, catalog: Catalog, level: number, feats: string[] | undefined): Pick<Character, 'spells' | 'spellPicks'> {
+function spellsOf(
+  i: Record<string, any>,
+  catalog: Catalog,
+  level: number,
+  feats: string[] | undefined,
+): Pick<Character, 'spells' | 'spellPicks' | 'prepared' | 'pendingPrepared'> {
   const plain = catalog.classes.find((k) => k.id === i.classId);
   const subclassId = subclassOf(plain, i.subclassId).subclassId;
   const cls = plain && withSubclass(plain, subclassId);
@@ -616,7 +625,16 @@ function spellsOf(i: Record<string, any>, catalog: Catalog, level: number, feats
       return !cls?.spellcasting || !spell || spellOnClassList(spell, cls.spellList ?? cls.name);
     });
   const spells = [...new Set([...grants.flatMap((g) => g.spells), ...Object.values(picks).flat(), ...chosen])].slice(0, 120);
-  return { spells, ...(Object.keys(picks).length ? { spellPicks: picks } : {}) };
+  // the prepared ones (a class with a spell table that prepares): spells of the sheet; the limits and the wait for a long rest are lockSpells'
+  const of = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((s): s is string => typeof s === 'string' && spells.includes(s)))] : undefined);
+  const prepared = of(i.prepared);
+  const pending = of(i.pendingPrepared);
+  return {
+    spells,
+    ...(Object.keys(picks).length ? { spellPicks: picks } : {}),
+    ...(prepared ? { prepared } : {}),
+    ...(pending ? { pendingPrepared: pending } : {}),
+  };
 }
 
 /** A real subclass of the class; where the table offers none at all (switched off for the world), the earlier choice is left on the sheet. */

@@ -58,6 +58,8 @@ import {
   heroFeats,
   type CastBoost,
   type SpellDef,
+  applyPendingPrepared,
+  castableSpells,
   featureRecharge,
   inspirationDie,
   rageDamage,
@@ -643,6 +645,8 @@ interface CasterInfo {
   /** Spell slots by spell level; known spells (null = any). */
   slots: number[];
   known: Set<string> | null;
+  /** A hero's sheet: every spell on it, ready or not. */
+  sheet?: Set<string>;
   /** A hero: what its invocations add to a cantrip (Agonizing Blast, Eldritch Spear). */
   boost?: (spell: SpellDef) => CastBoost;
 }
@@ -662,7 +666,8 @@ function casterInfo(room: Room, t: Token): CasterInfo {
         mod,
         level: c.level,
         slots: d.spellSlots,
-        known: new Set(c.spells ?? []),
+        known: castableSpells(c, cat) ?? new Set(c.spells ?? []),
+        sheet: new Set(c.spells ?? []),
         boost: (spell) => invocationBoost(c, heroFeats(c, cat), spell, d.mods.cha),
       };
     }
@@ -702,7 +707,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   }
   const info = casterInfo(room, caster);
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
-  if (!isDm && !info.known?.has(spell.id)) throw new UserError('Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).');
+  if (!isDm && !info.known?.has(spell.id))
+    throw new UserError(
+      info.sheet?.has(spell.id)
+        ? 'Ez a varázslat nincs felkészítve (a felkészítés a következő hosszú pihenőnél vált, vagy ha a DM jóváhagyja).'
+        : 'Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).',
+    );
 
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
   const slot = spell.level === 0 ? 0 : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
@@ -1294,6 +1304,12 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.heroicInspiration) {
       t.heroicInspiration = true;
       addLog(room, `✨ ${publicName(t)} hősi ihletet kapott (Resourceful).`, t.hidden);
+    }
+    // the prepared spells the player asked for take effect
+    const c = t.characterId ? getCharacterBook().get(t.characterId) : undefined;
+    if (c && applyPendingPrepared(c)) {
+      getCharacterBook().put(c);
+      addLog(room, `📖 ${publicName(t)} új varázslatokat készített fel.`, t.hidden);
     }
     if (t.hitDiceUsed) {
       t.hitDiceUsed = hero ? Math.max(0, t.hitDiceUsed - Math.max(1, Math.floor(hero.ctx.level / 2))) : 0;

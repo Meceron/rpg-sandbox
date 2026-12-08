@@ -1,0 +1,93 @@
+// Which spells a hero has ready (5e), by the class's spell table (spellPrep): the ones always ready (race, subclass, feats), the class's
+// cantrips, and the spells prepared. A change of the prepared ones a player makes waits for the next long rest (or the DM's yes).
+import { deriveStats, type Catalog, type Character } from './character';
+import { spellGrants } from './spellGrants';
+import { bookSize, prepLimits, type SpellPrep } from './spellPrep';
+import { withSubclass } from './subclass';
+
+export interface SpellReadiness {
+  prep: SpellPrep;
+  /** Always ready, counted in no limit: given or picked by the race, the subclass, a feat (id -> where from). */
+  always: Map<string, string>;
+  /** The class's own cantrips and level 1+ spells on the sheet (for a spellbook: the book). */
+  cantrips: string[];
+  leveled: string[];
+  /** Cantrips, prepared (known) spells and the book's free size at the hero's level; undefined: no limit. */
+  limits: { cantrips?: number; spells?: number; book?: number };
+  /** The level 1+ spells ready now (a 'known' caster: all of them; no prepared list kept yet: all of them). */
+  prepared: Set<string>;
+  /** The prepared list asked for, waiting for a long rest. */
+  pending?: Set<string>;
+}
+
+/** The readiness of a hero's spells; null when the class keeps no spell table (no limit, every spell on the sheet is ready). Needs the spells in the catalog. */
+export function spellReadiness(c: Character, catalog: Catalog): SpellReadiness | null {
+  const plain = catalog.classes.find((k) => k.id === c.classId);
+  const prep = plain && withSubclass(plain, c.subclassId).spellPrep;
+  if (!prep) return null;
+  const always = new Map<string, string>();
+  for (const g of spellGrants(c, catalog)) {
+    for (const id of g.spells) always.set(id, g.label);
+    for (const [key, ids] of Object.entries(c.spellPicks ?? {})) if (key.startsWith(`${g.key}|`)) for (const id of ids) always.set(id, g.label);
+  }
+  const levelOf = new Map((catalog.spells ?? []).map((s) => [s.id, s.level]));
+  const own = (c.spells ?? []).filter((id) => !always.has(id));
+  const cantrips = own.filter((id) => levelOf.get(id) === 0);
+  const leveled = own.filter((id) => levelOf.get(id) !== 0);
+  const limits = { ...prepLimits(prep, c.level, deriveStats(c, catalog).mods), ...(prep.book ? { book: bookSize(prep, c.level) } : {}) };
+  const keeps = prep.mode !== 'known';
+  const prepared = new Set(keeps && c.prepared ? leveled.filter((id) => c.prepared!.includes(id)) : leveled);
+  const pending = keeps && c.pendingPrepared ? new Set(leveled.filter((id) => c.pendingPrepared!.includes(id))) : undefined;
+  return { prep, always, cantrips, leveled, limits, prepared, ...(pending ? { pending } : {}) };
+}
+
+/** The spells a hero may cast now; null: any spell of the sheet (no spell table). */
+export function castableSpells(c: Character, catalog: Catalog): Set<string> | null {
+  const r = spellReadiness(c, catalog);
+  return r && new Set([...r.always.keys(), ...r.cantrips, ...r.prepared]);
+}
+
+/** Keep the ones the sheet had, then the new ones up to the limit. */
+function capped(now: string[], had: readonly string[], limit: number | undefined): string[] {
+  if (limit === undefined || now.length <= limit) return now;
+  const kept = now.filter((id) => had.includes(id));
+  return [...kept, ...now.filter((id) => !had.includes(id)).slice(0, Math.max(0, limit - kept.length))];
+}
+
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * A player's save, by the spell table: no more cantrips and spells (the book) than the level allows (what the sheet had is kept), and the
+ * prepared list is not changed at once: the new one waits in pendingPrepared for a long rest or the DM. The first prepared list of a sheet is
+ * taken at once. The DM's saves do not come here.
+ */
+export function lockSpells(before: Character, after: Character, catalog: Catalog): Character {
+  const r = spellReadiness(after, catalog);
+  if (!r) return after;
+  const had = before.spells ?? [];
+  const cantrips = capped(r.cantrips, had, r.limits.cantrips);
+  const leveled = capped(r.leveled, had, r.prep.mode === 'known' ? r.limits.spells : r.prep.mode === 'book' ? r.limits.book : undefined);
+  const out: Character = { ...after, spells: (after.spells ?? []).filter((id) => r.always.has(id) || cantrips.includes(id) || leveled.includes(id)) };
+  delete out.prepared;
+  delete out.pendingPrepared;
+  if (r.prep.mode === 'known') return out;
+  const mine = (list: string[] | undefined) => list?.filter((id) => leveled.includes(id));
+  if (!before.prepared) {
+    const first = mine(after.pendingPrepared ?? after.prepared);
+    if (first) out.prepared = capped(first, [], r.limits.spells);
+    return out;
+  }
+  const prepared = mine(before.prepared)!;
+  out.prepared = prepared;
+  const wish = mine(after.pendingPrepared);
+  if (wish && !same(wish, prepared)) out.pendingPrepared = capped(wish, prepared, r.limits.spells);
+  return out;
+}
+
+/** The long rest: the prepared list asked for takes effect. Returns whether the sheet changed. */
+export function applyPendingPrepared(c: Character): boolean {
+  if (!c.pendingPrepared) return false;
+  c.prepared = c.pendingPrepared;
+  delete c.pendingPrepared;
+  return true;
+}

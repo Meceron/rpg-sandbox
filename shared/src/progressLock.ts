@@ -1,7 +1,8 @@
 // Level, XP and subclass are not typed over by a player: XP comes from the DM, a level from the XP (the guided level-up), a subclass is
-// chosen once. The server applies this to every save that is not the DM's.
+// chosen once; the spells keep to the class's table (lockSpells). The server applies this to every save that is not the DM's.
 import { levelForXp, type Catalog, type Character } from './character';
 import { subclassDue } from './subclass';
+import { lockSpells } from './spellReady';
 
 export function lockProgress(before: Character, after: Character, catalog: Catalog): Character {
   const level = Math.min(Math.max(before.level, after.level), Math.max(before.level, levelForXp(before.xp)));
@@ -18,5 +19,5 @@ export function lockProgress(before: Character, after: Character, catalog: Catal
     )
   )
     delete out.subclassId;
-  return out;
+  return lockSpells(before, out, catalog);
 }

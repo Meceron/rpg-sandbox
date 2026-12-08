@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  lockSpells,
+  mergeCatalogs,
+  offsetToAxial,
+  sanitizeCharacter,
+  spellReadiness,
+  type Catalog,
+  type Character,
+  type SpellDef,
+  type SpellPrep,
+} from '@rpg/shared';
+import { addPlayer, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+
+const T = (f: (lvl: number) => number) => Array.from({ length: 20 }, (_, i) => f(i + 1));
+const spell = (id: string, level: number): SpellDef => ({
+  id,
+  name: id,
+  source: 'XPHB',
+  level,
+  school: 'V',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '60 láb',
+  components: 'V',
+  duration: 'Azonnali',
+  concentration: false,
+  ritual: false,
+  text: '',
+});
+const SPELLS = [spell('c1', 0), spell('c2', 0), spell('c3', 0), spell('s1', 1), spell('s2', 1), spell('s3', 1), spell('s4', 1)];
+const PREPARES: SpellPrep = { mode: 'list', cantrips: T(() => 2), count: T(() => 2) };
+
+function catalogWith(prep: SpellPrep): Catalog {
+  return mergeCatalogs({
+    classes: [
+      {
+        id: 'caster',
+        name: 'Caster',
+        source: 'builtin',
+        hitDie: 8,
+        saves: [],
+        skillCount: 2,
+        skillOptions: [],
+        spellcasting: 'int',
+        caster: 'full',
+        features: [],
+        spellPrep: prep,
+      },
+    ],
+    spells: SPELLS,
+  });
+}
+const hero = (catalog: Catalog, p: Partial<Character>): Character =>
+  sanitizeCharacter({ name: 'H', classId: 'caster', level: 1, ...p }, catalog, { id: 'h1', ownerId: 'u1', rulesetId: 'x' }, () => 'e');
+
+test('a preparing class: the first prepared list is taken at once, a change waits for a long rest; no more than the table allows', () => {
+  const cat = catalogWith(PREPARES);
+  const before = hero(cat, { spells: ['c1', 'c2', 's1', 's2', 's3'] });
+  assert.deepEqual([...spellReadiness(before, cat)!.prepared], ['s1', 's2', 's3'], 'no prepared list kept yet: all of them are ready');
+
+  const first = lockSpells(before, hero(cat, { spells: before.spells, prepared: ['s1', 's2', 's3'] }), cat);
+  assert.deepEqual(first.prepared, ['s1', 's2'], 'taken at once, cut to the limit');
+  assert.equal(first.pendingPrepared, undefined);
+
+  const swap = lockSpells(first, hero(cat, { spells: first.spells, prepared: ['s1', 's2'], pendingPrepared: ['s1', 's3'] }), cat);
+  assert.deepEqual(swap.prepared, ['s1', 's2'], 'what is ready stays');
+  assert.deepEqual(swap.pendingPrepared, ['s1', 's3'], 'the new list waits');
+  assert.equal(
+    lockSpells(swap, hero(cat, { spells: swap.spells, prepared: ['s1', 's3'] }), cat).prepared!.includes('s3'),
+    false,
+    'the player cannot write it over',
+  );
+  const back = lockSpells(swap, hero(cat, { spells: swap.spells, prepared: ['s1', 's2'], pendingPrepared: ['s2', 's1'] }), cat);
+  assert.equal(back.pendingPrepared, undefined, 'asking for what is ready clears the wish');
+
+  const more = lockSpells(first, hero(cat, { spells: [...first.spells!, 'c3'] }), cat);
+  assert.deepEqual(more.spells, first.spells, 'a third cantrip is over the limit');
+});
+
+test('a known caster keeps no prepared list and learns no more than its table; a spellbook holds its free size', () => {
+  const known = catalogWith({ mode: 'known', count: T(() => 2) });
+  const k0 = hero(known, { spells: ['s1', 's2'] });
+  const k1 = lockSpells(k0, hero(known, { spells: ['s1', 's2', 's3'], prepared: ['s1'] }), known);
+  assert.deepEqual(k1.spells, ['s1', 's2']);
+  assert.equal(k1.prepared, undefined);
+
+  const book = catalogWith({ mode: 'book', count: T(() => 1), book: T((l) => (l === 1 ? 3 : 2)) });
+  const b0 = hero(book, { spells: [] });
+  const b1 = lockSpells(b0, hero(book, { spells: ['s1', 's2', 's3', 's4'], prepared: ['s1', 's2'] }), book);
+  assert.deepEqual(b1.spells, ['s1', 's2', 's3'], 'a level 1 book: 3 spells');
+  assert.deepEqual(b1.prepared, ['s1'], 'one of them prepared');
+});
+
+test('in play: an unprepared spell cannot be cast; the long rest makes the asked list ready', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, catalogWith(PREPARES)));
+  setAttackRng(() => 0.5);
+  try {
+    const room: Room = createRoom('PRP001', 'Teszt', 'dnd5e-wow', 'u-dm');
+    const p = addPlayer(room, 'Lyra', 'u-lyra-prep');
+    const player: Actor = { role: 'player', playerId: p.id };
+    const dm: Actor = { role: 'dm', playerId: null };
+    const sheet = sanitizeCharacter(
+      { name: 'Lyra', classId: 'caster', level: 1, abilities: { int: 16 }, spells: ['s1', 's2', 's3'], prepared: ['s1', 's2'], pendingPrepared: ['s3'] },
+      catalogOf('dnd5e-wow'),
+      { id: 'prep-hero', ownerId: p.id, rulesetId: 'dnd5e-wow' },
+      () => 'e',
+    );
+    getCharacterBook().put(sheet);
+    handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+    handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+    const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 5) });
+    const cast = (id: string) => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: id, targetIds: [me.id] });
+    assert.throws(() => cast('s3'), /nincs felkészítve/);
+    cast('s1');
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.deepEqual(getCharacterBook().get(sheet.id)!.prepared, ['s3']);
+    assert.equal(getCharacterBook().get(sheet.id)!.pendingPrepared, undefined);
+    assert.ok(room.log.some((l) => /új varázslatokat készített fel/.test(l.text)));
+    cast('s3');
+    assert.throws(() => cast('s1'), /nincs felkészítve/);
+  } finally {
+    setCatalog(prev);
+    setAttackRng(Math.random);
+  }
+});
