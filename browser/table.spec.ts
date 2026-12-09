@@ -21,6 +21,27 @@ test('the DM opens the demo adventure: the map, the party, the DM tools; selecti
   await expect(page.getByText(/Vex Zsebes rövid pihenőt tart/)).toBeVisible();
 });
 
+test('the DM’s grid, background picture and generator are one box with one size field', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  const box = page.locator('section.panel', { has: page.getByRole('heading', { name: 'Pálya és háttér' }) });
+  await expect(box).toHaveCount(1);
+  // the three parts sit in it, in this order
+  const parts = box.getByRole('heading', { level: 4 });
+  await expect(parts).toHaveText(['Pálya mérete', 'Háttérkép', 'Háttér generálása']);
+  // no box of its own for the picture any more
+  await expect(page.getByRole('heading', { name: 'Háttérkép (harci pálya)' })).toHaveCount(0);
+  // the size is asked once: the generator has no columns / rows fields, and "Alkalmaz" waits for a change
+  await expect(box.getByText('Sorok', { exact: true })).toHaveCount(0);
+  await expect(box.getByText('Oszlopok', { exact: true })).toHaveCount(0);
+  await expect(box.getByRole('button', { name: 'Alkalmaz' })).toBeDisabled();
+  await expect(box.getByText(/most: \d+ × \d+/)).toBeVisible();
+  // the picture starts from the grid's rows (the button says so), the generator offers both flows
+  await expect(box.getByText(/a pálya a fenti sorszámmal/i)).toBeVisible();
+  await expect(box.getByRole('button', { name: /Háttér a festett terepből/ })).toBeVisible();
+  await expect(box.getByRole('button', { name: /Új terep \+ háttér/ })).toBeVisible();
+});
+
 test('a player sees the same table without the DM’s tools, and only their own hero’s features', async ({ browser }) => {
   const jaina = await otherPerson(browser);
   const thrall = await otherPerson(browser);
@@ -31,6 +52,7 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await expect(mapToken(jaina, 'Lyra Napfény')).toBeVisible();
     await expect(jaina.locator('.party-card')).toHaveCount(0); // the party list is the DM's
     await expect(jaina.getByRole('heading', { name: 'Terep festése' })).toHaveCount(0);
+    await expect(jaina.getByRole('heading', { name: 'Pálya és háttér' })).toHaveCount(0);
     await expect(jaina.getByRole('button', { name: /Bestiary/ })).toHaveCount(0);
 
     // her mage: Arcane Recovery is listed in her own panel
