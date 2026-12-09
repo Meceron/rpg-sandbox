@@ -79,9 +79,17 @@ export function lockSpells(before: Character, after: Character, catalog: Catalog
   const price = fresh.reduce((sum, id) => sum + (levelOf.get(id) ?? 1) * BOOK_COPY_CP_PER_LEVEL, 0);
   const paid = coinValue(before.coins) - coinValue(after.coins) >= price;
   const copies = paid ? r.copies : r.copies.filter((id) => !fresh.includes(id));
-  const free = r.leveled.filter((id) => !copies.includes(id));
+  let free = r.leveled.filter((id) => !copies.includes(id));
+  // a known caster (Bard, Sorcerer, Warlock, 2014 Ranger) swaps a learned spell only on a level up: without one, what it knew stays,
+  // and new spells only fill the table's free places
+  if (r.prep.mode === 'known' && (after.level ?? 1) <= (before.level ?? 1)) {
+    const knew = spellReadiness(before, catalog)?.leveled ?? [];
+    free = [...knew, ...free.filter((id) => !knew.includes(id))];
+  }
   const leveled = [...capped(free, had, r.prep.mode === 'known' ? r.limits.spells : r.prep.mode === 'book' ? r.limits.book : undefined), ...copies];
-  const out: Character = { ...after, spells: (after.spells ?? []).filter((id) => r.always.has(id) || cantrips.includes(id) || leveled.includes(id)) };
+  const kept = (after.spells ?? []).filter((id) => r.always.has(id) || cantrips.includes(id) || leveled.includes(id));
+  // a learned spell the sheet dropped without a level up comes back
+  const out: Character = { ...after, spells: [...kept, ...leveled.filter((id) => !kept.includes(id))] };
   delete out.prepared;
   delete out.pendingPrepared;
   delete out.bookCopies;

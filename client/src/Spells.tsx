@@ -234,15 +234,19 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
   const keeps = !!ready && ready.prep.mode !== 'known';
   // the sheet came without a list (a new hero, an old sheet): its first list is set here, the save takes it at once. Written into both fields:
   // if the server has a list by now after all, the same list waits for the long rest there
-  const opened = useRef<{ id: string; first: boolean } | null>(null);
-  if (opened.current?.id !== draft.id) opened.current = { id: draft.id, first: !draft.prepared };
+  const opened = useRef<{ id: string; first: boolean; level: number; learned: Set<string> } | null>(null);
+  if (opened.current?.id !== draft.id)
+    opened.current = { id: draft.id, first: !draft.prepared, level: draft.level ?? 1, learned: new Set(ready?.leveled ?? draft.spells ?? []) };
   const firstList = opened.current.first;
   const wish = !ready
     ? new Set<string>()
     : (ready.pending ?? (!draft.prepared && keeps ? new Set(ready.leveled.slice(0, ready.limits.spells ?? ready.leveled.length)) : ready.prepared));
   const room = (n: number) => ready?.limits.spells === undefined || n < ready.limits.spells;
+  // a known caster (Bard, Sorcerer, Warlock ...) swaps a learned spell only on a level up (the Szintlépés window); the DM may any time
+  const swapLocked = (s: SpellDef) =>
+    !dm && ready?.prep.mode === 'known' && s.level > 0 && (draft.level ?? 1) <= opened.current!.level && opened.current!.learned.has(s.id);
   const toggle = (s: SpellDef) => {
-    if (full(s)) return;
+    if (full(s) || swapLocked(s)) return;
     if (known.has(s.id)) return onChange({ spells: [...known].filter((x) => x !== s.id) });
     // a new spell of a sheet with no list yet is prepared while there is room
     const prepare = keeps && firstList && s.level > 0 && room(wish.size);
@@ -334,7 +338,12 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
                 ⓘ
               </button>
               {!fixedBy.has(s.id) && !pickedBy.has(s.id) && (
-                <button className="danger" title="Levétel a lapról" onClick={() => toggle(s)}>
+                <button
+                  className="danger"
+                  disabled={swapLocked(s)}
+                  title={swapLocked(s) ? 'Ismert varázslatot csak szintlépéskor cserélhetsz (a DM bármikor)' : 'Levétel a lapról'}
+                  onClick={() => toggle(s)}
+                >
                   ✕
                 </button>
               )}

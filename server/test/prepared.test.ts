@@ -88,6 +88,12 @@ test('a known caster keeps no prepared list and learns no more than its table; a
   const k1 = lockSpells(k0, hero(known, { spells: ['s1', 's2', 's3'], prepared: ['s1'] }), known);
   assert.deepEqual(k1.spells, ['s1', 's2']);
   assert.equal(k1.prepared, undefined);
+  // no level up: a learned spell cannot be swapped or dropped (Robi: the sheet let anyone change them)
+  assert.deepEqual(lockSpells(k0, hero(known, { spells: ['s1', 's3'] }), known).spells, ['s1', 's2'], 'a swap is refused');
+  assert.deepEqual(lockSpells(k0, hero(known, { spells: ['s2'] }), known).spells?.sort(), ['s1', 's2'], 'a drop is refused');
+  // a free place of the table can still be filled
+  const k2 = lockSpells(hero(known, { spells: ['s1'] }), hero(known, { spells: ['s1', 's3'] }), known);
+  assert.deepEqual(k2.spells, ['s1', 's3']);
 
   const book = catalogWith({ mode: 'book', count: T(() => 1), book: T((l) => (l === 1 ? 3 : 2)) });
   const b0 = hero(book, { spells: [] });
