@@ -13,7 +13,7 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 A DM a játék közben három külön dobozban dolgozik: **Terep festése** (típusok: padló, nehéz terep, víz, fal, ajtók), a **Pálya és háttér** (oszlopok × sorok, a generátor ezt használja; alatta a **Háttér generálása**: biom, stílus, seed, díszek) és az **Új token**.
 
-- **Rajzolás, majd háttér:** fess a típusokkal, állítsd be a méretet, aztán a **🖼 Háttér a festett terepből** a rács mostani terepéből (a kézi javításokkal, ajtókkal együtt) rajzol háttérképet. A terep nem változik. A kép **ugyanaz a kalandtérkép marad** (a képe cserélődik), így a térképek listája nem telik meg. Terep nélkül a gomb le van tiltva.
+- **Rajzolás, majd háttér:** fess a típusokkal, állítsd be a méretet, aztán a **🖼 Háttér a festett terepből** a rács mostani terepéből (a kézi javításokkal, ajtókkal együtt) rajzol háttérképet. A terep nem változik. A kalandnak **egyetlen generált térképe van, „Generált háttér" néven**: minden rajzolás ennek a képét cseréli (újratöltés után is), így a térképek listája nem telik meg. Terep nélkül a gomb le van tiltva.
 - **🎲 Új terep + háttér:** a biom beállításaiból (az „Új terep generálásának beállításai” csúszkák) új terepet és képet generál, kijelöli a csapat **belépési pontját** is. A festett terepet lecseréli, ezért rákérdez, ha van mit felülírni.
 - Nincs előnézet: a háttér azonnal a pályára kerül, a terep is látszik rajta. Az „azonnali” mód megszűnt, mert egy csúszka mozdítása felülírta volna a festett terepet.
 - Nagy térképnél a rajzolás pár másodpercig tart (a böngésző főszálán).

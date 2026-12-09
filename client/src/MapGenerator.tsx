@@ -361,6 +361,9 @@ export function MapGenerator({
   );
 }
 
+/** The name of the adventure's one generated background map. */
+const GENERATED_NAME = 'Generált háttér';
+
 /**
  * The buttons of the adventure's generator. The flow: the DM paints the terrain types on the battle grid (the DM tools above) and
  * then draws the background from them; the terrain is never touched by that. A new terrain can also be generated (it replaces the
@@ -368,17 +371,16 @@ export function MapGenerator({
  * maps does not fill up.
  */
 function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
-  const { layout, settings, biome, busy, paint, work } = kit;
+  const { layout, settings, busy, paint, work } = kit;
   const b = view.battle;
-  const [ownId, setOwnId] = useState<string | null>(null); // the adventure map this panel made
+  // the adventure keeps ONE generated map, found by its name, and every drawing replaces its picture (nothing piles up in the list)
+  const mine = view.world.maps.find((x) => x.name === GENERATED_NAME) ?? null;
   const painted = b.terrainRows.some((line) => /[^.]/.test(line));
-  const ours = !!ownId && b.background?.mapId === ownId && view.world.maps.some((x) => x.id === ownId);
+  const ours = !!mine && b.background?.mapId === mine.id;
 
   /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
   const setPicture = async (file: File, grid?: { cols: number; rows: number }) => {
-    const mine = ownId && view.world.maps.some((x) => x.id === ownId) ? ownId : null;
-    const up = await uploadRoomMap(session, file, mine ? { mapId: mine } : { name: `${biome.name} (${settings.seed})`.slice(0, 60) });
-    setOwnId(up.id);
+    const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
     send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid });
   };
 
