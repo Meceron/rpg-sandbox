@@ -319,42 +319,52 @@ export function SpellBook({
         </p>
       )}
       <div className="equip">
-        {mine.map((s) => {
-          const st = state(s);
+        {[...new Set(mine.map((s) => s.level))].map((l) => {
+          const group = mine.filter((s) => s.level === l);
           return (
-            <div key={s.id} className="equip-row">
-              <button
-                type="button"
-                className={`prep-state ${st.cls}`}
-                title={st.title}
-                aria-label={`${s.name}: ${st.title}`}
-                disabled={!st.click}
-                onClick={st.click}
-              />
-              <b className="grow">{s.name}</b>
-              <span className="muted small nowrap" title={s.castingText}>
-                {levelLabel(s.level)}
-                {s.concentration ? ' · konc.' : ''} · {castingShort(s.castingText)}
-              </span>
-              <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
-                ⓘ
-              </button>
-              {!fixedBy.has(s.id) && !pickedBy.has(s.id) && (
-                <button
-                  className="danger"
-                  disabled={swapLocked(s)}
-                  title={swapLocked(s) ? 'Ismert varázslatot csak szintlépéskor cserélhetsz (a DM bármikor)' : 'Levétel a lapról'}
-                  onClick={() => toggle(s)}
-                >
-                  ✕
-                </button>
-              )}
-              {detail === s.id && (
-                <div className="equip-detail">
-                  <SpellDetail spell={s} />
-                </div>
-              )}
-            </div>
+            <details key={l} className="spell-level" open>
+              <summary>
+                <b>{levelLabel(l)}</b> <span className="muted small">({group.length})</span>
+              </summary>
+              {group.map((s) => {
+                const st = state(s);
+                return (
+                  <div key={s.id} className="equip-row">
+                    <button
+                      type="button"
+                      className={`prep-state ${st.cls}`}
+                      title={st.title}
+                      aria-label={`${s.name}: ${st.title}`}
+                      disabled={!st.click}
+                      onClick={st.click}
+                    />
+                    <b className="grow">{s.name}</b>
+                    <span className="muted small nowrap" title={s.castingText}>
+                      {levelLabel(s.level)}
+                      {s.concentration ? ' · konc.' : ''} · {castingShort(s.castingText)}
+                    </span>
+                    <button className="info-btn" title="Részletek" onClick={() => setDetail(detail === s.id ? null : s.id)}>
+                      ⓘ
+                    </button>
+                    {!fixedBy.has(s.id) && !pickedBy.has(s.id) && (
+                      <button
+                        className="danger"
+                        disabled={swapLocked(s)}
+                        title={swapLocked(s) ? 'Ismert varázslatot csak szintlépéskor cserélhetsz (a DM bármikor)' : 'Levétel a lapról'}
+                        onClick={() => toggle(s)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                    {detail === s.id && (
+                      <div className="equip-detail">
+                        <SpellDetail spell={s} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </details>
           );
         })}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}

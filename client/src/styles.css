@@ -714,6 +714,19 @@ button.skill-expert.is {
   flex-wrap: wrap;
   width: 100%;
 }
+/* the sheet's spells, one collapsible group per level */
+.spell-level {
+  width: 100%;
+}
+.spell-level > summary {
+  cursor: pointer;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.spell-level > .equip-row + .equip-row {
+  margin-top: 6px;
+}
 .features-head {
   display: flex;
   align-items: center;

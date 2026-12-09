@@ -46,6 +46,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const isDm = view.you.role === 'dm';
   const [sel, setSel] = useState<string | null>(null);
+  const [lvl, setLvl] = useState<number | null>(null); // the level chip shown in the picker (null: all)
   const [slot, setSlot] = useState(0);
   const [targets, setTargets] = useState<string[]>([]);
   const [anyOpen, setAnyOpen] = useState(false);
@@ -331,6 +332,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const conditions = getRuleset(view.rulesetId).conditions;
   void conditions;
   const levels = [...new Set(known.map((s) => s.level))];
+  // a long list: the chips show one level at a time (null: all)
+  const shownLevels = lvl !== null && levels.includes(lvl) ? [lvl] : levels;
 
   return (
     <section className="panel spell-panel">
@@ -356,11 +359,31 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           🧠 Koncentrál: <b>{token.concentration}</b>
         </p>
       )}
+      {levels.length > 1 && (
+        <div className="chips" role="group" aria-label="Varázslatszint">
+          <button className={`chip ${lvl === null ? 'on' : ''}`} onClick={() => setLvl(null)}>
+            Mind
+          </button>
+          {levels.map((l) => (
+            <button
+              key={l}
+              className={`chip ${lvl === l ? 'on' : ''}`}
+              title={levelLabel(l)}
+              onClick={() => {
+                setLvl(l);
+                if (spell && spell.level !== l) setSel(null);
+              }}
+            >
+              {l === 0 ? 'Trükk' : `${l}.`} ({known.filter((s) => s.level === l).length})
+            </button>
+          ))}
+        </div>
+      )}
       <label>
         Varázslat
         <select value={sel ?? ''} onChange={(e) => setSel(e.target.value || null)}>
           <option value="">– válassz –</option>
-          {levels.map((l) => (
+          {shownLevels.map((l) => (
             <optgroup key={l} label={levelLabel(l)}>
               {known
                 .filter((s) => s.level === l)
