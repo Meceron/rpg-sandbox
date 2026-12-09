@@ -91,13 +91,14 @@ test('a known caster keeps no prepared list and learns no more than its table; a
   // no level up: a learned spell cannot be swapped or dropped (Robi: the sheet let anyone change them)
   assert.deepEqual(lockSpells(k0, hero(known, { spells: ['s1', 's3'] }), known).spells, ['s1', 's2'], 'a swap is refused');
   assert.deepEqual(lockSpells(k0, hero(known, { spells: ['s2'] }), known).spells?.sort(), ['s1', 's2'], 'a drop is refused');
-  // a free place of the table can still be filled
-  const k2 = lockSpells(hero(known, { spells: ['s1'] }), hero(known, { spells: ['s1', 's3'] }), known);
+  // a free place of the table is filled in the wizard or on a level up, not by a plain save of the sheet
+  assert.deepEqual(lockSpells(hero(known, { spells: ['s1'] }), hero(known, { spells: ['s1', 's3'] }), known).spells, ['s1']);
+  const k2 = lockSpells(hero(known, { spells: ['s1'] }), hero(known, { spells: ['s1', 's3'] }), known, { creating: true });
   assert.deepEqual(k2.spells, ['s1', 's3']);
 
   const book = catalogWith({ mode: 'book', count: T(() => 1), book: T((l) => (l === 1 ? 3 : 2)) });
   const b0 = hero(book, { spells: [] });
-  const b1 = lockSpells(b0, hero(book, { spells: ['s1', 's2', 's3', 's4'], prepared: ['s1', 's2'] }), book);
+  const b1 = lockSpells(b0, hero(book, { spells: ['s1', 's2', 's3', 's4'], prepared: ['s1', 's2'] }), book, { creating: true });
   assert.deepEqual(b1.spells, ['s1', 's2', 's3'], 'a level 1 book: 3 spells');
   assert.deepEqual(b1.prepared, ['s1'], 'one of them prepared');
 });
@@ -168,14 +169,37 @@ test("no spell above the level the hero's slots reach (Robi: the sheet let any l
   const known = catalogWith({ mode: 'known', count: T(() => 4) });
   const lvl1 = hero(known, { spells: ['s1'] });
   assert.equal(spellReadiness(lvl1, known)?.maxLevel, 1);
-  assert.deepEqual(lockSpells(lvl1, hero(known, { spells: ['s1', 'h2', 's2'] }), known).spells, ['s1', 's2'], 'a 2nd level spell at the 1st level');
+  assert.deepEqual(
+    lockSpells(lvl1, hero(known, { spells: ['s1', 'h2', 's2'] }), known, { creating: true }).spells,
+    ['s1', 's2'],
+    'a 2nd level spell at the 1st level',
+  );
   const lvl3 = hero(known, { level: 3, spells: ['s1'] });
   assert.equal(spellReadiness(lvl3, known)?.maxLevel, 2);
-  assert.deepEqual(lockSpells(lvl3, hero(known, { level: 3, spells: ['s1', 'h2'] }), known).spells, ['s1', 'h2']);
-  // the DM gave it once: a later save keeps it
+  assert.deepEqual(lockSpells(lvl3, hero(known, { level: 3, spells: ['s1', 'h2'] }), known, { creating: true }).spells, ['s1', 'h2']);
+  // the DM gave it once: a later save keeps it (and adds nothing: no level up)
   const gift = hero(known, { spells: ['s1', 'h2'] });
-  assert.deepEqual(lockSpells(gift, hero(known, { spells: ['s1', 'h2', 's2'] }), known).spells, ['s1', 'h2', 's2']);
+  assert.deepEqual(lockSpells(gift, hero(known, { spells: ['s1', 'h2', 's2'] }), known).spells, ['s1', 'h2']);
+  assert.deepEqual(lockSpells(gift, hero(known, { spells: ['s1', 'h2', 's2'] }), known, { creating: true }).spells, ['s1', 'h2', 's2']);
   // a new sheet (the wizard): checked from nothing
   const made = hero(known, { spells: ['c1', 'h2', 's1'] });
-  assert.deepEqual(lockSpells({ ...made, spells: [] }, made, known).spells, ['c1', 's1']);
+  assert.deepEqual(lockSpells({ ...made, spells: [] }, made, known, { creating: true }).spells, ['c1', 's1']);
+});
+
+test('the sheet without a level up (Robi: only the wizard and the level-up window): no new cantrip, book spell or race/feat pick; a list caster prepares freely; the DM is not locked', () => {
+  const list = catalogWith(PREPARES);
+  const l0 = hero(list, { spells: ['c1', 's1'], prepared: ['s1'] });
+  const l1 = lockSpells(l0, hero(list, { spells: ['c1', 'c2', 's1', 's2'], prepared: ['s1'], pendingPrepared: ['s2'] }), list);
+  assert.deepEqual(l1.spells, ['c1', 's1', 's2'], 'a new cantrip waits for a level up; the pool of a list caster is free');
+  assert.deepEqual(l1.pendingPrepared, ['s2']);
+  assert.deepEqual(lockSpells(l0, hero(list, { spells: ['s1'], prepared: ['s1'] }), list).spells, ['s1', 'c1'], 'a cantrip is not dropped either');
+  // a level up opens it
+  const up = lockSpells({ ...l0, xp: 300 }, hero(list, { level: 2, xp: 300, spells: ['c1', 'c2', 's1'], prepared: ['s1'] }), list);
+  assert.deepEqual(up.spells, ['c1', 'c2', 's1']);
+
+  const book = catalogWith({ mode: 'book', count: T(() => 2), book: T(() => 4) });
+  const w0 = hero(book, { spells: ['s1'], prepared: ['s1'], coins: { gp: 60 } });
+  assert.deepEqual(lockSpells(w0, hero(book, { ...w0, spells: ['s1', 's2'] }), book).spells, ['s1'], 'a free page is no free spell');
+  const copied = lockSpells(w0, hero(book, { ...w0, spells: ['s1', 's2'], bookCopies: ['s2'], coins: { gp: 10 } }), book);
+  assert.deepEqual(copied.spells, ['s1', 's2'], 'a copy for gold is still allowed');
 });

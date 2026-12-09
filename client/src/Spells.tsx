@@ -212,6 +212,12 @@ export function SpellBook({
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
+  // the spells a hero learns are chosen in the wizard and in the level-up window; on the sheet a player only prepares them (a cleric's
+  // pool stays free: it prepares from the whole class list), and a wizard copies spells into the book for gold. The DM edits anything.
+  const levelAtOpen = useRef<{ id: string; level: number } | null>(null);
+  if (levelAtOpen.current?.id !== draft.id) levelAtOpen.current = { id: draft.id, level: draft.level ?? 1 };
+  const locked = !dm && !creating && !!ready && (draft.level ?? 1) <= levelAtOpen.current.level;
+  const lockedSpell = (s: SpellDef) => locked && (s.level === 0 || ready!.prep.mode !== 'list');
   const picks = draft.spellPicks ?? {};
   // where a spell comes from, when it is not the class list: fixed ones are not taken off, picked ones are taken off in their own place
   const fixedBy = new Map(grants.flatMap((g) => g.spells.map((id) => [id, g.label] as const)));
@@ -219,6 +225,7 @@ export function SpellBook({
   const mine = (all ?? []).filter((s) => known.has(s.id) || fixedBy.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const full = (s: SpellDef): string => {
     if (!ready || known.has(s.id)) return '';
+    if (lockedSpell(s)) return 'új varázslatot szintlépéskor tanulsz (a DM bármikor adhat)';
     // above the level the hero's slots reach (the DM may give one anyway)
     if (!dm && s.level > ready.maxLevel) return ready.maxLevel ? `legfeljebb ${ready.maxLevel}. szintű varázslat` : 'még csak trükköt vehetsz fel';
     const l = ready.limits;
@@ -230,7 +237,7 @@ export function SpellBook({
   };
   // a full spellbook: a spell found may be copied in for gold (50 GP a level); it does not raise the prepared limit
   const copyButton = (s: SpellDef) => {
-    if (ready?.prep.mode !== 'book' || s.level === 0 || known.has(s.id) || !full(s)) return null;
+    if (ready?.prep.mode !== 'book' || s.level === 0 || known.has(s.id) || !full(s) || (!dm && s.level > ready.maxLevel)) return null;
     const cost = fromCopper(s.level * BOOK_COPY_CP_PER_LEVEL);
     const purse = payCoins(draft.coins, cost);
     return (
@@ -258,7 +265,8 @@ export function SpellBook({
   const room = (n: number) => ready?.limits.spells === undefined || n < ready.limits.spells;
   // a known caster (Bard, Sorcerer, Warlock ...) swaps a learned spell only on a level up (the Szintlépés window); the DM may any time
   const swapLocked = (s: SpellDef) =>
-    !dm && ready?.prep.mode === 'known' && s.level > 0 && (draft.level ?? 1) <= opened.current!.level && opened.current!.learned.has(s.id);
+    (lockedSpell(s) && known.has(s.id)) ||
+    (!dm && ready?.prep.mode === 'known' && s.level > 0 && (draft.level ?? 1) <= opened.current!.level && opened.current!.learned.has(s.id));
   const toggle = (s: SpellDef) => {
     if (full(s) || swapLocked(s)) return;
     if (known.has(s.id)) return onChange({ spells: [...known].filter((x) => x !== s.id) });
@@ -350,7 +358,7 @@ export function SpellBook({
                       <button
                         className="danger"
                         disabled={swapLocked(s)}
-                        title={swapLocked(s) ? 'Ismert varázslatot csak szintlépéskor cserélhetsz (a DM bármikor)' : 'Levétel a lapról'}
+                        title={swapLocked(s) ? 'A lapon nem cserélhetsz: szintlépéskor teheted (a DM bármikor)' : 'Levétel a lapról'}
                         onClick={() => toggle(s)}
                       >
                         ✕
@@ -368,8 +376,17 @@ export function SpellBook({
           );
         })}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
-        <GrantChoices draft={draft} catalog={catalog} onChange={onChange} />
-        <button onClick={() => setOpen(true)}>✨ Varázslat felvétele…</button>
+        <GrantChoices draft={draft} catalog={catalog} onChange={onChange} locked={locked} />
+        {(!locked || ready?.prep.mode !== 'known') && (
+          <button onClick={() => setOpen(true)}>{locked && ready?.prep.mode === 'book' ? '📜 Bemásolás a varázskönyvbe…' : '✨ Varázslat felvétele…'}</button>
+        )}
+        {locked && (
+          <p className="muted small">
+            {ready?.prep.mode === 'list'
+              ? 'Trükköt szintlépéskor tanulsz; a varázslatokat itt veszed fel és készíted elő.'
+              : 'Új varázslatot és trükköt a Szintlépés ablakban tanulsz (a DM bármikor adhat).'}
+          </p>
+        )}
       </div>
       {open && (
         <SpellPickerModal
@@ -395,11 +412,14 @@ export function GrantChoices({
   catalog,
   onChange,
   only,
+  locked,
 }: {
   draft: Character;
   catalog: Catalog;
   onChange: (p: Partial<Character>) => void;
   only?: (grantKey: string) => boolean;
+  /** The sheet without a level up: the picks only show (the wizard, the level-up window and the DM choose them). */
+  locked?: boolean;
 }) {
   const all = useSpells(draft.rulesetId, draft.worldId);
   const grants = useMemo(() => (all ? spellGrants(draft, { ...catalog, spells: all }) : []), [draft, catalog, all]);
@@ -427,7 +447,11 @@ export function GrantChoices({
           return (
             <p key={key} className="small">
               <b>{g.label}:</b> {choiceText(c)} – {(picks[key] ?? []).length}/{c.count} kiválasztva{' '}
-              <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
+              {locked ? (
+                <span className="muted">(szintlépéskor vagy a DM választhat)</span>
+              ) : (
+                <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
+              )}
             </p>
           );
         }),

@@ -396,7 +396,9 @@ app.post('/api/characters', (req, res) => {
     },
   );
   // the spells of the wizard keep to the class's table and the 1st level's slots, as a later save would
-  const c = lockSpells({ ...typed, spells: [], spellPicks: undefined, prepared: undefined, pendingPrepared: undefined }, typed, catalogOf(rulesetId, worldId));
+  const c = lockSpells({ ...typed, spells: [], spellPicks: undefined, prepared: undefined, pendingPrepared: undefined }, typed, catalogOf(rulesetId, worldId), {
+    creating: true,
+  });
   characterBook.put(c);
   res.json(c);
 });

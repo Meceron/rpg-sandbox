@@ -72,29 +72,40 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
  * prepared list is not changed at once: the new one waits in pendingPrepared for a long rest or the DM. The first prepared list of a sheet is
  * taken at once (a sheet that sends none: its spells, up to the limit). The DM's saves do not come here.
  */
-export function lockSpells(before: Character, after: Character, catalog: Catalog): Character {
+export function lockSpells(before: Character, after: Character, catalog: Catalog, opts: { creating?: boolean } = {}): Character {
   const r = spellReadiness(after, catalog);
   if (!r) return after;
   const had = before.spells ?? [];
-  const cantrips = capped(r.cantrips, had, r.limits.cantrips);
+  // the spells a hero learns are chosen when it is made and when it levels up: a save without either keeps what the sheet learned
+  // (cantrips, a known caster's spells, the spellbook, the race's and feats' picks); a list caster's pool and the prepared lists stay free,
+  // and a wizard still copies spells into the book for gold
+  const learning = !!opts.creating || (after.level ?? 1) > (before.level ?? 1);
+  const was = learning ? null : spellReadiness(before, catalog);
+  if (!learning) {
+    after = { ...after, spellPicks: before.spellPicks };
+    if (!after.spellPicks) delete after.spellPicks;
+  }
+  const cantrips = was ? was.cantrips : capped(r.cantrips, had, r.limits.cantrips);
   // a spellbook: the copies are paid for (the purse is lighter by their price than it was), the other spells fit its free size
   const levelOf = new Map((catalog.spells ?? []).map((s) => [s.id, s.level]));
   const fresh = r.copies.filter((id) => !before.bookCopies?.includes(id));
   const price = fresh.reduce((sum, id) => sum + (levelOf.get(id) ?? 1) * BOOK_COPY_CP_PER_LEVEL, 0);
   const paid = coinValue(before.coins) - coinValue(after.coins) >= price;
-  const copies = paid ? r.copies : r.copies.filter((id) => !fresh.includes(id));
+  // a new copy needs the gold, and a spell the hero's slots reach (a scroll of a higher level is not copied yet)
+  const copies = r.copies.filter((id) => !fresh.includes(id) || (paid && (levelOf.get(id) ?? 1) <= r.maxLevel));
   // a new spell above the level the hero's slots reach is not taken (one the sheet had stays: an old sheet, the DM's gift)
   let free = r.leveled.filter((id) => !copies.includes(id) && (had.includes(id) || (levelOf.get(id) ?? 1) <= r.maxLevel));
-  // a known caster (Bard, Sorcerer, Warlock, 2014 Ranger) swaps a learned spell only on a level up: without one, what it knew stays,
-  // and new spells only fill the table's free places
-  if (r.prep.mode === 'known' && (after.level ?? 1) <= (before.level ?? 1)) {
-    const knew = spellReadiness(before, catalog)?.leveled ?? [];
-    free = [...knew, ...free.filter((id) => !knew.includes(id))];
-  }
+  // the spellbook without a level up: what it had (the new copies are added below)
+  if (was && r.prep.mode === 'book') free = was.leveled.filter((id) => !was.copies.includes(id));
+  // a known caster (Bard, Sorcerer, Warlock, 2014 Ranger) learns and swaps only on a level up (or in the wizard): without one, what it knew
+  if (was && r.prep.mode === 'known') free = was.leveled;
   const leveled = [...capped(free, had, r.prep.mode === 'known' ? r.limits.spells : r.prep.mode === 'book' ? r.limits.book : undefined), ...copies];
-  const kept = (after.spells ?? []).filter((id) => r.always.has(id) || cantrips.includes(id) || leveled.includes(id));
+  // the race's / feats' picks back as they were (a save without learning): their spells are the before's always-ready ones
+  const always = was ? was.always : r.always;
+  const kept = (after.spells ?? []).filter((id) => always.has(id) || cantrips.includes(id) || leveled.includes(id));
   // a learned spell the sheet dropped without a level up comes back
-  const out: Character = { ...after, spells: [...kept, ...leveled.filter((id) => !kept.includes(id))] };
+  const back = [...cantrips, ...leveled, ...(was ? [...was.always.keys()].filter((id) => had.includes(id)) : [])];
+  const out: Character = { ...after, spells: [...kept, ...back.filter((id) => !kept.includes(id))] };
   delete out.prepared;
   delete out.pendingPrepared;
   delete out.bookCopies;
