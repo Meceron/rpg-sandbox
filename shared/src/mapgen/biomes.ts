@@ -10,7 +10,7 @@ export type WallKind = 'canopy' | 'deadtree' | 'rock';
 /** What a difficult-ground cell is drawn as. */
 export type DifficultKind = 'bush' | 'reeds' | 'rubble' | 'dune';
 /** The little things scattered over open ground (and water). */
-export type ScatterKind = 'flower' | 'pebble' | 'tuft' | 'lily' | 'cactus';
+export type ScatterKind = 'flower' | 'pebble' | 'tuft' | 'lily' | 'cactus' | 'log' | 'stump' | 'mushroom' | 'fern' | 'bones' | 'skull';
 
 export interface Scatter {
   kind: ScatterKind;
@@ -120,6 +120,40 @@ export const FOREST: BiomeDef = {
         density: 0.12,
       },
       { kind: 'pebble', colors: [[132, 128, 120]], density: 0.03 },
+      {
+        kind: 'fern',
+        colors: [
+          [40, 92, 46],
+          [78, 140, 62],
+        ],
+        density: 0.07,
+      },
+      {
+        kind: 'mushroom',
+        colors: [
+          [196, 58, 48],
+          [214, 176, 120],
+          [150, 100, 70],
+        ],
+        density: 0.035,
+      },
+      {
+        kind: 'log',
+        colors: [
+          [88, 60, 40],
+          [160, 122, 84],
+        ],
+        density: 0.03,
+      },
+      {
+        kind: 'stump',
+        colors: [
+          [84, 58, 38],
+          [170, 130, 90],
+        ],
+        density: 0.02,
+      },
+      { kind: 'bones', colors: [[228, 220, 198]], density: 0.008 },
     ],
     waterScatter: [
       {
@@ -184,6 +218,40 @@ export const SWAMP: BiomeDef = {
         ],
         density: 0.04,
       },
+      {
+        kind: 'mushroom',
+        colors: [
+          [190, 180, 140],
+          [150, 168, 110],
+          [200, 110, 90],
+        ],
+        density: 0.06,
+      },
+      {
+        kind: 'log',
+        colors: [
+          [70, 60, 48],
+          [132, 118, 92],
+        ],
+        density: 0.045,
+      },
+      {
+        kind: 'stump',
+        colors: [
+          [70, 60, 46],
+          [140, 124, 96],
+        ],
+        density: 0.03,
+      },
+      {
+        kind: 'fern',
+        colors: [
+          [58, 96, 50],
+          [104, 134, 66],
+        ],
+        density: 0.05,
+      },
+      { kind: 'bones', colors: [[214, 206, 184]], density: 0.022 },
     ],
     waterScatter: [
       {
@@ -251,6 +319,31 @@ export const MEADOW: BiomeDef = {
         density: 0.2,
       },
       { kind: 'pebble', colors: [[140, 136, 126]], density: 0.02 },
+      {
+        kind: 'mushroom',
+        colors: [
+          [220, 70, 60],
+          [220, 190, 140],
+        ],
+        density: 0.02,
+      },
+      {
+        kind: 'log',
+        colors: [
+          [96, 68, 44],
+          [168, 130, 90],
+        ],
+        density: 0.01,
+      },
+      {
+        kind: 'stump',
+        colors: [
+          [90, 62, 40],
+          [176, 138, 96],
+        ],
+        density: 0.008,
+      },
+      { kind: 'bones', colors: [[230, 222, 200]], density: 0.01 },
     ],
     waterScatter: [
       {
@@ -313,6 +406,16 @@ export const DESERT: BiomeDef = {
           [100, 150, 86],
         ],
         density: 0.05,
+      },
+      { kind: 'bones', colors: [[238, 230, 208]], density: 0.03 },
+      { kind: 'skull', colors: [[240, 232, 212]], density: 0.012 },
+      {
+        kind: 'log',
+        colors: [
+          [130, 110, 86],
+          [200, 182, 150],
+        ],
+        density: 0.018,
       },
     ],
     waterScatter: [],

@@ -38,9 +38,13 @@ export function MapGenerator({
   const [wall, setWall] = useState<number | null>(null); // null = the biome's default
   const [difficult, setDifficult] = useState<number | null>(null);
   const [water, setWater] = useState<number | null>(null);
+  const [treeScale, setTreeScale] = useState(1); // size of the trees / rocks
+  const [decorOn, setDecorOn] = useState(true); // flowers, fallen trees, bones ...
+  const [decorDensity, setDecorDensity] = useState(1);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const decor = decorOn ? decorDensity : 0;
 
   const shares = { wall: wall ?? biome.gen.wall, difficult: difficult ?? biome.gen.difficult, water: water ?? biome.gen.water };
   const layout = useMemo(
@@ -54,13 +58,13 @@ export function MapGenerator({
     const t = setTimeout(() => {
       const el = canvas.current;
       if (!el) return;
-      const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: 7 });
+      const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: 7, treeScale, decor });
       el.width = img.width;
       el.height = img.height;
       el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
     }, 120);
     return () => clearTimeout(t);
-  }, [layout, biome, seed]);
+  }, [layout, biome, seed, treeScale, decor]);
 
   const apply = () => {
     const hasWork = !!map.image || (map.battle?.terrain ?? []).some((line) => /[^.]/.test(line));
@@ -71,7 +75,7 @@ export function MapGenerator({
       try {
         await new Promise((r) => setTimeout(r, 30)); // let the "drawing" note appear before the heavy work
         const px = playHexPx(layout.cols, layout.rows);
-        const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: px });
+        const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: px, treeScale, decor });
         const el = document.createElement('canvas');
         el.width = img.width;
         el.height = img.height;
@@ -92,10 +96,10 @@ export function MapGenerator({
     });
   };
 
-  const slider = (label: string, value: number, set: (v: number) => void) => (
+  const slider = (label: string, value: number, set: (v: number) => void, min = 0, max = 70) => (
     <label className="gen-slider">
       {label} <b>{pct(value)}%</b>
-      <input type="range" min={0} max={70} value={pct(value)} onChange={(e) => set(Number(e.target.value) / 100)} />
+      <input type="range" min={min} max={max} value={pct(value)} onChange={(e) => set(Number(e.target.value) / 100)} />
     </label>
   );
 
@@ -144,6 +148,13 @@ export function MapGenerator({
         {slider(biome.labels.wall, shares.wall, setWall)}
         {slider(biome.labels.difficult, shares.difficult, setDifficult)}
         {slider(biome.labels.water, shares.water, setWater)}
+      </div>
+      <div className="row">
+        {slider(`${biome.labels.wall} mérete`, treeScale, setTreeScale, 50, 160)}
+        <label className="gen-check" title="Virágok, gombák, kidőlt fák, csontok ... csak díszek: a járhatóságot nem érintik">
+          <input type="checkbox" checked={decorOn} onChange={(e) => setDecorOn(e.target.checked)} /> Díszek
+        </label>
+        {decorOn && slider('Díszek sűrűsége', decorDensity, setDecorDensity, 25, 200)}
       </div>
       <div className="btn-row">
         <button className="primary" disabled={busy} onClick={apply}>

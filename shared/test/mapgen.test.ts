@@ -138,3 +138,26 @@ test('the biomes: forest, swamp, meadow and desert, each with its own id, slider
   }
   assert.equal(looks.size, 4, 'every biome paints differently');
 });
+
+test('tree size and the decoration layer change only the picture, never the terrain', () => {
+  const t = generateTerrain({ biome: 'forest', cols: 16, rows: 12, seed: 4 });
+  const draw = (o: { treeScale?: number; decor?: number }) => renderMap(t.terrain, t.cols, t.rows, { biome: 'forest', seed: 4, hexPx: 10, ...o }).data;
+  const normal = draw({});
+  assert.deepEqual(draw({ treeScale: 1, decor: 1 }), normal, 'the defaults are 1 and 1');
+  assert.notDeepEqual(draw({ treeScale: 0.6 }), normal, 'smaller trees');
+  assert.notDeepEqual(draw({ treeScale: 1.5 }), normal, 'bigger trees');
+  assert.notDeepEqual(draw({ decor: 0 }), normal, 'no decorations');
+  assert.deepEqual(draw({ decor: 0 }), draw({ decor: 0 }), 'deterministic');
+  // an open meadow with the decorations off is only ground: every pixel stays the same when the trees change
+  const open = Array.from({ length: 10 }, () => '.'.repeat(14));
+  const bare = (treeScale: number) => renderMap(open, 14, 10, { biome: 'forest', seed: 1, hexPx: 8, treeScale, decor: 0 }).data;
+  assert.deepEqual(bare(0.6), bare(1.5));
+  const decorated = renderMap(open, 14, 10, { biome: 'forest', seed: 1, hexPx: 8, decor: 1 }).data;
+  assert.notDeepEqual(decorated, bare(1), 'decorations appear on open ground');
+  // more density, more decorations
+  const diff = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((n, v, i) => n + (v !== b[i] ? 1 : 0), 0);
+  const dense = renderMap(open, 14, 10, { biome: 'forest', seed: 1, hexPx: 8, decor: 2 }).data;
+  assert.ok(diff(dense, bare(1)) > diff(decorated, bare(1)), 'decor 2 paints more than decor 1');
+  // a decoration set exists for every biome
+  for (const b of BIOMES) assert.ok(b.style.floorScatter.length >= 4, b.id);
+});

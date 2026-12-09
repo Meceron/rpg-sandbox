@@ -2390,6 +2390,27 @@ svg.map.picking {
 }
 
 /* map generator (world editor) */
-.map-generator summary { cursor: pointer; }
-.map-generator .gen-slider { display: flex; flex-direction: column; min-width: 150px; }
-.map-generator .gen-preview { display: block; width: 100%; max-width: 760px; height: auto; margin-top: 8px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.4); }
+.map-generator summary {
+  cursor: pointer;
+}
+.map-generator .gen-slider {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+}
+.map-generator .gen-preview {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  margin-top: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+.map-generator .row label.gen-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+}

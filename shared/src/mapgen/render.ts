@@ -12,6 +12,10 @@ export interface RenderOptions {
   seed: number | string;
   /** Hex size, centre to corner, in picture pixels. 8 = a small preview, 26 = the playing picture. */
   hexPx: number;
+  /** Size of the trees / rocks (walls): 1 = normal, 0.5..1.6. Smaller ones come several to a cell, bigger ones may overhang the next cell. */
+  treeScale?: number;
+  /** The decoration layer (flowers, fallen trees, bones ...): 0 = off, 1 = normal, up to 2 = twice as many. */
+  decor?: number;
 }
 
 export interface RenderedMap {
@@ -268,14 +272,30 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const jitter = (col: number, row: number, k: number, amp: number) => (hash2(col, row, seed + 100 + k) - 0.5) * 2 * amp;
   const classAt = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : cls[Math.floor(y) * W + Math.floor(x)]);
 
+  const ts = Math.max(0.5, Math.min(1.6, opts.treeScale ?? 1));
+  const decor = Math.max(0, Math.min(2, opts.decor ?? 1));
+  /** The trees (rocks ...) of a wall cell: one normal one, or several small ones when the trees are small. */
+  const treesOf = (col: number, row: number) => {
+    const n = Math.min(3, Math.max(1, Math.round(1 / (ts * ts))));
+    const p = centre(col, row);
+    return Array.from({ length: n }, (_, ti) => {
+      const a = (ti / n) * Math.PI * 2 + hash2(col, row, seed + 300 + ti) * 0.9;
+      const d = n > 1 ? 0.42 * S : 0;
+      return {
+        x: p.x + (n > 1 ? Math.cos(a) * d : 0) + jitter(col, row, 2 + ti * 11, 0.14 * S),
+        y: p.y + (n > 1 ? Math.sin(a) * d : 0) + jitter(col, row, 3 + ti * 11, 0.12 * S),
+        h: (k: number) => hash2(col, row, seed + 200 + k + ti * 997),
+      };
+    });
+  };
+
   const shadowTint: RGB = [10, 18, 12];
   for (let row = 0; row < rows; row++)
     for (let col = 0; col < cols; col++) {
       if (cellClass[row * cols + col] !== WALL) continue;
-      const p = centre(col, row);
       const kind = st.wall.kind;
-      const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : 0.5) * S;
-      paint.disc(p.x + 0.28 * S + jitter(col, row, 1, 0.1 * S), p.y + 0.34 * S, rad, shadowTint, kind === 'deadtree' ? 0.14 : 0.3);
+      const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : 0.5) * S * ts;
+      for (const t of treesOf(col, row)) paint.disc(t.x + 0.28 * S * ts, t.y + 0.34 * S * ts, rad, shadowTint, kind === 'deadtree' ? 0.14 : 0.3);
     }
 
   for (let row = 0; row < rows; row++)
@@ -283,18 +303,18 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const cc = cellClass[row * cols + col];
       const p = centre(col, row);
       const h = (k: number) => hash2(col, row, seed + 200 + k);
-      if (cc === WALL) drawWall(paint, biome, p.x + jitter(col, row, 2, 0.14 * S), p.y + jitter(col, row, 3, 0.12 * S), S, h);
+      if (cc === WALL) for (const t of treesOf(col, row)) drawWall(paint, biome, t.x, t.y, S * ts, t.h);
       else if (cc === DIFF) drawDifficult(paint, biome, p.x, p.y, S, h);
-      else {
+      else if (decor > 0) {
         const list = cc === WATER ? st.waterScatter : st.floorScatter;
         let n = 0;
         for (const sc of list) {
           for (let k = 0; k < 2; k++) {
-            if (h(30 + n * 7 + k) >= sc.density * 1.4) continue;
+            if (h(30 + n * 7 + k) >= Math.min(1, sc.density * 1.4 * decor)) continue;
             const ox = (h(40 + n * 7 + k) - 0.5) * 1.1 * S;
             const oy = (h(50 + n * 7 + k) - 0.5) * 0.95 * S;
             if (classAt(p.x + ox, p.y + oy) !== cc) continue;
-            drawScatter(paint, sc, p.x + ox, p.y + oy, S, (j) => h(60 + n * 7 + k * 3 + j));
+            drawScatter(paint, sc, p.x + ox, p.y + oy, PROPS.has(sc.kind) ? S * 1.35 : S, (j) => h(60 + n * 7 + k * 3 + j));
           }
           n++;
         }
@@ -302,6 +322,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
     }
   return { width: W, height: H, data };
 }
+
+/** The bigger decorations (fallen trees, bones ...): drawn a little larger than flowers and pebbles so they read at play zoom. */
+const PROPS = new Set(['log', 'stump', 'mushroom', 'fern', 'bones', 'skull']);
 
 function drawWall(paint: Paint, biome: BiomeDef, x: number, y: number, S: number, h: (k: number) => number): void {
   const w = biome.style.wall;
@@ -446,6 +469,103 @@ function drawScatter(paint: Paint, sc: Scatter, x: number, y: number, S: number,
       paint.stroke(bx, y, bx, y - len * up, 0.17 * S, 0.14 * S, sc.colors[0]);
       paint.stroke(bx - 0.03 * S, y - 0.02 * S, bx - 0.03 * S, y - len * up + 0.02 * S, 0.06 * S, 0.06 * S, sc.colors[1], 0.8);
     }
+  } else if (sc.kind === 'log') {
+    // a fallen tree: bark body with a lit top, the cut end shows the rings, a broken branch
+    const a = (h(1) - 0.5) * 1.2;
+    const hl = (0.4 + 0.15 * h(2)) * S;
+    const dx = Math.cos(a) * hl;
+    const dy = Math.sin(a) * hl;
+    const bark = sc.colors[0];
+    const wood = sc.colors[1] ?? bark;
+    paint.stroke(x - dx + 0.06 * S, y - dy + 0.1 * S, x + dx + 0.06 * S, y + dy + 0.1 * S, 0.2 * S, 0.2 * S, [12, 14, 10], 0.3);
+    paint.stroke(x - dx, y - dy, x + dx, y + dy, 0.2 * S, 0.2 * S, bark);
+    paint.stroke(x - dx, y - dy - 0.04 * S, x + dx, y + dy - 0.04 * S, 0.08 * S, 0.08 * S, mix(bark, wood, 0.5), 0.8);
+    paint.ellipse(x + dx, y + dy, 0.07 * S, 0.1 * S, wood);
+    paint.ellipse(x + dx, y + dy, 0.035 * S, 0.05 * S, mix(wood, bark, 0.5));
+    paint.stroke(x + dx * 0.2, y + dy * 0.2, x + dx * 0.2 - 0.05 * S, y + dy * 0.2 - 0.2 * S, 0.06 * S, 0.03 * S, bark);
+  } else if (sc.kind === 'stump') {
+    const rr = (0.16 + 0.05 * h(1)) * S;
+    const bark = sc.colors[0];
+    const wood = sc.colors[1] ?? bark;
+    paint.ellipse(x + 0.05 * S, y + 0.11 * S, rr * 1.2, rr * 0.7, [12, 14, 10], 0.3);
+    paint.ellipse(x, y + 0.07 * S, rr, rr * 0.7, bark);
+    paint.ellipse(x, y, rr, rr * 0.7, wood);
+    paint.ellipse(x, y, rr * 0.62, rr * 0.43, mix(wood, bark, 0.35), 0.6);
+    paint.ellipse(x, y, rr * 0.26, rr * 0.18, wood);
+  } else if (sc.kind === 'mushroom') {
+    const n = 1 + Math.floor(h(1) * 3);
+    for (let k = 0; k < n; k++) {
+      const mx = x + (h(10 + k) - 0.5) * 0.3 * S;
+      const my = y + (h(20 + k) - 0.5) * 0.2 * S;
+      const cap = pick2(sc.colors, h(30 + k));
+      paint.ellipse(mx + 0.03 * S, my + 0.02 * S, 0.1 * S, 0.04 * S, [10, 14, 10], 0.3);
+      paint.stroke(mx, my, mx, my - 0.1 * S, 0.05 * S, 0.04 * S, [232, 224, 202]);
+      paint.ellipse(mx, my - 0.12 * S, 0.11 * S, 0.075 * S, cap);
+      paint.ellipse(mx - 0.03 * S, my - 0.14 * S, 0.06 * S, 0.035 * S, mix(cap, [255, 255, 255], 0.3), 0.7);
+      paint.disc(mx + 0.04 * S, my - 0.12 * S, 0.014 * S + 0.3, [250, 248, 235], 0.9);
+    }
+  } else if (sc.kind === 'fern') {
+    for (let k = 0; k < 7; k++) {
+      const a = -Math.PI / 2 + (k - 3) * 0.38 + (h(2 + k) - 0.5) * 0.15;
+      const len = (0.26 + 0.1 * h(10 + k)) * S;
+      const mx = x + Math.cos(a) * len * 0.55;
+      const my = y + Math.sin(a) * len * 0.55 - 0.03 * S;
+      const col = pick2(sc.colors, h(20 + k));
+      paint.stroke(x, y, mx, my, 0.045 * S, 0.04 * S, col);
+      paint.stroke(mx, my, x + Math.cos(a) * len, y + Math.sin(a) * len + 0.05 * S, 0.04 * S, 0.012 * S, col);
+    }
+  } else if (sc.kind === 'bones') {
+    const bone = sc.colors[0];
+    const dark = mix(bone, [60, 50, 40], 0.45);
+    const a = h(1) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const P = (u: number, v: number): [number, number] => [x + (u * ca - v * sa) * S, y + (u * sa + v * ca) * S * 0.9];
+    const stick = (u0: number, v0: number, u1: number, v1: number, w: number) => {
+      const [x0, y0] = P(u0, v0);
+      const [x1, y1] = P(u1, v1);
+      paint.stroke(x0 + 0.02 * S, y0 + 0.03 * S, x1 + 0.02 * S, y1 + 0.03 * S, w * S, w * S, dark, 0.35);
+      paint.stroke(x0, y0, x1, y1, w * S, w * S, bone);
+    };
+    if (h(2) < 0.55) {
+      // a ribcage: spine, ribs on both sides, a skull
+      stick(-0.22, 0, 0.26, 0, 0.04);
+      for (let i = 0; i < 5; i++) {
+        const u = -0.16 + i * 0.09;
+        stick(u, 0, u + 0.03, -0.13 + i * 0.008, 0.032);
+        stick(u, 0, u + 0.03, 0.13 - i * 0.008, 0.032);
+      }
+      const [sx0, sy0] = P(-0.3, 0);
+      paint.ball(sx0, sy0, 0.075 * S, dark, mix(bone, [255, 255, 250], 0.2));
+      paint.disc(sx0 - 0.02 * S, sy0 - 0.015 * S, 0.016 * S + 0.3, [30, 24, 20]);
+      paint.disc(sx0 + 0.02 * S, sy0 - 0.015 * S, 0.016 * S + 0.3, [30, 24, 20]);
+    } else {
+      // a few loose bones
+      for (let i = 0; i < 4; i++) {
+        const u = (h(10 + i) - 0.5) * 0.5;
+        const v = (h(20 + i) - 0.5) * 0.3;
+        const ang = h(30 + i) * Math.PI;
+        const l = (0.07 + 0.07 * h(40 + i)) * 0.5;
+        stick(u - Math.cos(ang) * l, v - Math.sin(ang) * l, u + Math.cos(ang) * l, v + Math.sin(ang) * l, 0.035);
+        for (const s of [-1, 1]) {
+          const [kx, ky] = P(u + Math.cos(ang) * l * s, v + Math.sin(ang) * l * s);
+          paint.disc(kx, ky, 0.032 * S + 0.3, bone);
+        }
+      }
+    }
+  } else if (sc.kind === 'skull') {
+    // a horned skull (cattle, ram)
+    const bone = sc.colors[0];
+    const dark = mix(bone, [60, 50, 40], 0.45);
+    paint.ellipse(x + 0.04 * S, y + 0.06 * S, 0.16 * S, 0.07 * S, [20, 16, 10], 0.3);
+    for (const s of [-1, 1]) {
+      paint.stroke(x + s * 0.09 * S, y - 0.04 * S, x + s * 0.2 * S, y - 0.1 * S, 0.05 * S, 0.03 * S, dark);
+      paint.stroke(x + s * 0.2 * S, y - 0.1 * S, x + s * 0.24 * S, y - 0.2 * S, 0.03 * S, 0.014 * S, bone);
+    }
+    paint.ball(x, y, 0.12 * S, dark, mix(bone, [255, 255, 250], 0.2));
+    paint.ellipse(x, y + 0.08 * S, 0.06 * S, 0.05 * S, bone);
+    for (const s of [-1, 1]) paint.disc(x + s * 0.045 * S, y - 0.01 * S, 0.022 * S + 0.3, [28, 22, 18]);
+    paint.disc(x, y + 0.08 * S, 0.012 * S + 0.3, [28, 22, 18], 0.8);
   } else {
     const rx = (0.3 + 0.08 * h(1)) * S;
     paint.ellipse(x + 0.02 * S, y + 0.03 * S, rx, rx * 0.72, [10, 24, 18], 0.3);
