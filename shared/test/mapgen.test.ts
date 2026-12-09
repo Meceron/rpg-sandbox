@@ -161,3 +161,40 @@ test('tree size and the decoration layer change only the picture, never the terr
   // a decoration set exists for every biome
   for (const b of BIOMES) assert.ok(b.style.floorScatter.length >= 4, b.id);
 });
+
+test('the realistic style: same size and terrain, a different picture, deterministic, every biome', () => {
+  for (const b of BIOMES) {
+    const t = generateTerrain({ biome: b.id, cols: 16, rows: 12, seed: 6 });
+    const draw = (style?: 'cartoon' | 'realistic') => renderMap(t.terrain, t.cols, t.rows, { biome: b.id, seed: 6, hexPx: 10, style });
+    const cartoon = draw();
+    const real = draw('realistic');
+    assert.deepEqual(draw('cartoon').data, cartoon.data, 'cartoon is the default');
+    assert.equal(real.width, cartoon.width);
+    assert.equal(real.height, cartoon.height);
+    assert.notDeepEqual(real.data, cartoon.data, b.id);
+    assert.deepEqual(draw('realistic').data, real.data, 'deterministic');
+    assert.ok(
+      real.data.every((v, i) => i % 4 !== 3 || v === 255),
+      'opaque',
+    );
+  }
+});
+
+test('the realistic style has no outlines: along a terrain border the colour changes smoothly', () => {
+  // left half water, right half open ground; the biggest step between two neighbouring pixels on a middle row
+  const cols = 14;
+  const rows = 8;
+  const rowsTxt = Array.from({ length: rows }, () => '~'.repeat(cols / 2) + '.'.repeat(cols / 2));
+  const step = (style: 'cartoon' | 'realistic') => {
+    const img = renderMap(rowsTxt, cols, rows, { biome: 'forest', seed: 2, hexPx: 14, style, decor: 0 });
+    const y = Math.floor(img.height / 2);
+    let max = 0;
+    for (let x = 1; x < img.width; x++) {
+      const a = (y * img.width + x) * 4;
+      const b = a - 4;
+      max = Math.max(max, Math.abs(img.data[a] - img.data[b]) + Math.abs(img.data[a + 1] - img.data[b + 1]) + Math.abs(img.data[a + 2] - img.data[b + 2]));
+    }
+    return max;
+  };
+  assert.ok(step('realistic') < step('cartoon'), 'the realistic border is softer than the outlined cartoon one');
+});

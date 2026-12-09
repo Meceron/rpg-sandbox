@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BIOMES, GEN_LIMITS, SQRT3, biomeById, generateTerrain, renderMap, type AtlasMapView, type BiomeDef } from '@rpg/shared';
+import { BIOMES, type MapStyle, GEN_LIMITS, SQRT3, biomeById, generateTerrain, renderMap, type AtlasMapView, type BiomeDef } from '@rpg/shared';
 import { api } from './api';
 import { NumInput } from './Panels';
 
@@ -38,6 +38,7 @@ export function MapGenerator({
   const [wall, setWall] = useState<number | null>(null); // null = the biome's default
   const [difficult, setDifficult] = useState<number | null>(null);
   const [water, setWater] = useState<number | null>(null);
+  const [style, setStyle] = useState<MapStyle>('cartoon'); // the look: cartoon or realistic
   const [treeScale, setTreeScale] = useState(1); // size of the trees / rocks
   const [decorOn, setDecorOn] = useState(true); // flowers, fallen trees, bones ...
   const [decorDensity, setDecorDensity] = useState(1);
@@ -58,13 +59,13 @@ export function MapGenerator({
     const t = setTimeout(() => {
       const el = canvas.current;
       if (!el) return;
-      const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: 7, treeScale, decor });
+      const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: 7, treeScale, decor, style });
       el.width = img.width;
       el.height = img.height;
       el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
     }, 120);
     return () => clearTimeout(t);
-  }, [layout, biome, seed, treeScale, decor]);
+  }, [layout, biome, seed, treeScale, decor, style]);
 
   const apply = () => {
     const hasWork = !!map.image || (map.battle?.terrain ?? []).some((line) => /[^.]/.test(line));
@@ -75,7 +76,7 @@ export function MapGenerator({
       try {
         await new Promise((r) => setTimeout(r, 30)); // let the "drawing" note appear before the heavy work
         const px = playHexPx(layout.cols, layout.rows);
-        const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: px, treeScale, decor });
+        const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: px, treeScale, decor, style });
         const el = document.createElement('canvas');
         el.width = img.width;
         el.height = img.height;
@@ -125,6 +126,17 @@ export function MapGenerator({
                 {b.icon} {b.name}
               </option>
             ))}
+          </select>
+        </label>
+        <label>
+          Stílus
+          <select
+            value={style}
+            onChange={(e) => setStyle(e.target.value as MapStyle)}
+            title="Rajzfilmes: körvonalak, lapos színek. Realisztikus: puha átmenetek, textúrás talaj, lombtömeg, lágy árnyékok."
+          >
+            <option value="cartoon">🎨 Rajzfilmes</option>
+            <option value="realistic">🌿 Realisztikus</option>
           </select>
         </label>
         <label>

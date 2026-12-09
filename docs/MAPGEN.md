@@ -1,10 +1,17 @@
 # Térképgenerátor (biomok)
 
-A világszerkesztő **Térképek** fülén egy harci térkép alatt a **🎲 Térkép generálása** panel egy kész, játszható pályát készít: **kép + hexa-terep + belépési pont** egyben. A beállítások: biom, oszlop/sor, láb / mező, seed, három csúszka (fa/szikla, aljnövényzet/sás, víz), a **fák mérete** (50–160%) és a **Díszek** kapcsoló sűrűség-csúszkával (25–200%). A seed egy szöveg vagy szám: ugyanaz a seed ugyanazt a térképet adja; a 🎲 gomb újat sorsol. Az **Alkalmaz** a térkép képét és terepét lecseréli (rákérdez), utána a megszokott terepszerkesztővel kézzel javítható.
+A világszerkesztő **Térképek** fülén egy harci térkép alatt a **🎲 Térkép generálása** panel egy kész, játszható pályát készít: **kép + hexa-terep + belépési pont** egyben. A beállítások: biom, **stílus**, oszlop/sor, láb / mező, seed, három csúszka (fa/szikla, aljnövényzet/sás, víz), a **fák mérete** (50–160%) és a **Díszek** kapcsoló sűrűség-csúszkával (25–200%). A seed egy szöveg vagy szám: ugyanaz a seed ugyanazt a térképet adja; a 🎲 gomb újat sorsol. Az **Alkalmaz** a térkép képét és terepét lecseréli (rákérdez), utána a megszokott terepszerkesztővel kézzel javítható.
 
 ## Miért egységes a kinézet
 
 Minden biomot **ugyanaz a renderer** fest (`shared/src/mapgen/render.ts`): fény északnyugatról, ugyanaz az árnyalás, kontúr, árnyék és sprite-méret, a határok zajjal torzítva (szerves, nem hatszögletű). A biom csak palettát és sprite-fajtát ad. A terep és a kép ugyanabból a magból készül, ezért a kép mindig egyezik a járható réteggel.
+
+## Stílus: rajzfilmes és realisztikus
+
+A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
+
+- **Rajzfilmes** (`render.ts`): kontúr a terepek határán, lapos, gömbszerűen árnyalt sprite-ok, tiszta színek.
+- **Realisztikus** (`render-real.ts`): nincs kontúr, a terepek zajos, puha átmenettel olvadnak egymásba; többléptékű textúrájú talaj (foltok, csupasz föld, fűszálak); a víz a parton átlátszó, iszapos fenékkel, a közepén sötét, csillanásokkal; a fák több száz lombfoltból állnak, hosszú lágy árnyékkal; a sziklák lapokra bontottak; a színek kissé fakítottak. Lassabb: a 60×45-ös játszható kép néhány másodperc.
 
 ## Fák mérete és díszek
 
