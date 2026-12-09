@@ -4,10 +4,21 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 ## Hol van
 
-**🌍 Világszerkesztő → 🗺 Térképek → egy harci térkép → 🎲 Térkép generálása** (összecsukható panel, csak harci térképnél látszik). A beállítások után az **✔ Alkalmaz erre a térképre** gomb rakja rá az eredményt. Az előnézet a panelben azonnal frissül. Két további gomb:
+**Világszerkesztő (főoldal): 🌍 Világszerkesztő → 🗺 Térképek → egy harci térkép → 🎲 Térkép generálása** (összecsukható panel, csak harci térképnél látszik). A beállítások után az **✔ Alkalmaz erre a térképre** gomb rakja rá az eredményt. Az előnézet a panelben azonnal frissül. Két további gomb:
 
 - **➕ Új térkép belőle**: új harci térképet készít a panel beállításaival ugyanazon szülő alatt, az eredeti térkép változatlan marad, és az új lesz kijelölve.
 - **🖌 Kép újrarajzolása a mostani terepből**: a térkép jelenlegi terepét (a kézi javításokkal, ajtókkal együtt) rajzolja újra a kiválasztott biom, stílus és seed szerint. A terep nem változik, így egy kézzel átfestett pályának is egységes kinézetet ad, bármelyik meglévő harci térképen.
+
+## A kalandon belül is
+
+A DM a játék közben is generálhat: a harci nézet jobb oldali sávjában a **🎲 Pálya generálása** panel ugyanazokat a beállításokat adja (biom, stílus, méret, seed, csúszkák, díszek), előnézettel. A **🎮 Pálya erre a csatára** gomb egyetlen kattintásra:
+
+- a képet új, **a kaland saját térképeként** feltölti (a 🗺 Térkép ablakban is látszik),
+- a rács alá teszi háttérnek, és a rácsot a generált méretre állítja,
+- a terepet a generáltra cseréli (falak, víz, nehéz terep, ajtók),
+- kijelöli a csapat **belépési pontját**.
+
+A régi háttér és terep felülíródik (rákérdez), a szereplők és a többi beállítás maradnak. Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs mentett recept és nincs „új térkép belőle” / újrarajzolás gomb; ha később finomítani akarsz, jegyezd fel a seedet, vagy készítsd a pályát a világszerkesztőben.
 
 ## Mit tud
 

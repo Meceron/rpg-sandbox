@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { distance, offsetToAxial, type AtlasMap, type Character } from '@rpg/shared';
+import { distance, fractionToCell, generateTerrain, offsetToAxial, type AtlasMap, type Character } from '@rpg/shared';
 import { joinRoom, splitRoom } from '../src/roomparts';
 import { type Actor, UserError, addMap, addPlayer, buildView, createRoom, engineFor, getCharacterBook, handleMessage, setAtlas } from '../src/rooms';
 
@@ -104,4 +104,19 @@ test('traveling to an atlas battle map marks its entrance; the mark is saved wit
   } finally {
     setAtlas(() => []);
   }
+});
+
+test('a generated battle map set up in an adventure (background, terrain, entry point, as the DM panel sends them) is ready to play', () => {
+  const r = room('GENR0001');
+  const map = addMap(r, 'Bánya (7)', 'abcd1234abcd1234.jpg');
+  const g = generateTerrain({ biome: 'mine', cols: 40, rows: 30, seed: '7' });
+  handleMessage(r, dm, { type: 'setBattleBackground', mapId: map.id, cols: g.cols, rows: g.rows, feetPerHex: 5, opacity: 1 });
+  handleMessage(r, dm, { type: 'setTerrainRows', rows: g.terrain });
+  const e = fractionToCell(g.cols, g.rows, g.entrance.x, g.entrance.y);
+  handleMessage(r, dm, { type: 'setEntrance', cell: e });
+  assert.equal(r.battle.cols, 40);
+  assert.equal(r.battle.rows, 30);
+  assert.equal(r.battle.background?.mapId, map.id);
+  assert.deepEqual(r.battle.entrance, e);
+  assert.deepEqual(buildView(r, dm, new Set()).battle.terrainRows, g.terrain, 'the terrain is exactly the generated one');
 });

@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useImageKey } from './imageKey';
 import { PIN_KINDS, mapImageUrl, type ClientMsg, type PinKind, type PinView, type RoomView, type WorldMapView } from '@rpg/shared';
-import type { Session } from './api';
+import { uploadRoomMap, type Session } from './api';
 import { applyAsBattleMap } from './BattleTools';
 import { AtlasImportModal, kindIcon } from './AtlasImport';
 
 type Send = (m: ClientMsg) => void;
 
-async function upload(session: Session, file: File, params: Record<string, string>): Promise<void> {
-  const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`/api/rooms/${encodeURIComponent(session.code)}/maps?${qs}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${session.token}` },
-    body: file,
-  });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Hiba (${res.status})`);
-}
+const upload = async (session: Session, file: File, params: Record<string, string>): Promise<void> => void (await uploadRoomMap(session, file, params));
 
 export function WorldMapModal({ view, send, session, onClose }: { view: RoomView; send: Send; session: Session; onClose: () => void }) {
   const isDm = view.you.role === 'dm';

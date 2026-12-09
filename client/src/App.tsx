@@ -8,6 +8,7 @@ import { UsersPage } from './UsersPage';
 import { HexMap } from './HexMap';
 import { DmTools, InitiativeBar, InitiativePanel, LogPanel, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
+import { BattleMapGenerator } from './MapGenerator';
 import { BattleBackgroundTools, EntranceTools, FogTools, battleImageUrl } from './BattleTools';
 import { PartyPanel } from './Party';
 import { DoorDialog } from './DoorDialog';
@@ -234,6 +235,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               ]),
               ['dmtools', isDm && <DmTools view={view} send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
               ['background', isDm && <BattleBackgroundTools view={view} send={send} session={session} />],
+              ['generator', isDm && <BattleMapGenerator view={view} send={send} session={session} />],
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
               ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],

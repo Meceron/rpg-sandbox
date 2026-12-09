@@ -33,6 +33,19 @@ export interface AuthState {
   user: { id: string; username: string; roles?: string[] };
 }
 
+/** Upload a map picture into an adventure (DM): a new map of the adventure (`name`) or the picture of an existing one (`mapId`). */
+export async function uploadRoomMap(session: Session, file: File, params: Record<string, string>): Promise<{ id: string; file: string }> {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`/api/rooms/${encodeURIComponent(session.code)}/maps?${qs}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.token}` },
+    body: file,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `Hiba (${res.status})`);
+  return body;
+}
+
 const AUTH_KEY = 'rpg:auth';
 
 export const getAuth = (): AuthState | null => {
