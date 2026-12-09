@@ -280,16 +280,16 @@ export function SpellBook({
   /** The state of a spell: always ready (given), prepared, or not; the wish shows where it differs. */
   const state = (s: SpellDef): { cls: string; title: string; click?: () => void } => {
     const from = fixedBy.get(s.id) ?? pickedBy.get(s.id);
-    if (from) return { cls: 'always', title: `Mindig felkészítve – ${from} adja${pickedBy.has(s.id) ? ' (ott választottad, ott cserélheted)' : ''}` };
+    if (from) return { cls: 'always', title: `Mindig előkészítve – ${from} adja${pickedBy.has(s.id) ? ' (ott választottad, ott cserélheted)' : ''}` };
     if (s.level === 0 || !ready) return { cls: 'on', title: s.level === 0 ? 'Trükk: mindig kész' : 'Felvett varázslat' };
-    if (!keeps) return { cls: 'on', title: 'Ismert varázslat: mindig felkészítve' };
+    if (!keeps) return { cls: 'on', title: 'Ismert varázslat: mindig előkészítve' };
     const now = firstList ? wish.has(s.id) : ready.prepared.has(s.id);
     const wanted = wish.has(s.id);
     const title =
       now === wanted
-        ? `${now ? 'Felkészítve' : 'Nincs felkészítve'} – kattints a cseréhez${firstList ? '' : ' (a következő hosszú pihenőnél lép életbe)'}`
+        ? `${now ? 'Előkészítve' : 'Nincs előkészítve'} – kattints a cseréhez${firstList ? '' : ' (a következő hosszú pihenőnél lép életbe)'}`
         : wanted
-          ? 'A következő hosszú pihenőnél felkészíted – kattints a visszavonáshoz'
+          ? 'A következő hosszú pihenőnél előkészíted – kattints a visszavonáshoz'
           : 'A következő hosszú pihenőnél leveszed – kattints a visszavonáshoz';
     return { cls: `${wanted ? 'on' : 'off'}${now !== wanted ? ' pending' : ''}`, title, click: () => togglePrepared(s.id) };
   };
@@ -301,14 +301,14 @@ export function SpellBook({
         ready.limits.book !== undefined &&
         `Varázskönyv ${ready.leveled.length - ready.copies.length}/${ready.limits.book}${ready.copies.length ? ` +${ready.copies.length} másolt` : ''}`,
       ready.limits.spells !== undefined &&
-        (keeps ? `Felkészítve ${wish.size}/${ready.limits.spells}` : `Ismert ${ready.leveled.length}/${ready.limits.spells}`),
+        (keeps ? `Előkészítve ${wish.size}/${ready.limits.spells}` : `Ismert ${ready.leveled.length}/${ready.limits.spells}`),
     ].filter(Boolean);
   return (
     <>
       <h4>Varázslatok {counters && counters.length > 0 && <span className="muted small">({counters.join(' · ')})</span>}</h4>
       {(added.length > 0 || dropped.length > 0) && (
         <p className="small pending-prep">
-          A következő hosszú pihenőnél: {added.length > 0 && <>felkészíted: {added.map(nameOf).join(', ')}</>}
+          A következő hosszú pihenőnél: {added.length > 0 && <>előkészíted: {added.map(nameOf).join(', ')}</>}
           {added.length > 0 && dropped.length > 0 && '; '}
           {dropped.length > 0 && <>leveszed: {dropped.map(nameOf).join(', ')}</>}.{' '}
           {dm && (

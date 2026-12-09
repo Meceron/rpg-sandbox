@@ -920,7 +920,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   if (!isDm && !info.known?.has(spell.id))
     throw new UserError(
       info.sheet?.has(spell.id)
-        ? 'Ez a varázslat nincs felkészítve (a felkészítés a következő hosszú pihenőnél vált, vagy ha a DM jóváhagyja).'
+        ? 'Ez a varázslat nincs előkészítve (a előkészítés a következő hosszú pihenőnél vált, vagy ha a DM jóváhagyja).'
         : 'Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).',
     );
 

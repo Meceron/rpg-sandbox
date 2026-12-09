@@ -217,7 +217,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
-  else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs felkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
+  else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
   else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';

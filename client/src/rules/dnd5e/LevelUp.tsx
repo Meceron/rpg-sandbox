@@ -490,7 +490,7 @@ export function LevelUpModal({
                     ready.prep.mode === 'book' && `A varázskönyvbe: ${newSpells.length}/${spellRoom}`,
                     ready.prep.mode !== 'known' &&
                       ready.limits.spells !== undefined &&
-                      `Felkészíthető: ${readyBefore?.limits.spells ?? 0} → ${ready.limits.spells}${ready.prep.mode === 'list' ? ' (a lapon választod ki, a következő hosszú pihenőnél lép életbe)' : ''}`,
+                      `Előkészíthető: ${readyBefore?.limits.spells ?? 0} → ${ready.limits.spells}${ready.prep.mode === 'list' ? ' (a lapon választod ki, a következő hosszú pihenőnél lép életbe)' : ''}`,
                   ]
                     .filter(Boolean)
                     .join(' · ')}{' '}

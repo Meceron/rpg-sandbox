@@ -123,14 +123,14 @@ test('in play: an unprepared spell cannot be cast; the long rest makes the asked
     const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
     handleMessage(room, dm, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 5) });
     const cast = (id: string) => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: id, targetIds: [me.id] });
-    assert.throws(() => cast('s3'), /nincs felkészítve/);
+    assert.throws(() => cast('s3'), /nincs előkészítve/);
     cast('s1');
     handleMessage(room, player, { type: 'longRest', id: me.id });
     assert.deepEqual(getCharacterBook().get(sheet.id)!.prepared, ['s3']);
     assert.equal(getCharacterBook().get(sheet.id)!.pendingPrepared, undefined);
     assert.ok(room.log.some((l) => /új varázslatokat készített fel/.test(l.text)));
     cast('s3');
-    assert.throws(() => cast('s1'), /nincs felkészítve/);
+    assert.throws(() => cast('s1'), /nincs előkészítve/);
   } finally {
     setCatalog(prev);
     setAttackRng(Math.random);
