@@ -1533,7 +1533,7 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
   // Players never learn which bestiary entry hides behind a token (the DM may have renamed it).
   const { monsterId: _monsterId, ...visible } = t;
   if (t.kind === 'pc') return { ...visible, bloodied, down };
-  const { hp: _hp, maxHp: _maxHp, ac: _ac, ...rest } = visible;
+  const { hp: _hp, maxHp: _maxHp, ac: _ac, tempHp: _tempHp, ...rest } = visible;
   return { ...rest, bloodied, down };
 }
 

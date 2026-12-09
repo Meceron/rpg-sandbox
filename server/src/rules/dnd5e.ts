@@ -418,7 +418,13 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean } {
   const before = t.hp;
-  t.hp = Math.max(0, before - total);
+  // temporary hit points take the damage first
+  const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
+  if (soak) {
+    t.tempHp! -= soak;
+    if (!t.tempHp) delete t.tempHp;
+  }
+  t.hp = Math.max(0, before - (total - soak));
   return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
 }
 
@@ -1524,6 +1530,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
   if (b.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
   delete t.slotsUsed;
+  delete t.tempHp;
   breakConcentration(room, t, 'pihenő');
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
@@ -1742,6 +1749,27 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       const healed = healToken(room, who, amount);
       settle(healed);
       addLog(room, `💚 ${name} gyógyító érintése: ${publicName(who)} +${healed} HP (${Math.max(0, (left ?? 0) - healed)} pont maradt)`, t.hidden || who.hidden);
+      return;
+    }
+    case 'health-funnel': {
+      const who = target();
+      if (who.summon?.by !== t.id) throw new UserError('A saját idézett lényedet (familiárisodat) válaszd.');
+      const dice = hitDiceOf(t, hero);
+      if (dice.left <= 0) throw new UserError('Nincs elkölthető életerő-kockád.');
+      const n = clampInt(p.amount, 1, dice.left, 1);
+      const cha = hero.ctx.mods.cha;
+      const rolls = Array.from({ length: n }, () => 1 + Math.floor(attackRng() * dice.die));
+      const total = rolls.reduce((s, r) => s + Math.max(0, r + cha), 0);
+      settle(1);
+      t.hitDiceUsed = (t.hitDiceUsed ?? 0) + n;
+      // temporary hit points do not add up: the bigger stays
+      const had = who.tempHp ?? 0;
+      if (total > had) who.tempHp = total;
+      addLog(
+        room,
+        `🩸 ${name} Health Funnel: ${n}× d${dice.die} [${rolls.join(', ')}] ${cha >= 0 ? '+' : '−'} ${Math.abs(cha)} kockánként = ${total} → ${publicName(who)} ${total > had ? `${total} ideiglenes HP-t kap` : `megtartja a nagyobb ideiglenes HP-ját (${had})`}.`,
+        t.hidden || who.hidden,
+      );
       return;
     }
     case 'bardic-inspiration': {

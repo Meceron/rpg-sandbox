@@ -110,6 +110,8 @@ export interface Token {
   featureUsed?: Record<string, number>;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */
   hitDiceUsed?: number;
+  /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
+  tempHp?: number;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
   raging?: boolean;
   /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */

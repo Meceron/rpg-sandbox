@@ -24,8 +24,8 @@ export interface FeatureRule {
   /** Lower case names the feature goes by: the English name of the rulebooks, the Hungarian one of the built-in classes. */
   names: string[];
   cost: FeatureCost;
-  /** Who it is used on: the hero alone (default), a creature within touch (5 ft), an ally in sight (60 ft). */
-  target?: 'touch' | 'ally';
+  /** Who it is used on: the hero alone (default), a creature within touch (5 ft), an ally in sight (60 ft), a creature the hero summoned. */
+  target?: 'touch' | 'ally' | 'summon';
   /** Uses between rests (for a pool, like Lay on Hands, the points). Absent = no limit. */
   uses?: (c: FeatureCtx) => number;
   /** When the uses come back: a short or a long rest. */
@@ -101,6 +101,16 @@ export const FEATURE_RULES: FeatureRule[] = [
     uses: (c) => Math.max(1, c.mods.cha),
     recharge: (c) => (c.level >= 5 ? 'short' : 'long'),
     summary: 'Bónusz cselekvés: egy szövetséges egy kockát kap, amit a mellé ment támadásához adhat hozzá.',
+  },
+  // the warlock's (WoW) invocation: hit dice spent as temporary hit points for its familiar or a fiend it commands
+  {
+    key: 'health-funnel',
+    label: 'Health Funnel',
+    names: ['health funnel'],
+    cost: 'bonus',
+    target: 'summon',
+    recharge: 'long',
+    summary: 'Bónusz cselekvés: életerő-kockákat költesz, mindegyikhez + Karizma-módosító; az összeget az idézett lényed ideiglenes HP-ként kapja.',
   },
   {
     key: 'arcane-recovery',
@@ -259,7 +269,7 @@ export interface FeatureView {
   name: string;
   summary: string;
   cost: FeatureCost;
-  target?: 'touch' | 'ally';
+  target?: 'touch' | 'ally' | 'summon';
   recharge: Recharge;
   /** Uses (points) between rests, null = no limit. */
   max: number | null;

@@ -121,7 +121,9 @@ export function InitiativePanel({
         {t.hidden && '👁‍🗨 '}
         {t.name}
       </span>
-      <span className="muted small">{t.down ? 'földön' : t.hp !== undefined ? `${t.hp}/${t.maxHp}` : t.bloodied ? 'sebesült' : ''}</span>
+      <span className="muted small">
+        {t.down ? 'földön' : t.hp !== undefined ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''}` : t.bloodied ? 'sebesült' : ''}
+      </span>
     </li>
   );
 
@@ -218,6 +220,11 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
             {canEdit ? <NumInput value={token.hp!} min={0} onCommit={(n) => patch({ hp: n })} /> : <b>{token.hp}</b>}
             <span>/</span>
             {canEdit ? <NumInput value={token.maxHp!} min={1} onCommit={(n) => patch({ maxHp: n })} /> : <b>{token.maxHp}</b>}
+            {!!token.tempHp && (
+              <span className="chip small" title="Ideiglenes HP: a sebzés előbb ezt viszi el; hosszú pihenő megszünteti">
+                +{token.tempHp} ideiglenes
+              </span>
+            )}
             <span className="muted">AC</span>
             {canEdit ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
           </div>

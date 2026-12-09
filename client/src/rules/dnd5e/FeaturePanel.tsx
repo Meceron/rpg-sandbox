@@ -25,6 +25,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const feet = view.battle.feetPerHex ?? 5;
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === 'pc' && !t.dead);
+  // the creatures this hero summoned (Health Funnel feeds them)
+  const mine = view.battle.tokens.filter((t) => t.summon?.by === token.id && !t.dead);
   const touch = view.battle.tokens.filter((t) => t.kind === 'pc' && !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) <= 1);
 
   const block = (f: FeatureView): string =>
@@ -91,7 +93,9 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
         .filter((f) => !f.auto)
         .map((f) => {
           const why = block(f);
-          const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : [];
+          const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : [];
+          const summonId = f.target === 'summon' ? (picks.some((t) => t.id === target) ? target : (picks[0]?.id ?? '')) : '';
+          const diceLeft = hitDice?.left ?? 0;
           return (
             <div key={f.key} className="feature-row">
               <div className="feature-head">
@@ -112,6 +116,29 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                       </option>
                     ))}
                   </select>
+                )}
+                {f.target === 'summon' && (
+                  <>
+                    <select value={summonId} aria-label="Melyik idézett lény?" onChange={(e) => setTarget(e.target.value)}>
+                      {!picks.length && <option value="">Nincs idézett lényed</option>}
+                      {picks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {t.tempHp ? ` (+${t.tempHp} ideiglenes)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="feature-amount"
+                      type="number"
+                      min={1}
+                      max={diceLeft}
+                      aria-label="Életerő-kockák"
+                      placeholder={`kocka (${diceLeft})`}
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                    />
+                  </>
                 )}
                 {f.target === 'touch' && (
                   <>
@@ -137,16 +164,18 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                   </>
                 )}
                 <button
-                  disabled={!!why || (f.target === 'ally' && !target)}
+                  disabled={!!why || (f.target === 'ally' && !target) || (f.target === 'summon' && (!summonId || diceLeft <= 0))}
                   title={why || f.summary}
                   onClick={() =>
                     run(
                       f.key,
                       f.target === 'ally'
                         ? { targetId: target }
-                        : f.target === 'touch'
-                          ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
-                          : {},
+                        : f.target === 'summon'
+                          ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
+                          : f.target === 'touch'
+                            ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
+                            : {},
                     )
                   }
                 >

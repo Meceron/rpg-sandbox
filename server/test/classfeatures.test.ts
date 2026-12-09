@@ -1107,3 +1107,52 @@ test('Heroic Inspiration: the DM gives it, its holder spends it or hands it to a
     human.done();
   }
 });
+
+test("Health Funnel: hit dice + Cha each become the summon's temporary HP; damage takes them first; they do not add up; a long rest ends them", () => {
+  const w = setup('fighter', { cha: 14 }, [], 5);
+  const { room, player, mate, me, friend, done } = w;
+  try {
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [{ id: 'funnel', name: 'Health Funnel', source: 'WoW', category: 'invocation', text: 'As a Bonus Action, you can expend Hit Point Dice.' }],
+      } as never),
+    );
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, backgroundId: undefined, feats: ['funnel'] });
+    // the familiar: a summon of the hero
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name: 'Imp', kind: 'pc', ownerId: me.ownerId, hp: 10, maxHp: 10, ac: 13, speed: 30, ...offsetToAxial(5, 6) },
+    });
+    const imp = room.battle.tokens.find((t) => t.name === 'Imp')!;
+    imp.summon = { by: me.id, spell: 'Find Familiar' };
+    assert.ok(
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)
+        ?.features?.some((f) => f.key === 'health-funnel'),
+    );
+    failsWith(() => use(room, player, me, 'health-funnel', { targetId: friend.id, amount: 1 }), /saját idézett lényedet/);
+    // a fighter: d10 -> 6, + 2 each
+    use(room, player, me, 'health-funnel', { targetId: imp.id, amount: 2 });
+    assert.equal(imp.tempHp, 16);
+    assert.equal(me.hitDiceUsed, 2);
+    assert.ok(log(room).some((l) => /Health Funnel: 2× d10 \[6, 6\] \+ 2 kockánként = 16 → Imp 16 ideiglenes HP-t kap/.test(l)));
+    // a smaller one does not replace it
+    use(room, player, me, 'health-funnel', { targetId: imp.id, amount: 1 });
+    assert.equal(imp.tempHp, 16);
+    // damage: the temporary HP first, then the rest from the HP
+    handleMessage(room, dm, slash(w.ogre.id, imp.id, { custom: { name: 'Csapás', bonus: 20, damage: '20', type: 'bludgeoning', rangeFt: 60 } }));
+    assert.equal(imp.tempHp, undefined);
+    assert.equal(imp.hp, 6);
+    // no hit dice left: refused
+    me.hitDiceUsed = 5;
+    failsWith(() => use(room, player, me, 'health-funnel', { targetId: imp.id, amount: 1 }), /Nincs elkölthető/);
+    imp.tempHp = 3;
+    // another player's view of a monster hides the numbers; a hero's temp HP is seen
+    assert.equal(buildView(room, mate, new Set()).battle.tokens.find((t) => t.id === imp.id)?.tempHp, 3);
+    handleMessage(room, player, { type: 'longRest', id: imp.id });
+    assert.equal(imp.tempHp, undefined);
+  } finally {
+    done();
+  }
+});

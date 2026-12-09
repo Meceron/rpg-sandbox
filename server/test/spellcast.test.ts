@@ -655,7 +655,7 @@ test('a ritual: no slot, out of combat only, and only a ritual spell', () => {
     assert.throws(() => handleMessage(room, player, cast(me.id, 'alarm', { ritual: true })), /csak harcon kívül/);
     // with a slot it is cast as usual
     handleMessage(room, player, cast(me.id, 'alarm'));
-    assert.deepEqual(me.slotsUsed?.slice(0, 1), [1]);
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(0, 1), [1]);
   } finally {
     done();
   }
