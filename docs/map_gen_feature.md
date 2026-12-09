@@ -1,0 +1,74 @@
+# Térképgenerátor: mit tud és mik a korlátai
+
+A világszerkesztőben egy harci térképhez **kész, játszható pályát** lehet generálni: **kép + hexa-terep + belépési pont** egyszerre. A kép és a terep ugyanabból a magból (seed) készül, ezért mindig egyeznek, és minden térkép ugyanabban a stílusban néz ki. A működés és az új biom hozzáadása: [MAPGEN.md](MAPGEN.md).
+
+## Hol van
+
+**🌍 Világszerkesztő → 🗺 Térképek → egy harci térkép → 🎲 Térkép generálása** (összecsukható panel, csak harci térképnél látszik). A beállítások után az **✔ Alkalmaz erre a térképre** gomb rakja rá az eredményt. Az előnézet a panelben azonnal frissül.
+
+## Mit tud
+
+### Biomok (hat darab)
+
+| Biom | Jellemzők |
+|---|---|
+| 🌲 Erdő | sűrű lombkoronák tisztásokkal, aljnövényzet a fák alatt, patak két gázlóval, tavak |
+| 🐸 Mocsár | sötét víz, iszapos sás, száraz fák, a szárazabb föld szigetek |
+| 🌾 Mező | nyílt virágos rét, magas fű, szikla-kibúvások, patak és tavak |
+| 🏜️ Sivatag | homok, dűnék (nehéz terep), vörös sziklák, kaktuszok, oázisok |
+| 🕳️ Barlang | kanyargó járatok és termek tömör sziklában, föld alatti tavak, cseppkövek, kristályok |
+| ⛏️ Bánya | szobák és folyosók **ajtókkal**, fatámaszok, ládák, hordók, érc, elárasztott szobák |
+
+### Beállítások
+
+- **Biom**, **stílus**, **oszlopok / sorok** (12–100 × 10–80 hexa), **láb / mező** (alap 5), **seed**.
+- **Seed:** szám vagy szöveg (pl. „Elveszett erdő"). Ugyanaz a seed + ugyanazok a beállítások = ugyanaz a térkép. A 🎲 gomb újat sorsol.
+- **Három csúszka** (biomonként más felirattal): fák / szikla / kőzet, aljnövényzet / sás / dűne / törmelék, víz / tó / oázis. A térkép tényleg ennyi százalékban lesz az adott terep (a rétegek arányra készülnek, nem küszöbre).
+- **Fák mérete** (50–160%): csak a képet érinti. Kisebb fából több jut egy mezőre, a nagyobb a szomszéd mezőre is ráléphet. A szikla biomoknál (barlang, bánya) nem jelenik meg.
+- **Díszek** kapcsoló + sűrűség (25–200%): virág, gomba, páfrány, kidőlt fa, tuskó, csont, koponya, kaktusz, kristály, cseppkő, láda, hordó, fatámasz, érc. Biomonként más a kínálat, kikapcsolva egyet sem rajzol.
+- **Stílus:** 🎨 **Rajzfilmes** (kontúr, lapos, gömbszerűen árnyalt sprite-ok) és 🌿 **Realisztikus** (puha átmenetek, textúrás talaj, lombfoltokból álló fák, lágy árnyékok, fakított színek).
+
+### Amit a generátor garantál
+
+- A járható terület **egy összefüggő darab** (az elszigetelt zsebeket kitölti sziklával, fával vagy vízzel).
+- A **belépési pont nyílt mezőn** áll, a térkép alsó részén.
+- Ugyanaz a seed ugyanazt a **terepet és képet** adja (a díszek helye is a seedből jön).
+- A barlang és a bánya **minden oldalon zárt**, a bányában a szobákat összekötő folyosókat a víz nem vágja el.
+- Az eredmény egy **közönséges atlasz térkép**: ugyanúgy kézzel szerkeszthető (terepecset, ajtók, zárak, belépő), exportálható és adatcsomagba tehető, mint a feltöltött.
+
+## Korlátok
+
+### Kinézet
+
+- A stílus **tiszta, egységes, procedurális rajz**, nem a könyv kézzel festett térképe. A realisztikus mód közelebb áll a festett/fotós hatáshoz, de nem éri el egy művész rajzát. Ennél többhöz textúra- vagy sprite-készlet (pl. CC0) kellene.
+- A fény mindig **északnyugatról** jön, és ez nem állítható.
+- A kép a **hexa-rácshoz igazodik** (a terepet nem lehet a rácstól függetlenül rajzolni). A határok zajjal torzítottak, de a járhatóságot továbbra is a hexa-terep adja, a kép csak ábrázolás.
+- **Nagy fák** a képen ráláthatnak a szomszéd mezőre, miközben ott a terep járható; a játékban a terep számít, nem a kép.
+- A **díszek csak képek**: nem akadályozzák a mozgást, és nincs hozzájuk játékbeli tárgy (ládában nincs tartalom, az érc nem gyűjthető). Ha egy ládát bele akarsz tenni a játékba, azt kézzel kell felvenni.
+
+### Terep és elrendezés
+
+- A generátor csak a **terepfajtákat** használja: padló, fal, víz, nehéz terep és (bányában) ajtó. **Zárat, csapdát, titkos ajtót, többszintes pályát** nem készít; zárt ajtó (`L`) és zár nincs.
+- **Szabadtéri biomoknál** (erdő, mocsár, mező, sivatag) nincs épület; **barlangnál** nincsenek szobák; **a bánya** csak téglalap alakú szobákat és L-alakú folyosókat ismer. Épületbelső (bútor, padló, falak) és város nincs.
+- A **belépési pont** mindig a legalsó nyílt mezők egyike, nem állítható a generálás előtt (utána a szerkesztőben át lehet tenni).
+- A **folyó** csak az erdőben és a mezőn van, mindig két gázlóval, a rövidebb oldalon átszelve; kikapcsolni nem lehet, csak a víz csúszkát lehet nullára venni.
+- Szélsőséges csúszkaértékeknél (pl. 70% fal egy kis térképen) a térkép **kevés járható részt** hagy; ilyenkor érdemes a méretet növelni vagy a falat csökkenteni. A csúszkák felső határa a felületen 70%.
+- Barlangban a **kőzet csúszka** a padló és a fal arányát együtt szabja meg, ezért a százalék kissé eltérhet a simítás miatt.
+
+### Használat
+
+- **Az Alkalmaz felülírja** a térkép képét és terepét (rákérdez). A régi kép törlődik. A beállított **zárak** a terepet követik (ami már nem zárt ajtó, arról leesik), a **pinek** a helyükön maradnak, de a kép új, így érdemes átnézni őket.
+- A **beállítások nem mentődnek a térképhez**: csak a kész kép és terep tárolódik. A seedet és a csúszkákat te jegyezheted fel (pl. a térkép leírásában), ha később újra elő akarod állítani ugyanazt vagy kicsit módosítva.
+- Nincs **visszavonás** az Alkalmaz után, és nincs több változat egymás mellett; ha meg akarod tartani a régit, készíts másolatot a térképről (új harci térképet) előbb.
+- A generálás **a böngészőben fut, a főszálon**: a játszható méretű képet ez idő alatt nem lehet használni a lapon. Mérések (a böngészőpanelben): 60×45 hexa rajzfilmes ~1,4 s, realisztikus ~3,3 s; a legnagyobb, 100×80 ~3,5 s, illetve ~8 s. Gyenge gépen lassabb.
+- A játszható kép legfeljebb ~12 megapixeles (a hexa mérete 10–26 képpont), **JPEG** formátumú, a feltöltési korlát 8 MB alatt marad (a mért legnagyobb ~3,5 MB). Nagyítva a kép nem éles, mint egy vektoros térkép.
+- Nincs **szerveroldali vagy parancssori** generálás, és nincs kötegelt mód (több térkép egyszerre); ez csak a világszerkesztő panelje.
+
+### Bővíthetőség
+
+- Új biom **adat** (`shared/src/mapgen/biomes.ts`), ha a meglévő elrendezéseket (`open`, `cave`, `rooms`), falfajtákat és díszeket használja. **Új sprite-fajta** (pálma, hó, jég, kapu ...) vagy **új elrendezés** (város, épületbelső) kódot kér a generátorban.
+- Ez **beépített funkció**, nem telepíthető modul: a modulkeret szándékosan nem tölt be kódot a `DATA_DIR`-ből (biztonság), így új biomot csak a repóba lehet tenni.
+
+### Ellenőrzöttség
+
+- A terepgenerátor és a renderer **automatikus teszteket** kapott (determinizmus, összefüggőség, arányok, méret, stílusok, ajtók, árnyék). A panel (`MapGenerator.tsx`) **nincs automatikusan tesztelve**; élesben a rajzolás, a JPEG-készítés és a méret mérése megtörtént a böngészőpanelben, a teljes Alkalmaz-gomb végigkattintása a felhasználó adatainak védelme miatt nem.
