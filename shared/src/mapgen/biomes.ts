@@ -8,9 +8,9 @@ export type RGB = [number, number, number];
 /** What a wall cell is drawn as. */
 export type WallKind = 'canopy' | 'deadtree' | 'rock';
 /** What a difficult-ground cell is drawn as. */
-export type DifficultKind = 'bush' | 'reeds' | 'rubble';
+export type DifficultKind = 'bush' | 'reeds' | 'rubble' | 'dune';
 /** The little things scattered over open ground (and water). */
-export type ScatterKind = 'flower' | 'pebble' | 'tuft' | 'lily';
+export type ScatterKind = 'flower' | 'pebble' | 'tuft' | 'lily' | 'cactus';
 
 export interface Scatter {
   kind: ScatterKind;
@@ -63,6 +63,8 @@ export interface BiomeDef {
   name: string;
   icon: string;
   description: string;
+  /** What the three sliders of the editor are called for this biome. */
+  labels: { wall: string; difficult: string; water: string };
   gen: BiomeGen;
   style: BiomeStyle;
 }
@@ -72,6 +74,7 @@ export const FOREST: BiomeDef = {
   name: 'Erdő',
   icon: '🌲',
   description: 'Sűrű lombkoronák tisztásokkal, aljnövényzet a fák alatt, egy-két patak.',
+  labels: { wall: 'Fák', difficult: 'Aljnövényzet', water: 'Víz' },
   gen: { scale: 4.5, wall: 0.3, difficult: 0.16, water: 0.05, river: true, edge: 'wall', pocket: 'wall', nearWall: 0.7, nearWater: 0.2 },
   style: {
     ground: [
@@ -136,6 +139,7 @@ export const SWAMP: BiomeDef = {
   name: 'Mocsár',
   icon: '🐸',
   description: 'Sötét víz, iszapos sás, kidőlt és kiszáradt fák, a szárazabb földek szigetek.',
+  labels: { wall: 'Száraz fák', difficult: 'Sás, iszap', water: 'Víz' },
   gen: { scale: 3.6, wall: 0.06, difficult: 0.3, water: 0.34, river: false, edge: 'water', pocket: 'water', nearWall: 0.1, nearWater: 0.75 },
   style: {
     ground: [
@@ -194,7 +198,128 @@ export const SWAMP: BiomeDef = {
   },
 };
 
+export const MEADOW: BiomeDef = {
+  id: 'meadow',
+  name: 'Mező',
+  icon: '🌾',
+  description: 'Nyílt, virágos rét magas fűvel, szikla-kibúvásokkal, egy patakkal és tóval.',
+  labels: { wall: 'Sziklák', difficult: 'Magas fű, bokrok', water: 'Víz' },
+  gen: { scale: 6, wall: 0.07, difficult: 0.14, water: 0.06, river: true, edge: 'none', pocket: 'wall', nearWall: 0.5, nearWater: 0.3 },
+  style: {
+    ground: [
+      [98, 140, 64],
+      [124, 162, 74],
+    ],
+    patch: [152, 172, 86],
+    wall: {
+      kind: 'rock',
+      ground: [72, 100, 52],
+      colors: [
+        [92, 90, 86],
+        [176, 172, 160],
+      ],
+      accent: [98, 132, 72],
+    },
+    difficult: {
+      kind: 'bush',
+      ground: [80, 118, 54],
+      colors: [
+        [62, 114, 52],
+        [104, 152, 62],
+        [146, 178, 84],
+      ],
+    },
+    water: { shallow: [112, 172, 178], deep: [52, 112, 142], foam: [204, 226, 218] },
+    floorScatter: [
+      {
+        kind: 'flower',
+        colors: [
+          [240, 226, 110],
+          [238, 238, 244],
+          [226, 124, 150],
+          [150, 130, 214],
+          [112, 160, 232],
+        ],
+        density: 0.3,
+      },
+      {
+        kind: 'tuft',
+        colors: [
+          [70, 120, 52],
+          [124, 164, 70],
+        ],
+        density: 0.2,
+      },
+      { kind: 'pebble', colors: [[140, 136, 126]], density: 0.02 },
+    ],
+    waterScatter: [
+      {
+        kind: 'lily',
+        colors: [
+          [84, 144, 80],
+          [240, 226, 236],
+        ],
+        density: 0.05,
+      },
+    ],
+  },
+};
+
+export const DESERT: BiomeDef = {
+  id: 'desert',
+  name: 'Sivatag',
+  icon: '🏜️',
+  description: 'Homok dűnékkel, vörös sziklákkal, kaktuszokkal és egy-két oázissal.',
+  labels: { wall: 'Sziklák', difficult: 'Dűnék', water: 'Oázis' },
+  gen: { scale: 5.5, wall: 0.1, difficult: 0.28, water: 0.03, river: false, edge: 'none', pocket: 'wall', nearWall: 0.4, nearWater: 0.6 },
+  style: {
+    ground: [
+      [214, 186, 128],
+      [230, 206, 152],
+    ],
+    patch: [240, 220, 170],
+    wall: {
+      kind: 'rock',
+      ground: [180, 148, 100],
+      colors: [
+        [116, 80, 56],
+        [208, 160, 116],
+      ],
+      accent: [152, 112, 80],
+    },
+    difficult: {
+      kind: 'dune',
+      ground: [202, 170, 114],
+      colors: [
+        [154, 118, 76],
+        [244, 222, 168],
+      ],
+    },
+    water: { shallow: [124, 192, 182], deep: [40, 112, 122], foam: [232, 232, 192] },
+    floorScatter: [
+      { kind: 'pebble', colors: [[154, 134, 104]], density: 0.1 },
+      {
+        kind: 'tuft',
+        colors: [
+          [150, 130, 70],
+          [194, 172, 92],
+        ],
+        density: 0.1,
+      },
+      {
+        kind: 'cactus',
+        colors: [
+          [70, 122, 72],
+          [100, 150, 86],
+        ],
+        density: 0.05,
+      },
+    ],
+    waterScatter: [],
+  },
+};
+
 /** Every biome; a new one is one more entry (data), the renderer and the generator need no change. */
-export const BIOMES: BiomeDef[] = [FOREST, SWAMP];
+export const BIOMES: BiomeDef[] = [FOREST, SWAMP, MEADOW, DESERT];
 
 export const biomeById = (id: string): BiomeDef | undefined => BIOMES.find((b) => b.id === id);

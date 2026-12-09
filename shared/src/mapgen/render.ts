@@ -390,6 +390,24 @@ function drawDifficult(paint: Paint, biome: BiomeDef, x: number, y: number, S: n
       paint.stroke(bx, by, ex, ey, 0.07 * S, 0.035 * S, col);
       if (h(60 + k) < 0.3) paint.stroke(bx + (ex - bx) * 0.78, by + (ey - by) * 0.78, ex, ey, 0.13 * S, 0.1 * S, [104, 70, 44]); // a cattail
     }
+  } else if (d.kind === 'dune') {
+    // crescent ridges: a dark lee side (south-east) under a lit crest (north-west)
+    const n = 2 + Math.floor(h(1) * 2);
+    for (let k = 0; k < n; k++) {
+      const cx = x + (h(10 + k) - 0.5) * 0.5 * S;
+      const cy = y + (k - (n - 1) / 2) * 0.42 * S + (h(20 + k) - 0.5) * 0.15 * S;
+      const half = (0.4 + 0.2 * h(30 + k)) * S;
+      const bow = (0.1 + 0.08 * h(40 + k)) * S;
+      const pts: [number, number][] = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = (i / 8) * 2 - 1;
+        pts.push([cx + t * half, cy - bow * (1 - t * t)]);
+      }
+      for (let i = 1; i < pts.length; i++) {
+        paint.stroke(pts[i - 1][0] + 0.03 * S, pts[i - 1][1] + 0.07 * S, pts[i][0] + 0.03 * S, pts[i][1] + 0.07 * S, 0.14 * S, 0.14 * S, d.colors[0], 0.32);
+        paint.stroke(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 0.07 * S, 0.07 * S, d.colors[d.colors.length - 1], 0.7);
+      }
+    }
   } else {
     const n = 3 + Math.floor(h(1) * 3);
     for (let k = 0; k < n; k++) {
@@ -414,6 +432,20 @@ function drawScatter(paint: Paint, sc: Scatter, x: number, y: number, S: number,
   } else if (sc.kind === 'tuft') {
     for (let k = -1; k <= 1; k++)
       paint.stroke(x + k * 0.05 * S, y, x + k * 0.12 * S, y - (0.2 + 0.08 * h(2 + k)) * S, 0.05 * S, 0.02 * S, pick2(sc.colors, h(6 + k)));
+  } else if (sc.kind === 'cactus') {
+    const hgt = (0.7 + 0.22 * h(1)) * S;
+    const dark = mix(sc.colors[0], [10, 30, 16], 0.3);
+    paint.ellipse(x + 0.12 * S, y + 0.05 * S, 0.2 * S, 0.07 * S, [60, 40, 20], 0.3);
+    for (const [dx, up, len] of [
+      [0, 1, hgt],
+      [-0.14 * S, 0.55, 0.22 * S],
+      [0.14 * S, 0.7, 0.26 * S],
+    ] as const) {
+      const bx = x + dx;
+      paint.stroke(bx + 0.03 * S, y, bx + 0.03 * S, y - len * up, 0.19 * S, 0.15 * S, dark);
+      paint.stroke(bx, y, bx, y - len * up, 0.17 * S, 0.14 * S, sc.colors[0]);
+      paint.stroke(bx - 0.03 * S, y - 0.02 * S, bx - 0.03 * S, y - len * up + 0.02 * S, 0.06 * S, 0.06 * S, sc.colors[1], 0.8);
+    }
   } else {
     const rx = (0.3 + 0.08 * h(1)) * S;
     paint.ellipse(x + 0.02 * S, y + 0.03 * S, rx, rx * 0.72, [10, 24, 18], 0.3);

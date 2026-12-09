@@ -15,10 +15,11 @@ Minden biomot **ugyanaz a renderer** fest (`shared/src/mapgen/render.ts`): fény
 
 A biom **adat** (`shared/src/mapgen/biomes.ts`, `BiomeDef`), a `BIOMES` listába kerül, a renderer és a generátor nem változik:
 
+- `labels`: a három csúszka neve a szerkesztőben.
 - `gen`: blobméret, a fal / nehéz terep / víz alaparánya, van-e folyó, mire hajlik a térkép széle (`wall` / `water` / `none`), mivé váljanak az elérhetetlen zsebek.
-- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`) és színei, víz (sekély, mély, hab), szétszórt apróságok a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`).
+- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`, `dune`) és színei, víz (sekély, mély, hab), szétszórt apróságok a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`, `cactus`).
 
-Jelenleg: **erdő**, **mocsár**. Mező és sivatag a meglévő sprite-fajtákkal csak adat (pl. sivatag: `rock` fal, `rubble` nehéz terep, nincs víz); egy új sprite-fajta (pl. dűne, kaktusz) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
+Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, patak) és **sivatag** (dűnék, vörös sziklák, kaktuszok, oázis). Egy új biom a meglévő sprite-fajtákból (`canopy`, `deadtree`, `rock`, `bush`, `reeds`, `rubble`, `dune`; apróságok: `flower`, `pebble`, `tuft`, `lily`, `cactus`) csak adat; új sprite-fajta (pl. pálma, hó, jég) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
 
 ## Korlátok
 

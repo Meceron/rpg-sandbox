@@ -141,9 +141,9 @@ export function MapGenerator({
       </div>
       <p className="muted small">{biome.description}</p>
       <div className="row">
-        {slider(biome.style.wall.kind === 'canopy' ? 'Fák' : biome.style.wall.kind === 'deadtree' ? 'Száraz fák' : 'Szikla', shares.wall, setWall)}
-        {slider(biome.style.difficult.kind === 'reeds' ? 'Sás, iszap' : 'Aljnövényzet', shares.difficult, setDifficult)}
-        {slider('Víz', shares.water, setWater)}
+        {slider(biome.labels.wall, shares.wall, setWall)}
+        {slider(biome.labels.difficult, shares.difficult, setDifficult)}
+        {slider(biome.labels.water, shares.water, setWater)}
       </div>
       <div className="btn-row">
         <button className="primary" disabled={busy} onClick={apply}>

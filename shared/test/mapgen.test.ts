@@ -120,3 +120,21 @@ test('the picture shows the terrain: water is blue, open ground is green', () =>
   assert.ok(water.top[2] > water.top[0] + 20, 'water is blue');
   assert.ok(water.floor[1] > water.floor[2], 'open ground is green');
 });
+
+test('the biomes: forest, swamp, meadow and desert, each with its own id, slider names and look', () => {
+  assert.deepEqual(
+    BIOMES.map((b) => b.id),
+    ['forest', 'swamp', 'meadow', 'desert'],
+  );
+  const looks = new Set<string>();
+  for (const b of BIOMES) {
+    assert.ok(b.labels.wall && b.labels.difficult && b.labels.water, b.id);
+    const t = generateTerrain({ biome: b.id, cols: 20, rows: 14, seed: 2 });
+    looks.add(
+      Buffer.from(renderMap(t.terrain, t.cols, t.rows, { biome: b.id, seed: 2, hexPx: 6 }).data)
+        .toString('base64')
+        .slice(0, 4000),
+    );
+  }
+  assert.equal(looks.size, 4, 'every biome paints differently');
+});
