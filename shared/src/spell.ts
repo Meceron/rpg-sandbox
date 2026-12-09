@@ -288,6 +288,21 @@ export function spellMark(spell: Pick<SpellDef, 'text'>): { dice: string; type: 
   return m ? { dice: m[1], type: (m[2] ?? '').toLowerCase(), weaponOnly: !!m[3] } : null;
 }
 
+/**
+ * A spell that makes the caster's own hits stronger (Divine Favor: "your attacks with weapons deal an extra 1d4 Radiant damage on a hit",
+ * Fount of Moonlight: "your melee attacks deal an extra 2d6 Radiant damage on a hit"). Casting it deals no damage. null for any other spell.
+ */
+export function spellRider(spell: Pick<SpellDef, 'text'>): { dice: string; type: string; weaponOnly: boolean; meleeOnly: boolean } | null {
+  const m = /\byour (melee )?(weapon )?attacks( with (?:a )?weapons?)? deal an extra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage on a hit/i.exec(spell.text ?? '');
+  return m ? { dice: m[4], type: (m[5] ?? '').toLowerCase(), weaponOnly: !!(m[2] || m[3]), meleeOnly: !!m[1] } : null;
+}
+
+/** The rounds of a duration in minutes ("1 perc", "1 minute": 10); null for anything else. */
+export function durationRounds(duration: string | undefined): number | null {
+  const m = /(\d+)\s*(?:perc|minute)/i.exec(duration ?? '');
+  return m ? Number(m[1]) * 10 : null;
+}
+
 export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
   const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);

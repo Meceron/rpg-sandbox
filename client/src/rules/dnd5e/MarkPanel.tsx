@@ -10,12 +10,23 @@ type Send = (m: ClientMsg) => void;
 export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send: Send; token: TokenView; canRoll: boolean }) {
   const [to, setTo] = useState('');
   const mark = token.mark;
-  if (!mark) return null;
+  const rider = token.rider;
+  if (!mark && !rider) return null;
+  // Divine Favor, Fount of Moonlight: what the hero's hits add now
+  const riderLine = rider && (
+    <span className="small">
+      ✨ {rider.spell}: {rider.meleeOnly ? 'közelharci ' : rider.weaponOnly ? 'fegyveres ' : ''}találat +{rider.dice}
+      {rider.type ? ` ${rider.type}` : ''}
+      {rider.rounds ? ` · még ${rider.rounds} kör` : rider.concentration ? ' · amíg koncentrálsz' : ''}
+    </span>
+  );
+  if (!mark) return <div className="mark-panel">{riderLine}</div>;
   const marked = view.battle.tokens.find((t) => t.id === mark.targetId);
   const free = !marked || marked.dead || marked.down || (marked.hp !== undefined && marked.hp <= 0);
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.id !== mark.targetId && !t.dead && !t.down);
   return (
     <div className="mark-panel">
+      {riderLine}
       <span className="small">
         🎯 {mark.spell}: <b>{marked ? marked.name : 'eltűnt'}</b>
         {free ? ' (0 HP – áthelyezhető)' : ` · ${mark.weaponOnly ? 'fegyveres ' : ''}találat +${mark.dice}${mark.type ? ` ${mark.type}` : ''}`}

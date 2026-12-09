@@ -83,6 +83,24 @@ const MARK = spell({
   damage: [{ dice: '1d6', flat: 0, type: 'force' }],
   text: 'Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.',
 });
+const FAVOR = spell({
+  id: 'divine-favor',
+  name: 'Divine Favor',
+  castingTime: 'bonus',
+  range: 'Önmaga',
+  duration: '1 perc',
+  damage: [{ dice: '1d4', flat: 0, type: 'radiant' }],
+  text: 'Until the spell ends, your attacks with weapons deal an extra 1d4 Radiant damage on a hit.',
+});
+const FOUNT = spell({
+  id: 'fount',
+  name: 'Fount of Moonlight',
+  level: 2,
+  concentration: true,
+  range: 'Önmaga',
+  damage: [{ dice: '2d6', flat: 0, type: 'radiant' }],
+  text: 'Until the spell ends, you have Resistance to Radiant damage, and your melee attacks deal an extra 2d6 Radiant damage on a hit.',
+});
 const ALARM = spell({ id: 'alarm', name: 'Alarm', ritual: true, range: '30 láb' });
 const SUMMON_BEAST = spell({ id: 'summon-beast', name: 'Summon Beast', level: 2, concentration: true, range: '90 láb' });
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
@@ -181,6 +199,8 @@ function setup(
         SUMMON_BEAST,
         ALARM,
         MARK,
+        FAVOR,
+        FOUNT,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -705,6 +725,43 @@ test('a buff on creatures (Bless): its targets are named in the log, no more tha
     assert.throws(() => handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id, slow.id, quick.id] })), /Legfeljebb 3 célpontot/);
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id] }));
     assert.ok(log(room).some((l) => /varázsol: Bless → Lyra, Thrall/.test(l)));
+  } finally {
+    done();
+  }
+});
+
+test("Divine Favor, Fount of Moonlight: the cast hurts nobody; the caster's hits get the dice (weapon / melee only, as the text says); it ends with its time or the concentration", () => {
+  const { room, player, me, slow, done } = setup(['divine-favor', 'fount', 'fire-bolt', 'bless']);
+  try {
+    const hp0 = slow.hp;
+    handleMessage(room, player, cast(me.id, 'divine-favor'));
+    assert.equal(slow.hp, hp0);
+    assert.deepEqual(me.rider, { spell: 'Divine Favor', dice: '1d4', type: 'radiant', weaponOnly: true, rounds: 10 });
+    // a spell attack is no weapon attack: nothing extra (a d10 -> 6)
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15] }));
+    assert.ok(!log(room).some((l) => /Divine Favor: \+1d4/.test(l)));
+    // the fight ends it (a minute)
+    me.initiative = 20;
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.equal(me.rider, undefined);
+
+    // Fount of Moonlight: melee hits, while concentrating
+    handleMessage(room, player, cast(me.id, 'fount', { slot: 2 }));
+    assert.equal(me.rider?.concentration, true);
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, q: me.q + 1, r: me.r });
+    const before = slow.hp;
+    handleMessage(room, player, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: slow.id,
+      custom: { name: 'Bot', bonus: 20, damage: '2', type: 'bludgeoning', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.equal(before - slow.hp, 2 + 8, 'two d6 (4 each) on a melee hit');
+    assert.ok(log(room).some((l) => /Fount of Moonlight: \+2d6 radiant sebzés/.test(l)));
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    assert.equal(me.rider, undefined, 'a new concentration ends it');
   } finally {
     done();
   }

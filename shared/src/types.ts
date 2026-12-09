@@ -108,6 +108,11 @@ export interface Token {
   concentrationSaves?: number[];
   /** Hunter's Mark, Hex: the creature this caster marked; its hits on it deal the extra dice (weaponOnly: only weapon attacks, 2014 Hunter's Mark). */
   mark?: { targetId: string; spell: string; dice: string; type: string; weaponOnly?: boolean };
+  /**
+   * Divine Favor, Fount of Moonlight: every hit of this caster deals the extra dice (weaponOnly: weapon attacks, meleeOnly: melee attacks).
+   * A concentration spell's ends with the concentration; another counts down the caster's turns (`rounds`) and ends with the fight.
+   */
+  rider?: { spell: string; dice: string; type: string; weaponOnly?: boolean; meleeOnly?: boolean; concentration?: boolean; rounds?: number };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */

@@ -8,6 +8,8 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  spellRider,
+  durationRounds,
   spellTargetCount,
   spellHealDice,
   splitDarts,
@@ -164,4 +166,19 @@ test('how many creatures a spell is cast on: "up to three" (one more a slot leve
   assert.equal(spellTargetCount({ level: 1, text: 'A shimmering field surrounds a creature of your choice within range.' }, 1), 1);
   assert.equal(spellTargetCount({ level: 1, text: 'You touch a willing creature you touch.' }, 1), 1);
   assert.equal(spellTargetCount({ level: 1, text: 'Until the spell ends, your attacks with weapons deal an extra 1d4 Radiant damage.' }, 1), null);
+});
+
+test("a self buff's dice on the caster's hits: Divine Favor (weapon, 2014 and 2024 wording), Fount of Moonlight (melee); a minute is ten rounds", () => {
+  assert.deepEqual(spellRider({ text: 'your attacks with weapons deal an extra 1d4 Radiant damage on a hit.' }), {
+    dice: '1d4',
+    type: 'radiant',
+    weaponOnly: true,
+    meleeOnly: false,
+  });
+  assert.equal(spellRider({ text: 'Until the spell ends, your weapon attacks deal an extra 1d4 radiant damage on a hit.' })?.weaponOnly, true);
+  assert.deepEqual(spellRider({ text: 'your melee attacks deal an extra 2d6 Radiant damage on a hit.' })?.meleeOnly, true);
+  assert.equal(spellRider({ text: 'You deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.' }), null);
+  assert.equal(durationRounds('1 perc'), 10);
+  assert.equal(durationRounds('Koncentráció, 10 perc'), 100);
+  assert.equal(durationRounds('1 óra'), null);
 });

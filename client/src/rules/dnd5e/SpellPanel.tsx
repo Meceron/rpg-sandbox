@@ -20,6 +20,7 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  spellRider,
   splitDarts,
   spellHealDice,
   summonOf,
@@ -197,14 +198,17 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const level = sheet?.level ?? 5;
   // Hunter's Mark, Hex: casting marks a creature, the damage comes with the caster's later hits
   const mark = spell ? spellMark(spell) : null;
-  const parts: DamagePart[] = mark
-    ? []
-    : spell?.heal
-      ? [{ dice: spellHealDice(spell, castSlot) ?? '', flat: 0, type: 'gyógyítás' }]
-      : spell
-        ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
-        : [];
-  const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
+  // Divine Favor, Fount of Moonlight: the caster's own hits get the dice, the cast hurts nobody
+  const rider = spell && !mark ? spellRider(spell) : null;
+  const parts: DamagePart[] =
+    mark || rider
+      ? []
+      : spell?.heal
+        ? [{ dice: spellHealDice(spell, castSlot) ?? '', flat: 0, type: 'gyógyítás' }]
+        : spell
+          ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
+          : [];
+  const needsTarget = !!(spell && !rider && (spell.attack || spell.save || spell.damage || spell.heal));
   // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
   const targetMax = spell ? spellTargetCount(spell, castSlot) : null;
   const buffTargets = !!spell && !needsTarget && !area && !summonOf(spell) && targetMax !== null && reachFeet !== 0;
@@ -527,9 +531,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
               : mark
                 ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
-                : parts.length
-                  ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
-                  : ''}
+                : rider
+                  ? `Erősítés: amíg tart, ${rider.meleeOnly ? 'a közelharci' : rider.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzést okoz.`
+                  : parts.length
+                    ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
+                    : ''}
           </p>
         </>
       )}
