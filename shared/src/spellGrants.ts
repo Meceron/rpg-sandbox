@@ -52,6 +52,11 @@ export function spellsInText(text: string, spells: readonly Spell[]): string[] {
     const name = m[1].replace(/’/g, "'").trim().toLowerCase();
     if (names.has(name) && !out.includes(name)) out.push(name);
   }
+  // the 2024 wording: "You always have that spell and the Misty Step spell prepared", "You always have the Detect Thoughts spell prepared"
+  for (const m of text.matchAll(/\bhave\s+(?:that spell and\s+)?(?:the\s+)?([A-Za-z'’ /]+?)\s+spells?\s+prepared\b/gi)) {
+    const name = m[1].replace(/’/g, "'").trim().toLowerCase();
+    if (names.has(name) && !out.includes(name)) out.push(name);
+  }
   return out;
 }
 

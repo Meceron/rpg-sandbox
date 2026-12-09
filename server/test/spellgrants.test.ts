@@ -53,6 +53,11 @@ const catalog = {
   feats: [
     feat('mi', 'Magic Initiate', 'You learn two cantrips of your choice from the Cleric, Druid, or Wizard spell list.'),
     feat('ft', 'Fey Touched', 'You learn the Misty Step spell and one level 1 spell of your choice.'),
+    feat(
+      'ft24',
+      'Fey Touched',
+      'Choose one level 1 spell from the Divination or Enchantment school of magic. You always have that spell and the Misty Step spell prepared. You can cast each of these spells without expending a spell slot. Once you cast either spell in this way, you can’t cast that spell in this way again until you finish a Long Rest.',
+    ),
     { ...feat('aos', 'Armor of Shadows', 'You can cast Mage Armor on yourself at will, without expending a spell slot.'), category: 'invocation' },
   ],
 } as unknown as Catalog;
@@ -69,6 +74,18 @@ test('race spells come by level and stay, whatever the class list', () => {
 test('feats and invocations: the spells their text names, and the picks of the ones that let the hero choose', () => {
   assert.deepEqual(spellsInText('You can cast Mage Armor on yourself at will.', SPELLS), ['mage armor']);
   assert.deepEqual(spellsInText('You learn the Misty Step spell and one level 1 spell.', SPELLS), ['misty step']);
+  // the 2024 feats: "always have ... prepared" (Fey Touched, Shadow Touched, Telepathic)
+  assert.deepEqual(
+    spellsInText(
+      'Choose one level 1 spell from the Divination or Enchantment school of magic. You always have that spell and the Misty Step spell prepared.',
+      SPELLS,
+    ),
+    ['misty step'],
+  );
+  assert.deepEqual(spellsInText('Detect Thoughts. You always have the Mage Armor spell prepared. You can cast it without a spell slot.', SPELLS), [
+    'mage armor',
+  ]);
+  assert.deepEqual(spellsInText('You always have that spell prepared.', SPELLS), []);
   assert.deepEqual(make({ raceId: 'human', feats: ['aos'] }).spells, ['mage-armor']);
   // Magic Initiate (2024): two cantrips and a level 1 spell of the Cleric, Druid or Wizard list
   const mi = make({
@@ -86,6 +103,8 @@ test('feats and invocations: the spells their text names, and the picks of the o
   const ft = make({ raceId: 'human', feats: ['ft'], spellPicks: { 'feat:ft|spell': ['burning-hands'] } });
   assert.deepEqual(ft.spells, ['misty-step']);
   assert.deepEqual(make({ raceId: 'human', feats: ['ft'], spellPicks: { 'feat:ft|spell': ['charm-person'] } }).spells, ['misty-step', 'charm-person']);
+  // the 2024 Fey Touched: Misty Step too, and the pick
+  assert.deepEqual(make({ raceId: 'human', feats: ['ft24'], spellPicks: { 'feat:ft24|spell': ['charm-person'] } }).spells, ['misty-step', 'charm-person']);
   // dropping the feat drops its picks
   assert.equal(make({ raceId: 'human', spellPicks: { 'feat:mi|cantrips': ['guidance'] } }).spellPicks, undefined);
 });
