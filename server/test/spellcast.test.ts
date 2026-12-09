@@ -74,6 +74,7 @@ const DARTS = spell({
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
 const MAGE_HAND = spell({ id: 'mage-hand', name: 'Mage Hand', level: 0, range: '30 láb' });
+const ALARM = spell({ id: 'alarm', name: 'Alarm', ritual: true, range: '30 láb' });
 const SUMMON_BEAST = spell({ id: 'summon-beast', name: 'Summon Beast', level: 2, concentration: true, range: '90 láb' });
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
 const AREA_CONE = spell({
@@ -169,6 +170,7 @@ function setup(
         AREA_LINE,
         MAGE_HAND,
         SUMMON_BEAST,
+        ALARM,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -637,6 +639,25 @@ test("a caster's summons leave with it: its token removed, the hero taken out of
     );
   } finally {
     c.done();
+  }
+});
+
+test('a ritual: no slot, out of combat only, and only a ritual spell', () => {
+  const { room, player, me, slow, done } = setup(['alarm', 'bless']);
+  try {
+    handleMessage(room, player, cast(me.id, 'alarm', { ritual: true }));
+    assert.equal(me.slotsUsed, undefined, 'no slot spent');
+    assert.ok(log(room).some((l) => /Alarm.*rituáléként, hely nélkül, \+10 perc/.test(l)));
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'bless', { ritual: true })), /nem rituálé/);
+    me.initiative = 20;
+    slow.initiative = 1;
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'alarm', { ritual: true })), /csak harcon kívül/);
+    // with a slot it is cast as usual
+    handleMessage(room, player, cast(me.id, 'alarm'));
+    assert.deepEqual(me.slotsUsed?.slice(0, 1), [1]);
+  } finally {
+    done();
   }
 });
 

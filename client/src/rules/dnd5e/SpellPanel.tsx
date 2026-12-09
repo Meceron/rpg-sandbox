@@ -48,6 +48,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
+  const [asRitual, setAsRitual] = useState(false);
   const [push, setPush] = useState(true);
   // a summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the creatures to pick from ('' = a plain placeholder)
   const [summonOpts, setSummonOpts] = useState<
@@ -137,11 +138,19 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const fsp = spell && spell.level > 0 ? featSpells?.get(spell.id) : undefined;
   const featFreeLeft = fsp?.free === 'atwill' || (fsp?.free === 'long' && !token?.featureUsed?.[featSpellKey(fsp.spellId)]);
   const useFeatFree = !!fsp?.free && featFree && featFreeLeft;
+  // a ritual spell may be cast as a ritual: no slot, 10 minutes longer, only out of combat
+  const canRitual = !!spell?.ritual && spell.level > 0 && !useFeatFree;
+  const useRitual = canRitual && asRitual;
   useEffect(() => {
     // a feat's spell with no free slot left: offer the free cast first
     setFeatFree(!!fsp?.free && featFreeLeft && !(max && spell && [...Array(10 - spell.level).keys()].some((k) => freeSlots(spell.level + k) > 0)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, token?.id]);
+  // a ritual spell out of combat with no free slot of its level: offer the ritual first
+  useEffect(() => {
+    setAsRitual(!!spell?.ritual && spell.level > 0 && !view.battle.combat.active && !(max && freeSlots(spell.level) > 0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, token?.id, view.battle.combat.active]);
   const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
   const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
   useEffect(() => {
@@ -162,7 +171,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- token and locked are read by their coordinates
   }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
 
-  const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : slot) : 0;
+  const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
   // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
   useEffect(() => {
@@ -185,11 +194,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const level = sheet?.level ?? 5;
   const parts: DamagePart[] = spell?.heal
-    ? [{ dice: spellHealDice(spell, useFeatFree ? (fsp?.level ?? spell.level) : slot) ?? '', flat: 0, type: 'gyógyítás' }]
+    ? [{ dice: spellHealDice(spell, castSlot) ?? '', flat: 0, type: 'gyógyítás' }]
     : spell
-      ? spellDamage(spell, useFeatFree ? (fsp?.level ?? spell.level) : slot, level).map((p, i) =>
-          i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p,
-        )
+      ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
       : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
   const reach = reachFeet;
@@ -206,7 +213,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
   else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs felkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
-  else if (!isDm && !(spell.level === 0 || useFeatFree || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
+  else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
+  else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
   else if (!isDm && combat.active && castingTime === 'action' && (!ownTurn || token.actionUsed))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
@@ -275,8 +283,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         type: 'cast',
         casterId: token.id,
         spellId: spell.id,
-        ...(spell.level > 0 ? { slot: useFeatFree ? (fsp?.level ?? spell.level) : slot } : {}),
+        ...(spell.level > 0 ? { slot: castSlot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
+        ...(useRitual ? { ritual: true } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
         ...(summonId && summonOpts.some((o) => o.id === summonId)
           ? { summonId, ...(summonCount > 1 ? { summonCount } : {}), ...(summonVariant && picked?.variants.includes(summonVariant) ? { summonVariant } : {}) }
@@ -374,6 +383,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               {fsp.free === 'long' ? (featFreeLeft ? ', 1/hosszú pihenő' : ', elhasználva') : ', tetszés szerint'})
             </label>
           )}
+          {canRitual && (
+            <label className="inline small" title="Rituáléként: nem kell hozzá varázshely, de 10 perccel tovább tart, ezért harcban nem megy">
+              <input type="checkbox" checked={useRitual} onChange={(e) => setAsRitual(e.target.checked)} /> Rituáléként (hely nélkül, +10 perc)
+            </label>
+          )}
           {boost?.pushFt ? (
             <label className="inline small" title="Ha a varázslat eltalál valakit, ellöki tőled egyenesen; falnál, másik lénynél vagy a pálya szélén megáll">
               <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} /> Repelling Blast: lökés ({boost.pushFt} láb)
@@ -420,7 +434,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               </select>
             </label>
           )}
-          {spell.level > 0 && max && !useFeatFree && (
+          {spell.level > 0 && max && !useFeatFree && !useRitual && (
             <label>
               Hely szintje
               <select value={slot} onChange={(e) => setSlot(Number(e.target.value))}>

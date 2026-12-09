@@ -887,9 +887,20 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         : 'Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).',
     );
 
+  // a ritual: the spell's own level, no slot, 10 minutes longer (so never in combat, not even for the DM's hero)
+  const ritual = !!msg.ritual && spell.level > 0 && !featFree;
+  if (ritual && !spell.ritual) throw new UserError('Ez a varázslat nem rituálé.');
+  if (ritual && b.combat.active) throw new UserError('Rituálét csak harcon kívül lehet elmondani (+10 perc).');
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
-  const slot = spell.level === 0 ? 0 : featFree ? (featSpell?.level ?? spell.level) : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
-  const free = info.kind !== 'pc' || spell.level === 0 || featFree || (isDm && !!msg.free);
+  const slot =
+    spell.level === 0
+      ? 0
+      : featFree
+        ? (featSpell?.level ?? spell.level)
+        : ritual
+          ? spell.level
+          : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+  const free = info.kind !== 'pc' || spell.level === 0 || featFree || ritual || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
@@ -1020,7 +1031,13 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   if (featFree && featSpell?.free === 'long') caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: 1 };
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
-  const upcast = featFree ? ` (hely nélkül: ${featSpell!.feat})` : slot > spell.level ? ` (${slot}. szintű hellyel)` : '';
+  const upcast = featFree
+    ? ` (hely nélkül: ${featSpell!.feat})`
+    : ritual
+      ? ' (rituáléként, hely nélkül, +10 perc)'
+      : slot > spell.level
+        ? ` (${slot}. szintű hellyel)`
+        : '';
   addLog(
     room,
     `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,

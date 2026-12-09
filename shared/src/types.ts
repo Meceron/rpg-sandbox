@@ -477,6 +477,8 @@ export type ClientMsg =
       free?: boolean;
       /** Cast a feat's spell without a slot (once per long rest, or at will, as the feat says). */
       featFree?: boolean;
+      /** Cast a ritual spell as a ritual: no slot, 10 minutes longer, so only out of combat. */
+      ritual?: boolean;
       attackBonus?: number;
       saveDc?: number;
       /** Do not use Repelling Blast: the creature the spell hits stays where it is. */
