@@ -26,7 +26,7 @@ test('Agonizing Blast: the Charisma modifier for every beam of Eldritch Blast', 
   assert.equal(invocationBoost({ level: 1 }, [AGONY_2014], EB, 3).flat, 3);
   assert.equal(invocationBoost({ level: 5 }, [AGONY_2014], EB, 3).flat, 6); // two beams
   assert.equal(invocationBoost({ level: 5 }, [AGONY_2014], FIRE, 3).flat, 0);
-  assert.deepEqual(invocationBoost({ level: 5 }, [], EB, 3), { flat: 0, reachFt: 120, by: [] });
+  assert.deepEqual(invocationBoost({ level: 5 }, [], EB, 3), { flat: 0, reachFt: 120, pushFt: 0, by: [] });
 });
 
 test('2024 invocations work on the chosen cantrip, Eldritch Blast until one is chosen', () => {

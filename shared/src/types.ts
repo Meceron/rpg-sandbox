@@ -450,6 +450,8 @@ export type ClientMsg =
       featFree?: boolean;
       attackBonus?: number;
       saveDc?: number;
+      /** Do not use Repelling Blast: the creature the spell hits stays where it is. */
+      noPush?: boolean;
     }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }

@@ -44,6 +44,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
+  const [push, setPush] = useState(true);
   const [excluded, setExcluded] = useState<string[]>([]);
   const aimState = useAim();
   const pending = useRef<number | null>(null);
@@ -220,6 +221,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         spellId: spell.id,
         ...(spell.level > 0 ? { slot: useFeatFree ? (fsp?.level ?? spell.level) : slot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
+        ...(boost?.pushFt && !push ? { noPush: true } : {}),
         targetIds: hit,
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
@@ -312,6 +314,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               {fsp.free === 'long' ? (featFreeLeft ? ', 1/hosszú pihenő' : ', elhasználva') : ', tetszés szerint'})
             </label>
           )}
+          {boost?.pushFt ? (
+            <label className="inline small" title="Ha a varázslat eltalál valakit, ellöki tőled egyenesen; falnál, másik lénynél vagy a pálya szélén megáll">
+              <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} /> Repelling Blast: lökés ({boost.pushFt} láb)
+            </label>
+          ) : null}
           {spell.level > 0 && max && !useFeatFree && (
             <label>
               Hely szintje

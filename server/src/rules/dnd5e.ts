@@ -2,6 +2,9 @@
 // reaction), timed conditions. The room core calls it through the RulesEngine interface (see engine.ts).
 import { randomBytes } from 'node:crypto';
 import {
+  pushAway,
+  pushCells,
+  pushableSize,
   sanitizeCharacter,
   type Zone,
   deriveStats,
@@ -590,6 +593,40 @@ function zonesOnEntering(room: Room, t: Token, from: { q: number; r: number }): 
   }
 }
 
+/** The size of a token (T S M L H G): its bestiary entry's, a hero's people's, else Medium. */
+function sizeOf(room: Room, t: Token): string {
+  const cat = catalogOf(room.rulesetId, room.worldId);
+  if (t.monsterId) return cat.monsters.find((m) => m.id === t.monsterId)?.size ?? 'M';
+  const c = t.characterId ? getCharacterBook().get(t.characterId) : undefined;
+  return cat.races.find((r) => r.id === c?.raceId)?.size ?? 'M';
+}
+
+/**
+ * Repelling Blast: the creature a cantrip hit is pushed straight away from the caster, as far as the invocation says, and stops at a wall
+ * (a closed door too: a push does not open it), at another creature or at the edge of the map.
+ */
+function repel(room: Room, caster: Token, t: Token, boost: { pushFt: number; pushMaxSize?: string }): void {
+  const b = room.battle;
+  const T = publicName(t);
+  const say = (text: string) => addLog(room, `   ↳ Repelling Blast: ${text}`, caster.hidden || t.hidden);
+  if (t.dead || t.id === caster.id) return;
+  if (!pushableSize(sizeOf(room, t), boost.pushMaxSize)) return say(`${T} túl nagy ahhoz, hogy ellökjék.`);
+  const ft = feetPerHex(room);
+  const n = pushCells(boost.pushFt, ft);
+  if (n < 1) return say(`${T} nem mozdul (egy mező ${ft} láb).`);
+  const res = pushAway({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }, n, (q, r) => {
+    if (!inBounds(b.cols, b.rows, q, r)) return 'edge';
+    const terrain = terrainAt(b.terrain, q, r);
+    if (TERRAINS[terrain].cost === null || terrain === 'door') return 'wall';
+    return b.tokens.some((o) => o.id !== t.id && o.q === q && o.r === r) ? 'creature' : undefined;
+  });
+  const why = res.stop === 'wall' ? 'falnak ütközik' : res.stop === 'creature' ? 'valaki útban van' : res.stop === 'edge' ? 'a pálya széléig' : '';
+  if (!res.steps) return say(`${T} nem mozdul (${why}).`);
+  t.q = res.to.q;
+  t.r = res.to.r;
+  say(`${T} ${res.steps * ft} lábbal hátrébb kerül${why ? ` (${why})` : ''}.`);
+}
+
 /** The caster's turn ends: the zones count one round down (a vanished caster takes them along). */
 function zonesAtTurnEnd(room: Room, t: Token): void {
   const zones = room.battle.zones;
@@ -923,6 +960,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         afterHurt(room, t, h, res.total, res.crit);
         applyConditions(t);
         dealt += res.total;
+        if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
       }
       summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${res.total})` : ''}`);
     });
