@@ -449,6 +449,8 @@ export type ClientMsg =
       spellId: string;
       slot?: number;
       targetIds?: string[];
+      /** Magic Missile: the darts sent to each target (in the order of targetIds); absent = split evenly. */
+      darts?: number[];
       aim?: { q: number; r: number };
       exclude?: string[];
       mode?: 'adv' | 'dis';

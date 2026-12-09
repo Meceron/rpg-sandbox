@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cantripTier, casterKind, spellDamage, spellHealDice, spellOnClassList, spellReachFeet, spellSlotsFor, summonOf, type SpellDef } from '../src/index';
+import {
+  cantripTier,
+  casterKind,
+  spellDamage,
+  spellDarts,
+  spellHealDice,
+  splitDarts,
+  spellOnClassList,
+  spellReachFeet,
+  spellSlotsFor,
+  summonOf,
+  type SpellDef,
+} from '../src/index';
 
 const spell = (p: Partial<SpellDef>): SpellDef => ({
   id: 's',
@@ -86,4 +98,29 @@ test('summoning spells by name: things, creatures, and the conjurations that sum
   assert.deepEqual(summonOf({ name: 'Summon Beast (UA)' }), { name: 'Summon Beast', creature: true });
   assert.equal(summonOf({ name: 'Conjure Barrage' }), null);
   assert.equal(summonOf({ name: 'Fireball' }), null);
+});
+
+test('Magic Missile: the darts come from the text, a higher slot adds one each; other spells have none', () => {
+  const mm = spell({
+    name: 'Magic Missile',
+    text: 'You create three glowing darts of magical force. Each dart strikes a creature of your choice. A dart deals 1d4 + 1 Force damage to its target.',
+    higher: 'The spell creates one more dart for each spell slot level above 1.',
+    damage: [{ dice: '1d4', flat: 1, type: 'force' }],
+  });
+  assert.equal(spellDarts(mm, 1), 3);
+  assert.equal(spellDarts(mm, 3), 5);
+  assert.equal(spellDarts({ ...mm, higher: undefined }, 4), 3);
+  // a spell attack (Scorching Ray's rays), a save, an area, or no damage: not darts
+  assert.equal(spellDarts({ ...mm, attack: 'ranged' }, 1), null);
+  assert.equal(spellDarts({ ...mm, save: { ability: 'dex', half: true } }, 1), null);
+  assert.equal(spellDarts({ ...mm, damage: undefined }, 1), null);
+  assert.equal(spellDarts(spell({ text: 'A beam of crackling energy.', damage: [{ dice: '1d10', flat: 0, type: 'force' }] }), 1), null);
+});
+
+test('the darts are split as evenly as possible, every target gets one', () => {
+  assert.deepEqual(splitDarts(3, 1), [3]);
+  assert.deepEqual(splitDarts(3, 2), [2, 1]);
+  assert.deepEqual(splitDarts(5, 3), [2, 2, 1]);
+  assert.deepEqual(splitDarts(3, 5), [1, 1, 1]); // more targets than darts: the first three
+  assert.deepEqual(splitDarts(3, 0), []);
 });

@@ -17,6 +17,8 @@ import {
   getRuleset,
   parseDice,
   spellDamage,
+  spellDarts,
+  splitDarts,
   spellHealDice,
   summonOf,
   type ClientMsg,
@@ -56,6 +58,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [summonVariant, setSummonVariant] = useState('');
   const picked = summonOpts.find((o) => o.id === summonId);
   const [excluded, setExcluded] = useState<string[]>([]);
+  // Magic Missile: how many darts each chosen target gets
+  const [dartSplit, setDartSplit] = useState<Record<string, number>>({});
   const aimState = useAim();
   const pending = useRef<number | null>(null);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
@@ -158,6 +162,15 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- token and locked are read by their coordinates
   }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
 
+  const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : slot) : 0;
+  const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
+  // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
+  useEffect(() => {
+    if (!dartsN) return setDartSplit({});
+    const even = splitDarts(dartsN, targets.length);
+    setDartSplit(Object.fromEntries(targets.slice(0, even.length).map((id, i) => [id, even[i]])));
+  }, [dartsN, targets.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const known = useMemo(() => {
     const ids = new Set(sheet?.spells ?? []);
     return (spells ?? []).filter((s) => ids.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
@@ -202,6 +215,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
   else if (!area && needsTarget && !targets.length) block = 'Válassz célpontot.';
   else if (farTarget) block = `${farTarget.name} túl messze van (hatótáv ${reach} láb).`;
+  else if (dartsN && targets.length > dartsN) block = `Legfeljebb ${dartsN} célpont (${dartsN} dart).`;
+  else if (dartsN && targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0) !== dartsN)
+    block = `Oszd el mind a ${dartsN} dartot (most ${targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0)}).`;
 
   const cast = async () => {
     if (!spell || block || busy) return;
@@ -225,8 +241,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       }
       const needD20 = spell.attack ? (mode === 'normal' ? 1 : 2) : 0;
       const spec: { sides: number; qty: number }[] = needD20 ? [{ sides: 20, qty: needD20 }] : [];
+      // Magic Missile: one die a dart, in the order of the targets
+      const dartDie = dartsN && parts.length === 1 && parts[0].dice ? parseDice(parts[0].dice) : null;
+      if (dartsN && dartDie?.count === 1) spec.push({ sides: dartDie.sides, qty: dartsN });
       // an area that stays rolls its damage when it strikes (at the start of a turn), not now
-      if (!spell.persistent)
+      else if (!spell.persistent && !dartsN)
         for (const p of parts) {
           const d = p.dice ? parseDice(p.dice) : null;
           if (d) spec.push({ sides: d.sides, qty: d.count });
@@ -238,12 +257,16 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         const pool = new Map(groups.map((g) => [g.sides, [...g.values]]));
         const take = (sides: number, n: number) => (pool.get(sides) ?? []).splice(0, n);
         if (needD20) d20 = take(20, needD20);
-        dmg = spell.persistent
-          ? undefined
-          : parts.map((p) => {
-              const d = p.dice ? parseDice(p.dice) : null;
-              return d ? take(d.sides, d.count) : [];
-            });
+        dmg = dartsN
+          ? dartDie?.count === 1
+            ? [take(dartDie.sides, dartsN)]
+            : undefined
+          : spell.persistent
+            ? undefined
+            : parts.map((p) => {
+                const d = p.dice ? parseDice(p.dice) : null;
+                return d ? take(d.sides, d.count) : [];
+              });
       }
       pending.current = view.rolls.at(-1)?.id ?? 0;
       send({
@@ -257,6 +280,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           ? { summonId, ...(summonCount > 1 ? { summonCount } : {}), ...(summonVariant && picked?.variants.includes(summonVariant) ? { summonVariant } : {}) }
           : {}),
         targetIds: hit,
+        ...(dartsN ? { darts: hit.map((id) => dartSplit[id] ?? 0) } : {}),
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
         ...(dmg ? { dmg } : {}),
@@ -448,6 +472,21 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
                   return (
                     <label key={t.id} className="inline small">
                       <input type="checkbox" checked={targets.includes(t.id)} onChange={() => toggleTarget(t.id)} /> {t.name} · {d} láb
+                      {dartsN && targets.includes(t.id) && (
+                        <select
+                          className="dart-count"
+                          aria-label={`${t.name}: dartok`}
+                          title="Ennyi dart megy erre a célpontra"
+                          value={dartSplit[t.id] ?? 0}
+                          onChange={(e) => setDartSplit((m) => ({ ...m, [t.id]: Number(e.target.value) }))}
+                        >
+                          {Array.from({ length: dartsN }, (_, k) => k + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n} dart
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </label>
                   );
                 })}
@@ -456,7 +495,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           <p className="muted small">
             {spell.attack ? `Varázstámadás (${spell.attack === 'melee' ? 'közel' : 'táv'}). ` : ''}
             {spell.save ? `${spell.save.ability.toUpperCase()} mentő${spell.save.half ? ', siker: fele' : ''}. ` : ''}
-            {parts.length ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.` : ''}
+            {dartsN
+              ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
+              : parts.length
+                ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
+                : ''}
           </p>
         </>
       )}

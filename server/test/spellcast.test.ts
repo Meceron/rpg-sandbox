@@ -64,6 +64,13 @@ const HOLD = spell({
 const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb' });
 const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
+const DARTS = spell({
+  id: 'darts',
+  name: 'Magic Missile (dartok)',
+  text: 'You create three glowing darts of magical force. Each dart strikes a creature of your choice. A dart deals 1d4 + 1 Force damage to its target.',
+  higher: 'The spell creates one more dart for each spell slot level above 1.',
+  damage: [{ dice: '1d4', flat: 1, type: 'force' }],
+});
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
 const MAGE_HAND = spell({ id: 'mage-hand', name: 'Mage Hand', level: 0, range: '30 láb' });
@@ -135,6 +142,7 @@ function setup(
     'bless',
     'shield',
     'magic-missile',
+    'darts',
     'healing-word',
     'area-ball',
     'area-cone',
@@ -145,7 +153,23 @@ function setup(
   const prev = getCatalog();
   setCatalog(
     mergeCatalogs(prev, {
-      spells: [FIREBALL, FIRE_BOLT, CURE, HOLD, BLESS, SHIELD, MISSILE, HEALING_WORD, AREA_BALL, AREA_CONE, AREA_AURA, AREA_LINE, MAGE_HAND, SUMMON_BEAST],
+      spells: [
+        FIREBALL,
+        FIRE_BOLT,
+        CURE,
+        HOLD,
+        BLESS,
+        SHIELD,
+        MISSILE,
+        DARTS,
+        HEALING_WORD,
+        AREA_BALL,
+        AREA_CONE,
+        AREA_AURA,
+        AREA_LINE,
+        MAGE_HAND,
+        SUMMON_BEAST,
+      ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
   );
@@ -189,7 +213,7 @@ test('slots: a level 5 wizard has 4/3/2 slots; a cast spends one, a long rest gi
   const { room, player, me, slow, done } = setup();
   try {
     slow.hp = slow.maxHp = 500; // the target must survive all of this
-    assert.equal(buildView(room, player, new Set()).characters[0].spells?.length, 12);
+    assert.equal(buildView(room, player, new Set()).characters[0].spells?.length, 13);
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id], dmg: [[1, 1, 1, 1, 1, 1, 1, 1]] }));
     assert.deepEqual(me.slotsUsed?.slice(0, 3), [0, 0, 1]);
     handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id] }));
@@ -380,6 +404,48 @@ test('a spell with no roll (Magic Missile) just hits; a long rest restores a her
     handleMessage(room, player, { type: 'longRest', id: me.id });
     assert.deepEqual([me.hp === me.maxHp, me.slotsUsed, me.concentration, me.conditions.includes('concentrating')], [true, undefined, undefined, false]);
     assert.ok(log(room).some((l) => l.includes('Lyra hosszan pihent')));
+  } finally {
+    done();
+  }
+});
+
+test('Magic Missile darts: split between the targets as asked (evenly when not), each dart is damage of its own, a higher slot adds darts', () => {
+  const { room, player, me, slow, quick, done } = setup();
+  try {
+    // 2 darts at the slow one, 1 at the quick one; the roller's dice in the order of the targets: 1d4 + 1 each
+    handleMessage(room, player, cast(me.id, 'darts', { targetIds: [slow.id, quick.id], darts: [2, 1], dmg: [[1, 4, 2]] }));
+    assert.equal(slow.hp, 40 - (2 + 5));
+    assert.equal(quick.hp, 40 - 3);
+    assert.ok(log(room).some((l) => l.includes('2 dart') && l.includes('2 + 5 = 7')));
+    // no split given: evenly, the first target gets the extra dart (d4 = 3 with this rng: 4 a dart)
+    handleMessage(room, player, cast(me.id, 'darts', { targetIds: [slow.id, quick.id] }));
+    assert.deepEqual([slow.hp, quick.hp], [33 - 8, 37 - 4]);
+    // a 3rd level slot: 5 darts, all at one creature
+    handleMessage(room, player, cast(me.id, 'darts', { slot: 3, targetIds: [quick.id], darts: [5] }));
+    assert.equal(quick.hp, 33 - 20);
+    // a wrong split, too many targets, bad dice: refused, nothing spent
+    const used = [...(me.slotsUsed ?? [])];
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'darts', { targetIds: [slow.id, quick.id], darts: [2, 2] })), /3 dartot kell szétosztani/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'darts', { targetIds: [slow.id, quick.id], darts: [3, 0] })), /legalább egyet/);
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'darts', { targetIds: [slow.id], dmg: [[1, 9, 2]] })), /Érvénytelen sebzés-kockák/);
+    assert.deepEqual(me.slotsUsed, used);
+  } finally {
+    done();
+  }
+});
+
+test('Magic Missile darts: a concentrating target saves for every dart', () => {
+  const { room, player, me, friend, done } = setup();
+  try {
+    friend.conditions.push('concentrating');
+    friend.concentration = 'Bless';
+    handleMessage(room, player, cast(me.id, 'darts', { targetIds: [friend.id], darts: [3] }));
+    assert.equal(
+      log(room).filter((l) => l.includes('Thrall megtartja a koncentrációját') || l.includes('Thrall elvesztette a koncentrációját')).length >= 1,
+      true,
+    );
+    // a plain token has +0 Con: d20 11 vs DC 10 kept every time - three saves
+    assert.equal(log(room).filter((l) => l.includes('Thrall megtartja a koncentrációját')).length, 3);
   } finally {
     done();
   }

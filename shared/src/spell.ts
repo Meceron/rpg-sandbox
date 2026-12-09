@@ -243,6 +243,30 @@ export function spellDamage(spell: SpellDef, slot: number, casterLevel: number):
   return parts;
 }
 
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+/**
+ * A spell of darts (Magic Missile): how many darts a cast with a slot of `slot` level makes, or null for any other spell. The darts are read
+ * from the text ("You create three glowing darts"), a higher slot adds the darts its text says ("one more dart for each slot level above 1").
+ * Only a spell that hits without a roll or a save counts: every dart deals the spell's damage to the creature it is sent to.
+ */
+export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
+  if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
+  const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);
+  const base = m ? (NUMBER_WORDS[m[1].toLowerCase()] ?? Number(m[1])) : NaN;
+  if (!Number.isInteger(base) || base < 1) return null;
+  const more = /\b(\w+)\s+(?:more|additional)\s+darts?\b/i.exec(spell.higher ?? '');
+  const per = more ? (NUMBER_WORDS[more[1].toLowerCase()] ?? Number(more[1])) : 0;
+  const above = Math.max(0, slot - spell.level);
+  return Math.min(20, base + (Number.isInteger(per) ? per : 0) * above);
+}
+
+/** `darts` darts sent to `targets` creatures as evenly as possible (the first ones get the extra darts); every target gets at least one. */
+export function splitDarts(darts: number, targets: number): number[] {
+  const n = Math.max(0, Math.min(targets, darts));
+  return Array.from({ length: n }, (_, i) => Math.floor(darts / n) + (i < darts % n ? 1 : 0));
+}
+
 /** The healing dice of a spell cast with a slot of `slot` level. */
 export function spellHealDice(spell: SpellDef, slot: number): string | null {
   if (!spell.heal) return null;

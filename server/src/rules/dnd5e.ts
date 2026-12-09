@@ -22,6 +22,8 @@ import {
   crProficiency,
   rollDamage,
   spellDamage,
+  spellDarts,
+  splitDarts,
   spellHealDice,
   areaCells,
   areaBounds,
@@ -877,12 +879,28 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
+  // Magic Missile: the darts of the cast, sent to the targets as the caster split them (evenly when not said)
+  const dartsN = spellDarts(spell, slot);
+  let darts: number[] | null = null;
+  if (dartsN && !area) {
+    if (targets.length > dartsN) throw new UserError(`Legfeljebb ${dartsN} célpontot választhatsz (${dartsN} dart).`);
+    const asked = Array.isArray(msg.darts) && msg.darts.length === targets.length ? msg.darts.map(Number) : null;
+    if (asked && (asked.some((n) => !Number.isInteger(n) || n < 1) || asked.reduce((a, n) => a + n, 0) !== dartsN))
+      throw new UserError(`A ${dartsN} dartot kell szétosztani a célpontok között (mindegyikre legalább egyet).`);
+    darts = asked ?? splitDarts(dartsN, targets.length);
+  }
+
   // the dice: damage (or healing) dice of this cast; the roller's own 3D dice are used when they fit
   const mod = info.mod;
   const healDice = spell.heal ? spellHealDice(spell, slot) : null;
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
   if (boost?.flat && !healDice && parts.length) parts[0] = { ...parts[0], flat: parts[0].flat + boost.flat };
+  // the darts' dice: one die of the first part per dart, in the order of the targets (checked here, before anything is spent)
+  const dartDie = darts && parts[0]?.dice ? parseDice(parts[0].dice) : null;
+  const dartDice = darts && dartDie && Array.isArray(msg.dmg) && Array.isArray(msg.dmg[0]) && msg.dmg[0].length === dartsN ? msg.dmg[0].map(Number) : undefined;
+  if (dartDice?.some((v) => !Number.isInteger(v) || v < 1 || v > dartDie!.sides)) throw new UserError('Érvénytelen sebzés-kockák');
   const fits =
+    !darts &&
     Array.isArray(msg.dmg) &&
     msg.dmg.length === parts.length &&
     parts.every((p, i) => Array.isArray(msg.dmg![i]) && msg.dmg![i].length === (p.dice ? (parseDice(p.dice)?.count ?? 0) : 0));
@@ -1039,8 +1057,28 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       summary.push(`${publicName(t)}: +${t.hp - before} HP`);
       dealt += t.hp - before;
     }
+  } else if (spell.damage && darts) {
+    // Magic Missile: every dart is damage of its own (a concentrating target saves for each), the darts strike at once
+    let die = 0;
+    targets.forEach((t, i) => {
+      // the darts are rolled first and said, then they land one by one (a fall or a lost concentration follows the line)
+      const rolls = Array.from({ length: darts![i] }, () => {
+        const v = dartDice?.[die];
+        die += 1;
+        return rollDamage(parts, v !== undefined ? [[v]] : undefined, attackRng).total;
+      });
+      const total = rolls.reduce((a, n) => a + n, 0);
+      const each = parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ');
+      addLog(room, `✨ ${publicName(t)}: ${darts![i]} dart (${each} egyenként): ${rolls.join(' + ')} = ${total} sebzés`, secretOf(t));
+      const before = t.hp;
+      for (const r of rolls) inflictOn(t, r, false);
+      addLog(room, `   ↳ ${publicName(t)}: ${before} → ${t.hp}/${t.maxHp} HP`, true);
+      applyConditions(t);
+      dealt += total;
+      summary.push(`${publicName(t)}: ${darts![i]} dart, ${total}`);
+    });
   } else if (spell.damage) {
-    // damage without a roll or a save (Magic Missile): it just hits
+    // damage without a roll or a save: it just hits
     for (const t of targets) {
       const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
       const h = inflictOn(t, rolled.total, false);
