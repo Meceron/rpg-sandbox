@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getImageKey } from './imageKey';
-import { GRID_LIMITS, VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
@@ -54,12 +54,11 @@ export async function terrainFromPicture(url: string, cols: number, rows: number
   return detectTerrain({ data, width, height }, cols, rows);
 }
 
-/** DM panel: choose the map picture the party plays on, its grid density and scale. */
+/** Part of the "Pálya és háttér" box: choose the map picture the party plays on and its scale; the grid's rows are the box's own size field. */
 export function BattleBackgroundTools({ view, send, session }: { view: RoomView; send: Send; session: Session }) {
   const maps = view.world.maps.filter((m) => m.image);
   const bg = view.battle.background;
   const [mapId, setMapId] = useState<string>(bg?.mapId ?? maps[0]?.id ?? '');
-  const [rows, setRows] = useState(40);
   const [feet, setFeet] = useState(view.battle.feetPerHex ?? 5);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,10 +67,10 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
 
   if (!maps.length)
     return (
-      <section className="panel">
-        <h3>Háttérkép</h3>
+      <div className="bg-tools">
+        <h4>Háttérkép</h4>
         <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
-      </section>
+      </div>
     );
 
   const apply = async () => {
@@ -80,7 +79,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
     setBusy(true);
     setError('');
     try {
-      await applyAsBattleMap(send, session, map, rows, feet, bg?.opacity ?? 1);
+      await applyAsBattleMap(send, session, map, view.battle.rows, feet, bg?.opacity ?? 1);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -89,8 +88,8 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   };
 
   return (
-    <section className="panel bg-tools">
-      <h3>Háttérkép (harci pálya)</h3>
+    <div className="bg-tools">
+      <h4>Háttérkép</h4>
       <label>
         Térkép
         <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
@@ -103,13 +102,13 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
       </label>
       <div className="row">
         <label className="inline">
-          Sorok <NumInput width={54} value={rows} min={8} max={GRID_LIMITS.maxRows} onCommit={(n) => setRows(Math.min(GRID_LIMITS.maxRows, Math.max(8, n)))} />
-        </label>
-        <label className="inline">
           láb / mező <NumInput width={54} value={feet} min={1} max={100} onCommit={(n) => setFeet(Math.min(100, Math.max(1, n)))} />
         </label>
       </div>
-      <p className="muted small">Több sor = kisebb mezők, pontosabb járás. A nyomtatott léptékhez igazítsd a „láb / mező” értéket (pl. 10).</p>
+      <p className="muted small">
+        A pálya a fenti sorszámmal, a kép arányaihoz igazított oszlopokkal készül (több sor = kisebb mezők). A nyomtatott léptékhez igazítsd a „láb / mező”
+        értéket (pl. 10).
+      </p>
       <div className="btn-row">
         <button className="primary" disabled={busy || !mapId} onClick={apply}>
           🎮 Pálya erről a térképről
@@ -177,7 +176,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
         </div>
       )}
       {error && <p className="error small">{error}</p>}
-    </section>
+    </div>
   );
 }
 

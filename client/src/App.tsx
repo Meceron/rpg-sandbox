@@ -234,9 +234,18 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                 <Panel view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />,
               ]),
               ['dmtools', isDm && <TerrainTools send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
-              ['grid', isDm && <GridTools view={view} send={send} generator={<BattleMapGenerator view={view} send={send} session={session} />} />],
+              [
+                'grid',
+                isDm && (
+                  <GridTools
+                    view={view}
+                    send={send}
+                    background={<BattleBackgroundTools view={view} send={send} session={session} />}
+                    generator={<BattleMapGenerator view={view} send={send} session={session} />}
+                  />
+                ),
+              ],
               ['newtoken', isDm && <NewTokenTools send={send} />],
-              ['background', isDm && <BattleBackgroundTools view={view} send={send} session={session} />],
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
               ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],

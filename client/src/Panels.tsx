@@ -420,8 +420,8 @@ export function TerrainTools({
   );
 }
 
-/** DM panel: the size of the battle grid and, under it, the background generator (it draws from the grid's size and terrain). */
-export function GridTools({ view, send, generator }: { view: RoomView; send: Send; generator?: ReactNode }) {
+/** DM panel: the size of the battle grid and, under it, the background picture picker and the generator (both use the grid's size). */
+export function GridTools({ view, send, background, generator }: { view: RoomView; send: Send; background?: ReactNode; generator?: ReactNode }) {
   const [cols, setCols] = useState(view.battle.cols);
   const [rows, setRows] = useState(view.battle.rows);
   // the grid changed elsewhere (a background picture, a generated map): the fields follow it
@@ -447,6 +447,7 @@ export function GridTools({ view, send, generator }: { view: RoomView; send: Sen
           most: {view.battle.cols} × {view.battle.rows}
         </span>
       </div>
+      {background}
       {generator}
     </section>
   );
