@@ -8,7 +8,8 @@ import {
   droppableInvocations,
   featKey,
   fitsChoice,
-  invocationMax,
+  newInvocationPlaces,
+  isRepeatable,
   levelUpPickSwaps,
   levelUpPlan,
   spellOnClassList,
@@ -62,7 +63,7 @@ export function LevelUpModal({
   const [feat, setFeat] = useState('');
   const [featChoices, setFeatChoices] = useState(draft.featChoices);
   const [expertise, setExpertise] = useState<string[]>([]);
-  const [invocation, setInvocation] = useState('');
+  const [invPicks, setInvPicks] = useState<string[]>([]); // the new invocations of this level, one per free place
   const [spells, setSpells] = useState<string[]>([]);
   const [replace, setReplace] = useState('');
   const [picker, setPicker] = useState(false);
@@ -74,7 +75,9 @@ export function LevelUpModal({
   const spellNamesNow = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
   const pickSwaps = useMemo(() => (all ? levelUpPickSwaps(draft, { ...catalog, spells: all }) : []), [all, draft, catalog]);
   const droppable = droppableInvocations(draft, catalog, spellNamesNow);
-  const newInvocations = invocationMax({ classId: draft.classId, level: plan.level }, catalog) - invocationMax(draft, catalog);
+  // the places the new level gives (2024 Warlock level 2: from 1 to 3), and any the hero left empty before
+  const newInvocations = newInvocationPlaces(draft, plan.level, catalog);
+  const invocation = invPicks.filter(Boolean);
   const subclasses = before.cls?.subclasses ?? [];
   const subclass = subclasses.find((s) => s.id === subclassId);
   // chosen late (a higher level than the class asks for): what the earlier levels of the subclass give comes now too
@@ -106,7 +109,10 @@ export function LevelUpModal({
     (f) => f.category !== 'invocation' && f.category !== 'origin' && (plan.epic || f.category !== 'epic') && featKey(f.name) !== 'abilityscoreimprovement',
   );
   const later = { ...draft, level: plan.level };
-  const invocations = offeredFeats((f) => f.category === 'invocation');
+  // a repeatable invocation (2024 Agonizing Blast, Eldritch Spear) may be taken again for another cantrip
+  const invocations = offered(catalog.feats ?? [])
+    .filter((f) => f.category === 'invocation' && (!known.has(f.id) || isRepeatable(f)))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const spellNames = (draft.spells ?? []).map((id) => all?.find((s) => s.id === id)?.name ?? '');
   const spellList = useMemo(
     () =>
@@ -149,14 +155,9 @@ export function LevelUpModal({
   const swapInvocations = invSwap.from
     ? invocations.filter(
         (f) =>
-          f.id !== invocation &&
+          !invocation.includes(f.id) &&
           !heldNames.has(f.name.toLowerCase()) &&
-          !unmetPrerequisites(
-            f,
-            { ...later, feats: [...(draft.feats ?? []).filter((id) => id !== invSwap.from), ...(invocation ? [invocation] : [])] },
-            catalog,
-            spellNames,
-          ).length,
+          !unmetPrerequisites(f, { ...later, feats: [...(draft.feats ?? []).filter((id) => id !== invSwap.from), ...invocation] }, catalog, spellNames).length,
       )
     : [];
   const swapping = pickSwaps.find((p) => p.grant === swapPicker);
@@ -176,13 +177,13 @@ export function LevelUpModal({
         : step === 'expertise'
           ? expertise.length === Math.min(plan.expertise, before.skills.filter((s) => s.prof && !s.expert).length)
           : step === 'invocation'
-            ? !!invocation || !invocations.length
+            ? invocation.length >= newInvocations || !invocations.length
             : step === 'swap'
               ? !invSwap.from || !!invSwap.to
               : true;
 
   const apply = () => {
-    const picked = [...(mode === 'feat' && feat ? [feat] : []), ...(invocation ? [invocation] : [])];
+    const picked = [...(mode === 'feat' && feat ? [feat] : []), ...invocation];
     const patch = applyLevelUp({ ...draft, featChoices }, catalog, {
       hp,
       subclassId,
@@ -352,20 +353,46 @@ export function LevelUpModal({
 
           {step === 'invocation' && (
             <>
-              <p className="muted small">Új invokáció (a többit a lapon veheted fel).</p>
-              <select value={invocation} aria-label="Invokáció" onChange={(e) => setInvocation(e.target.value)}>
-                <option value="">– válassz –</option>
-                {invocations.map((f) => {
-                  const missing = unmetPrerequisites(f, later, catalog, spellNames).join(', ');
-                  return (
-                    <option key={f.id} value={f.id} disabled={!!missing}>
-                      {f.name}
-                      {missing ? ` ✖ hiányzik: ${missing}` : ''}
-                    </option>
-                  );
-                })}
-              </select>
-              <p className="pre small">{catalog.feats?.find((f) => f.id === invocation)?.text}</p>
+              <p className="muted small">
+                {newInvocations > 1 ? `${newInvocations} új invokáció jár ezen a szinten.` : 'Új invokáció.'} A korábban választottak is számítanak az
+                előfeltételekbe.
+              </p>
+              {Array.from({ length: newInvocations }, (_, i) => {
+                const cur = invPicks[i] ?? '';
+                // the earlier picks of this level count as held (a prerequisite, no second copy of the same)
+                const before = invPicks.slice(0, i).filter(Boolean);
+                const withEarlier = { ...later, feats: [...(draft.feats ?? []), ...before] };
+                return (
+                  <div key={i}>
+                    <select
+                      value={cur}
+                      aria-label={`Invokáció ${i + 1}`}
+                      onChange={(e) =>
+                        setInvPicks((l) =>
+                          Object.assign(
+                            Array.from({ length: newInvocations }, (_, k) => l[k] ?? ''),
+                            { [i]: e.target.value },
+                          ).slice(0, i + 1),
+                        )
+                      }
+                    >
+                      <option value="">– válassz –</option>
+                      {invocations
+                        .filter((f) => !before.includes(f.id) || isRepeatable(f))
+                        .map((f) => {
+                          const missing = unmetPrerequisites(f, withEarlier, catalog, spellNames).join(', ');
+                          return (
+                            <option key={f.id} value={f.id} disabled={!!missing}>
+                              {f.name}
+                              {missing ? ` ✖ hiányzik: ${missing}` : ''}
+                            </option>
+                          );
+                        })}
+                    </select>
+                    {cur && <p className="pre small">{catalog.feats?.find((f) => f.id === cur)?.text}</p>}
+                  </div>
+                );
+              })}
             </>
           )}
 
@@ -494,7 +521,7 @@ export function LevelUpModal({
                 </li>
               ))}
               {mode === 'feat' && chosenFeat && <li>Feat: {chosenFeat.name}</li>}
-              {invocation && <li>Invokáció: {catalog.feats?.find((f) => f.id === invocation)?.name}</li>}
+              {invocation.length > 0 && <li>Invokáció: {invocation.map((id) => catalog.feats?.find((f) => f.id === id)?.name).join(', ')}</li>}
               {expertise.length > 0 && <li>Szakértelem: {expertise.map((id) => before.skills.find((s) => s.id === id)?.name).join(', ')}</li>}
               {spells.length > 0 && <li>Új varázslatok: {spells.map((id) => all?.find((s) => s.id === id)?.name).join(', ')}</li>}
               {replace && <li>Lecserélve: {all?.find((s) => s.id === replace)?.name}</li>}

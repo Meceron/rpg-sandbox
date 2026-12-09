@@ -32,6 +32,15 @@ export function invocationMax(c: Pick<Character, 'classId' | 'level'>, catalog: 
   return table.reduce((n, [level, count]) => (c.level >= level ? count : n), 0);
 }
 
+/**
+ * How many invocations a level up lets the hero pick: the places of the new level less the invocations it holds (2024 Warlock level 2: from 1
+ * to 3, so two; a place left empty before is offered again).
+ */
+export function newInvocationPlaces(c: Pick<Character, 'classId' | 'feats'>, level: number, catalog: Catalog): number {
+  const held = (c.feats ?? []).filter((id) => catalog.feats?.find((f) => f.id === id)?.category === 'invocation').length;
+  return Math.max(0, invocationMax({ classId: c.classId, level }, catalog) - held);
+}
+
 export const isRepeatable = (feat: Pick<FeatDef, 'text'>): boolean => /\bRepeatable\b/.test(feat.text);
 
 // The armor training of the classes (by name; a class of a data pack is not checked). Light: everybody but these; shields like medium.

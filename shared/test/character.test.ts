@@ -15,6 +15,7 @@ import {
   allowedFeats,
   unmetPrerequisites,
   invocationMax,
+  newInvocationPlaces,
   payCoins,
   sanitizeClassDef,
   subclassLevel,
@@ -447,6 +448,10 @@ test('invocations and origin feats: the count of the level, the prerequisites, R
   const sheet = (level: number, feats: string[]) => ({ classId: 'wl', raceId: '', level, feats });
   assert.equal(invocationMax(sheet(1, []), catalog), 1);
   assert.equal(invocationMax(sheet(5, []), catalog), 5);
+  // a level up offers every new place: 2024 level 2 goes from 1 to 3 (Robi: only one could be picked), a place left empty is offered too
+  assert.equal(newInvocationPlaces(sheet(1, ['as']), 2, catalog), 2);
+  assert.equal(newInvocationPlaces(sheet(1, []), 2, catalog), 3);
+  assert.equal(newInvocationPlaces(sheet(3, ['as', 'ab', 'ts']), 4, catalog), 0);
   assert.deepEqual(allowedFeats(sheet(1, ['as', 'ab']), [], catalog, []), ['as'], 'one at level 1');
   assert.deepEqual(allowedFeats(sheet(2, ['ts', 'as']), [], catalog, []), ['as'], 'level and pact missing');
   assert.deepEqual(
