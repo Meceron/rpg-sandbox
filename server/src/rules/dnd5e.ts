@@ -2071,11 +2071,9 @@ export const dnd5e: RulesEngine = {
   conditionsChanged(room, t, before) {
     // the DM took 'concentrating' off by hand: it counts as losing the concentration
     if (before.includes('concentrating') && !t.conditions.includes('concentrating')) {
-      const spell = t.concentration;
-      delete t.concentration;
-      delete t.concentrationSaves;
-      if (spell) addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját (${spell}): a DM levette.`, t.hidden);
-      dropZones(room, t.id, true);
+      // the same as any lost concentration: its zones, mark, rider, blessings and summons end too
+      if (t.concentration) breakConcentration(room, t, 'a DM levette');
+      else dropZones(room, t.id, true);
     }
   },
   hpChanged(room, t, before) {

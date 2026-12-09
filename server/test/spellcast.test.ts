@@ -748,6 +748,9 @@ test('a buff on creatures (Bless): its targets are named in the log, no more tha
     me.actionUsed = false;
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id], slot: 2 }));
     assert.equal((slow.blessed as { spell: string } | undefined)?.spell, 'Bless');
+    // the DM takes the concentration off by hand: the blessing ends too
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: me.conditions.filter((c) => c !== 'concentrating') } });
+    assert.equal(slow.blessed, undefined);
     assert.equal(friend.blessed, undefined);
     assert.equal(me.blessed, undefined);
   } finally {
