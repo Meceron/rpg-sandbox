@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BRUSH_SHAPES,
   type BrushShape,
@@ -375,6 +375,7 @@ export function DmTools({
   setBrush,
   brushShape,
   setBrushShape,
+  generator,
 }: {
   view: RoomView;
   send: Send;
@@ -382,6 +383,8 @@ export function DmTools({
   setBrush: (b: Terrain | null) => void;
   brushShape: BrushShape;
   setBrushShape: (s: BrushShape) => void;
+  /** The background generator, which sits under the size: paint, set the size, then draw the background (see MapGenerator). */
+  generator?: ReactNode;
 }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'pc' | 'npc'>('npc');
@@ -392,6 +395,11 @@ export function DmTools({
   const [hidden, setHidden] = useState(false);
   const [cols, setCols] = useState(view.battle.cols);
   const [rows, setRows] = useState(view.battle.rows);
+  // the grid changed elsewhere (a background picture, a generated map): the fields follow it
+  useEffect(() => {
+    setCols(view.battle.cols);
+    setRows(view.battle.rows);
+  }, [view.battle.cols, view.battle.rows]);
 
   const add = () => {
     send({ type: 'addToken', token: { name: name || (kind === 'npc' ? 'Ellenség' : 'Hős'), kind, hp, maxHp: hp, ac, speed, initBonus, hidden } });
@@ -437,9 +445,19 @@ export function DmTools({
 
       <h4>Pálya mérete</h4>
       <div className="btn-row">
-        <NumInput width={52} value={cols} min={4} max={60} onCommit={setCols} />×<NumInput width={52} value={rows} min={4} max={40} onCommit={setRows} />
-        <button onClick={() => send({ type: 'resizeGrid', cols, rows })}>Alkalmaz</button>
+        <NumInput width={52} value={cols} min={4} max={100} onCommit={setCols} />×<NumInput width={52} value={rows} min={4} max={80} onCommit={setRows} />
+        <button
+          onClick={() => send({ type: 'resizeGrid', cols, rows })}
+          disabled={cols === view.battle.cols && rows === view.battle.rows}
+          title="Oszlopok × sorok. A háttér generálása is erre a méretre készül."
+        >
+          Alkalmaz
+        </button>
+        <span className="muted small">
+          most: {view.battle.cols} × {view.battle.rows}
+        </span>
       </div>
+      {generator}
 
       <h4>Új token</h4>
       <div className="form">

@@ -55,15 +55,18 @@ export function MapGenPanel({
   hint,
   boxed,
   initial,
+  size,
   run,
   children,
 }: {
   title: string;
   hint: string;
-  /** A box of the adventure screen (folds and moves with the others, its title line is a heading) instead of a fold-out of the editor. */
+  /** A part of the adventure's DM tools (no preview, a plain heading) instead of a fold-out of the editor. */
   boxed?: boolean;
   /** The recipe to start from (a stored one), and the sizes to use without one. */
   initial: { saved: MapGenSettings | null; cols: number; rows: number; feet: number };
+  /** The size is somebody else's (the adventure's grid, set in the DM tools): the panel has no size fields and follows it. */
+  size?: { cols: number; rows: number };
   /** Runs a job and shows its errors (the world editor's own runner); without it the panel shows errors itself. */
   run?: (fn: () => Promise<unknown>) => Promise<void>;
   children: (kit: GenKit) => ReactNode;
@@ -71,8 +74,10 @@ export function MapGenPanel({
   const { saved } = initial;
   const [biomeId, setBiomeId] = useState(saved?.biome ?? BIOMES[0].id);
   const biome: BiomeDef = biomeById(biomeId) ?? BIOMES[0];
-  const [cols, setCols] = useState(saved?.cols ?? initial.cols);
-  const [rows, setRows] = useState(saved?.rows ?? initial.rows);
+  const [ownCols, setCols] = useState(saved?.cols ?? initial.cols);
+  const [ownRows, setRows] = useState(saved?.rows ?? initial.rows);
+  const cols = size ? Math.min(GEN_LIMITS.maxCols, Math.max(GEN_LIMITS.minCols, size.cols)) : ownCols;
+  const rows = size ? Math.min(GEN_LIMITS.maxRows, Math.max(GEN_LIMITS.minRows, size.rows)) : ownRows;
   const [feet, setFeet] = useState(saved?.feetPerHex ?? initial.feet);
   const [seed, setSeed] = useState(saved?.seed ?? randomSeed());
   const [wall, setWall] = useState<number | null>(saved?.wall ?? null); // null = the biome's default
@@ -162,6 +167,23 @@ export function MapGenPanel({
     </label>
   );
 
+  // the shares only matter when a new terrain is generated: in the adventure they are folded away, the painted terrain is the DM's own
+  const shareRow = (
+    <div className="row">
+      {slider(biome.labels.wall, shares.wall, setWall)}
+      {slider(biome.labels.difficult, shares.difficult, setDifficult)}
+      {slider(biome.labels.water, shares.water, setWater)}
+    </div>
+  );
+  const sliders = size ? (
+    <details>
+      <summary className="muted small">Új terep generálásának beállításai (a festett terepet nem érintik)</summary>
+      {shareRow}
+    </details>
+  ) : (
+    shareRow
+  );
+
   const body = (
     <>
       <div className="row">
@@ -194,12 +216,16 @@ export function MapGenPanel({
             <option value="realistic">🌿 Realisztikus</option>
           </select>
         </label>
-        <label>
-          Oszlopok <NumInput width={56} value={cols} min={GEN_LIMITS.minCols} max={GEN_LIMITS.maxCols} onCommit={setCols} />
-        </label>
-        <label>
-          Sorok <NumInput width={56} value={rows} min={GEN_LIMITS.minRows} max={GEN_LIMITS.maxRows} onCommit={setRows} />
-        </label>
+        {!size && (
+          <>
+            <label>
+              Oszlopok <NumInput width={56} value={cols} min={GEN_LIMITS.minCols} max={GEN_LIMITS.maxCols} onCommit={setCols} />
+            </label>
+            <label>
+              Sorok <NumInput width={56} value={rows} min={GEN_LIMITS.minRows} max={GEN_LIMITS.maxRows} onCommit={setRows} />
+            </label>
+          </>
+        )}
         <label>
           láb / mező <NumInput width={56} value={feet} min={1} max={100} onCommit={setFeet} />
         </label>
@@ -214,11 +240,7 @@ export function MapGenPanel({
         {biome.description}
         {saved && ' · Mentett beállításokból indult.'}
       </p>
-      <div className="row">
-        {slider(biome.labels.wall, shares.wall, setWall)}
-        {slider(biome.labels.difficult, shares.difficult, setDifficult)}
-        {slider(biome.labels.water, shares.water, setWater)}
-      </div>
+      {sliders}
       <div className="row">
         {biome.style.wall.kind !== 'solid' && slider(`${biome.labels.wall} mérete`, treeScale, setTreeScale, 50, 160)}
         <label className="gen-check" title="Virágok, gombák, kidőlt fák, csontok ... csak díszek: a járhatóságot nem érintik">
@@ -237,11 +259,11 @@ export function MapGenPanel({
 
   if (boxed)
     return (
-      <section className="panel map-generator boxed">
-        <h3>{title}</h3>
+      <div className="map-generator boxed">
+        <h4>{title}</h4>
         <p className="muted small">{hint}</p>
         {body}
-      </section>
+      </div>
     );
   return (
     <details className="panel map-generator">
@@ -340,89 +362,86 @@ export function MapGenerator({
 }
 
 /**
- * The buttons of the adventure's generator. With "azonnal" on (the default) every change of the panel - a slider, the seed,
- * the biome - is put on the battle map after a short pause; the picture is the same map of the adventure each time (replaced,
- * not added again), so the list of maps does not fill up. The first change asks before it replaces a battle that was set up
- * by hand; panel opening itself changes nothing.
+ * The buttons of the adventure's generator. The flow: the DM paints the terrain types on the battle grid (the DM tools above) and
+ * then draws the background from them; the terrain is never touched by that. A new terrain can also be generated (it replaces the
+ * painted one, after asking). The picture is the same map of the adventure each time (replaced, not added again), so the list of
+ * maps does not fill up.
  */
-function BattleApply({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
+function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
   const { layout, settings, biome, busy, paint, work } = kit;
   const b = view.battle;
-  const [live, setLive] = useState(true);
   const [ownId, setOwnId] = useState<string | null>(null); // the adventure map this panel made
-  const key = JSON.stringify(settings);
-  const applied = useRef(key); // what is on the battle now (at opening: nothing of ours, so nothing to do)
-  const latest = useRef({ kit, view, ownId });
-  latest.current = { kit, view, ownId };
+  const painted = b.terrainRows.some((line) => /[^.]/.test(line));
+  const ours = !!ownId && b.background?.mapId === ownId && view.world.maps.some((x) => x.id === ownId);
 
-  const hasWork = (v: RoomView) => !!v.battle.background || v.battle.terrainRows.some((line) => /[^.]/.test(line));
-  const exists = (v: RoomView, id: string | null) => !!id && v.world.maps.some((x) => x.id === id);
-  const ours = (v: RoomView, id: string | null) => !!id && v.battle.background?.mapId === id && v.world.maps.some((x) => x.id === id);
-
-  /** Put the panel's map on the battle; false = the DM said no. */
-  const apply = (): boolean => {
-    const { view: v, ownId: id } = latest.current;
-    if (!ours(v, id) && hasWork(v) && !confirm('A harci pálya háttere és terepe lecserélődik a generáltra. Folytatod?')) return false;
-    applied.current = key;
-    work(async () => {
-      const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
-      // the same map of the adventure again (its picture replaced) while it exists; else a new one
-      const mine = exists(latest.current.view, latest.current.ownId) ? latest.current.ownId : null;
-      const up = await uploadRoomMap(session, file, mine ? { mapId: mine } : { name: `${biome.name} (${settings.seed})`.slice(0, 60) });
-      setOwnId(up.id);
-      send({ type: 'setBattleBackground', mapId: up.id, cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, opacity: 1 });
-      send({ type: 'setTerrainRows', rows: layout.terrain });
-      send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
-      return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
-    });
-    return true;
+  /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
+  const setPicture = async (file: File, grid?: { cols: number; rows: number }) => {
+    const mine = ownId && view.world.maps.some((x) => x.id === ownId) ? ownId : null;
+    const up = await uploadRoomMap(session, file, mine ? { mapId: mine } : { name: `${biome.name} (${settings.seed})`.slice(0, 60) });
+    setOwnId(up.id);
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid });
   };
 
-  // live: a change (or switching it on) is applied after a pause, one at a time
-  useEffect(() => {
-    if (!live || busy || applied.current === key) return;
-    const t = setTimeout(() => {
-      if (!apply()) setLive(false);
-    }, 900);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply reads the latest state through refs
-  }, [live, busy, key]);
+  // the background from the terrain as it is on the grid now (every hand-painted cell, doors ...); the terrain stays
+  const fromTerrain = () => {
+    if (b.background && !ours && !confirm('A harci pálya mostani háttere lecserélődik az újrarajzolttal. Folytatod?')) return;
+    work(async () => {
+      const { file, size } = await paint(b.terrainRows, b.cols, b.rows);
+      await setPicture(file);
+      return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
+    });
+  };
+
+  // a new terrain and its picture; the painted one is replaced
+  const generate = () => {
+    if ((painted || b.background) && !ours && !confirm('A harci pálya terepe és háttere lecserélődik a generáltra. Folytatod?')) return;
+    work(async () => {
+      const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
+      await setPicture(file, { cols: layout.cols, rows: layout.rows });
+      send({ type: 'setTerrainRows', rows: layout.terrain });
+      send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
+      return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+    });
+  };
 
   return (
     <>
-      <label
-        className="gen-check"
-        title="Minden változtatás (csúszka, seed, biom ...) rövid szünet után rákerül a harci pályára; nagy térképnél pár másodpercig tart"
-      >
-        <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> ⚡ Azonnal a pályára
-      </label>
       <button
         className="primary"
-        disabled={busy}
-        title="A kép a kalandba kerül és a rács alá; a rács és a terep a generáltra cserélődik, a csapat belépési pontja is kijelölődik"
-        onClick={() => apply()}
+        disabled={busy || !painted}
+        title="A rács mostani terepéből (fal, víz, nehéz terep, ajtók) rajzol háttérképet a kiválasztott biom, stílus és seed szerint; a terep nem változik"
+        onClick={fromTerrain}
       >
-        🎮 Pálya erre a csatára
+        🖼 Háttér a festett terepből
       </button>
-      {b.background && ours(view, ownId) && <span className="muted small">A harci pálya ezt mutatja.</span>}
+      <button
+        disabled={busy}
+        title="Új terep jön létre a biom beállításaiból, rajta a háttérrel és a csapat belépési pontjával; a festett terep lecserélődik"
+        onClick={generate}
+      >
+        🎲 Új terep + háttér
+      </button>
+      {!painted && <span className="muted small">Előbb fess terepet fent, vagy generálj újat.</span>}
+      {ours && <span className="muted small">A harci pálya ezt mutatja.</span>}
     </>
   );
 }
 
 /**
- * The generator inside an adventure (DM): the picture becomes a map of the adventure, goes under the battle grid, and the
- * grid gets the generated terrain and the party's entrance - the battle is ready to play at once.
+ * The background and terrain generator inside an adventure (DM), a part of the DM tools: it follows the grid's size, which the DM
+ * sets there. The picture becomes a map of the adventure and goes under the battle grid.
  */
 export function BattleMapGenerator({ view, send, session }: { view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
   const b = view.battle;
   return (
     <MapGenPanel
-      title="🎲 Pálya generálása"
-      hint="biom, méret, seed → kép + terep + belépési pont a harci pályára"
+      title="Háttér generálása"
+      hint="biom, stílus, seed → háttérkép a festett terepből (vagy új terep és kép egyben)"
       boxed
-      initial={{ saved: null, cols: Math.min(b.cols, GEN_LIMITS.maxCols), rows: Math.min(b.rows, GEN_LIMITS.maxRows), feet: b.feetPerHex ?? 5 }}
+      size={{ cols: b.cols, rows: b.rows }}
+      initial={{ saved: null, cols: b.cols, rows: b.rows, feet: b.feetPerHex ?? 5 }}
     >
-      {(kit) => <BattleApply kit={kit} view={view} send={send} session={session} />}
+      {(kit) => <BattleButtons kit={kit} view={view} send={send} session={session} />}
     </MapGenPanel>
   );
 }
