@@ -217,8 +217,32 @@ label.inline {
 .layout {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 360px;
+  grid-template-columns: 1fr var(--dock-right, 360px);
   min-height: 0;
+  position: relative;
+}
+/* the handles at the inner edges of the two columns (the widths are set by the Dock) */
+.dock-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.dock-resizer.right {
+  right: calc(var(--dock-right, 360px) - 4px);
+}
+.dock-resizer.left {
+  left: calc(var(--dock-left, 230px) - 4px);
+}
+.dock-resizer:hover,
+.dock-resizer:focus-visible,
+.dock-resizer:active {
+  background: var(--blue);
+  opacity: 0.5;
+  outline: none;
 }
 .sidebar {
   overflow-y: auto;
@@ -237,6 +261,9 @@ label.inline {
   .sidebar {
     border-left: none;
     border-top: 1px solid var(--line);
+  }
+  .dock-resizer {
+    display: none;
   }
 }
 
@@ -1201,7 +1228,7 @@ svg.map.has-bg .hex.t-difficult {
 
 /* DM: the party on the left */
 .layout.has-party {
-  grid-template-columns: 230px 1fr 360px;
+  grid-template-columns: var(--dock-left, 230px) 1fr var(--dock-right, 360px);
 }
 .partybar {
   overflow-y: auto;

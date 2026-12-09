@@ -77,7 +77,7 @@
 
 ## A kalandfelület
 
-- **Dobozok:** a címsorukra kattintva becsukhatók, a címsoruknál fogva áthúzhatók fel-le és a két oldalsáv között. A böngésző jegyzi meg, eszközönként.
+- **Dobozok:** a címsorukra kattintva becsukhatók, a címsoruknál fogva áthúzhatók fel-le és a két oldalsáv között. Az oldalsávok **szélessége** a belső szélüknél lévő fogantyúval húzható (dupla kattintás: alapméret; a fogantyún a ←/→ billentyű is léptet; a térkép legalább 320 px marad). A böngésző jegyzi meg, eszközönként.
 - Valós idejű szinkron WebSocketen, szerver-oldali szabályellenőrzés; az állapot SQLite-ban ([OPERATIONS.md](OPERATIONS.md)).
 
 ## Kaland törlése, kivitele, kilépés

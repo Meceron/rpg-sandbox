@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 
 // The two columns of the adventure screen: the boxes can be dragged by their title lines, up and down and from one side to the other.
 // The arrangement is the browser's (localStorage), one for every adventure.
@@ -38,6 +38,29 @@ const read = (): Partial<DockLayout> => {
     return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<DockLayout>;
   } catch {
     return {};
+  }
+};
+
+// The widths of the two columns in pixels, the browser's own like the arrangement.
+type Widths = Record<Side, number>;
+const WKEY = 'rpg:dock-w';
+const DEFAULT_W: Widths = { left: 230, right: 360 };
+const MIN_W = 180;
+const MIN_MAP = 320;
+
+/** A column's width kept between the minimum and what leaves the map its own minimum next to the other column. */
+export function clampWidth(want: number, total: number, other: number): number {
+  const max = Math.max(MIN_W, total - other - MIN_MAP);
+  return Math.round(Math.min(max, Math.max(MIN_W, want)));
+}
+
+const readWidths = (): Widths => {
+  try {
+    const w = JSON.parse(localStorage.getItem(WKEY) ?? '{}') as Partial<Widths>;
+    const ok = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= MIN_W && v <= 1200 ? v : d);
+    return { left: ok(w.left, DEFAULT_W.left), right: ok(w.right, DEFAULT_W.right) };
+  } catch {
+    return DEFAULT_W;
   }
 };
 
@@ -96,11 +119,65 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
   );
 
   const left = dragging || layout.left.some((id) => byId.has(id));
+  const [widths, setWidths] = useState<Widths>(readWidths);
+  const style = { '--dock-left': `${widths.left}px`, '--dock-right': `${widths.right}px` } as CSSProperties;
+
+  /** The handle at the inner edge of a column: dragging it sets the column's width, the map takes the rest. */
+  const handle = (side: Side) => (
+    <div
+      className={`dock-resizer ${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={side === 'left' ? 'A bal oldalsáv szélessége' : 'A jobb oldalsáv szélessége'}
+      tabIndex={0}
+      title="Húzással átméretezhető (dupla kattintás: alaphelyzet)"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const box = el.parentElement!.getBoundingClientRect();
+        const other = side === 'left' ? widths.right : widths.left;
+        let last = widths;
+        const move = (ev: PointerEvent) => {
+          const raw = side === 'left' ? ev.clientX - box.left : box.right - ev.clientX;
+          last = { ...last, [side]: clampWidth(raw, box.width, other) };
+          setWidths(last);
+        };
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          localStorage.setItem(WKEY, JSON.stringify(last));
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      }}
+      onDoubleClick={() => {
+        const next = { ...widths, [side]: DEFAULT_W[side] };
+        setWidths(next);
+        localStorage.setItem(WKEY, JSON.stringify(next));
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        // the arrow points where the edge moves: the left column grows to the right, the right one to the left
+        const grow = (e.key === 'ArrowRight') === (side === 'left') ? 20 : -20;
+        const box = e.currentTarget.parentElement!.getBoundingClientRect();
+        const next = { ...widths, [side]: clampWidth(widths[side] + grow, box.width, side === 'left' ? widths.right : widths.left) };
+        setWidths(next);
+        localStorage.setItem(WKEY, JSON.stringify(next));
+      }}
+    />
+  );
+
   return (
-    <main ref={onRef} className={`layout ${left ? 'has-party' : ''}`}>
+    <main ref={onRef} className={`layout ${left ? 'has-party' : ''}`} style={style}>
       {left && column('left')}
       {children}
       {column('right')}
+      {left && handle('left')}
+      {handle('right')}
     </main>
   );
 }
