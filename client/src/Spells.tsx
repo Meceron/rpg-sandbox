@@ -219,6 +219,8 @@ export function SpellBook({
   const mine = (all ?? []).filter((s) => known.has(s.id) || fixedBy.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const full = (s: SpellDef): string => {
     if (!ready || known.has(s.id)) return '';
+    // above the level the hero's slots reach (the DM may give one anyway)
+    if (!dm && s.level > ready.maxLevel) return ready.maxLevel ? `legfeljebb ${ready.maxLevel}. szintű varázslat` : 'még csak trükköt vehetsz fel';
     const l = ready.limits;
     if (s.level === 0) return l.cantrips !== undefined && ready.cantrips.length >= l.cantrips ? `a trükkök száma betelt (${l.cantrips})` : '';
     const max = ready.prep.mode === 'known' ? l.spells : ready.prep.mode === 'book' ? l.book : undefined;

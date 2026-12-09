@@ -22,6 +22,7 @@ import {
   withHistory,
   mergeSheet,
   lockProgress,
+  lockSpells,
   summonChoices,
   isSpirit,
   spiritVariants,
@@ -384,7 +385,7 @@ app.post('/api/characters', (req, res) => {
   // the world the character is made in (its books): one the rule system can be played in
   const wanted = String(req.body?.worldId ?? '');
   const worldId = wanted && modules.worldsFor(getRuleset(rulesetId).rulesModule).some((w) => w.id === wanted) ? wanted : undefined;
-  const c = engineFor({ rulesetId }).sanitizeCharacter(
+  const typed = engineFor({ rulesetId }).sanitizeCharacter(
     { ...req.body?.character, level: 1, xp: 0 },
     {
       // a new hero starts at the beginning
@@ -394,6 +395,8 @@ app.post('/api/characters', (req, res) => {
       ...(worldId ? { worldId } : {}),
     },
   );
+  // the spells of the wizard keep to the class's table and the 1st level's slots, as a later save would
+  const c = lockSpells({ ...typed, spells: [], spellPicks: undefined, prepared: undefined, pendingPrepared: undefined }, typed, catalogOf(rulesetId, worldId));
   characterBook.put(c);
   res.json(c);
 });

@@ -30,7 +30,7 @@ const spell = (id: string, level: number): SpellDef => ({
   ritual: false,
   text: '',
 });
-const SPELLS = [spell('c1', 0), spell('c2', 0), spell('c3', 0), spell('s1', 1), spell('s2', 1), spell('s3', 1), spell('s4', 1)];
+const SPELLS = [spell('c1', 0), spell('c2', 0), spell('c3', 0), spell('s1', 1), spell('s2', 1), spell('s3', 1), spell('s4', 1), spell('h2', 2)];
 const PREPARES: SpellPrep = { mode: 'list', cantrips: T(() => 2), count: T(() => 2) };
 
 function catalogWith(prep: SpellPrep): Catalog {
@@ -162,4 +162,20 @@ test('a spellbook: a spell over its free size is copied in for gold (50 GP a lev
   assert.equal(unpaid.bookCopies, undefined);
   const kept = lockSpells(paid, hero(cat, { ...paid, notes: 'x' }), cat);
   assert.deepEqual(kept.bookCopies, ['s3'], 'a copy paid once stays');
+});
+
+test("no spell above the level the hero's slots reach (Robi: the sheet let any level in); one the sheet had stays", () => {
+  const known = catalogWith({ mode: 'known', count: T(() => 4) });
+  const lvl1 = hero(known, { spells: ['s1'] });
+  assert.equal(spellReadiness(lvl1, known)?.maxLevel, 1);
+  assert.deepEqual(lockSpells(lvl1, hero(known, { spells: ['s1', 'h2', 's2'] }), known).spells, ['s1', 's2'], 'a 2nd level spell at the 1st level');
+  const lvl3 = hero(known, { level: 3, spells: ['s1'] });
+  assert.equal(spellReadiness(lvl3, known)?.maxLevel, 2);
+  assert.deepEqual(lockSpells(lvl3, hero(known, { level: 3, spells: ['s1', 'h2'] }), known).spells, ['s1', 'h2']);
+  // the DM gave it once: a later save keeps it
+  const gift = hero(known, { spells: ['s1', 'h2'] });
+  assert.deepEqual(lockSpells(gift, hero(known, { spells: ['s1', 'h2', 's2'] }), known).spells, ['s1', 'h2', 's2']);
+  // a new sheet (the wizard): checked from nothing
+  const made = hero(known, { spells: ['c1', 'h2', 's1'] });
+  assert.deepEqual(lockSpells({ ...made, spells: [] }, made, known).spells, ['c1', 's1']);
 });

@@ -24,6 +24,8 @@ export interface SpellReadiness {
   pending?: Set<string>;
   /** A spellbook's spells copied in for gold: over the book's free size. */
   copies: string[];
+  /** The highest spell level the class's slots reach at the hero's level (pact slots too); 0: cantrips only. */
+  maxLevel: number;
 }
 
 /** The readiness of a hero's spells; null when the class keeps no spell table (no limit, every spell on the sheet is ready). Needs the spells in the catalog. */
@@ -40,12 +42,14 @@ export function spellReadiness(c: Character, catalog: Catalog): SpellReadiness |
   const own = (c.spells ?? []).filter((id) => !always.has(id));
   const cantrips = own.filter((id) => levelOf.get(id) === 0);
   const leveled = own.filter((id) => levelOf.get(id) !== 0);
-  const limits = { ...prepLimits(prep, c.level, deriveStats(c, catalog).mods), ...(prep.book ? { book: bookSize(prep, c.level) } : {}) };
+  const stats = deriveStats(c, catalog);
+  const limits = { ...prepLimits(prep, c.level, stats.mods), ...(prep.book ? { book: bookSize(prep, c.level) } : {}) };
+  const maxLevel = stats.spellSlots.reduce((max, n, i) => (n > 0 ? i + 1 : max), 0);
   const keeps = prep.mode !== 'known';
   const prepared = new Set(keeps && c.prepared ? leveled.filter((id) => c.prepared!.includes(id)) : leveled);
   const pending = keeps && c.pendingPrepared ? new Set(leveled.filter((id) => c.pendingPrepared!.includes(id))) : undefined;
   const copies = prep.mode === 'book' ? leveled.filter((id) => c.bookCopies?.includes(id)) : [];
-  return { prep, always, cantrips, leveled, limits, prepared, ...(pending ? { pending } : {}), copies };
+  return { prep, always, cantrips, leveled, limits, prepared, ...(pending ? { pending } : {}), copies, maxLevel };
 }
 
 /** The spells a hero may cast now; null: any spell of the sheet (no spell table). */
@@ -79,7 +83,8 @@ export function lockSpells(before: Character, after: Character, catalog: Catalog
   const price = fresh.reduce((sum, id) => sum + (levelOf.get(id) ?? 1) * BOOK_COPY_CP_PER_LEVEL, 0);
   const paid = coinValue(before.coins) - coinValue(after.coins) >= price;
   const copies = paid ? r.copies : r.copies.filter((id) => !fresh.includes(id));
-  let free = r.leveled.filter((id) => !copies.includes(id));
+  // a new spell above the level the hero's slots reach is not taken (one the sheet had stays: an old sheet, the DM's gift)
+  let free = r.leveled.filter((id) => !copies.includes(id) && (had.includes(id) || (levelOf.get(id) ?? 1) <= r.maxLevel));
   // a known caster (Bard, Sorcerer, Warlock, 2014 Ranger) swaps a learned spell only on a level up: without one, what it knew stays,
   // and new spells only fill the table's free places
   if (r.prep.mode === 'known' && (after.level ?? 1) <= (before.level ?? 1)) {
