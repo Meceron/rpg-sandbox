@@ -209,8 +209,11 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
   );
 }
 
-/** What a feat asks the player to pick: the ability it raises (when there are several) and skills. */
-export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; draft: Character; catalog: Catalog; onChange: Patch }) {
+/**
+ * What a feat asks the player to pick: the ability it raises (when there are several) and skills. `copy`: which copy of a repeatable
+ * invocation this row is (0: the first); a further copy only picks its own cantrip.
+ */
+export function FeatPicks({ feat, draft, catalog, onChange, copy = 0 }: { feat: FeatDef; draft: Character; catalog: Catalog; onChange: Patch; copy?: number }) {
   const options = featAbilityOptions(feat);
   const count = featSkillCount(feat);
   const choice = draft.featChoices?.[feat.id] ?? {};
@@ -232,20 +235,35 @@ export function FeatPicks({ feat, draft, catalog, onChange }: { feat: FeatDef; d
     ...(background?.skills ?? []),
     ...Object.entries(draft.featChoices ?? {}).flatMap(([id, c]) => (id === feat.id ? [] : (c.skills ?? []))),
   ]);
+  // the cantrips of the copies ('' = Eldritch Blast): each copy works on a different one (2024 Agonizing Blast, Eldritch Spear)
+  const copies = Math.max(1, (draft.feats ?? []).filter((id) => id === feat.id).length);
+  const perCopy = [choice.spell ?? '', ...Array.from({ length: copies - 1 }, (_, k) => choice.also?.[k] ?? '')];
+  const mine = perCopy[copy] ?? '';
+  const takenByOthers = new Set(perCopy.filter((_, k) => k !== copy && (k === 0 || choice.also?.[k - 1] !== undefined)));
+  const pickCantrip = (id: string) => {
+    if (copy === 0) return set({ spell: id || undefined });
+    const also = perCopy.slice(1);
+    also[copy - 1] = id;
+    set({ also });
+  };
+  const cantripSelect = asksCantrip && (
+    <select value={mine} onChange={(e) => pickCantrip(e.target.value)} title="Melyik trükködre hat (minden példány másikra)">
+      <option value="" disabled={takenByOthers.has('')}>
+        Eldritch Blast
+      </option>
+      {cantrips
+        .filter((sp) => !/^eldritch blast$/i.test(sp.name))
+        .map((sp) => (
+          <option key={sp.id} value={sp.id} disabled={takenByOthers.has(sp.id)}>
+            {sp.name}
+          </option>
+        ))}
+    </select>
+  );
+  if (copy > 0) return <>{cantripSelect}</>;
   return (
     <>
-      {asksCantrip && (
-        <select value={choice.spell ?? ''} onChange={(e) => set({ spell: e.target.value || undefined })} title="Melyik trükködre hat">
-          <option value="">Eldritch Blast</option>
-          {cantrips
-            .filter((sp) => !/^eldritch blast$/i.test(sp.name))
-            .map((sp) => (
-              <option key={sp.id} value={sp.id}>
-                {sp.name}
-              </option>
-            ))}
-        </select>
-      )}
+      {cantripSelect}
       {featAsksCastAbility(feat) && (
         <select
           value={choice.castWith ?? ''}
@@ -338,12 +356,23 @@ function FeatList({
       {title && <p className="muted small">{title}</p>}
       {entries.map((id, i) => {
         const feat = offer.find((f) => f.id === id);
+        const copy = entries.slice(0, i).filter((x) => x === id).length;
         return (
           <div key={`${id}-${i}`} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
-            {feat && <FeatPicks feat={feat} draft={draft} catalog={catalog} onChange={onChange} />}
+            {feat && <FeatPicks feat={feat} draft={draft} catalog={catalog} onChange={onChange} copy={copy} />}
             <span className="muted small">{feat?.prerequisite}</span>
-            <button className="danger" onClick={() => onChange({ feats: taken.filter((_, at) => at !== taken.lastIndexOf(id)) })}>
+            <button
+              className="danger"
+              onClick={() => {
+                // the last copy goes, and with it the last copy's cantrip
+                const feats = taken.filter((_, at) => at !== taken.lastIndexOf(id));
+                const left = feats.filter((x) => x === id).length;
+                const ch = draft.featChoices?.[id];
+                const trimmed = ch?.also && ch.also.length > Math.max(0, left - 1) ? { ...ch, also: ch.also.slice(0, Math.max(0, left - 1)) } : null;
+                onChange({ feats, ...(trimmed ? { featChoices: { ...draft.featChoices, [id]: trimmed } } : {}) });
+              }}
+            >
               ✕
             </button>
           </div>

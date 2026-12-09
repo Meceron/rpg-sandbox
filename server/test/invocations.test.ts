@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { invocationBoost, invocationCantrips, type FeatDef, type SpellDef } from '@rpg/shared';
+import { invocationBoost, invocationCantrips, sanitizeFeatChoices, type Catalog, type FeatDef, type SpellDef } from '@rpg/shared';
 
 const feat = (id: string, name: string, text: string): FeatDef => ({ id, name, category: 'invocation', text }) as FeatDef;
 const spell = (id: string, name: string, range: string, dice = '1d10'): SpellDef =>
@@ -53,4 +53,22 @@ test('the cantrips an invocation can be put on', () => {
     invocationCantrips(SPEAR_2024, [EB, SHOCK, FIRE]).map((s) => s.id),
     ['eb', 'fire'],
   );
+});
+
+test('a repeatable invocation taken twice works on two cantrips, never twice on one (Robi: 2024 Agonizing Blast)', () => {
+  const two = { level: 5, feats: ['agony24', 'agony24'], featChoices: { agony24: { spell: 'fire', also: [''] } } };
+  assert.equal(invocationBoost(two, [AGONY_2024], FIRE, 4).flat, 4, 'the first copy: Fire Bolt, once');
+  assert.equal(invocationBoost(two, [AGONY_2024], EB, 4).flat, 8, 'the second copy: Eldritch Blast (two beams)');
+  assert.equal(invocationBoost(two, [AGONY_2024], SHOCK, 4).flat, 0);
+  // a second copy with nothing chosen adds nothing yet
+  const unpicked = { level: 1, feats: ['agony24', 'agony24'], featChoices: {} };
+  assert.equal(invocationBoost(unpicked, [AGONY_2024], EB, 4).flat, 4);
+  // one copy: its `also` is ignored
+  assert.equal(invocationBoost({ ...two, feats: ['agony24'] }, [AGONY_2024], EB, 4).flat, 0);
+
+  const catalog = { feats: [AGONY_2024] } as unknown as Catalog;
+  const save = (feats: string[], choice: object) => sanitizeFeatChoices({ feats }, { agony24: choice }, catalog).agony24;
+  assert.deepEqual(save(['agony24', 'agony24'], { spell: 'fire', also: ['fire'] }), { spell: 'fire' }, 'the same cantrip twice is dropped');
+  assert.deepEqual(save(['agony24', 'agony24'], { spell: 'fire', also: ['shock', 'eb'] }), { spell: 'fire', also: ['shock'] }, 'no more than the copies');
+  assert.deepEqual(save(['agony24'], { spell: 'fire', also: ['shock'] }), { spell: 'fire' });
 });

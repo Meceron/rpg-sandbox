@@ -41,12 +41,17 @@ export interface CastBoost {
  * What the hero's invocations add to the casting of `spell`. `feats` are the hero's feats (heroFeats), `chaMod` its Charisma modifier.
  * Eldritch Blast's beams are rolled together (its dice grow with the level), so Agonizing Blast is added once for every beam.
  */
-export function invocationBoost(c: Pick<Character, 'level' | 'featChoices'>, feats: FeatDef[], spell: SpellDef, chaMod: number): CastBoost {
+export function invocationBoost(c: Pick<Character, 'level' | 'featChoices' | 'feats'>, feats: FeatDef[], spell: SpellDef, chaMod: number): CastBoost {
   const out: CastBoost = { flat: 0, reachFt: spellReachFeet(spell.range), pushFt: 0, by: [] };
   const beams = /^eldritch blast$/i.test(spell.name.trim()) ? cantripTier(c.level) : 1;
   for (const feat of feats) {
     const key = featKey(feat.name);
-    if (feat.category !== 'invocation' || !BOOSTS.has(key) || !worksOn(feat, c.featChoices?.[feat.id]?.spell, spell)) continue;
+    if (feat.category !== 'invocation' || !BOOSTS.has(key)) continue;
+    // a repeatable invocation taken more than once works on one cantrip a copy: the first copy's `spell`, then `also` ('' = Eldritch Blast)
+    const choice = c.featChoices?.[feat.id];
+    const copies = Math.max(1, (c.feats ?? []).filter((id) => id === feat.id).length);
+    const chosen = invocationAsksCantrip(feat) ? [choice?.spell, ...(choice?.also ?? []).map((x) => x || undefined)].slice(0, copies) : [undefined];
+    if (!chosen.some((x) => worksOn(feat, x, spell))) continue;
     if (key === 'agonizingblast' && spell.damage?.length) out.flat += chaMod * beams;
     else if (key === 'eldritchspear') {
       const m = /range increases by a number of feet equal to (\d+) times/i.exec(feat.text);
@@ -55,7 +60,7 @@ export function invocationBoost(c: Pick<Character, 'level' | 'featChoices'>, fea
       else if (fixed) out.reachFt = Math.max(out.reachFt ?? 0, Number(fixed[1]));
       else continue;
     } else if (key === 'repellingblast' && spell.damage?.length) {
-      out.pushFt = Math.max(out.pushFt, Number(/up to (d+) feet/i.exec(feat.text)?.[1] ?? 10));
+      out.pushFt = Math.max(out.pushFt, Number(/up to (\d+) feet/i.exec(feat.text)?.[1] ?? 10));
       if (/large or smaller/i.test(feat.text)) out.pushMaxSize = 'L';
     } else continue;
     out.by.push(feat.name);

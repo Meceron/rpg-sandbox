@@ -10,6 +10,11 @@ export interface FeatChoice {
   skills?: string[];
   /** The cantrip an invocation works on (2024 Agonizing Blast, Eldritch Spear: "choose one of your known Warlock cantrips"). */
   spell?: string;
+  /**
+   * A repeatable invocation taken more than once (2024 Agonizing Blast, Eldritch Spear): the cantrip of each further copy, in order ('' =
+   * Eldritch Blast). Every copy works on a different cantrip.
+   */
+  also?: string[];
   /** The spellcasting ability of the feat's spells, where the feat lets it be chosen (2024 Magic Initiate: Int, Wis or Cha). */
   castWith?: Ability;
 }
@@ -137,7 +142,10 @@ export function featEffects(c: Pick<Character, 'feats' | 'backgroundId' | 'featC
 
 /** The picks of a saved sheet: only for feats the hero has, and only what the feat allows. */
 export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>, input: unknown, catalog: Catalog): Record<string, FeatChoice> {
-  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, { ability?: unknown; skills?: unknown; spell?: unknown; castWith?: unknown }>;
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<
+    string,
+    { ability?: unknown; skills?: unknown; spell?: unknown; also?: unknown; castWith?: unknown }
+  >;
   const out: Record<string, FeatChoice> = {};
   for (const feat of heroFeats(c, catalog)) {
     const ability = featAbilityOptions(feat).find((a) => a === raw[feat.id]?.ability);
@@ -145,11 +153,21 @@ export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>
     const skills = [...new Set(picked)].filter((s): s is string => typeof s === 'string' && isPick(s)).slice(0, featSkillCount(feat));
     const spell = invocationAsksCantrip(feat) && typeof raw[feat.id]?.spell === 'string' ? String(raw[feat.id].spell).slice(0, 80) : '';
     const castWith = featAsksCastAbility(feat) ? MENTAL.find((a) => a === raw[feat.id]?.castWith) : undefined;
-    if (ability || skills.length || spell || castWith)
+    // the further copies of a repeatable invocation: one cantrip each, none twice (the first copy's included)
+    const copies = (c.feats ?? []).filter((id) => id === feat.id).length;
+    const rawAlso = Array.isArray(raw[feat.id]?.also) ? (raw[feat.id].also as unknown[]) : [];
+    const also: string[] = [];
+    if (invocationAsksCantrip(feat))
+      for (const x of rawAlso.slice(0, Math.max(0, copies - 1))) {
+        const id = typeof x === 'string' ? x.slice(0, 80) : '';
+        if (id !== spell && !also.includes(id)) also.push(id);
+      }
+    if (ability || skills.length || spell || also.length || castWith)
       out[feat.id] = {
         ...(ability ? { ability } : {}),
         ...(skills.length ? { skills } : {}),
         ...(spell ? { spell } : {}),
+        ...(also.length ? { also } : {}),
         ...(castWith ? { castWith } : {}),
       };
   }
