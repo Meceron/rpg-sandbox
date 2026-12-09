@@ -13,10 +13,34 @@ import {
   turnedFacing,
 } from '@rpg/shared';
 
+import { api } from './api';
 import { StatBlock } from './Bestiary';
 import { rulesUiFor } from './rules';
 
 type Send = (m: ClientMsg) => void;
+
+/** The stat block of a summoned creature, for its owner (nothing when the summon is a plain placeholder). */
+function SummonStatBlock({ code, tokenId }: { code: string; tokenId: string }) {
+  const [m, setM] = useState<MonsterDef | null>(null);
+  useEffect(() => {
+    setM(null);
+    let live = true;
+    api
+      .tokenStatblock(code, tokenId)
+      .then((x) => live && setM(x))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [code, tokenId]);
+  if (!m) return null;
+  return (
+    <details className="dm-edit" open>
+      <summary>Statblokk</summary>
+      <StatBlock m={m} />
+    </details>
+  );
+}
 
 // ---------- small inputs ----------
 
@@ -271,6 +295,9 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
           <span className="muted">(0 = amíg le nem veszed)</span>
         </label>
       )}
+
+      {/* the stat block of a creature the player summoned (Find Familiar, Conjure Animals ...): only the summon's owner sees it; the bestiary stays the DM's */}
+      {!isDm && isOwner && token.summon && <SummonStatBlock code={view.code} tokenId={token.id} />}
 
       {isDm && token.monsterId && monsters && (
         <details className="dm-edit" open>

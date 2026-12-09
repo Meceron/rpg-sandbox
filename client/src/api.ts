@@ -171,6 +171,12 @@ export const api = {
   // per adventure (role-filtered by the server)
   items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
   monsters: (code: string) => call<MonsterDef[]>(`/api/rooms/${enc(code)}/monsters`),
+  // the stat blocks a summoning spell lets its caster pick, and the stat block of a summoned creature (the DM's and its owner's)
+  summonOptions: (code: string, spellId: string) =>
+    call<{ id: string; name: string; cr: string; size: string; type: string; hp: number; ac: number }[]>(
+      `/api/rooms/${enc(code)}/summon-options?spell=${enc(spellId)}`,
+    ),
+  tokenStatblock: (code: string, tokenId: string) => call<MonsterDef>(`/api/rooms/${enc(code)}/tokens/${enc(tokenId)}/statblock`),
 
   // world editors: the atlas of the world being edited (see setEditorWorld) and the shared items / bestiary
   atlas: () => call<{ maps: AtlasMapView[] }>(atlasPath('/api/atlas')),

@@ -18,12 +18,14 @@ import {
   parseDice,
   spellDamage,
   spellHealDice,
+  summonOf,
   type ClientMsg,
   type DamagePart,
   type RoomView,
   type SpellDef,
   type TokenView,
 } from '@rpg/shared';
+import { api } from '../../api';
 import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { getAim, lockAim, setAim, useAim } from '../../aimStore';
 import { SpellDetail, SpellPickerModal, castingShort, levelLabel, useCatalog, useSpells } from '../../Spells';
@@ -45,6 +47,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
   const [push, setPush] = useState(true);
+  // a summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the creatures to pick from ('' = a plain placeholder)
+  const [summonOpts, setSummonOpts] = useState<{ id: string; name: string; cr: string; hp: number; ac: number }[]>([]);
+  const [summonId, setSummonId] = useState('');
   const [excluded, setExcluded] = useState<string[]>([]);
   const aimState = useAim();
   const pending = useRef<number | null>(null);
@@ -74,6 +79,21 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     setSlot(l);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, token?.id]);
+
+  useEffect(() => {
+    setSummonOpts([]);
+    setSummonId('');
+    if (!spell || !summonOf(spell)) return;
+    let live = true;
+    api
+      .summonOptions(view.code, spell.id)
+      .then((list) => live && setSummonOpts(list))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spell?.id, view.code]);
 
   // the result comes back as the DM's notification entry: show it on the table
   useEffect(() => {
@@ -222,6 +242,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         ...(spell.level > 0 ? { slot: useFeatFree ? (fsp?.level ?? spell.level) : slot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
+        ...(summonId && summonOpts.some((o) => o.id === summonId) ? { summonId } : {}),
         targetIds: hit,
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
@@ -319,6 +340,19 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} /> Repelling Blast: lökés ({boost.pushFt} láb)
             </label>
           ) : null}
+          {summonOpts.length > 0 && (
+            <label title="A megidézett lény a bestiary statblokkját kapja (élet, VÉ, sebesség, támadások); a gazdája a saját körében mozgatja és támad vele">
+              Lény
+              <select value={summonId} onChange={(e) => setSummonId(e.target.value)}>
+                <option value="">– helyőrző token (a DM állítja be) –</option>
+                {summonOpts.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} (CR {o.cr}, {o.hp} HP, VÉ {o.ac})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {spell.level > 0 && max && !useFeatFree && (
             <label>
               Hely szintje

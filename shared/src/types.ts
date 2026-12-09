@@ -452,6 +452,8 @@ export type ClientMsg =
       saveDc?: number;
       /** Do not use Repelling Blast: the creature the spell hits stays where it is. */
       noPush?: boolean;
+      /** A summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the bestiary entry the summon is. Without it a plain placeholder appears. */
+      summonId?: string;
     }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }

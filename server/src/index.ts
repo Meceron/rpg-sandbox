@@ -22,6 +22,7 @@ import {
   withHistory,
   mergeSheet,
   lockProgress,
+  summonChoices,
 } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
@@ -289,6 +290,27 @@ app.get('/api/rooms/:code/tokens/:id/attacks', (req, res) => {
     if (e instanceof UserError) return res.status(400).json({ error: e.message });
     throw e;
   }
+});
+
+// A summoning spell's stat blocks (Find Familiar, Find Steed, Conjure Animals ...): what its caster may pick. Only the short line of each, for anybody in the room.
+app.get('/api/rooms/:code/summon-options', (req, res) => {
+  const room = store.get(req.params.code);
+  if (!room || !authenticate(room, bearerToken(req))) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  const cat = catalogOf(room.rulesetId, room.worldId);
+  const spell = cat.spells.find((s) => s.id === req.query.spell);
+  const choices = spell ? summonChoices(spell, cat.monsters) : [];
+  res.json(choices.map((m) => ({ id: m.id, name: m.name, cr: m.cr, size: m.size, type: m.type, hp: m.hp, ac: m.ac })));
+});
+// The stat block of a summoned creature: for the DM and the summon's owner (a bestiary entry stays a spoiler for everything else).
+app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, bearerToken(req)) : null;
+  if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  const t = room.battle.tokens.find((x) => x.id === req.params.id);
+  if (!t?.monsterId || (actor.role !== 'dm' && !(t.summon && t.ownerId === actor.playerId))) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
+  if (!m) return res.status(404).json({ error: 'A szörny nincs a katalógusban.' });
+  res.json(m);
 });
 
 app.post('/api/rooms', (req, res) => {

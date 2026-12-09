@@ -56,6 +56,7 @@ import {
   casterKind,
   spellReachFeet,
   summonOf,
+  summonChoices,
   type SummonInfo,
   invocationBoost,
   heroFeats,
@@ -462,30 +463,35 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
 }
 
 /** A summoning spell was cast: its placeholder token appears next to the caster (a new cast of the same spell replaces the old one). */
-function summon(room: Room, caster: Token, spell: SpellDef, info: SummonInfo): void {
+function summon(room: Room, caster: Token, spell: SpellDef, info: SummonInfo, summonId?: string): void {
   dismissSummons(room, caster.id, (s) => s.spell === spell.name);
   const spot = freeNear(room, caster);
   if (!spot) {
     addLog(room, `✨ ${spell.name}: nincs szabad hely ${publicName(caster)} mellett, a DM teheti le.`, caster.hidden);
     return;
   }
-  const hp = info.creature ? 10 : 1;
+  // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
+  const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
+  const m = summonId ? summonChoices(spell, monsters).find((x) => x.id === summonId) : undefined;
+  if (summonId && !m) addLog(room, `✨ ${spell.name}: ez a szörny nem idézhető vele, helyőrző token jelent meg.`, caster.hidden);
+  const hp = m ? m.hp : info.creature ? 10 : 1;
+  const name = m ? m.name : info.name;
   room.battle.tokens.push({
     id: randomBytes(4).toString('hex'),
-    name: cleanStr(`${info.name} (${caster.name})`, 40, info.name),
+    name: cleanStr(`${name} (${caster.name})`, 40, name),
     kind: caster.kind,
     ownerId: caster.ownerId,
     characterId: null,
-    monsterId: null,
+    monsterId: m?.id ?? null,
     summon: { by: caster.id, spell: spell.name, ...(spell.concentration ? { concentration: true } : {}) },
     q: spot.q,
     r: spot.r,
     color: caster.color,
     hp,
     maxHp: hp,
-    ac: 10,
-    speed: 30,
-    initBonus: 0,
+    ac: m ? m.ac : 10,
+    speed: m ? m.speed : 30,
+    initBonus: m ? m.initBonus : 0,
     initiative: null,
     conditions: [],
     hidden: caster.hidden,
@@ -493,7 +499,9 @@ function summon(room: Room, caster: Token, spell: SpellDef, info: SummonInfo): v
   });
   addLog(
     room,
-    `✨ ${publicName(caster)} megidézte: ${info.name}. (Helyőrző token: az értékeit a DM állítja be; a gazdája a saját körében mozgatja.)`,
+    m
+      ? `✨ ${publicName(caster)} megidézte: ${m.name} (${m.hp} HP, VÉ ${m.ac}). A gazdája a saját körében mozgatja és támad vele.`
+      : `✨ ${publicName(caster)} megidézte: ${info.name}. (Helyőrző token: az értékeit a DM állítja be; a gazdája a saját körében mozgatja.)`,
     caster.hidden,
   );
 }
@@ -1018,7 +1026,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
   const summoned = summonOf(spell);
-  if (summoned) summon(room, caster, spell, summoned);
+  if (summoned) summon(room, caster, spell, summoned, msg.summonId);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
   room.rollSeq += 1;
