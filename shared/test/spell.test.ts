@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cantripTier,
+  slowsInArea,
+  zoneStepCost,
   casterKind,
   spellDamage,
   spellDarts,
@@ -123,4 +125,12 @@ test('the darts are split as evenly as possible, every target gets one', () => {
   assert.deepEqual(splitDarts(5, 3), [2, 2, 1]);
   assert.deepEqual(splitDarts(3, 5), [1, 1, 1]); // more targets than darts: the first three
   assert.deepEqual(splitDarts(3, 0), []);
+});
+
+test('a slowing area: the text decides; a step in it costs at least 2, difficult terrain does not double again', () => {
+  assert.equal(slowsInArea('The area is Difficult Terrain for your enemies.'), true);
+  assert.equal(slowsInArea("An affected creature's Speed is halved in the Emanation."), true);
+  assert.equal(slowsInArea('it has half its speed until the start of your next turn'), true);
+  assert.equal(slowsInArea('A beam of silvery light shines down.'), false);
+  assert.deepEqual([zoneStepCost(1, true), zoneStepCost(2, true), zoneStepCost(1, false)], [2, 2, 1]);
 });

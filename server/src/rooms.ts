@@ -24,6 +24,7 @@ import {
   type TokenPatch,
   type TokenView,
   TERRAINS,
+  zoneStepCost,
   addCoins,
   coinText,
   coinValue,
@@ -529,6 +530,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
       const budget = engineFor(room).moveBudget(room, t);
+      const slow = engineFor(room).slowCells?.(room, t);
       const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, {
         inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
         cost: (q, r) => {
@@ -536,7 +538,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
           if (c === null) return null;
           const occ = tokenAt(room, q, r, t.id);
           if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
-          return c;
+          return zoneStepCost(c, !!slow?.has(hexKey(q, r)));
         },
       });
       if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
@@ -1706,7 +1708,10 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       // a player sees an area only where they can see its caster (a follow-the-caster aura would give the unseen enemy away)
       if (!caster || (!dm && (caster.hidden || !tokens.some((x) => x.id === caster.id)))) return [];
       const at = { q: caster.q, r: caster.r };
-      return [{ id: z.id, name: z.name, cells: areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows)) }];
+      const cells = areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows));
+      // the spared creatures of a slowing area are told (the movement preview), the caster of an aura is never slowed by it
+      const spares = z.difficult ? [...z.exclude, ...(z.area.origin === 'point' ? [] : [z.casterId])].filter((id) => tokens.some((x) => x.id === id)) : [];
+      return [{ id: z.id, name: z.name, cells, ...(z.difficult ? { difficult: true, spares } : {}) }];
     }),
     tokens,
     combat: {

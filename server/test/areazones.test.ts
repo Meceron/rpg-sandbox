@@ -46,10 +46,25 @@ const MOONBEAM: SpellDef = {
   zoneRounds: 10,
 };
 
+const DIRGE: SpellDef = {
+  ...MOONBEAM,
+  id: 'dirge',
+  name: 'Dirge',
+  text: 'A creature that starts its turn in the area makes a Wisdom saving throw. On a failed save it takes damage and has the Prone condition. The area is Difficult Terrain.',
+  save: { ability: 'wis', half: true },
+  area: { shape: 'sphere', size: 10, origin: 'point' },
+  conditions: ['prone'],
+};
+const SLOW_GUARDIANS: SpellDef = {
+  ...GUARDIANS,
+  id: 'slow-guardians',
+  text: 'Your speed is halved... An affected creature’s Speed is halved in the Emanation.',
+};
+
 /** A caster (a plain token the DM casts for), two heroes (one next to the caster, one far away), 30 x 20 grid, combat not started. */
 function setup() {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS, MOONBEAM] }));
+  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS, MOONBEAM, DIRGE, SLOW_GUARDIANS] }));
   setAttackRng(() => 0.5); // a d20 -> 11 (fails a DC 13 save), a d8 -> 5, a d10 -> 6
   const room: Room = createRoom('ZON001', 'Teszt', 'dnd5e-wow', 'u-dm');
   room.battle.cols = 30;
@@ -346,6 +361,51 @@ test('a wall between the caster and a hero keeps a persistent area (and the dama
       cells.some((c) => c.q === pap.q - 1 || c.r !== pap.r),
       'while the open side of the caster is covered',
     );
+  } finally {
+    done();
+  }
+});
+
+test('an area with a condition (Dirge: Prone) puts it on with a failed save, not with a success; the cast says so', () => {
+  const { room, caster, far, log, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'dirge', slot: 2, aim: offsetToAxial(15, 5), free: true });
+    assert.deepEqual([room.battle.zones?.[0].conditions, room.battle.zones?.[0].difficult], [['prone'], true]);
+    assert.ok(log().some((l) => l.includes('sikertelen mentőnél Földön fekvő') && l.includes('nehéz terep az érintetteknek')));
+    handleMessage(room, dm, { type: 'startCombat' });
+    while (room.battle.combat.turnTokenId !== far.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.ok(far.conditions.includes('prone'), 'd20 11 vs DC 13: failed');
+    assert.ok(log().some((l) => l.includes('Távoli: Földön fekvő (Dirge)')));
+    // a success: nothing new
+    far.conditions = [];
+    setAttackRng(() => 0.99);
+    while (room.battle.combat.turnTokenId !== caster.id) handleMessage(room, dm, { type: 'nextTurn' });
+    while (room.battle.combat.turnTokenId !== far.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.ok(!far.conditions.includes('prone'));
+  } finally {
+    done();
+  }
+});
+
+test('a slowing area: a step in it costs double for the creatures it affects, not for its caster; the view says who is spared', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    const p = addPlayer(room, 'Jaina', 'u-jaina-zone');
+    near.ownerId = p.id;
+    const player: Actor = { role: 'player', playerId: p.id };
+    handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'slow-guardians', slot: 3, free: true });
+    const view = buildView(room, player, new Set()).battle.zones[0];
+    assert.deepEqual([view.difficult, view.spares], [true, [caster.id]]);
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' }); // the near hero's turn, inside the aura (it takes the damage, then walks)
+    assert.equal(room.battle.combat.turnTokenId, near.id);
+    // one step to a cell still in the aura: 2 (instead of 1)
+    handleMessage(room, player, { type: 'moveToken', id: near.id, ...offsetToAxial(7, 5) });
+    assert.equal(near.movementUsed, 2);
+    // the plain guardians (no slowing text): 1 a step
+    room.battle.zones![0].difficult = false;
+    handleMessage(room, player, { type: 'moveToken', id: near.id, ...offsetToAxial(8, 5) });
+    assert.equal(near.movementUsed, 3);
   } finally {
     done();
   }

@@ -220,6 +220,12 @@ export interface Zone {
   hit: Record<string, number>;
   /** The combat round the zone was last counted down in, for a caster who has no turn of its own (no initiative). */
   lastRound?: number;
+  /** Conditions a creature the area strikes gets (on a failed save, or always when the area has none): Dirge's Prone, Lightning Ring's Deafened ... */
+  conditions?: string[];
+  /** Rounds those conditions last (absent: until removed). */
+  conditionRounds?: number;
+  /** The area is difficult terrain (or halves the speed) for the creatures it affects: a step in it costs double. */
+  difficult?: boolean;
 }
 
 /** What a client needs to draw a zone. */
@@ -227,7 +233,17 @@ export interface ZoneView {
   id: string;
   name: string;
   cells: { q: number; r: number }[];
+  /** Difficult terrain for everybody but `spares`: the movement preview counts a step in it double. */
+  difficult?: boolean;
+  /** Tokens the area does not slow (the caster of a self aura, the creatures it spared). */
+  spares?: string[];
 }
+
+/** The movement cost of a cell: the terrain's, at least 2 (not more) in an area that is difficult terrain for the token. */
+export const zoneStepCost = (terrainCost: number, inDifficultZone: boolean): number => (inDifficultZone ? Math.max(terrainCost, 2) : terrainCost);
+
+/** A spell text that makes its area difficult terrain, or halves the speed in it (Spirit Guardians, Insect Plague, Hunger of Hadar ...). */
+export const slowsInArea = (text: string): boolean => /difficult terrain|speed is halved|half(?:\s+its)?\s+speed/i.test(text);
 
 /** Server-side fog of war: sight range and the cells the party has already discovered. */
 export interface FogState {

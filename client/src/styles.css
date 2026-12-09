@@ -2104,6 +2104,11 @@ svg.map.has-bg .hex.t-opendoor {
   stroke-width: 1.4;
   stroke-dasharray: 4 3;
 }
+/* a slowing area (difficult terrain for the creatures it affects): a denser fill */
+.hex.zone.zone-slow {
+  fill-opacity: 0.34;
+  stroke-dasharray: 2 2;
+}
 
 /* the entry point of the battle map */
 .hex.entrance {

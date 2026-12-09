@@ -8,6 +8,7 @@ import {
   type TokenView,
   SQRT3,
   TERRAINS,
+  zoneStepCost,
   isDoor,
   areaCells,
   areaBounds,
@@ -289,17 +290,21 @@ export function HexMap({
     const isTurn = combat.active && combat.turnTokenId === selected.id;
     const budget = Math.floor((selected.speed * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
     if (combat.active && !isTurn && !isDm) return null;
+    // a spell area that is difficult terrain for this token (Spirit Guardians, Insect Plague ...): a step in it costs double, like on the server
+    const slow = new Set(
+      (battle.zones ?? []).filter((z) => z.difficult && !z.spares?.includes(selected.id)).flatMap((z) => z.cells.map((c) => hexKey(c.q, c.r))),
+    );
     return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
       inBounds: (q, r) => inBounds(cols, rows, q, r),
       cost: (q, r) => {
         const c = TERRAINS[terrainAt(terrain, q, r)].cost;
         if (c === null) return null;
         const occ = tokens.find((t) => t.q === q && t.r === r && t.id !== selected.id);
-        return occ && occ.kind !== selected.kind ? null : c;
+        return occ && occ.kind !== selected.kind ? null : zoneStepCost(c, slow.has(hexKey(q, r)));
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, selected?.dashes, combat, terrain, tokens, cols, rows]);
+  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, selected?.dashes, combat, terrain, tokens, cols, rows, battle.zones]);
 
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;
@@ -395,7 +400,9 @@ export function HexMap({
             <g pointerEvents="none" className="zones">
               {battle.zones.map((z) => {
                 const keys = new Set(z.cells.map((c) => hexKey(c.q, c.r)));
-                return cells.filter((c) => keys.has(c.key)).map((c) => <polygon key={`${z.id}-${c.key}`} points={c.points} className="hex zone" />);
+                return cells
+                  .filter((c) => keys.has(c.key))
+                  .map((c) => <polygon key={`${z.id}-${c.key}`} points={c.points} className={`hex zone${z.difficult ? ' zone-slow' : ''}`} />);
               })}
             </g>
           )}

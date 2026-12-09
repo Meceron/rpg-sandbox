@@ -19,6 +19,8 @@ export interface RulesEngine {
   moveBlock(room: Room, t: Token): string | null;
   /** How many hexes the token may still walk now (Infinity out of combat; the budget of the turn in combat). */
   moveBudget(room: Room, t: Token): number;
+  /** Cells that cost the token more to walk now (an area that is difficult terrain for it): the hex keys; absent / empty = none. */
+  slowCells?(room: Room, t: Token): Set<string>;
   /** The token moved (from where): opportunity attacks, reactions ... */
   afterMove(room: Room, t: Token, from: Hex): void;
 

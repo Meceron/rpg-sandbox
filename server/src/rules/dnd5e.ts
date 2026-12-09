@@ -13,6 +13,7 @@ import {
   getRuleset,
   hexKey,
   TERRAINS,
+  slowsInArea,
   terrainAt,
   distance,
   inBounds,
@@ -580,19 +581,45 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   const rolled = rollDamage(z.parts, undefined, attackRng);
   let total = rolled.total;
   let line = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
+  let saved = false;
   if (z.save) {
     const bonus = saveBonusOf(room, t, z.save.ability);
     const d20 = 1 + Math.floor(attackRng() * 20);
-    const ok = d20 + bonus >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${z.save.dc}: ${ok ? 'sikeres' : 'sikertelen'}`;
-    total = ok ? (z.save.half ? Math.floor(total / 2) : 0) : total;
+    saved = d20 + bonus >= z.save.dc;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
   }
   if (total > 0) {
     const h = hurt(t, total);
-    afterHurt(room, t, h, total, false);
     addLog(room, `${line}, ${total} sebzés`, secret);
     addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
+    afterHurt(room, t, h, total, false);
   } else addLog(room, line, secret);
+  // the area's conditions land on a failed save (an area with no save: always); one already on stays, its rounds start over
+  if (!saved && !t.dead) zoneConditionsOn(room, z, t, secret);
+}
+
+/** Put a zone's conditions on a creature it struck (the ones the rule system knows). */
+function zoneConditionsOn(room: Room, z: Zone, t: Token, secret: boolean): void {
+  const known = getRuleset(room.rulesetId).conditions;
+  for (const c of z.conditions ?? []) {
+    const def = known.find((x) => x.id === c);
+    if (!def) continue;
+    const fresh = !t.conditions.includes(c);
+    if (fresh) t.conditions.push(c);
+    if (z.conditionRounds) (t.conditionTurns ??= {})[c] = z.conditionRounds;
+    if (fresh) addLog(room, `   ↳ ${publicName(t)}: ${def.name}${z.conditionRounds ? ` (${z.conditionRounds} kör)` : ''} (${z.name})`, secret);
+  }
+}
+
+/** The cells of the zones that are difficult terrain for this token (it is not spared, and not the caster of an aura). */
+function slowCellsFor(room: Room, t: Token): Set<string> {
+  const out = new Set<string>();
+  for (const z of room.battle.zones ?? []) {
+    if (!z.difficult || !zoneAffects(z, t)) continue;
+    for (const k of zoneCells(room, z) ?? []) out.add(k);
+  }
+  return out;
 }
 
 /**
@@ -1019,6 +1046,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   if (spell.persistent && area && areaHexes && parts.length) {
     // an area that stays: nobody is hit now; it strikes whoever starts a turn in it, or enters it (see zoneStrike)
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
+    const zoneConditions = (spell.conditions ?? []).filter((c) => ruleset.conditions.some((x) => x.id === c));
     newZone = {
       id: randomBytes(3).toString('hex'),
       spellId: spell.id,
@@ -1033,10 +1061,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       exclude: [...new Set((msg.exclude ?? []).map(String))],
       concentration: spell.concentration,
       hit: {},
+      ...(zoneConditions.length ? { conditions: zoneConditions, ...(spell.conditionRounds ? { conditionRounds: spell.conditionRounds } : {}) } : {}),
+      ...(slowsInArea(spell.text) ? { difficult: true } : {}),
     };
     addLog(
       room,
-      `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor${spell.save ? `, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc}` : ', mentő nélkül'})`,
+      `   ↳ a terület ${newZone.rounds} körig marad (${describeParts(newZone.parts.map((p) => ({ part: p, values: [], extra: [] })))} a kör elején / belépéskor${spell.save ? `, a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc}` : ', mentő nélkül'}${zoneConditions.length ? `; ${spell.save ? 'sikertelen mentőnél ' : ''}${zoneConditions.map(condName).join(', ')}` : ''}${newZone.difficult ? '; nehéz terep az érintetteknek' : ''})`,
       caster.hidden,
     );
     summary.push('a terület a pályán marad');
@@ -1761,6 +1791,7 @@ export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
   actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic, concentrationSave: doConcentrationSave },
+  slowCells: slowCellsFor,
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
