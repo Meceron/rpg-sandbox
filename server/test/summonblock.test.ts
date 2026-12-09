@@ -6,6 +6,7 @@ import {
   multiattackPlan,
   sanitizeCharacter,
   scaleSpirit,
+  spiritVariants,
   summonChoices,
   summonMaxCount,
   type MonsterDef,
@@ -42,6 +43,7 @@ const spell = (id: string, name: string, level = 1): SpellDef => ({
 const FAMILIAR = spell('find-familiar', 'Find Familiar');
 const ANIMALS = spell('conjure-animals', 'Conjure Animals', 3);
 const SUMMON_BEAST = spell('summon-beast', 'Summon Beast', 2);
+const SUMMON_FIEND = spell('summon-fiend', 'Summon Fiend', 6);
 
 const monster = (id: string, name: string, type: string, crNum: number, extra: Partial<MonsterDef> = {}): MonsterDef => ({
   id,
@@ -103,7 +105,7 @@ test('summonChoices: fixed names for a familiar, a type and a CR cap for Conjure
 
 function setup() {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [FAMILIAR, ANIMALS, SUMMON_BEAST], monsters: [...MONSTERS, SPIRIT] }));
+  setCatalog(mergeCatalogs(prev, { spells: [FAMILIAR, ANIMALS, SUMMON_BEAST, SUMMON_FIEND], monsters: [...MONSTERS, SPIRIT, VARIANT_SPIRIT] }));
   const room: Room = createRoom('SMB001', 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', 'u-lyra-smb');
   const player: Actor = { role: 'player', playerId: p.id };
@@ -251,6 +253,69 @@ test('Conjure Animals calls a pack: several tokens, capped by the CR, all gone w
     assert.equal(pack().length, 1);
     assert.equal(pack()[0].name, 'Brown Bear (Lyra)');
     assert.ok(room.log.some((l) => /megidézte: 8× Wolf/.test(l.text)));
+  } finally {
+    done();
+  }
+});
+
+const VARIANT_SPIRIT = monster('fiend-spirit', 'Fiendish Spirit', 'fiend', 0, {
+  hp: 1,
+  ac: 10,
+  traits: [
+    { name: 'Death Throes (Demon Only)', text: 'x' },
+    { name: "Devil's Sight (Devil Only)", text: 'x' },
+    { name: 'Magic Resistance', text: 'x' },
+  ],
+  actions: [
+    { name: 'Multiattack', text: "The spirit makes a number of attacks equal to half this spell's level (round down)." },
+    {
+      name: 'Bite (Demon Only)',
+      text: 'Közelharci támadás: Bonus equals your spell attack modifier, reach 5 ft. Találat: 1d12 + 3 + summonSpellLevel Necrotic damage.',
+    },
+    {
+      name: 'Claws (Yugoloth Only)',
+      text: 'Közelharci támadás: Bonus equals your spell attack modifier, reach 5 ft. Találat: 1d8 + 3 + summonSpellLevel Slashing damage.',
+    },
+  ],
+});
+
+test('a spirit variant sets the base HP and keeps only its own attacks and traits', () => {
+  assert.deepEqual(spiritVariants(VARIANT_SPIRIT), ['Demon', 'Devil', 'Yugoloth']);
+  assert.deepEqual(spiritVariants(OWL), []);
+  const hp = (v?: string) => scaleSpirit(VARIANT_SPIRIT, 6, 7, v)!.hp;
+  assert.deepEqual([hp('Demon'), hp('Devil'), hp('Yugoloth'), hp()], [50, 40, 60, 40], 'base HP at the spell level; no variant: the lowest');
+  assert.equal(scaleSpirit(VARIANT_SPIRIT, 7, 7, 'devil')!.hp, 55, '15 for each level above 6; any letter case');
+  const demon = scaleSpirit(VARIANT_SPIRIT, 6, 7, 'Demon')!;
+  assert.equal(demon.name, 'Demon Fiendish Spirit');
+  assert.deepEqual(
+    monsterAttacks(demon.actions).map((o) => o.name),
+    ['Bite (Demon Only)'],
+  );
+  assert.deepEqual(
+    demon.traits.map((x) => x.name),
+    ['Death Throes (Demon Only)', 'Magic Resistance'],
+  );
+  assert.deepEqual(monsterAttacks(scaleSpirit(VARIANT_SPIRIT, 6, 7)!.actions).length, 2, 'no variant: all of them');
+  assert.equal(scaleSpirit(VARIANT_SPIRIT, 6, 7, 'Nonsense')!.hp, 40, 'an unknown variant is ignored');
+  // "Air, Fire, and Water Only": the last of a list with a comma before the "and" counts too
+  const listed = { ...VARIANT_SPIRIT, name: 'Elemental Spirit', traits: [{ name: 'Amorphous Form (Air, Fire, and Water Only)', text: 'x' }], actions: [] };
+  assert.deepEqual(scaleSpirit(listed, 4, 7, 'Water')!.traits.length, 1);
+  assert.deepEqual(scaleSpirit(listed, 4, 7, 'Earth')!.traits.length, 0);
+});
+
+test('a Summon cast with a variant keeps it on the token: HP, attacks and statblock follow', () => {
+  const { room, me, pick, done } = setup();
+  try {
+    // the DM casts for the hero: no slot needed
+    const dmCast = (extra: object) => handleMessage(room, dm, { type: 'cast', casterId: me.id, spellId: 'summon-fiend', free: true, slot: 6, ...extra });
+    const spirit = pick('Fiendish Spirit');
+    dmCast({ summonId: spirit.id, summonVariant: 'Devil' });
+    const t = room.battle.tokens.find((x) => x.summon?.spell === 'Summon Fiend')!;
+    assert.equal(t.summon?.variant, 'Devil');
+    assert.deepEqual([t.hp, t.ac], [40, 18]);
+    dmCast({ summonId: spirit.id, summonVariant: 'Elf' });
+    const u = room.battle.tokens.find((x) => x.summon?.spell === 'Summon Fiend')!;
+    assert.equal(u.summon?.variant, undefined, 'a variant the spirit does not have is dropped');
   } finally {
     done();
   }

@@ -55,8 +55,11 @@ export interface Token {
     by: string;
     spell: string;
     concentration?: boolean;
-    /** The slot level and the caster's spell attack bonus: what a Summon spirit's numbers are scaled with. */ level?: number;
+    /** The slot level and the caster's spell attack bonus: what a Summon spirit's numbers are scaled with. */
+    level?: number;
     attackBonus?: number;
+    /** The variant a Summon spirit was cast as (Air, Devil, Skeletal ...). */
+    variant?: string;
   };
   q: number;
   r: number;
@@ -462,6 +465,8 @@ export type ClientMsg =
       summonId?: string;
       /** How many of the picked creature (a pack spell like Conjure Animals); the spell's limit applies. */
       summonCount?: number;
+      /** The variant of a Summon spirit (Air / Land / Water, Demon / Devil / Yugoloth ...). */
+      summonVariant?: string;
     }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }

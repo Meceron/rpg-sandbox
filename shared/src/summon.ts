@@ -118,6 +118,27 @@ const SPIRITS: Record<string, { ac: number; hp: number; above: number; perLevel:
   'undead spirit': { ac: 11, hp: 20, above: 3, perLevel: 10 },
 };
 
+/** The variants a spirit can be cast as (the "X Only" actions and traits of its stat block), with what a variant changes: its own base HP, extra AC. */
+const VARIANTS: Record<string, Record<string, { hp?: number; ac?: number }>> = {
+  'aberrant spirit': { Beholderkin: {}, 'Mind Flayer': {}, Slaad: {} },
+  'bestial spirit': { Air: { hp: 20 }, Land: { hp: 30 }, Water: { hp: 30 } },
+  'celestial spirit': { Avenger: {}, Defender: { ac: 2 } },
+  'construct spirit': { Clay: {}, Metal: {}, Stone: {} },
+  'elemental spirit': { Air: {}, Earth: {}, Fire: {}, Water: {} },
+  'fiendish spirit': { Demon: { hp: 50 }, Devil: { hp: 40 }, Yugoloth: { hp: 60 } },
+  'undead spirit': { Ghostly: { hp: 30 }, Putrid: { hp: 30 }, Skeletal: { hp: 20 } },
+};
+
+/** The variants a spirit can be cast as (none for a spirit without any, or any other creature). */
+export const spiritVariants = (m: Pick<MonsterDef, 'name'>): string[] => Object.keys(VARIANTS[m.name.toLowerCase()] ?? {});
+
+/** Does a stat block entry apply to this variant? An entry named "... (Slaad Only)" / "(Land and Water Only)" only to those; an unmarked one to all. */
+function appliesTo(name: string, variant: string): boolean {
+  const only = /\(([^)]*?)\s+only\)/i.exec(name);
+  if (!only) return true;
+  return only[1].split(/,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+/i).some((v) => v.trim().toLowerCase() === variant.toLowerCase());
+}
+
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 /** Is this bestiary entry one of the Summon spells' spirits (whose numbers depend on the spell)? */
@@ -128,9 +149,11 @@ export const isSpirit = (m: Pick<MonsterDef, 'name'>): boolean => m.name.toLower
  * ("Bonus equals your spell attack modifier" → "+7", "1d8 + 4 + summonSpellLevel" → "13 (1d8 + 7)", "half this spell's level" attacks → a count).
  * Null for any other creature.
  */
-export function scaleSpirit(m: MonsterDef, level: number, bonus: number): MonsterDef | null {
+export function scaleSpirit(m: MonsterDef, level: number, bonus: number, variant?: string): MonsterDef | null {
   const rule = SPIRITS[m.name.toLowerCase()];
   if (!rule) return null;
+  const chosen = variant ? Object.entries(VARIANTS[m.name.toLowerCase()] ?? {}).find(([v]) => v.toLowerCase() === variant.toLowerCase()) : undefined;
+  const kept = <T extends { name: string }>(list: T[]): T[] => (chosen ? list.filter((e) => appliesTo(e.name, chosen[0])) : list);
   const attacks = Math.max(1, Math.floor(level / 2));
   const fill = (text: string): string =>
     text
@@ -145,8 +168,9 @@ export function scaleSpirit(m: MonsterDef, level: number, bonus: number): Monste
       );
   return {
     ...m,
-    hp: rule.hp + rule.perLevel * Math.max(0, level - rule.above),
-    ac: rule.ac + level,
-    actions: m.actions.map((a) => ({ ...a, text: fill(a.text ?? '') })),
+    hp: (chosen?.[1].hp ?? rule.hp) + rule.perLevel * Math.max(0, level - rule.above),
+    ac: rule.ac + level + (chosen?.[1].ac ?? 0),
+    ...(chosen ? { name: `${chosen[0]} ${m.name}`, traits: kept(m.traits) } : {}),
+    actions: kept(m.actions).map((a) => ({ ...a, text: fill(a.text ?? '') })),
   };
 }

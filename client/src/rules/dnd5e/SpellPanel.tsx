@@ -48,9 +48,13 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [featFree, setFeatFree] = useState(false);
   const [push, setPush] = useState(true);
   // a summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the creatures to pick from ('' = a plain placeholder)
-  const [summonOpts, setSummonOpts] = useState<{ id: string; name: string; cr: string; hp: number; ac: number; scales: boolean; maxCount: number }[]>([]);
+  const [summonOpts, setSummonOpts] = useState<
+    { id: string; name: string; cr: string; hp: number; ac: number; scales: boolean; maxCount: number; variants: string[] }[]
+  >([]);
   const [summonId, setSummonId] = useState('');
   const [summonCount, setSummonCount] = useState(1);
+  const [summonVariant, setSummonVariant] = useState('');
+  const picked = summonOpts.find((o) => o.id === summonId);
   const [excluded, setExcluded] = useState<string[]>([]);
   const aimState = useAim();
   const pending = useRef<number | null>(null);
@@ -85,6 +89,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     setSummonOpts([]);
     setSummonId('');
     setSummonCount(1);
+    setSummonVariant('');
     if (!spell || !summonOf(spell)) return;
     let live = true;
     api
@@ -248,7 +253,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         ...(spell.level > 0 ? { slot: useFeatFree ? (fsp?.level ?? spell.level) : slot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
-        ...(summonId && summonOpts.some((o) => o.id === summonId) ? { summonId, ...(summonCount > 1 ? { summonCount } : {}) } : {}),
+        ...(summonId && summonOpts.some((o) => o.id === summonId)
+          ? { summonId, ...(summonCount > 1 ? { summonCount } : {}), ...(summonVariant && picked?.variants.includes(summonVariant) ? { summonVariant } : {}) }
+          : {}),
         targetIds: hit,
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
@@ -349,11 +356,24 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           {summonOpts.length > 0 && (
             <label title="A megidézett lény a bestiary statblokkját kapja (élet, VÉ, sebesség, támadások); a gazdája a saját körében mozgatja és támad vele">
               Lény
-              <select value={summonId} onChange={(e) => (setSummonId(e.target.value), setSummonCount(1))}>
+              <select value={summonId} onChange={(e) => (setSummonId(e.target.value), setSummonCount(1), setSummonVariant(''))}>
                 <option value="">– helyőrző token (a DM állítja be) –</option>
                 {summonOpts.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.scales ? `${o.name} (HP és VÉ a hely szintjétől függ)` : `${o.name} (CR ${o.cr}, ${o.hp} HP, VÉ ${o.ac})`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {picked && picked.variants.length > 0 && (
+            <label title="A szellem változata: ez adja az alap életerejét és azt, hogy mely támadásai és képességei vannak">
+              Változat
+              <select value={summonVariant} onChange={(e) => setSummonVariant(e.target.value)}>
+                <option value="">– minden változat (a DM szűkíti) –</option>
+                {picked.variants.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
                   </option>
                 ))}
               </select>

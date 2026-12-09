@@ -59,6 +59,7 @@ import {
   summonChoices,
   summonMaxCount,
   scaleSpirit,
+  spiritVariants,
   isSpirit,
   type SummonInfo,
   type MonsterDef,
@@ -105,7 +106,7 @@ export const setAttackRng = (f: () => number) => (attackRng = f);
 /** The bestiary entry behind a token; a Summon spirit as it was scaled when the spell was cast. */
 export function monsterOf(room: Room, t: Token): MonsterDef | undefined {
   const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
-  return m && t.summon?.level !== undefined ? (scaleSpirit(m, t.summon.level, t.summon.attackBonus ?? 0) ?? m) : m;
+  return m && t.summon?.level !== undefined ? (scaleSpirit(m, t.summon.level, t.summon.attackBonus ?? 0, t.summon.variant) ?? m) : m;
 }
 
 /** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
@@ -480,6 +481,7 @@ function summon(
   info: SummonInfo,
   summonId: string | undefined,
   count: number | undefined,
+  summonVariant: string | undefined,
   slot: number,
   attackBonus: number,
 ): void {
@@ -488,7 +490,8 @@ function summon(
   const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
   const picked = summonId ? summonChoices(spell, monsters).find((x) => x.id === summonId) : undefined;
   // a Summon spirit grows with the slot and the caster's spell attack bonus
-  const m = picked ? (scaleSpirit(picked, slot, attackBonus) ?? picked) : undefined;
+  const variant = picked && summonVariant && spiritVariants(picked).includes(summonVariant) ? summonVariant : undefined;
+  const m = picked ? (scaleSpirit(picked, slot, attackBonus, variant) ?? picked) : undefined;
   const scaled = !!picked && isSpirit(picked);
   if (summonId && !m) addLog(room, `✨ ${spell.name}: ez a szörny nem idézhető vele, helyőrző token jelent meg.`, caster.hidden);
   const n = picked ? clampInt(count, 1, summonMaxCount(spell, picked), 1) : 1;
@@ -506,7 +509,12 @@ function summon(
       ownerId: caster.ownerId,
       characterId: null,
       monsterId: m?.id ?? null,
-      summon: { by: caster.id, spell: spell.name, ...(spell.concentration ? { concentration: true } : {}), ...(scaled ? { level: slot, attackBonus } : {}) },
+      summon: {
+        by: caster.id,
+        spell: spell.name,
+        ...(spell.concentration ? { concentration: true } : {}),
+        ...(scaled ? { level: slot, attackBonus, ...(variant ? { variant } : {}) } : {}),
+      },
       q: spot.q,
       r: spot.r,
       color: caster.color,
@@ -1055,7 +1063,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
   const summoned = summonOf(spell);
-  if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, slot, info.attackBonus);
+  if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
   room.rollSeq += 1;

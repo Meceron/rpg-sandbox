@@ -24,6 +24,7 @@ import {
   lockProgress,
   summonChoices,
   isSpirit,
+  spiritVariants,
   summonMaxCount,
 } from '@rpg/shared';
 import { Store } from './store';
@@ -313,6 +314,7 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
       ac: m.ac,
       scales: isSpirit(m),
       maxCount: summonMaxCount(spell!, m),
+      variants: spiritVariants(m),
     })),
   );
 });
