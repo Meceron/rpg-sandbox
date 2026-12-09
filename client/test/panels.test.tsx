@@ -123,7 +123,8 @@ test('FeaturePanel: the button of a spent feature is greyed out with the reason;
   expect(out).toContain('Dühöng');
   expect(out).toContain('d8');
   expect(out).toContain('Sneak Attack');
-  expect(out).toContain('(automatikus)');
+  expect(out).toContain('Automatikus képességek');
+  expect(out).toContain('<details class="feature-row"><summary class="feature-head"><b>Second Wind</b>'); // one feature at a time opens
   // the Cunning Action buttons only exist in combat
   expect(out).not.toContain('Rohanás');
   const fight = view('player', [hero], { combat: { active: true, round: 1, turnTokenId: 'h' } });

@@ -82,6 +82,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const layTarget = touch.find((t) => t.id === (touchId || token.id)) ?? token;
   const missing = Math.max(0, (layTarget.maxHp ?? 0) - (layTarget.hp ?? 0));
 
+  const autos = features.filter((f) => f.auto && f.key !== 'cunning-action');
   return (
     <section className="panel feature-panel">
       <h3>⚔ Képességek</h3>
@@ -102,14 +103,16 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
           const summonId = f.target === 'summon' ? (picks.some((t) => t.id === target) ? target : (picks[0]?.id ?? '')) : '';
           const diceLeft = hitDice?.left ?? 0;
           return (
-            <div key={f.key} className="feature-row">
-              <div className="feature-head">
+            // one feature at a time opens (Robi: the list gets long); an active one (a rage) stays open
+            <details key={f.key} className="feature-row" open={f.active || undefined}>
+              <summary className="feature-head">
                 <b>{f.name}</b>
                 <span className="muted small">
                   {cost(f)}
                   {uses(f)}
+                  {f.active ? ' · aktív' : ''}
                 </span>
-              </div>
+              </summary>
               <p className="muted small">{f.summary}</p>
               <div className="btn-row">
                 {f.target === 'ally' && (
@@ -188,7 +191,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                 </button>
               </div>
               {why && <p className="muted small">{why}</p>}
-            </div>
+            </details>
           );
         })}
       {features.some((f) => f.key === 'cunning-action') && combat.active && (
@@ -212,13 +215,19 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
           </div>
         </div>
       )}
-      {features
-        .filter((f) => f.auto && f.key !== 'cunning-action')
-        .map((f) => (
-          <p key={f.key} className="muted small">
-            <b>{f.name}:</b> {f.summary} (automatikus)
-          </p>
-        ))}
+      {autos.length > 0 && (
+        <details className="feature-row">
+          <summary className="feature-head">
+            <b>Automatikus képességek</b>
+            <span className="muted small"> ({autos.length})</span>
+          </summary>
+          {autos.map((f) => (
+            <p key={f.key} className="muted small">
+              <b>{f.name}:</b> {f.summary}
+            </p>
+          ))}
+        </details>
+      )}
       {hitDice && (
         <div className="feature-row">
           <div className="feature-head">

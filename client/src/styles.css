@@ -2200,6 +2200,21 @@ svg.map.picking {
 .feature-amount {
   width: 90px;
 }
+/* a collapsible feature (the map's panel): the marker is drawn, the flex summary has none */
+summary.feature-head {
+  cursor: pointer;
+  list-style: none;
+}
+summary.feature-head::-webkit-details-marker {
+  display: none;
+}
+summary.feature-head::before {
+  content: '▸';
+  color: var(--muted, #888);
+}
+details[open] > summary.feature-head::before {
+  content: '▾';
+}
 
 /* the admin's user list */
 .users-table {
