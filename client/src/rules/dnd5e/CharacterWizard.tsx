@@ -29,12 +29,13 @@ import {
   withSubrace,
 } from '@rpg/shared';
 import { api } from '../../api';
+import { SpellBook } from '../../Spells';
 import { ItemPickerModal } from '../../Items';
 
 type Method = 'standard' | 'pointbuy' | 'roll';
 import { BackgroundPicker, FeatField, type CreationPicks } from './BackgroundFields';
 import { ClassGearFields, chosenClassGear, type ClassPicks } from './ClassGearFields';
-const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Feat-ek', 'Képzettségek', 'Felszerelés', 'Összegzés'];
+const STEPS = ['Szabálykönyv', 'Faj', 'Háttér', 'Osztály', 'Képességek', 'Feat-ek', 'Képzettségek', 'Felszerelés', 'Varázslatok', 'Összegzés'];
 
 const blank = (): Record<Ability, number | null> => ({ str: null, dex: null, con: null, int: null, wis: null, cha: null });
 
@@ -69,6 +70,8 @@ export function CharacterWizard({
   const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
   const [classPicks, setClassPicks] = useState<ClassPicks>({ options: {}, entries: {} }); // the class's starting equipment
   const [pickerOpen, setPickerOpen] = useState(false);
+  // the spells: the class's cantrips and spells, the picks the race and the feats ask for (Magic Initiate, Fey Touched ...)
+  const [spellPart, setSpellPart] = useState<Pick<Character, 'spells' | 'spellPicks' | 'prepared' | 'pendingPrepared'>>({});
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +86,7 @@ export function CharacterWizard({
     setSkills([]);
     setEquipment([]);
     setClassPicks({ options: {}, entries: {} });
+    setSpellPart({});
     api
       .catalog(rulesetId, worldId)
       .then(setCatalog)
@@ -92,6 +96,9 @@ export function CharacterWizard({
       .then(setItems)
       .catch(() => setItems([]));
   }, [rulesetId, worldId]);
+
+  // another class or race: the spells chosen for the old one go
+  useEffect(() => setSpellPart({}), [classId, raceId, subraceId]);
 
   const baseRace = catalog?.races.find((r) => r.id === raceId);
   const subraces = baseRace?.subraces ?? [];
@@ -168,9 +175,27 @@ export function CharacterWizard({
     c.skillProf = skills;
     c.equipment = [...equipment, ...classItems, ...gearItems];
     if (gold) c.coins = { gp: gold };
-    return { ...c, ...background };
+    return { ...c, ...background, ...spellPart };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesetId, name, raceId, subraceId, classId, subclassId, catalog, assigned, bought, method, skills, equipment, background, gearItems, classItems, gold]);
+  }, [
+    rulesetId,
+    name,
+    raceId,
+    subraceId,
+    classId,
+    subclassId,
+    catalog,
+    assigned,
+    bought,
+    method,
+    skills,
+    equipment,
+    background,
+    gearItems,
+    classItems,
+    gold,
+    spellPart,
+  ]);
   const derived = useMemo(() => (catalog ? deriveStats(draft, catalog) : null), [draft, catalog]);
 
   // a background has to be chosen wherever the rulebooks of the table have any
@@ -190,6 +215,7 @@ export function CharacterWizard({
     true, // the feats (origin feat, invocations) may be taken later too; the server keeps to the limits
     skills.length === Math.min(skillLimit, skillOptions.length),
     classGear.complete,
+    true, // the spells: the sheet keeps to the class's table, what is left out can be taken there later
     true,
   ][step];
 
@@ -517,7 +543,30 @@ export function CharacterWizard({
           </div>
         )}
 
-        {step === 8 && derived && (
+        {step === 8 && catalog && (
+          <div className="wizard-spells">
+            <p className="muted small">
+              A trükkök és varázslatok az osztályod táblája szerint (a számlálók mutatják, mennyi jár), valamint amit a fajod és a featjeid adnak, vagy
+              választani engednek.
+            </p>
+            <SpellBook
+              draft={{ ...draft, ...(worldId ? { worldId } : {}) }}
+              catalog={catalog}
+              creating
+              onChange={(p) =>
+                setSpellPart((s) => ({
+                  ...s,
+                  ...('spells' in p ? { spells: p.spells } : {}),
+                  ...('spellPicks' in p ? { spellPicks: p.spellPicks } : {}),
+                  ...('prepared' in p ? { prepared: p.prepared } : {}),
+                  ...('pendingPrepared' in p ? { pendingPrepared: p.pendingPrepared } : {}),
+                }))
+              }
+            />
+          </div>
+        )}
+
+        {step === 9 && derived && (
           <div>
             <h3>
               {draft.name} – {race?.name}
@@ -560,6 +609,7 @@ export function CharacterWizard({
                 .filter(Boolean)
                 .join(', ') || '–'}
             </p>
+            {!!draft.spells?.length && <p className="small">Varázslatok: {draft.spells.length} (a lapon a Varázslatok résznél)</p>}
             <p className="small">
               Felszerelés: {draft.equipment.map((e) => (e.qty > 1 ? `${e.qty}× ${e.name}` : e.name)).join(', ') || '–'}
               {gold ? ` · ${gold} GP` : ''}

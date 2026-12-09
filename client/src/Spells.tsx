@@ -187,7 +187,20 @@ export function SpellPickerModal({
 }
 
 /** The spell book on a character sheet: the cantrips and spells the hero knows, and the ones its race, feats and subclass give. */
-export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; onChange: (p: Partial<Character>) => void; catalog: Catalog; dm?: boolean }) {
+export function SpellBook({
+  draft,
+  onChange,
+  catalog,
+  dm,
+  creating,
+}: {
+  draft: Character;
+  onChange: (p: Partial<Character>) => void;
+  catalog: Catalog;
+  dm?: boolean;
+  /** In the character wizard: no copying into a spellbook for gold (the hero has no purse yet). */
+  creating?: boolean;
+}) {
   const all = useSpells(draft.rulesetId, draft.worldId);
   const plain = catalog.classes.find((k) => k.id === draft.classId);
   const cls = plain && withSubclass(plain, draft.subclassId);
@@ -375,7 +388,7 @@ export function SpellBook({ draft, onChange, catalog, dm }: { draft: Character; 
           title={`${cls?.spellcasting ? `Varázslatok: ${cls.name}` : 'Varázslatok'}${counters?.length ? ` (${counters.join(' · ')})` : ''}`}
           picked={known}
           blocked={full}
-          extra={copyButton}
+          extra={creating ? undefined : copyButton}
           onPick={toggle}
           onClose={() => setOpen(false)}
         />

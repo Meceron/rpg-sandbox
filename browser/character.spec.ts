@@ -61,17 +61,24 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await expect(worn.last()).toBeChecked();
   await expect(page.locator('.equip-row', { hasText: 'Backpack' }).getByRole('checkbox'), 'a backpack is not armor').toHaveCount(0);
   await page.getByRole('button', { name: 'Tovább →' }).click();
+  // 9. the spells: a fighter casts none, the step only shows the spell list
+  await expect(page.locator('.wizard-spells')).toBeVisible();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
 
-  // 9. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
+  // 10. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
   await expect(stat(page, 'AC')).toHaveText('18');
 
   // taking the armor off in the wizard is possible and the summary follows
   await page.getByRole('button', { name: '← Vissza' }).click();
+  await page.getByRole('button', { name: '← Vissza' }).click();
   await page.locator('.equip-row', { hasText: 'Chain Mail' }).getByRole('checkbox').uncheck();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
   await page.getByRole('button', { name: 'Tovább →' }).click();
   await expect(stat(page, 'AC')).not.toHaveText('18');
   await page.getByRole('button', { name: '← Vissza' }).click();
+  await page.getByRole('button', { name: '← Vissza' }).click();
   await page.locator('.equip-row', { hasText: 'Chain Mail' }).getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Tovább →' }).click();
   await page.getByRole('button', { name: 'Tovább →' }).click();
   await expect(stat(page, 'AC')).toHaveText('18');
 
