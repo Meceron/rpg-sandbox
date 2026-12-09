@@ -445,6 +445,7 @@ function breakConcentration(room: Room, t: Token, why: string): void {
     if (!Object.keys(t.conditionTurns).length) delete t.conditionTurns;
   }
   delete t.concentration;
+  delete t.concentrationSaves;
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
   dismissSummons(room, t.id, (s) => !!s.concentration);
@@ -708,15 +709,58 @@ function saveBonusOf(room: Room, t: Token, ability: Ability): number {
 
 const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`);
 
-/** A concentrating token is hurt: a Constitution save (DC 10 or half the damage) keeps the spell going. */
+/** A hero of a player rolls its own concentration saves; a monster's, a summon's and a plain token's are rolled at once. */
+const asksConcentrationSave = (t: Token): boolean => t.kind === 'pc' && !!t.ownerId && !!t.characterId && !t.summon;
+
+/**
+ * A concentrating token is hurt: a Constitution save (DC 10 or half the damage) keeps the spell going. A player's hero gets the save
+ * to roll (it waits on the token, the spell goes on until then); anybody else rolls at once.
+ */
 function concentrationCheck(room: Room, t: Token, damage: number): void {
   if (!t.conditions.includes('concentrating')) return;
   const dc = Math.max(10, Math.floor(damage / 2));
+  if (asksConcentrationSave(t)) {
+    (t.concentrationSaves ??= []).push(dc);
+    addLog(room, `🧠 ${publicName(t)} koncentrációs mentőt dob: Constitution, DC ${dc}${t.concentration ? ` (${t.concentration})` : ''}.`, t.hidden);
+    return;
+  }
+  resolveConcentrationSave(room, t, dc, 1 + Math.floor(attackRng() * 20));
+}
+
+/** One concentration save is rolled: kept, or the spell ends. */
+function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
   const bonus = saveBonusOf(room, t, 'con');
-  const d20 = 1 + Math.floor(attackRng() * 20);
   const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc}`;
-  if (d20 + bonus >= dc) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
+  const ok = d20 + bonus >= dc;
+  if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
   else breakConcentration(room, t, text);
+  return ok;
+}
+
+/** The player (or the DM) rolls the hero's waiting concentration save: the first one, with the roller's d20 if it came along. */
+function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  const dc = t.concentrationSaves?.[0];
+  if (dc === undefined) throw new UserError(`${t.name} most nem dob koncentrációs mentőt.`);
+  t.concentrationSaves = t.concentrationSaves!.slice(1);
+  if (!t.concentrationSaves.length) delete t.concentrationSaves;
+  const given = Number(p.d20);
+  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  const ok = resolveConcentrationSave(room, t, dc, d20);
+  const bonus = saveBonusOf(room, t, 'con');
+  room.rollSeq += 1;
+  room.rolls.push({
+    id: room.rollSeq,
+    t: Date.now(),
+    playerId: actor.role === 'dm' ? null : actor.playerId,
+    who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
+    purpose: `Koncentrációs mentő: ${publicName(t)}`,
+    text: `d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'megtartja' : 'elveszti'}`,
+    total: d20 + bonus,
+    secret: t.hidden,
+  });
 }
 
 // ---------- spells ----------
@@ -1716,7 +1760,7 @@ function maxSlotsOf(t: Token): number[] | null {
 export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
-  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic },
+  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic, concentrationSave: doConcentrationSave },
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
@@ -1761,6 +1805,7 @@ export const dnd5e: RulesEngine = {
     if (before.includes('concentrating') && !t.conditions.includes('concentrating')) {
       const spell = t.concentration;
       delete t.concentration;
+      delete t.concentrationSaves;
       if (spell) addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját (${spell}): a DM levette.`, t.hidden);
       dropZones(room, t.id, true);
     }

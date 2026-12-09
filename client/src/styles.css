@@ -1817,6 +1817,16 @@ svg.map.has-bg .hex.t-difficult {
   flex-direction: column;
   gap: 6px;
 }
+.conc-saves {
+  border: 1px solid #7a5cc2;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 8px 0;
+  background: #1d1430aa;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .death-saves.is-dead {
   border-color: #777;
   background: #2227;

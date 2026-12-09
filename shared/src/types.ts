@@ -104,6 +104,8 @@ export interface Token {
   slotsUsed?: number[];
   /** The spell this token is concentrating on (the Concentrating condition is on as well). */
   concentration?: string;
+  /** A player's hero was hurt while concentrating: the DCs of the Constitution saves its player still has to roll (one per damage, in order). */
+  concentrationSaves?: number[];
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */

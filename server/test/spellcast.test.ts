@@ -333,7 +333,7 @@ test('who may cast what: known spells, targets, range, sight', () => {
 });
 
 test('concentration: one spell at a time, a hit asks for a Constitution save, falling loses it; a failed save puts the condition on', () => {
-  const { room, player, me, slow, quick, done } = setup();
+  const { room, player, mate, me, slow, quick, done } = setup();
   try {
     handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // lumbering Wis 10: d20 11 + 0 = 11 < 14: held
     assert.deepEqual([slow.conditions, slow.conditionTurns], [['paralyzed'], { paralyzed: 10 }]);
@@ -342,7 +342,7 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     assert.equal(me.concentration, 'Bless', 'a new concentration spell replaces the old one');
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Hold Person): új varázslat: Bless')));
 
-    // damage: a Constitution save (DC 10); Con 14 = +2; d20 11 + 2 = 13: kept
+    // damage: the player's hero gets a Constitution save to roll (DC 10); the spell goes on until then
     me.hp = me.maxHp;
     handleMessage(room, dm, {
       type: 'attack',
@@ -351,10 +351,17 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
       custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 },
       d20: [12],
     });
-    assert.ok(log(room).some((l) => l.includes('megtartja a koncentrációját') && l.includes('DC 10')));
+    assert.deepEqual(me.concentrationSaves, [10]);
+    assert.ok(log(room).some((l) => l.includes('koncentrációs mentőt dob: Constitution, DC 10 (Bless)')));
     assert.ok(me.conditions.includes('concentrating'));
-    // a big hit: DC half the damage (20 damage: DC 10); fail with a low roll
-    setAttackRng(() => 0); // d20 = 1: 1 + 2 = 3 < 10
+    // only the owner (or the DM) rolls it; Con 14 = +2: a d20 of 8 makes 10, kept
+    assert.throws(() => handleMessage(room, mate, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 20 } }), /nem a te karaktered/);
+    handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 8 } });
+    assert.equal(me.concentrationSaves, undefined);
+    assert.ok(log(room).some((l) => l.includes('megtartja a koncentrációját') && l.includes('d20 [8] +2 = 10 vs DC 10')));
+    assert.ok(room.rolls.some((r) => r.purpose === 'Koncentrációs mentő: Lyra' && r.text.includes('megtartja')));
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id } }), /most nem dob/);
+    // two hits before the roll: two saves wait, in order; the DM may roll for the player; a failed one ends the spell and the rest
     handleMessage(room, dm, {
       type: 'attack',
       attackerId: quick.id,
@@ -362,7 +369,16 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
       custom: { name: 'Csapás', bonus: 20, damage: '2', rangeFt: 60 },
       d20: [12],
     });
-    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration], [false, undefined]);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: quick.id,
+      targetId: me.id,
+      custom: { name: 'Csapás', bonus: 20, damage: '2', rangeFt: 60 },
+      d20: [12],
+    });
+    assert.deepEqual(me.concentrationSaves, [10, 10]);
+    handleMessage(room, dm, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } }); // 1 + 2 = 3 < 10
+    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, me.concentrationSaves], [false, undefined, undefined]);
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
   } finally {
     done();
@@ -574,6 +590,19 @@ test('a summoning spell leaves a placeholder token next to the caster: its owner
       false,
     );
     assert.ok(log(room).some((l) => /Summon Beast \(Lyra\) eltűnt/.test(l)));
+  } finally {
+    done();
+  }
+});
+
+test('concentration: a monster (no player) saves at once, nothing waits on it', () => {
+  const { room, me, slow, done } = setup();
+  try {
+    handleMessage(room, dm, cast(slow.id, 'bless', { targetIds: [slow.id] }));
+    assert.ok(slow.conditions.includes('concentrating'));
+    handleMessage(room, dm, { type: 'attack', attackerId: me.id, targetId: slow.id, custom: { name: 'Ütés', bonus: 20, damage: '4', rangeFt: 60 }, d20: [12] });
+    assert.equal(slow.concentrationSaves, undefined);
+    assert.ok(log(room).some((l) => l.includes('lumbering megtartja a koncentrációját') || l.includes('lumbering elvesztette a koncentrációját')));
   } finally {
     done();
   }

@@ -2,6 +2,7 @@
 import { AttackPanel } from './AttackPanel';
 import { CharacterSheet } from './CharacterSheet';
 import { CharacterWizard } from './CharacterWizard';
+import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
 import { FeaturePanel } from './FeaturePanel';
 import { SpellPanel } from './SpellPanel';
@@ -27,4 +28,7 @@ const Features = ({ view, send, token }: RulesPanelProps) => <FeaturePanel view=
 const Dying = ({ view, send, token, canRoll }: TokenExtraProps) =>
   token.kind === 'pc' && (token.hp === 0 || token.dead) ? <DeathSavePanel view={view} send={send} token={token} canRoll={canRoll} /> : null;
 
-registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying], CharacterSheet, CharacterWizard });
+/** A concentrating hero was hurt: the saves its player rolls. */
+const Concentration = ({ send, token, canRoll }: TokenExtraProps) => <ConcentrationSavePanel send={send} token={token} canRoll={canRoll} />;
+
+registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying, Concentration], CharacterSheet, CharacterWizard });
