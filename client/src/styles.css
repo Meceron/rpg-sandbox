@@ -2414,3 +2414,28 @@ svg.map.picking {
   gap: 6px;
   align-self: flex-end;
 }
+
+/* the generator as a box of the adventure screen: the narrow column holds it, so the rows wrap and the fields shrink */
+.map-generator.boxed {
+  min-width: 0;
+}
+.map-generator.boxed .row {
+  flex-wrap: wrap;
+}
+.map-generator.boxed .row > label {
+  min-width: 0;
+  flex: 1 1 110px;
+}
+.map-generator.boxed .row > label select,
+.map-generator.boxed .row > label input:not([type='checkbox']):not([type='range']) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.map-generator.boxed .gen-slider {
+  min-width: 0;
+  flex: 1 1 100%;
+}
+.map-generator.boxed .gen-slider input[type='range'] {
+  width: 100%;
+}

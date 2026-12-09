@@ -53,12 +53,15 @@ export interface GenKit {
 export function MapGenPanel({
   title,
   hint,
+  boxed,
   initial,
   run,
   children,
 }: {
   title: string;
   hint: string;
+  /** A box of the adventure screen (folds and moves with the others, its title line is a heading) instead of a fold-out of the editor. */
+  boxed?: boolean;
   /** The recipe to start from (a stored one), and the sizes to use without one. */
   initial: { saved: MapGenSettings | null; cols: number; rows: number; feet: number };
   /** Runs a job and shows its errors (the world editor's own runner); without it the panel shows errors itself. */
@@ -159,11 +162,8 @@ export function MapGenPanel({
     </label>
   );
 
-  return (
-    <details className="panel map-generator">
-      <summary>
-        <b>{title}</b> <span className="muted small">{hint}</span>
-      </summary>
+  const body = (
+    <>
       <div className="row">
         <label>
           Biom
@@ -232,6 +232,23 @@ export function MapGenPanel({
       </div>
       {error && <p className="error small">{error}</p>}
       <canvas ref={canvas} className="gen-preview" />
+    </>
+  );
+
+  if (boxed)
+    return (
+      <section className="panel map-generator boxed">
+        <h3>{title}</h3>
+        <p className="muted small">{hint}</p>
+        {body}
+      </section>
+    );
+  return (
+    <details className="panel map-generator">
+      <summary>
+        <b>{title}</b> <span className="muted small">{hint}</span>
+      </summary>
+      {body}
     </details>
   );
 }
@@ -333,6 +350,7 @@ export function BattleMapGenerator({ view, send, session }: { view: RoomView; se
     <MapGenPanel
       title="🎲 Pálya generálása"
       hint="biom, méret, seed → kép + terep + belépési pont a harci pályára"
+      boxed
       initial={{ saved: null, cols: Math.min(b.cols, GEN_LIMITS.maxCols), rows: Math.min(b.rows, GEN_LIMITS.maxRows), feet: b.feetPerHex ?? 5 }}
     >
       {({ layout, settings, biome, busy, paint, work }) => (
