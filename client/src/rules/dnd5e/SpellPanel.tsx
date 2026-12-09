@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
+  spellTargetCount,
   deriveStats,
   featSpellKey,
   featSpellsOf,
@@ -204,6 +205,10 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
         : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
+  // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
+  const targetMax = spell ? spellTargetCount(spell, castSlot) : null;
+  const buffTargets = !!spell && !needsTarget && !area && !summonOf(spell) && targetMax !== null && reachFeet !== 0;
+  const pickTargets = needsTarget || buffTargets;
   const reach = reachFeet;
   const hit = area && locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : targets;
   const aimedFar = !!(area && area.origin === 'point' && locked && reach !== null && distance({ q: token.q, r: token.r }, locked) * feet > reach);
@@ -228,7 +233,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   else if (!isDm && combat.active && castingTime === 'reaction' && token.reactionUsed) block = 'A reakciót már elhasználtad.';
   else if (area && needsTarget && !locked) block = `Kattints a térképen (${describeArea(area)}).`;
   else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
-  else if (!area && needsTarget && !targets.length) block = 'Válassz célpontot.';
+  else if (!area && pickTargets && !targets.length) block = 'Válassz célpontot.';
+  else if (!area && pickTargets && !dartsN && targetMax !== null && targets.length > targetMax)
+    block = `Legfeljebb ${targetMax} célpont${targetMax > 1 ? ` (${spell.name})` : ''}.`;
   else if (farTarget) block = `${farTarget.name} túl messze van (hatótáv ${reach} láb).`;
   else if (dartsN && targets.length > dartsN) block = `Legfeljebb ${dartsN} célpont (${dartsN} dart).`;
   else if (dartsN && targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0) !== dartsN)
@@ -483,7 +490,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               {(locked || selfShape) && !inTemplate.length && <span className="muted small">Senki sincs a sablonban.</span>}
             </div>
           )}
-          {!area && needsTarget && (
+          {!area && pickTargets && (
             <div className="spell-targets">
               <span className="muted small">Célpontok{spell.attack || (!spell.save && !spell.heal) ? '' : ' (egy dobás, mindenki külön mentőt dob)'}:</span>
               {others

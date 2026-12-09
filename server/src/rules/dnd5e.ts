@@ -25,6 +25,7 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  spellTargetCount,
   splitDarts,
   spellHealDice,
   areaCells,
@@ -999,6 +1000,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
+  // as many creatures as the text says (Bless: up to three, one more a slot level above); Magic Missile's darts are counted by themselves
+  const targetMax = area || spellDarts(spell, slot) ? null : spellTargetCount(spell, slot);
+  if (!isDm && targetMax !== null && targets.length > targetMax) throw new UserError(`Legfeljebb ${targetMax} célpontot választhatsz (${spell.name}).`);
   // Hunter's Mark, Hex: one creature is marked, nobody is hurt now
   const mark = spellMark(spell);
   if (mark && targets.length !== 1) throw new UserError('Egy lényt jelölj meg.');

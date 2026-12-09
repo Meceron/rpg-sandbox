@@ -243,7 +243,36 @@ export function spellDamage(spell: SpellDef, slot: number, casterLevel: number):
   return parts;
 }
 
-const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+/**
+ * How many creatures a spell is cast on, as its text says: "up to three creatures" (Bless, Bane: one more for each slot level above), or
+ * one ("a creature you touch", "one willing creature within range"). null: the text names no creature to choose (a self spell, an area).
+ */
+export function spellTargetCount(spell: Pick<SpellDef, 'text' | 'higher' | 'level'>, slot: number): number | null {
+  const text = spell.text ?? '';
+  const up = /\bup to (\w+) (?:willing )?creatures?\b/i.exec(text);
+  if (up) {
+    const n = NUMBER_WORDS[up[1].toLowerCase()] ?? Number(up[1]);
+    if (!Number.isFinite(n) || n < 1) return null;
+    const more = /\bone additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? text) ? Math.max(0, slot - spell.level) : 0;
+    return Math.min(20, n + more);
+  }
+  return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text) ? 1 : null;
+}
 
 /**
  * A spell of darts (Magic Missile): how many darts a cast with a slot of `slot` level makes, or null for any other spell. The darts are read

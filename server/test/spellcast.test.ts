@@ -61,7 +61,7 @@ const HOLD = spell({
   conditions: ['paralyzed'],
   conditionRounds: 10,
 });
-const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb' });
+const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb', text: 'You bless up to three creatures within range.' });
 const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const DARTS = spell({
@@ -694,6 +694,17 @@ test("Hunter's Mark: no damage at the cast; the caster's hits on the marked crea
     // a new concentration spell ends it
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
     assert.equal(me.mark, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('a buff on creatures (Bless): its targets are named in the log, no more than its text allows', () => {
+  const { room, player, me, friend, slow, quick, done } = setup(['bless']);
+  try {
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id, slow.id, quick.id] })), /Legfeljebb 3 célpontot/);
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id] }));
+    assert.ok(log(room).some((l) => /varázsol: Bless → Lyra, Thrall/.test(l)));
   } finally {
     done();
   }

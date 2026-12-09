@@ -8,6 +8,7 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  spellTargetCount,
   spellHealDice,
   splitDarts,
   spellOnClassList,
@@ -149,4 +150,18 @@ test("Hunter's Mark, Hex: the mark's extra dice come from the text; the 2014 Hun
   });
   assert.deepEqual(spellMark({ text: 'you deal an extra 1d6 necrotic damage to the target whenever you hit it with an attack.' })?.type, 'necrotic');
   assert.equal(spellMark({ text: 'A bolt of fire deals 1d10 fire damage.' }), null);
+});
+
+test('how many creatures a spell is cast on: "up to three" (one more a slot level above), one, or none named', () => {
+  const bless = {
+    level: 1,
+    text: 'You bless up to three creatures within range.',
+    higher: 'You can target one additional creature for each spell slot level above 1.',
+  };
+  assert.equal(spellTargetCount(bless, 1), 3);
+  assert.equal(spellTargetCount(bless, 3), 5);
+  assert.equal(spellTargetCount({ level: 3, text: 'Up to six creatures of your choice regain hit points.' }, 5), 6);
+  assert.equal(spellTargetCount({ level: 1, text: 'A shimmering field surrounds a creature of your choice within range.' }, 1), 1);
+  assert.equal(spellTargetCount({ level: 1, text: 'You touch a willing creature you touch.' }, 1), 1);
+  assert.equal(spellTargetCount({ level: 1, text: 'Until the spell ends, your attacks with weapons deal an extra 1d4 Radiant damage.' }, 1), null);
 });
