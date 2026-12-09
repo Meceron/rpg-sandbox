@@ -6,6 +6,15 @@ A világszerkesztő **Térképek** fülén egy harci térkép alatt a **🎲 Té
 
 Minden biomot **ugyanaz a renderer** fest (`shared/src/mapgen/render.ts`): fény északnyugatról, ugyanaz az árnyalás, kontúr, árnyék és sprite-méret, a határok zajjal torzítva (szerves, nem hatszögletű). A biom csak palettát és sprite-fajtát ad. A terep és a kép ugyanabból a magból készül, ezért a kép mindig egyezik a járható réteggel.
 
+## Barlang és bánya
+
+Két biom nem szabadtér, hanem **tömör sziklából kifaragott** pálya (`gen.layout`):
+
+- **Barlang** (`layout: 'cave'`): zajból és sejtautomatából: kanyargó járatok és termek, a különálló termeket kanyargó alagút köti a főhöz, a széle mindig tömör szikla. Cseppkő, kristály (világít), barlangi gomba, törmelék, föld alatti tavak.
+- **Bánya / kazamata** (`layout: 'rooms'`): téglalap alakú szobák (néha levágott sarokkal) és L-alakú folyosók (néha kétmezős szélesség), pár extra körjárat; ahol egy folyosó szobába nyílik, **ajtó** (`+`) kerülhet. A tavak csak a szobákban lehetnek és sosem veszik el a szobákat összekötő gerincet, így a bánya egy darab marad. Fatámaszok, ládák, hordók, érctömbök. A határok torzítása kicsi (`style.warp`), ezért szögletes, ember alkotta hatású.
+- **Tömör szikla** (`wall.kind: 'solid'`): a sziklafalat nem sprite-ok, hanem a talajréteg festi (repedések, rétegek), a falszéleken peremfény (a fény felé néző perem világos, a másik sötét), és a fal **vetett árnyékot** ad a mellette lévő padlóra. Mindkét stílusban működik. A „fák mérete" csúszka itt nem jelenik meg.
+- A csúszkák: **Kőzet** (a szikla aránya, a barlangban a padló is ebből számolódik), **Törmelék**, **Tó / Víz**. A belépő a legalsó nyílt mezőn áll.
+
 ## Stílus: rajzfilmes és realisztikus
 
 A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
@@ -28,13 +37,13 @@ A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra
 A biom **adat** (`shared/src/mapgen/biomes.ts`, `BiomeDef`), a `BIOMES` listába kerül, a renderer és a generátor nem változik:
 
 - `labels`: a három csúszka neve a szerkesztőben.
-- `gen`: blobméret, a fal / nehéz terep / víz alaparánya, van-e folyó, mire hajlik a térkép széle (`wall` / `water` / `none`), mivé váljanak az elérhetetlen zsebek.
-- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`, `dune`) és színei, víz (sekély, mély, hab), díszek a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`), mindegyik saját gyakorisággal (`density`), így biomonként más a kínálat.
+- `gen`: elrendezés (`layout`: `open`, `cave`, `rooms`), blobméret, a fal / nehéz terep / víz alaparánya, van-e folyó, mire hajlik a térkép széle (`wall` / `water` / `none`), mivé váljanak az elérhetetlen zsebek.
+- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`, `solid`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`, `dune`) és színei, víz (sekély, mély, hab), díszek a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`, `crystal`, `stalagmite`, `crate`, `barrel`, `beam`, `ore`), mindegyik saját gyakorisággal (`density`), így biomonként más a kínálat.
 
-Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, patak) és **sivatag** (dűnék, vörös sziklák, kaktuszok, oázis). Egy új biom a meglévő sprite-fajtákból (`canopy`, `deadtree`, `rock`, `bush`, `reeds`, `rubble`, `dune`; díszek: `flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`) csak adat; új sprite-fajta (pl. pálma, hó, jég) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
+Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, patak), **sivatag** (dűnék, vörös sziklák, kaktuszok, oázis), **barlang** és **bánya**. Egy új biom a meglévő sprite-fajtákból (`canopy`, `deadtree`, `rock`, `bush`, `reeds`, `rubble`, `dune`; fal: `solid` (tömör szikla); díszek: `flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`) csak adat; új sprite-fajta (pl. pálma, hó, jég) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
 
 ## Korlátok
 
 - A generált kép tiszta, egységes, kissé „festett csempe" stílusú, nem a könyv kézzel festett térképe. Textúrával / sprite-lappal (CC0) a renderer bővíthető.
-- Szabadtéri generátor: barlang / épület (szobák és folyosók, ajtók) még nincs.
+- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső (padló, falak, bútor) még nincs.
 - A generátor a szerkesztőben fut (böngésző); a szerver csak a kész képet és terepet tárolja.

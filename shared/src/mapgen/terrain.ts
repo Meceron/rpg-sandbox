@@ -74,6 +74,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   const N = cols * rows;
   const at = (c: number, r: number) => r * cols + c;
   const grid: string[] = new Array(N).fill('.');
+  const layout = g.layout ?? 'open';
   const locked = new Uint8Array(N); // fords stay open whatever the later layers want
 
   // noise position of a cell (real hex positions, so the blobs are round and not skewed by the odd-r shift)
@@ -94,7 +95,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
 
   // 1. a river across the map with two fords
   let riverCells = 0;
-  if (g.river && wantWater > 0.02) {
+  if (layout === 'open' && g.river && wantWater > 0.02) {
     const vertical = cols >= rows; // it crosses the shorter side
     const along = vertical ? rows : cols;
     const across = vertical ? cols : rows;
@@ -138,12 +139,118 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
     riverCells = grid.filter((ch) => ch === '~').length;
   }
 
+  // 1b. caves and mines start as solid rock and are carved out
+  const inRoom = new Uint8Array(N); // cells inside a room (rooms layout)
+  const spine = new Uint8Array(N); // the walkways between the rooms: ponds never take them, so the mine stays in one piece
+  if (layout === 'cave') {
+    grid.fill('#');
+    const score = (c: number, r: number) => fbm(px(c, r), py(r), seed + 41, 4) + (edgeDist(c, r) < 2 ? 1 : 0);
+    const cells: { i: number; s: number }[] = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push({ i: at(c, r), s: score(c, r) });
+    cells.sort((a, b) => a.s - b.s);
+    for (let k = 0; k < Math.round((1 - wantWall) * N); k++) if (cells[k].s < 1) grid[cells[k].i] = '.';
+    // smooth the blobs into cave walls: a cell becomes rock when most of its neighbours are rock
+    for (let pass = 0; pass < 3; pass++) {
+      const next = grid.slice();
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++) {
+          const nb = offsetNeighbors(c, r, cols, rows);
+          const rock = nb.filter(([cc, rr]) => grid[at(cc, rr)] === '#').length + (6 - nb.length);
+          next[at(c, r)] = edgeDist(c, r) < 1 || rock >= 4 ? '#' : '.';
+        }
+      for (let i = 0; i < N; i++) grid[i] = next[i];
+    }
+  } else if (layout === 'rooms') {
+    grid.fill('#');
+    type Room = { c0: number; r0: number; c1: number; r1: number };
+    const rooms: Room[] = [];
+    const targetFloor = (1 - wantWall) * N;
+    let floor = 0;
+    for (let attempt = 0; attempt < 700 && floor < targetFloor * 0.7; attempt++) {
+      const w = 4 + Math.floor(rnd() * 8);
+      const h = 3 + Math.floor(rnd() * 5);
+      if (cols < w + 6 || rows < h + 6) break;
+      const c0 = 3 + Math.floor(rnd() * (cols - w - 5));
+      const r0 = 3 + Math.floor(rnd() * (rows - h - 5));
+      const room = { c0, r0, c1: c0 + w - 1, r1: r0 + h - 1 };
+      if (rooms.some((o) => !(room.c1 + 2 < o.c0 || room.c0 > o.c1 + 2 || room.r1 + 2 < o.r0 || room.r0 > o.r1 + 2))) continue;
+      rooms.push(room);
+      const cut = rnd() < 0.5; // chamfered corners
+      for (let r = room.r0; r <= room.r1; r++)
+        for (let c = room.c0; c <= room.c1; c++) {
+          const corner = (r === room.r0 || r === room.r1) && (c === room.c0 || c === room.c1);
+          if (cut && corner) continue;
+          grid[at(c, r)] = '.';
+          inRoom[at(c, r)] = 1;
+          floor++;
+        }
+    }
+    if (rooms.length < 2) {
+      // a tiny map: one big hall
+      const hall = { c0: 3, r0: 3, c1: Math.max(4, cols - 4), r1: Math.max(4, rows - 4) };
+      rooms.length = 0;
+      rooms.push(hall);
+      for (let r = hall.r0; r <= hall.r1; r++)
+        for (let c = hall.c0; c <= hall.c1; c++) {
+          grid[at(c, r)] = '.';
+          inRoom[at(c, r)] = 1;
+        }
+    }
+    const centre = (o: Room): [number, number] => [Math.floor((o.c0 + o.c1) / 2), Math.floor((o.r0 + o.r1) / 2)];
+    const dig = (c: number, r: number) => {
+      if (c > 0 && c < cols - 1 && r > 0 && r < rows - 1 && grid[at(c, r)] === '#') grid[at(c, r)] = '.';
+    };
+    const corridor = (a: Room, b: Room) => {
+      let [c, r] = centre(a);
+      const [tc, tr] = centre(b);
+      const wide = rnd() < 0.3;
+      spine[at(c, r)] = 1;
+      spine[at(tc, tr)] = 1;
+      const stepH = () => {
+        while (c !== tc) {
+          c += Math.sign(tc - c);
+          spine[at(c, r)] = 1;
+          dig(c, r);
+          if (wide) dig(c, r + 1);
+        }
+      };
+      const stepV = () => {
+        while (r !== tr) {
+          r += Math.sign(tr - r);
+          spine[at(c, r)] = 1;
+          dig(c, r);
+          if (wide) dig(c + 1, r);
+        }
+      };
+      if (rnd() < 0.5) {
+        stepH();
+        stepV();
+      } else {
+        stepV();
+        stepH();
+      }
+    };
+    const order = rooms.slice().sort((a, b) => centre(a)[0] - centre(b)[0]);
+    for (let k = 1; k < order.length; k++) corridor(order[k - 1], order[k]);
+    for (let k = 0; k < Math.floor(order.length / 3); k++) corridor(order[Math.floor(rnd() * order.length)], order[Math.floor(rnd() * order.length)]); // loops
+    // doors where a corridor meets a room: a corridor cell with exactly two open neighbours, one of them inside a room
+    for (let r = 1; r < rows - 1; r++)
+      for (let c = 1; c < cols - 1; c++) {
+        const i = at(c, r);
+        if (grid[i] !== '.' || inRoom[i]) continue;
+        const open = offsetNeighbors(c, r, cols, rows).filter(([cc, rr]) => grid[at(cc, rr)] !== '#');
+        if (open.length === 2 && open.some(([cc, rr]) => inRoom[at(cc, rr)]) && rnd() < 0.55) grid[i] = '+';
+      }
+  }
+
   // 2. ponds / lakes / swamp water
   const waterLeft = Math.max(0, wantWater - riverCells / N);
-  if (waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), free, '~');
+  // in a mine only the rooms flood (a flooded corridor would cut the mine in two)
+  const pondOk = (i: number) => free(i) && (layout !== 'rooms' || (inRoom[i] === 1 && !spine[i]));
+  if (waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), pondOk, '~');
 
   // 3. walls (trees, dead trees, rocks)
-  pick(wantWall, (c, r) => fbm(px(c, r) * 1.15, py(r) * 1.15, seed + 23, 4) + edgeBonus(c, r, 'wall'), free, '#');
+  if (layout === 'open') pick(wantWall, (c, r) => fbm(px(c, r) * 1.15, py(r) * 1.15, seed + 23, 4) + edgeBonus(c, r, 'wall'), free, '#');
 
   // 4. difficult ground gathers around walls and water
   const nw = g.nearWall;
@@ -156,36 +263,92 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   );
 
   // 5. one walkable piece: everything the biggest connected area does not reach turns into the biome's pocket filler
-  const walkable = (ch: string) => ch === '.' || ch === ',';
-  const comp = new Int32Array(N).fill(-1);
-  const sizes: number[] = [];
-  for (let s = 0; s < N; s++) {
-    if (comp[s] !== -1 || !walkable(grid[s])) continue;
-    const id = sizes.length;
-    let size = 0;
-    const stack = [s];
-    comp[s] = id;
-    while (stack.length) {
-      const i = stack.pop()!;
-      size++;
-      for (const [cc, rr] of offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows)) {
-        const j = at(cc, rr);
-        if (comp[j] === -1 && walkable(grid[j])) {
-          comp[j] = id;
-          stack.push(j);
+  const walkable = (ch: string) => ch === '.' || ch === ',' || ch === '+' || ch === "'" || ch === 'L';
+  let comp = new Int32Array(N).fill(-1);
+  let sizes: number[] = [];
+  const label = () => {
+    comp = new Int32Array(N).fill(-1);
+    sizes = [];
+    for (let s = 0; s < N; s++) {
+      if (comp[s] !== -1 || !walkable(grid[s])) continue;
+      const id = sizes.length;
+      let size = 0;
+      const stack = [s];
+      comp[s] = id;
+      while (stack.length) {
+        const i = stack.pop()!;
+        size++;
+        for (const [cc, rr] of offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows)) {
+          const j = at(cc, rr);
+          if (comp[j] === -1 && walkable(grid[j])) {
+            comp[j] = id;
+            stack.push(j);
+          }
         }
       }
+      sizes.push(size);
     }
-    sizes.push(size);
+  };
+  label();
+  if (layout === 'cave') {
+    // separate chambers get a winding tunnel to the main one, so a cave is not thrown away as soon as it has two halls
+    const main0 = sizes.indexOf(Math.max(...sizes, 0));
+    const mainCells: number[] = [];
+    for (let i = 0; i < N; i++) if (comp[i] === main0) mainCells.push(i);
+    const seen = new Set<number>([main0]);
+    for (let s = 0; s < N && mainCells.length; s++) {
+      const id = comp[s];
+      if (id === -1 || seen.has(id) || sizes[id] < 6) continue;
+      seen.add(id);
+      let nearest = mainCells[0];
+      let nd = Infinity;
+      for (const m of mainCells) {
+        const d = Math.hypot((m % cols) - (s % cols), Math.floor(m / cols) - Math.floor(s / cols));
+        if (d < nd) {
+          nd = d;
+          nearest = m;
+        }
+      }
+      const mc = clamp(Math.round(((s % cols) + (nearest % cols)) / 2 + (rnd() - 0.5) * 4), 1, cols - 2);
+      const mr = clamp(Math.round((Math.floor(s / cols) + Math.floor(nearest / cols)) / 2 + (rnd() - 0.5) * 4), 1, rows - 2);
+      const pts = [offsetToAxial(s % cols, Math.floor(s / cols)), offsetToAxial(mc, mr), offsetToAxial(nearest % cols, Math.floor(nearest / cols))];
+      for (let k = 1; k < pts.length; k++)
+        for (const hx of lineCells(pts[k - 1], pts[k], cols, rows)) {
+          const o = axialToOffset(hx.q, hx.r);
+          if (edgeDist(o.col, o.row) >= 1 && grid[at(o.col, o.row)] === '#') grid[at(o.col, o.row)] = '.';
+        }
+    }
+    label();
   }
   const main = sizes.indexOf(Math.max(...sizes, 0));
   const filler = g.pocket === 'water' ? '~' : '#';
   for (let i = 0; i < N; i++) if (comp[i] !== -1 && comp[i] !== main) grid[i] = filler;
+  if (layout !== 'open' && g.pocket === 'wall') {
+    // water that no walkable cell touches (a flooded hall cut off from the rest) is rock again
+    const keep = new Uint8Array(N);
+    const stack: number[] = [];
+    for (let i = 0; i < N; i++)
+      if (grid[i] === '~' && offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows).some(([cc, rr]) => comp[at(cc, rr)] === main)) {
+        keep[i] = 1;
+        stack.push(i);
+      }
+    while (stack.length) {
+      const i = stack.pop()!;
+      for (const [cc, rr] of offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows)) {
+        const j = at(cc, rr);
+        if (grid[j] === '~' && !keep[j]) {
+          keep[j] = 1;
+          stack.push(j);
+        }
+      }
+    }
+    for (let i = 0; i < N; i++) if (grid[i] === '~' && !keep[i]) grid[i] = '#';
+  }
 
   // 6. the party arrives at the bottom edge, on open ground of the main piece
   let best = -1;
   let bestScore = Infinity;
-  for (let r = rows - 1; r >= Math.max(0, rows - 6); r--)
+  for (let r = rows - 1; r >= Math.max(0, layout === 'open' ? rows - 6 : 0); r--)
     for (let c = 0; c < cols; c++) {
       const i = at(c, r);
       if (grid[i] !== '.' || comp[i] !== main) continue;

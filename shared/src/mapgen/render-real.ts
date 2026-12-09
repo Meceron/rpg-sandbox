@@ -5,7 +5,7 @@
 // is "realistic".
 import type { BiomeDef, RGB, Scatter } from './biomes';
 import { fbm, valueNoise, hash2 } from './noise';
-import { DIFF, FLOOR, WALL, WATER, Paint, clamp01, mix } from './paint';
+import { DIFF, FLOOR, WALL, WATER, Paint, clamp01, cliffShade, mix } from './paint';
 
 /** Slightly desaturated and darker than the cartoon palette. */
 export const REAL_GRADE = { sat: 0.78, mul: 0.94 };
@@ -50,6 +50,9 @@ export function paintGroundReal(c: GroundCtx): void {
   const rho2 = 0.26 * S;
   const reach = rho2 * 1.15;
   const dirt: RGB = [104, 88, 62];
+  const solid = st.wall.kind === 'solid';
+  let ux0 = 0;
+  let uy0 = 0;
 
   let n1 = 0;
   let n2 = 0;
@@ -78,7 +81,10 @@ export function paintGroundReal(c: GroundCtx): void {
       o[1] = g * v + glint + grain * 3;
       o[2] = b * v + glint * 1.1 + grain * 3;
     } else if (k === WALL) {
-      const v = (0.62 + 0.55 * n2) * (0.85 + 0.3 * gr);
+      // solid rock: layered strata, speckle and cracks
+      const strata = solid ? 0.8 + 0.4 * valueNoise(ux0 * 1.6, uy0 * 7, seed + 8) : 1;
+      const crack = solid && Math.abs(valueNoise(ux0 * 6, uy0 * 6, seed + 9) - 0.5) < 0.022 ? 0.6 : 1;
+      const v = (solid ? 0.7 + 0.55 * n1 + 0.2 * n2 : 0.62 + 0.55 * n2) * (0.85 + 0.3 * gr) * strata * crack;
       o[0] = st.wall.ground[0] * v + grain * 8;
       o[1] = st.wall.ground[1] * v + grain * 8;
       o[2] = st.wall.ground[2] * v + grain * 8;
@@ -112,6 +118,8 @@ export function paintGroundReal(c: GroundCtx): void {
       const i = y * W + x;
       const ux = c.minX + (x + 0.5) / c.sx;
       const uy = c.minY + (y + 0.5) / c.sy;
+      ux0 = ux;
+      uy0 = uy;
       const own = cls[i];
       n1 = fbm(ux * 0.9, uy * 0.9, seed + 3, 4);
       n2 = fbm(ux * 3.3, uy * 3.3, seed + 4, 3);
@@ -160,6 +168,7 @@ export function paintGroundReal(c: GroundCtx): void {
       // broad soft occlusion along the borders (no outline)
       const near = clamp01(1 - dEdge[i] / (0.85 * S));
       let shade = own === FLOOR ? 1 - 0.3 * near * near : own === WALL ? 1 - 0.1 * near : own === DIFF ? 1 - 0.16 * near : 1;
+      if (solid && dEdge[i] < 0.55 * S) shade *= cliffShade(cls, W, H, x, y, S);
       if (own !== WATER && sh < 0.14 * S) shade *= 0.86 + 0.14 * clamp01(sh / (0.14 * S)); // wet bank
       if (own === WATER && sh < 0.07 * S) shade *= 1.1; // sheen on the water line
       const o = i * 4;

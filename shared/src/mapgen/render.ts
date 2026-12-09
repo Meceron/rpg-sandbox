@@ -6,7 +6,7 @@ import { SQRT3, gridBox } from '../hex';
 import { BIOMES, FOREST, type BiomeDef, type RGB, type Scatter } from './biomes';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
-import { DIFF, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
+import { cliffShade, DIFF, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
 
 /** The two looks of the renderer. */
 export type MapStyle = 'cartoon' | 'realistic';
@@ -47,6 +47,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const cellClass = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cellClass[r * cols + c] = classOf(terrain[r]?.[c] ?? '.');
 
+  const warp = st.warp ?? 0.95;
   const STEP = 4;
   const gw = Math.ceil(W / STEP) + 2;
   const gh = Math.ceil(H / STEP) + 2;
@@ -56,8 +57,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
     for (let gx = 0; gx < gw; gx++) {
       const ux = box.minX + (gx * STEP) / sx;
       const uy = box.minY + (gy * STEP) / sy;
-      warpX[gy * gw + gx] = (fbm(ux * 0.9, uy * 0.9, seed + 1, 3) - 0.5) * 0.95;
-      warpY[gy * gw + gx] = (fbm(ux * 0.9 + 17.3, uy * 0.9 + 9.1, seed + 2, 3) - 0.5) * 0.95;
+      warpX[gy * gw + gx] = (fbm(ux * 0.9, uy * 0.9, seed + 1, 3) - 0.5) * warp;
+      warpY[gy * gw + gx] = (fbm(ux * 0.9 + 17.3, uy * 0.9 + 9.1, seed + 2, 3) - 0.5) * warp;
     }
 
   const cls = new Uint8Array(W * H);
@@ -104,6 +105,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
 
   // ---- 3. the ground: texture, water depth, soft shade along every border
   const data = new Uint8ClampedArray(W * H * 4);
+  const solid = st.wall.kind === 'solid'; // caves and mines: the walls are painted into the ground, no sprites
   if (opts.style === 'realistic') {
     paintGroundReal({ W, H, cls, dEdge, dShore, minX: box.minX, minY: box.minY, sx, sy, seed, S, biome, data });
   } else {
@@ -139,7 +141,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           g += (foam[1] - g) * f * 0.7;
           b += (foam[2] - b) * f * 0.7;
         } else if (c === WALL) {
-          const k = 0.85 + 0.3 * n2;
+          // solid rock gets cracks and lighter / darker blotches, plain wall ground is just textured
+          const crack = solid ? (Math.abs(valueNoise(ux * 7, uy * 7, seed + 9) - 0.5) < 0.03 ? 0.62 : 1) : 1;
+          const k = (solid ? 0.72 + 0.5 * n1 + 0.25 * n2 : 0.85 + 0.3 * n2) * crack;
           r = st.wall.ground[0] * k + grain;
           g = st.wall.ground[1] * k + grain;
           b = st.wall.ground[2] * k + grain;
@@ -162,6 +166,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           shade = 1 - 0.24 * clamp01(1 - dEdge[i] / aoReach);
           if (dShore[i] < 0.1 * S) shade *= 0.82; // wet bank
         }
+        if (solid && dEdge[i] < 0.55 * S) shade *= cliffShade(cls, W, H, x, y, S);
         if (dEdge[i] < 1.3) shade *= 0.6; // the outline
         const o = i * 4;
         data[o] = r * shade;
@@ -198,7 +203,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const shadowTint: RGB = [10, 18, 12];
   for (let row = 0; row < rows; row++)
     for (let col = 0; col < cols; col++) {
-      if (cellClass[row * cols + col] !== WALL) continue;
+      if (solid || cellClass[row * cols + col] !== WALL) continue;
       const kind = st.wall.kind;
       const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : 0.5) * S * ts;
       if (real) {
@@ -212,8 +217,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const cc = cellClass[row * cols + col];
       const p = centre(col, row);
       const h = (k: number) => hash2(col, row, seed + 200 + k);
-      if (cc === WALL) for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, biome, t.x, t.y, S * ts, t.h);
-      else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, biome, p.x, p.y, S, h);
+      if (cc === WALL) {
+        if (!solid) for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, biome, t.x, t.y, S * ts, t.h);
+      } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, biome, p.x, p.y, S, h);
       else if (decor > 0) {
         const list = cc === WATER ? st.waterScatter : st.floorScatter;
         let n = 0;
@@ -235,7 +241,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
 }
 
 /** The bigger decorations (fallen trees, bones ...): drawn a little larger than flowers and pebbles so they read at play zoom. */
-const PROPS = new Set(['log', 'stump', 'mushroom', 'fern', 'bones', 'skull']);
+const PROPS = new Set(['log', 'stump', 'mushroom', 'fern', 'bones', 'skull', 'crystal', 'stalagmite', 'crate', 'barrel', 'beam', 'ore']);
 
 function drawWall(paint: Paint, biome: BiomeDef, x: number, y: number, S: number, h: (k: number) => number): void {
   const w = biome.style.wall;
@@ -477,6 +483,90 @@ function drawScatter(paint: Paint, sc: Scatter, x: number, y: number, S: number,
     paint.ellipse(x, y + 0.08 * S, 0.06 * S, 0.05 * S, bone);
     for (const s of [-1, 1]) paint.disc(x + s * 0.045 * S, y - 0.01 * S, 0.022 * S + 0.3, [28, 22, 18]);
     paint.disc(x, y + 0.08 * S, 0.012 * S + 0.3, [28, 22, 18], 0.8);
+  } else if (sc.kind === 'crystal') {
+    // a cluster of glowing shards
+    paint.disc(x, y, 0.36 * S, col, 0.14);
+    paint.disc(x, y, 0.2 * S, col, 0.16);
+    const n = 3 + Math.floor(h(1) * 3);
+    for (let k = 0; k < n; k++) {
+      const ang = -Math.PI / 2 + (k - (n - 1) / 2) * 0.5 + (h(10 + k) - 0.5) * 0.3;
+      const len = (0.24 + 0.22 * h(20 + k)) * S;
+      const bx = x + (h(30 + k) - 0.5) * 0.18 * S;
+      const by = y + 0.06 * S;
+      const tx = bx + Math.cos(ang) * len;
+      const ty = by + Math.sin(ang) * len;
+      paint.stroke(bx + 0.03 * S, by + 0.02 * S, tx + 0.03 * S, ty + 0.02 * S, 0.1 * S, 0.012 * S, [10, 14, 30], 0.3);
+      paint.stroke(bx, by, tx, ty, 0.1 * S, 0.015 * S, mix(col, [20, 30, 60], 0.35));
+      paint.stroke(bx - 0.025 * S, by - 0.01 * S, tx - 0.005 * S, ty + 0.01 * S, 0.04 * S, 0.01 * S, mix(col, [255, 255, 255], 0.55), 0.85);
+    }
+  } else if (sc.kind === 'stalagmite') {
+    for (let k = 0; k < 2; k++) {
+      const sx = x + (k ? 0.17 : 0) * S;
+      const sy = y + (k ? 0.06 : 0) * S;
+      const hgt = (k ? 0.18 : 0.3 + 0.16 * h(1)) * S;
+      const wb = (k ? 0.07 : 0.11 + 0.04 * h(2)) * S;
+      paint.ellipse(sx + 0.07 * S, sy + 0.03 * S, wb * 2.2, wb * 0.8, [8, 8, 10], 0.32);
+      paint.ellipse(sx, sy, wb * 1.1, wb * 0.45, mix(sc.colors[0], [0, 0, 0], 0.3));
+      paint.tri(sx, sy - hgt, sx - wb, sy, sx + 0.01 * S, sy + 0.02 * S, sc.colors[1] ?? sc.colors[0]);
+      paint.tri(sx, sy - hgt, sx + 0.01 * S, sy + 0.02 * S, sx + wb, sy, mix(sc.colors[0], [0, 0, 0], 0.25));
+    }
+  } else if (sc.kind === 'crate') {
+    // a wooden crate seen from above, a little turned
+    const a = (h(1) - 0.5) * 0.9;
+    const s = (0.3 + 0.06 * h(2)) * S;
+    const wood = sc.colors[0];
+    const dark = sc.colors[1] ?? mix(wood, [0, 0, 0], 0.4);
+    const pt = (u: number, v: number): [number, number] => [x + (u * Math.cos(a) - v * Math.sin(a)) * s, y + (u * Math.sin(a) + v * Math.cos(a)) * s];
+    const [p0, p1, p2, p3] = [pt(-0.5, -0.5), pt(0.5, -0.5), pt(0.5, 0.5), pt(-0.5, 0.5)];
+    paint.ellipse(x + 0.1 * S, y + 0.14 * S, s * 0.95, s * 0.5, [10, 8, 6], 0.32);
+    paint.tri(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], wood);
+    paint.tri(p0[0], p0[1], p2[0], p2[1], p3[0], p3[1], wood);
+    for (const [u, v] of [
+      [p0, p1],
+      [p1, p2],
+      [p2, p3],
+      [p3, p0],
+    ] as const)
+      paint.stroke(u[0], u[1], v[0], v[1], 0.035 * S, 0.035 * S, dark);
+    paint.stroke(p0[0], p0[1], p2[0], p2[1], 0.03 * S, 0.03 * S, dark, 0.8);
+    paint.stroke(p1[0], p1[1], p3[0], p3[1], 0.03 * S, 0.03 * S, dark, 0.8);
+    paint.stroke(p0[0], p0[1], p1[0], p1[1], 0.02 * S, 0.02 * S, mix(wood, [255, 240, 200], 0.4), 0.8);
+  } else if (sc.kind === 'barrel') {
+    const rr = (0.15 + 0.02 * h(1)) * S;
+    const wood = sc.colors[0];
+    paint.ellipse(x + 0.07 * S, y + 0.1 * S, rr * 1.15, rr * 0.7, [10, 8, 6], 0.32);
+    paint.ball(x, y, rr, mix(wood, [0, 0, 0], 0.4), mix(wood, [255, 230, 190], 0.2));
+    paint.disc(x, y, rr * 0.8, sc.colors[1] ?? [72, 72, 80], 0.9); // the iron hoop
+    paint.ball(x, y, rr * 0.7, mix(wood, [0, 0, 0], 0.3), mix(wood, [255, 235, 200], 0.3));
+    paint.stroke(x - rr * 0.6, y, x + rr * 0.6, y, 0.025 * S, 0.025 * S, mix(wood, [0, 0, 0], 0.5), 0.7); // plank seam
+  } else if (sc.kind === 'beam') {
+    // a timber support: a cross beam on two posts
+    const a = (h(1) - 0.5) * 0.5;
+    const hl = (0.34 + 0.08 * h(2)) * S;
+    const dx = Math.cos(a) * hl;
+    const dy = Math.sin(a) * hl;
+    const wood = sc.colors[0];
+    const dark = sc.colors[1] ?? mix(wood, [0, 0, 0], 0.4);
+    paint.stroke(x - dx + 0.05 * S, y - dy + 0.09 * S, x + dx + 0.05 * S, y + dy + 0.09 * S, 0.13 * S, 0.13 * S, [10, 8, 6], 0.3);
+    paint.stroke(x - dx, y - dy, x + dx, y + dy, 0.13 * S, 0.13 * S, wood);
+    paint.stroke(x - dx, y - dy - 0.03 * S, x + dx, y + dy - 0.03 * S, 0.04 * S, 0.04 * S, mix(wood, [255, 235, 190], 0.35), 0.8);
+    for (const s of [-1, 1]) paint.ball(x + dx * s, y + dy * s, 0.085 * S, dark, mix(dark, wood, 0.8));
+  } else if (sc.kind === 'ore') {
+    const [gold, blue] = [sc.colors[0], sc.colors[1] ?? sc.colors[0]];
+    for (let k = 0; k < 4; k++) {
+      const px = x + (h(10 + k) - 0.5) * 0.3 * S;
+      const py = y + (h(20 + k) - 0.5) * 0.2 * S;
+      const rr = (0.06 + 0.04 * h(30 + k)) * S;
+      paint.ellipse(px + 0.03 * S, py + 0.04 * S, rr * 1.2, rr * 0.7, [10, 8, 8], 0.3);
+      paint.ball(px, py, rr, [56, 50, 48], [128, 118, 108]);
+    }
+    for (let k = 0; k < 5; k++) {
+      const px = x + (h(40 + k) - 0.5) * 0.34 * S;
+      const py = y + (h(50 + k) - 0.5) * 0.22 * S;
+      const c2 = k % 2 ? blue : gold;
+      paint.disc(px, py, 0.09 * S, c2, 0.15);
+      paint.disc(px, py, 0.028 * S + 0.3, mix(c2, [255, 255, 255], 0.35));
+    }
   } else {
     const rx = (0.3 + 0.08 * h(1)) * S;
     paint.ellipse(x + 0.02 * S, y + 0.03 * S, rx, rx * 0.72, [10, 24, 18], 0.3);

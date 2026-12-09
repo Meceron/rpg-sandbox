@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BIOMES, GEN_LIMITS, TERRAIN_CHARS, generateTerrain, offsetNeighbors, renderMap, fractionToCell, axialToOffset } from '../src/index';
 
-const WALKABLE = new Set(['.', ',']);
+const WALKABLE = new Set(['.', ',', '+', "'", 'L']); // floor, difficult ground and doors
 
 function piecesOf(rows: string[]): number {
   const R = rows.length;
@@ -42,7 +42,7 @@ test('the generator is deterministic: same seed, same map; another seed, another
 });
 
 test('every generated map is one walkable piece, only uses known terrain characters and has the asked size', () => {
-  const known = new Set([TERRAIN_CHARS.floor, TERRAIN_CHARS.wall, TERRAIN_CHARS.water, TERRAIN_CHARS.difficult]);
+  const known = new Set([TERRAIN_CHARS.floor, TERRAIN_CHARS.wall, TERRAIN_CHARS.water, TERRAIN_CHARS.difficult, TERRAIN_CHARS.door]);
   for (const b of BIOMES)
     for (let seed = 1; seed <= 12; seed++) {
       const t = generateTerrain({ biome: b.id, cols: 45, rows: 32, seed });
@@ -121,10 +121,10 @@ test('the picture shows the terrain: water is blue, open ground is green', () =>
   assert.ok(water.floor[1] > water.floor[2], 'open ground is green');
 });
 
-test('the biomes: forest, swamp, meadow and desert, each with its own id, slider names and look', () => {
+test('the biomes: forest, swamp, meadow, desert, cave and mine, each with its own id, slider names and look', () => {
   assert.deepEqual(
     BIOMES.map((b) => b.id),
-    ['forest', 'swamp', 'meadow', 'desert'],
+    ['forest', 'swamp', 'meadow', 'desert', 'cave', 'mine'],
   );
   const looks = new Set<string>();
   for (const b of BIOMES) {
@@ -136,7 +136,7 @@ test('the biomes: forest, swamp, meadow and desert, each with its own id, slider
         .slice(0, 4000),
     );
   }
-  assert.equal(looks.size, 4, 'every biome paints differently');
+  assert.equal(looks.size, BIOMES.length, 'every biome paints differently');
 });
 
 test('tree size and the decoration layer change only the picture, never the terrain', () => {
@@ -197,4 +197,50 @@ test('the realistic style has no outlines: along a terrain border the colour cha
     return max;
   };
   assert.ok(step('realistic') < step('cartoon'), 'the realistic border is softer than the outlined cartoon one');
+});
+
+test('caves and mines are carved out of rock: mostly wall, one piece, closed all around', () => {
+  for (const id of ['cave', 'mine']) {
+    for (let seed = 1; seed <= 12; seed++) {
+      const t = generateTerrain({ biome: id, cols: 50, rows: 34, seed });
+      const all = t.terrain.join('');
+      const walls = all.split('#').length - 1;
+      assert.ok(walls / all.length > 0.4, `${id}/${seed}: mostly rock (${walls / all.length})`);
+      assert.ok(all.length - walls > 60, `${id}/${seed}: there is something to walk on`);
+      assert.ok(t.terrain[0].split('').every((ch) => ch === '#') && t.terrain[33].split('').every((ch) => ch === '#'), 'closed at the top and bottom');
+      assert.ok(
+        t.terrain.every((line) => line[0] === '#' && line[49] === '#'),
+        'closed at the sides',
+      );
+    }
+  }
+});
+
+test('a mine has rooms joined by corridors with doors; the doors are on the walkable ground', () => {
+  let doors = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const t = generateTerrain({ biome: 'mine', cols: 50, rows: 34, seed });
+    doors += t.terrain.join('').split('+').length - 1;
+    assert.equal(piecesOf(t.terrain), 1, `mine/${seed}: one piece (doors count as open)`);
+  }
+  assert.ok(doors >= 12, `doors appear (${doors})`);
+});
+
+test('solid rock is painted into the ground (no sprites): walls are rock coloured and the open ground next to a wall is shaded', () => {
+  const cols = 12;
+  const rows = 9;
+  const txt = Array.from({ length: rows }, (_, r) => (r < 4 ? '#'.repeat(cols) : '.'.repeat(cols)));
+  for (const style of ['cartoon', 'realistic'] as const) {
+    const img = renderMap(txt, cols, rows, { biome: 'cave', seed: 1, hexPx: 16, style, decor: 0 });
+    const lum = (y: number) => {
+      let s = 0;
+      for (let x = img.width * 0.3; x < img.width * 0.7; x++) {
+        const o = (y * img.width + Math.floor(x)) * 4;
+        s += img.data[o] + img.data[o + 1] + img.data[o + 2];
+      }
+      return s / (img.width * 0.4);
+    };
+    const border = Math.round(((4 * 1.5 + 0.5) / (1.5 * rows + 0.5)) * img.height);
+    assert.ok(lum(border + 3) < lum(img.height - 8), `${style}: the floor under a wall to its north is in shadow`);
+  }
 });

@@ -6,11 +6,28 @@
 export type RGB = [number, number, number];
 
 /** What a wall cell is drawn as. */
-export type WallKind = 'canopy' | 'deadtree' | 'rock';
+export type WallKind = 'canopy' | 'deadtree' | 'rock' | 'solid';
 /** What a difficult-ground cell is drawn as. */
 export type DifficultKind = 'bush' | 'reeds' | 'rubble' | 'dune';
 /** The little things scattered over open ground (and water). */
-export type ScatterKind = 'flower' | 'pebble' | 'tuft' | 'lily' | 'cactus' | 'log' | 'stump' | 'mushroom' | 'fern' | 'bones' | 'skull';
+export type ScatterKind =
+  | 'flower'
+  | 'pebble'
+  | 'tuft'
+  | 'lily'
+  | 'cactus'
+  | 'log'
+  | 'stump'
+  | 'mushroom'
+  | 'fern'
+  | 'bones'
+  | 'skull'
+  | 'crystal'
+  | 'stalagmite'
+  | 'crate'
+  | 'barrel'
+  | 'beam'
+  | 'ore';
 
 export interface Scatter {
   kind: ScatterKind;
@@ -20,6 +37,8 @@ export interface Scatter {
 }
 
 export interface BiomeStyle {
+  /** How much noise bends the borders between terrains (hex sizes): 0.95 = organic (default), small = straighter, man-made edges (a mine). */
+  warp?: number;
   /** Open ground: two tones the texture blends between, and the colour of the lighter patches. */
   ground: [RGB, RGB];
   patch: RGB;
@@ -40,7 +59,12 @@ export interface BiomeStyle {
   waterScatter: Scatter[];
 }
 
+/** How the walkable ground is laid out: open country with clumps of walls, a cave (carved out of solid rock), or rooms joined by corridors with doors. */
+export type Layout = 'open' | 'cave' | 'rooms';
+
 export interface BiomeGen {
+  /** Default 'open'. */
+  layout?: Layout;
   /** Size of the blobs in hexes: bigger = fewer, larger clumps. */
   scale: number;
   /** The default share of the cells (0..1) that are walls, difficult ground and water. The user can change them. */
@@ -422,7 +446,143 @@ export const DESERT: BiomeDef = {
   },
 };
 
+export const CAVE: BiomeDef = {
+  id: 'cave',
+  name: 'Barlang',
+  icon: '🕳️',
+  description: 'Természetes barlang: kanyargó járatok és termek tömör sziklában, cseppkövek, kristályok, föld alatti tavak.',
+  labels: { wall: 'Kőzet', difficult: 'Törmelék', water: 'Tó' },
+  gen: { layout: 'cave', scale: 2.8, wall: 0.62, difficult: 0.1, water: 0.07, river: false, edge: 'wall', pocket: 'wall', nearWall: 0.7, nearWater: 0.2 },
+  style: {
+    ground: [
+      [96, 88, 80],
+      [118, 108, 94],
+    ],
+    patch: [136, 124, 106],
+    wall: {
+      kind: 'solid',
+      ground: [58, 52, 50],
+      colors: [
+        [30, 27, 29],
+        [158, 146, 130],
+      ],
+      accent: [74, 92, 112],
+    },
+    difficult: {
+      kind: 'rubble',
+      ground: [84, 76, 68],
+      colors: [
+        [72, 66, 60],
+        [156, 146, 132],
+      ],
+    },
+    water: { shallow: [78, 120, 138], deep: [16, 42, 60], foam: [156, 196, 204] },
+    floorScatter: [
+      { kind: 'pebble', colors: [[124, 116, 104]], density: 0.06 },
+      {
+        kind: 'stalagmite',
+        colors: [
+          [100, 92, 84],
+          [176, 166, 150],
+        ],
+        density: 0.05,
+      },
+      {
+        kind: 'crystal',
+        colors: [
+          [110, 200, 232],
+          [196, 124, 232],
+        ],
+        density: 0.03,
+      },
+      {
+        kind: 'mushroom',
+        colors: [
+          [120, 220, 200],
+          [200, 140, 230],
+          [230, 210, 120],
+        ],
+        density: 0.035,
+      },
+      { kind: 'bones', colors: [[222, 214, 192]], density: 0.012 },
+    ],
+    waterScatter: [],
+  },
+};
+
+export const MINE: BiomeDef = {
+  id: 'mine',
+  name: 'Bánya',
+  icon: '⛏️',
+  description: 'Bánya vagy kazamata: szobák és folyosók ajtókkal, fatámaszok, ládák, hordók, érctömbök, elárasztott aknák.',
+  labels: { wall: 'Kőzet', difficult: 'Törmelék', water: 'Víz' },
+  gen: { layout: 'rooms', scale: 3.4, wall: 0.55, difficult: 0.05, water: 0.05, river: false, edge: 'wall', pocket: 'wall', nearWall: 0.15, nearWater: 0.4 },
+  style: {
+    warp: 0.3,
+    ground: [
+      [112, 98, 80],
+      [132, 116, 92],
+    ],
+    patch: [146, 128, 100],
+    wall: {
+      kind: 'solid',
+      ground: [56, 47, 40],
+      colors: [
+        [34, 29, 26],
+        [146, 124, 100],
+      ],
+      accent: [96, 78, 56],
+    },
+    difficult: {
+      kind: 'rubble',
+      ground: [96, 84, 70],
+      colors: [
+        [80, 70, 60],
+        [158, 142, 120],
+      ],
+    },
+    water: { shallow: [88, 108, 104], deep: [22, 38, 44], foam: [150, 170, 160] },
+    floorScatter: [
+      { kind: 'pebble', colors: [[130, 118, 100]], density: 0.05 },
+      {
+        kind: 'beam',
+        colors: [
+          [124, 88, 54],
+          [82, 58, 38],
+        ],
+        density: 0.05,
+      },
+      {
+        kind: 'crate',
+        colors: [
+          [154, 114, 70],
+          [108, 78, 48],
+        ],
+        density: 0.03,
+      },
+      {
+        kind: 'barrel',
+        colors: [
+          [124, 86, 52],
+          [72, 72, 80],
+        ],
+        density: 0.025,
+      },
+      {
+        kind: 'ore',
+        colors: [
+          [214, 184, 72],
+          [124, 176, 224],
+        ],
+        density: 0.025,
+      },
+      { kind: 'bones', colors: [[222, 214, 192]], density: 0.008 },
+    ],
+    waterScatter: [],
+  },
+};
+
 /** Every biome; a new one is one more entry (data), the renderer and the generator need no change. */
-export const BIOMES: BiomeDef[] = [FOREST, SWAMP, MEADOW, DESERT];
+export const BIOMES: BiomeDef[] = [FOREST, SWAMP, MEADOW, DESERT, CAVE, MINE];
 
 export const biomeById = (id: string): BiomeDef | undefined => BIOMES.find((b) => b.id === id);

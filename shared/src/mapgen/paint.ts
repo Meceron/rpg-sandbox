@@ -153,3 +153,22 @@ export class Paint {
 export function pick2<T>(list: T[], v: number): T {
   return list[Math.min(list.length - 1, Math.floor(v * list.length))];
 }
+
+/**
+ * Light on solid rock (caves, mines): open ground in the shadow of a wall to its north-west gets darker (the longer the
+ * closer it is), the lip of a wall that faces the light (open ground to its north-west) is bright, the opposite lip dark.
+ * Returns a brightness factor for the pixel (x, y).
+ */
+export function cliffShade(cls: Uint8Array, W: number, H: number, x: number, y: number, S: number): number {
+  const at = (px: number, py: number): number => cls[Math.min(H - 1, Math.max(0, Math.round(py))) * W + Math.min(W - 1, Math.max(0, Math.round(px)))];
+  if (cls[y * W + x] !== WALL) {
+    const ds = [0.08, 0.2, 0.34, 0.5];
+    const f = [0.52, 0.66, 0.79, 0.9];
+    for (let k = 0; k < ds.length; k++) if (at(x - ds[k] * S * 0.75, y - ds[k] * S * 0.75) === WALL) return f[k];
+    return 1;
+  }
+  const r = 0.12 * S;
+  if (at(x - r * 0.75, y - r * 0.75) !== WALL) return 1.5;
+  if (at(x + r * 0.75, y + r * 0.75) !== WALL) return 0.6;
+  return 1;
+}

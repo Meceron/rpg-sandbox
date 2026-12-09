@@ -162,7 +162,7 @@ export function MapGenerator({
         {slider(biome.labels.water, shares.water, setWater)}
       </div>
       <div className="row">
-        {slider(`${biome.labels.wall} mérete`, treeScale, setTreeScale, 50, 160)}
+        {biome.style.wall.kind !== 'solid' && slider(`${biome.labels.wall} mérete`, treeScale, setTreeScale, 50, 160)}
         <label className="gen-check" title="Virágok, gombák, kidőlt fák, csontok ... csak díszek: a járhatóságot nem érintik">
           <input type="checkbox" checked={decorOn} onChange={(e) => setDecorOn(e.target.checked)} /> Díszek
         </label>
