@@ -14,6 +14,9 @@ test('the DM opens the demo adventure: the map, the party, the DM tools; selecti
   await party(page, 'Vex Zsebes').click();
   const panel = page.locator('section.feature-panel');
   await expect(panel.getByRole('heading', { name: '⚔ Képességek' })).toBeVisible();
+  // the automatic features sit in one collapsed group: opening it shows them
+  await expect(panel.getByText('Sneak Attack')).toBeHidden();
+  await panel.getByText('Automatikus képességek').click();
   await expect(panel.getByText('Sneak Attack')).toBeVisible();
   await expect(panel.getByRole('button', { name: /Pihenek/ })).toBeVisible();
   // a short rest goes through to the server and into the log
