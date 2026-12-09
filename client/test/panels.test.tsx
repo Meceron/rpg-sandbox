@@ -159,6 +159,16 @@ test('FeaturePanel: a target is asked for Bardic Inspiration (the button waits f
   expect(lay).toContain('25/25 pont');
 });
 
+test('FeaturePanel: Heroic Inspiration can be handed to a companion without one; with nobody to take it the row says why', () => {
+  const hero = token({ id: 'h', name: 'Brom', ownerId: 'p1', heroicInspiration: true, hitDice: { die: 10, left: 2, max: 4 } });
+  const alone = html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }));
+  expect(alone).toContain('Átadás: nincs kinek');
+  const mate = token({ id: 'm', name: 'Thrall' });
+  const two = html(createElement(FeaturePanel, { view: view('player', [hero, mate]), send: noop, token: hero }));
+  expect(two).toContain('Átadás…');
+  expect(two).toContain('Thrall');
+});
+
 test('FeaturePanel: the short rest is for the DM in combat only', () => {
   const hero = token({ id: 'h', name: 'Brom', ownerId: 'p1', hitDice: { die: 10, left: 2, max: 4 } });
   const fight = { combat: { active: true, round: 1, turnTokenId: 'h' } };

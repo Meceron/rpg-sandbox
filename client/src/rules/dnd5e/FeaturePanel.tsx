@@ -63,6 +63,11 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
             ))}
           </select>
         )}
+        {has && !takers.length && (
+          <span className="muted small" title="Átadni egy másik hősnek lehet, akinél még nincs ilyen pont">
+            Átadás: nincs kinek (nincs a pályán társ, akinél még nincs)
+          </span>
+        )}
         {isDm && <button onClick={() => heroic(kind, 'grant')}>{has ? 'Elvétel' : 'Adás'}</button>}
       </div>
     );
