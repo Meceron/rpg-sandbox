@@ -20,7 +20,7 @@ import {
   type Character,
   type FeatDef,
 } from '@rpg/shared';
-import { SpellPickerModal, levelLabel, useSpells } from '../../Spells';
+import { GrantChoices, SpellPickerModal, levelLabel, useSpells } from '../../Spells';
 import { FeatPicks } from './BackgroundFields';
 
 type Step = 'subclass' | 'features' | 'hp' | 'improve' | 'expertise' | 'invocation' | 'swap' | 'spells' | 'summary';
@@ -62,6 +62,8 @@ export function LevelUpModal({
   const [second, setSecond] = useState<Ability | ''>('');
   const [feat, setFeat] = useState('');
   const [featChoices, setFeatChoices] = useState(draft.featChoices);
+  // the spells the feat taken now lets the hero choose (Fey Touched, Magic Initiate ...): what the picker made of the sheet's lists
+  const [grantPart, setGrantPart] = useState<{ feat: string; spells?: string[]; spellPicks?: Character['spellPicks'] } | null>(null);
   const [expertise, setExpertise] = useState<string[]>([]);
   const [invPicks, setInvPicks] = useState<string[]>([]); // the new invocations of this level, one per free place
   const [spells, setSpells] = useState<string[]>([]);
@@ -194,8 +196,13 @@ export function LevelUpModal({
       pickSwaps: pickSwapsDone,
       ...(invSwap.from && invSwap.to ? { invocationSwap: invSwap } : {}),
     });
+    // the spells picked for the feat taken now (when it is still the one taken)
+    const grant = mode === 'feat' && feat && grantPart?.feat === feat ? grantPart : null;
+    const base = patch.spells ?? draft.spells ?? [];
+    const granted = grant ? (grant.spells ?? []).filter((id) => !(draft.spells ?? []).includes(id) && !base.includes(id)) : [];
     onApply({
       ...patch,
+      ...(grant ? { spells: [...base, ...granted], spellPicks: grant.spellPicks } : {}),
       ...(picked.length || patch.feats ? { feats: [...(patch.feats ?? draft.feats ?? []), ...picked], featChoices: patch.featChoices ?? featChoices } : {}),
     });
     onClose();
@@ -324,6 +331,17 @@ export function LevelUpModal({
                       <div className="btn-row">
                         <FeatPicks feat={chosenFeat} draft={{ ...draft, featChoices }} catalog={catalog} onChange={(p) => setFeatChoices(p.featChoices)} />
                       </div>
+                      <GrantChoices
+                        draft={{
+                          ...later,
+                          feats: [...(draft.feats ?? []), chosenFeat.id],
+                          featChoices,
+                          ...(grantPart?.feat === chosenFeat.id ? { spells: grantPart.spells, spellPicks: grantPart.spellPicks } : {}),
+                        }}
+                        catalog={catalog}
+                        only={(key) => key === `feat:${chosenFeat.id}`}
+                        onChange={(p) => setGrantPart({ feat: chosenFeat.id, spells: p.spells, spellPicks: p.spellPicks })}
+                      />
                       <p className="pre small">{chosenFeat.text}</p>
                     </>
                   )}

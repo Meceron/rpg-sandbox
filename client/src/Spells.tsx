@@ -210,7 +210,6 @@ export function SpellBook({
   // the class's spell table: how many cantrips / spells, which are prepared, what waits for a long rest (null: no table, no limit)
   const ready = useMemo(() => (all ? spellReadiness(draft, { ...catalog, spells: all }) : null), [draft, catalog, all]);
   const [open, setOpen] = useState(false);
-  const [choosing, setChoosing] = useState<{ key: string; label: string; choice: SpellChoice } | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
   const picks = draft.spellPicks ?? {};
@@ -302,18 +301,6 @@ export function SpellBook({
       ready.limits.spells !== undefined &&
         (keeps ? `Felkészítve ${wish.size}/${ready.limits.spells}` : `Ismert ${ready.leveled.length}/${ready.limits.spells}`),
     ].filter(Boolean);
-  const togglePick = (key: string, choice: SpellChoice, s: SpellDef) => {
-    const now = picks[key] ?? [];
-    const on = now.includes(s.id);
-    if (!on && now.length >= choice.count) return;
-    const next = on ? now.filter((x) => x !== s.id) : [...now, s.id];
-    onChange({
-      spellPicks: { ...picks, [key]: next },
-      spells: on ? [...known].filter((x) => x !== s.id) : [...new Set([...known, s.id])],
-    });
-  };
-  const choiceText = (c: SpellChoice) =>
-    `${c.count} ${c.level ? `${c.level}. szintű varázslat` : 'trükk'}${c.lists ? ` (${c.lists.join(', ')})` : ''}${c.schools ? ` (${c.schools.map((x) => SPELL_SCHOOLS[x]).join(', ')})` : ''}`;
   return (
     <>
       <h4>Varázslatok {counters && counters.length > 0 && <span className="muted small">({counters.join(' · ')})</span>}</h4>
@@ -369,17 +356,7 @@ export function SpellBook({
           );
         })}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
-        {grants.flatMap((g) =>
-          g.choices.map((c) => {
-            const key = `${g.key}|${c.key}`;
-            return (
-              <p key={key} className="small">
-                <b>{g.label}:</b> {choiceText(c)} – {(picks[key] ?? []).length}/{c.count} kiválasztva{' '}
-                <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
-              </p>
-            );
-          }),
-        )}
+        <GrantChoices draft={draft} catalog={catalog} onChange={onChange} />
         <button onClick={() => setOpen(true)}>✨ Varázslat felvétele…</button>
       </div>
       {open && (
@@ -392,6 +369,56 @@ export function SpellBook({
           onPick={toggle}
           onClose={() => setOpen(false)}
         />
+      )}
+    </>
+  );
+}
+
+/**
+ * The spells the race, the subclass and the feats let the hero choose (Magic Initiate, Fey Touched ...): how many of which are picked, and a
+ * picker for each. `only` keeps the grants of some sources (the level-up window: the feat taken now).
+ */
+export function GrantChoices({
+  draft,
+  catalog,
+  onChange,
+  only,
+}: {
+  draft: Character;
+  catalog: Catalog;
+  onChange: (p: Partial<Character>) => void;
+  only?: (grantKey: string) => boolean;
+}) {
+  const all = useSpells(draft.rulesetId, draft.worldId);
+  const grants = useMemo(() => (all ? spellGrants(draft, { ...catalog, spells: all }) : []), [draft, catalog, all]);
+  const [choosing, setChoosing] = useState<{ key: string; label: string; choice: SpellChoice } | null>(null);
+  const known = new Set(draft.spells ?? []);
+  const picks = draft.spellPicks ?? {};
+  const togglePick = (key: string, choice: SpellChoice, s: SpellDef) => {
+    const now = picks[key] ?? [];
+    const on = now.includes(s.id);
+    if (!on && now.length >= choice.count) return;
+    const next = on ? now.filter((x) => x !== s.id) : [...now, s.id];
+    onChange({
+      spellPicks: { ...picks, [key]: next },
+      spells: on ? [...known].filter((x) => x !== s.id) : [...new Set([...known, s.id])],
+    });
+  };
+  const choiceText = (c: SpellChoice) =>
+    `${c.count} ${c.level ? `${c.level}. szintű varázslat` : 'trükk'}${c.lists ? ` (${c.lists.join(', ')})` : ''}${c.schools ? ` (${c.schools.map((x) => SPELL_SCHOOLS[x]).join(', ')})` : ''}`;
+  const shown = grants.filter((g) => !only || only(g.key));
+  return (
+    <>
+      {shown.flatMap((g) =>
+        g.choices.map((c) => {
+          const key = `${g.key}|${c.key}`;
+          return (
+            <p key={key} className="small">
+              <b>{g.label}:</b> {choiceText(c)} – {(picks[key] ?? []).length}/{c.count} kiválasztva{' '}
+              <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
+            </p>
+          );
+        }),
       )}
       {choosing && (
         <SpellPickerModal
