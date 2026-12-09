@@ -2003,17 +2003,27 @@ svg.map.has-bg .hex.t-difficult {
   gap: 4px 12px;
   margin-bottom: 6px;
 }
+.slot-lvl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
 .slot-lvl b {
   color: var(--gold);
   margin-right: 2px;
 }
+/* a spell slot: a filled circle while free, a hollow one once spent */
 .slot-pip {
-  font-size: 15px;
-  color: #4aa3ff;
-  letter-spacing: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: #4aa3ff;
+  border: 1.5px solid #4aa3ff;
 }
 .slot-pip.used {
-  color: #666;
+  background: transparent;
+  border-color: #666;
 }
 .spell-targets {
   display: flex;

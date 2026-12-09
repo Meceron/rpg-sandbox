@@ -339,19 +339,25 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     <section className="panel spell-panel">
       <h3>✨ Varázslatok</h3>
       {max && (
-        <div className="slot-row" title="Varázshelyek: szabad / összes">
-          {max.map((n, i) =>
-            n ? (
-              <span key={i} className="slot-lvl">
-                <b>{i + 1}.</b>{' '}
+        <div className="slot-row">
+          {max.map((n, i) => {
+            if (!n) return null;
+            // the free slots first (filled), the spent ones after them (hollow): drawn circles, all of one size
+            const free = Math.max(0, n - (used[i] ?? 0));
+            return (
+              <span
+                key={i}
+                className="slot-lvl"
+                title={`${i + 1}. szintű varázshely: ${free} szabad / ${n}`}
+                aria-label={`${i + 1}. szint: ${free}/${n} szabad`}
+              >
+                <b>{i + 1}.</b>
                 {Array.from({ length: n }, (_, k) => (
-                  <span key={k} className={`slot-pip ${k < (used[i] ?? 0) ? 'used' : ''}`}>
-                    {k < (used[i] ?? 0) ? '○' : '●'}
-                  </span>
+                  <span key={k} className={`slot-pip ${k < free ? '' : 'used'}`} />
                 ))}
               </span>
-            ) : null,
-          )}
+            );
+          })}
         </div>
       )}
       {token.concentration && (
