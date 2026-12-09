@@ -1404,6 +1404,8 @@ function killToken(room: Room, t: Token, why = ''): void {
     t.deathSaves = { successes: t.deathSaves?.successes ?? 0, failures: 3 };
   }
   addLog(room, `${t.kind === 'pc' ? '☠' : '💀'} ${publicName(t)} ${t.kind === 'pc' ? 'meghalt' : 'elesett'}${why ? ` (${why})` : ''}.`, t.hidden);
+  // the dead caster's summons go with it (a familiar, a spirit, Mage Hand ...)
+  dismissSummons(room, t.id, () => true);
 }
 
 /** Back above 0 HP: the dying state is over (the saves reset, the token is awake). */

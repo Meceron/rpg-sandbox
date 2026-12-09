@@ -595,6 +595,51 @@ test('a summoning spell leaves a placeholder token next to the caster: its owner
   }
 });
 
+test("a caster's summons leave with it: its token removed, the hero taken out of the adventure, the caster dead", () => {
+  const a = setup(['mage-hand']);
+  try {
+    const hand = () => a.room.battle.tokens.find((t) => t.summon?.by === a.me.id);
+    handleMessage(a.room, a.player, cast(a.me.id, 'mage-hand'));
+    assert.ok(hand());
+    handleMessage(a.room, dm, { type: 'removeToken', id: a.me.id }); // the DM takes the hero off the map
+    assert.equal(hand(), undefined);
+    assert.ok(log(a.room).some((l) => /Mage Hand \(Lyra\) eltűnt \(a gazdája már nincs itt\)/.test(l)));
+  } finally {
+    a.done();
+  }
+  const b = setup(['mage-hand']);
+  try {
+    handleMessage(b.room, b.player, cast(b.me.id, 'mage-hand'));
+    handleMessage(b.room, b.player, { type: 'detachCharacter', characterId: b.sheet.id }); // the player takes the hero out
+    assert.equal(
+      b.room.battle.tokens.some((t) => t.summon),
+      false,
+    );
+  } finally {
+    b.done();
+  }
+  const c = setup(['mage-hand']);
+  try {
+    handleMessage(c.room, c.player, cast(c.me.id, 'mage-hand'));
+    c.me.hp = 1;
+    // a hit far over the hero's hit points: dead outright (massive damage), the hand goes too
+    handleMessage(c.room, dm, {
+      type: 'attack',
+      attackerId: c.slow.id,
+      targetId: c.me.id,
+      custom: { name: 'Csapás', bonus: 20, damage: '200', rangeFt: 60 },
+      d20: [12],
+    });
+    assert.equal(c.me.dead, true);
+    assert.equal(
+      c.room.battle.tokens.some((t) => t.summon),
+      false,
+    );
+  } finally {
+    c.done();
+  }
+});
+
 test('concentration: a monster (no player) saves at once, nothing waits on it', () => {
   const { room, me, slow, done } = setup();
   try {

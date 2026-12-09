@@ -197,6 +197,17 @@ function dropPlayer(room: Room, userId: string): void {
 }
 
 /** Take a character out of an adventure (it leaves the map too). Returns whether it was part of it. */
+/** The creatures the given tokens summoned leave the map with them (a familiar, a spirit, Mage Hand ...): their caster is gone or dead. */
+export function dropSummonsOf(room: Room, casterIds: string[]): void {
+  const b = room.battle;
+  const gone = b.tokens.filter((t) => t.summon && casterIds.includes(t.summon.by));
+  if (!gone.length) return;
+  const turn = b.combat.turnTokenId;
+  b.tokens = b.tokens.filter((t) => !gone.includes(t));
+  for (const t of gone) addLog(room, `✨ ${publicName(t)} eltűnt (a gazdája már nincs itt).`, t.hidden);
+  if (turn && gone.some((t) => t.id === turn)) advanceTurn(room, turn);
+}
+
 export function removeCharacterFromRoom(room: Room, characterId: string): boolean {
   let was = false;
   for (const [pid, list] of Object.entries(room.attached)) {
@@ -210,6 +221,10 @@ export function removeCharacterFromRoom(room: Room, characterId: string): boolea
     const turn = room.battle.combat.turnTokenId;
     room.battle.tokens = room.battle.tokens.filter((t) => t.characterId !== characterId);
     if (turn && gone.some((t) => t.id === turn)) advanceTurn(room, turn);
+    dropSummonsOf(
+      room,
+      gone.map((t) => t.id),
+    );
   }
   return was;
 }
@@ -595,6 +610,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       if (!(t.summon && actor.role === 'player' && t.ownerId === actor.playerId)) ensureDm(actor);
       b.tokens = b.tokens.filter((x) => x.id !== t.id);
       if (b.combat.turnTokenId === t.id) advanceTurn(room, t.id);
+      dropSummonsOf(room, [t.id]);
       return;
     }
 
