@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ATLAS_LIMITS, atlasNameFromFile } from '@rpg/shared';
+import { ATLAS_LIMITS, atlasNameFromFile, fractionToCell, generateTerrain, parseTerrainRows } from '@rpg/shared';
 import { closeDb } from '../src/db';
 import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows, sanitizeCrop } from '../src/atlas';
 
@@ -155,5 +155,19 @@ test('atlas: the field of view of a battle map is 360 (not stored), 180 or 120',
     a.update(m.id, { battle: { arc: 180 } });
     a.update(m.id, { battle: { arc: 360 } });
     assert.equal(a.get(m.id)!.battle!.arc, undefined, '360 is the default and is left out');
+  });
+});
+
+test('atlas: a generated map (terrain + entrance from the map generator) is stored as it is', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Elveszett erdő', kind: 'battle' });
+    const gen = generateTerrain({ biome: 'forest', cols: 44, rows: 32, seed: 'teszt' });
+    const saved = a.update(m.id, { battle: { cols: gen.cols, rows: gen.rows, feetPerHex: 5, terrain: gen.terrain, entrance: gen.entrance } });
+    assert.equal(saved.battle!.cols, 44);
+    assert.equal(saved.battle!.rows, 32);
+    assert.deepEqual(saved.battle!.terrain, gen.terrain);
+    // the party arrives on open ground
+    const e = fractionToCell(44, 32, saved.battle!.entrance.x, saved.battle!.entrance.y);
+    assert.equal(parseTerrainRows(saved.battle!.terrain, 44, 32)[`${e.q},${e.r}`], undefined);
   });
 });

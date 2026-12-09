@@ -2388,3 +2388,8 @@ svg.map.picking {
   border-left: 3px solid var(--gold);
   padding-left: 8px;
 }
+
+/* map generator (world editor) */
+.map-generator summary { cursor: pointer; }
+.map-generator .gen-slider { display: flex; flex-direction: column; min-width: 150px; }
+.map-generator .gen-preview { display: block; width: 100%; max-width: 760px; height: auto; margin-top: 8px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.4); }

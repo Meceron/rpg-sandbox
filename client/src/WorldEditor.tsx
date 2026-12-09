@@ -34,6 +34,7 @@ import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
 import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
+import { MapGenerator } from './MapGenerator';
 
 type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'packs';
 
@@ -381,6 +382,8 @@ function MapEditor({
           Térkép törlése
         </button>
       </div>
+
+      {map.kind === 'battle' && <MapGenerator key={map.id} map={map} run={run} onReload={onReload} />}
 
       {map.image ? (
         <PinCanvas map={map} maps={maps} run={run} onReload={onReload} />
