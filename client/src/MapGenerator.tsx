@@ -231,7 +231,7 @@ export function MapGenPanel({
         {note && <span className="muted small">{note}</span>}
       </div>
       {error && <p className="error small">{error}</p>}
-      <canvas ref={canvas} className="gen-preview" />
+      {!boxed && <canvas ref={canvas} className="gen-preview" />}
     </>
   );
 
@@ -340,12 +340,81 @@ export function MapGenerator({
 }
 
 /**
+ * The buttons of the adventure's generator. With "azonnal" on (the default) every change of the panel - a slider, the seed,
+ * the biome - is put on the battle map after a short pause; the picture is the same map of the adventure each time (replaced,
+ * not added again), so the list of maps does not fill up. The first change asks before it replaces a battle that was set up
+ * by hand; panel opening itself changes nothing.
+ */
+function BattleApply({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
+  const { layout, settings, biome, busy, paint, work } = kit;
+  const b = view.battle;
+  const [live, setLive] = useState(true);
+  const [ownId, setOwnId] = useState<string | null>(null); // the adventure map this panel made
+  const key = JSON.stringify(settings);
+  const applied = useRef(key); // what is on the battle now (at opening: nothing of ours, so nothing to do)
+  const latest = useRef({ kit, view, ownId });
+  latest.current = { kit, view, ownId };
+
+  const hasWork = (v: RoomView) => !!v.battle.background || v.battle.terrainRows.some((line) => /[^.]/.test(line));
+  const exists = (v: RoomView, id: string | null) => !!id && v.world.maps.some((x) => x.id === id);
+  const ours = (v: RoomView, id: string | null) => !!id && v.battle.background?.mapId === id && v.world.maps.some((x) => x.id === id);
+
+  /** Put the panel's map on the battle; false = the DM said no. */
+  const apply = (): boolean => {
+    const { view: v, ownId: id } = latest.current;
+    if (!ours(v, id) && hasWork(v) && !confirm('A harci pálya háttere és terepe lecserélődik a generáltra. Folytatod?')) return false;
+    applied.current = key;
+    work(async () => {
+      const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
+      // the same map of the adventure again (its picture replaced) while it exists; else a new one
+      const mine = exists(latest.current.view, latest.current.ownId) ? latest.current.ownId : null;
+      const up = await uploadRoomMap(session, file, mine ? { mapId: mine } : { name: `${biome.name} (${settings.seed})`.slice(0, 60) });
+      setOwnId(up.id);
+      send({ type: 'setBattleBackground', mapId: up.id, cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, opacity: 1 });
+      send({ type: 'setTerrainRows', rows: layout.terrain });
+      send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
+      return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+    });
+    return true;
+  };
+
+  // live: a change (or switching it on) is applied after a pause, one at a time
+  useEffect(() => {
+    if (!live || busy || applied.current === key) return;
+    const t = setTimeout(() => {
+      if (!apply()) setLive(false);
+    }, 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply reads the latest state through refs
+  }, [live, busy, key]);
+
+  return (
+    <>
+      <label
+        className="gen-check"
+        title="Minden változtatás (csúszka, seed, biom ...) rövid szünet után rákerül a harci pályára; nagy térképnél pár másodpercig tart"
+      >
+        <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> ⚡ Azonnal a pályára
+      </label>
+      <button
+        className="primary"
+        disabled={busy}
+        title="A kép a kalandba kerül és a rács alá; a rács és a terep a generáltra cserélődik, a csapat belépési pontja is kijelölődik"
+        onClick={() => apply()}
+      >
+        🎮 Pálya erre a csatára
+      </button>
+      {b.background && ours(view, ownId) && <span className="muted small">A harci pálya ezt mutatja.</span>}
+    </>
+  );
+}
+
+/**
  * The generator inside an adventure (DM): the picture becomes a map of the adventure, goes under the battle grid, and the
- * grid gets the generated terrain and the party's entrance - the battle is ready to play in one click.
+ * grid gets the generated terrain and the party's entrance - the battle is ready to play at once.
  */
 export function BattleMapGenerator({ view, send, session }: { view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
   const b = view.battle;
-  const hasWork = !!b.background || b.terrainRows.some((line) => /[^.]/.test(line));
   return (
     <MapGenPanel
       title="🎲 Pálya generálása"
@@ -353,26 +422,7 @@ export function BattleMapGenerator({ view, send, session }: { view: RoomView; se
       boxed
       initial={{ saved: null, cols: Math.min(b.cols, GEN_LIMITS.maxCols), rows: Math.min(b.rows, GEN_LIMITS.maxRows), feet: b.feetPerHex ?? 5 }}
     >
-      {({ layout, settings, biome, busy, paint, work }) => (
-        <button
-          className="primary"
-          disabled={busy}
-          title="A kép új térképként a kalandba kerül és a rács alá; a rács és a terep a generáltra cserélődik, a csapat belépési pontja is kijelölődik"
-          onClick={() => {
-            if (hasWork && !confirm('A harci pálya háttere és terepe lecserélődik a generáltra. Folytatod?')) return;
-            work(async () => {
-              const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
-              const { id } = await uploadRoomMap(session, file, { name: `${biome.name} (${settings.seed})`.slice(0, 60) });
-              send({ type: 'setBattleBackground', mapId: id, cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, opacity: 1 });
-              send({ type: 'setTerrainRows', rows: layout.terrain });
-              send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
-              return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
-            });
-          }}
-        >
-          🎮 Pálya erre a csatára
-        </button>
-      )}
+      {(kit) => <BattleApply kit={kit} view={view} send={send} session={session} />}
     </MapGenPanel>
   );
 }

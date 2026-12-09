@@ -11,14 +11,14 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 ## A kalandon belül is
 
-A DM a játék közben is generálhat: a harci nézet jobb oldali sávjában a **🎲 Pálya generálása** panel ugyanazokat a beállításokat adja (biom, stílus, méret, seed, csúszkák, díszek), előnézettel. A **🎮 Pálya erre a csatára** gomb egyetlen kattintásra:
+A DM a játék közben is generálhat: a harci nézet jobb oldali sávjában a **🎲 Pálya generálása** doboz ugyanazokat a beállításokat adja (biom, stílus, méret, seed, csúszkák, díszek), de **előnézet nélkül**: nincs rá szükség, mert a változtatás **azonnal a harci pályára kerül**.
 
-- a képet új, **a kaland saját térképeként** feltölti (a 🗺 Térkép ablakban is látszik),
-- a rács alá teszi háttérnek, és a rácsot a generált méretre állítja,
-- a terepet a generáltra cseréli (falak, víz, nehéz terep, ajtók),
-- kijelöli a csapat **belépési pontját**.
+- **⚡ Azonnal a pályára** (alapból be): minden változtatás (csúszka, seed, biom, méret ...) egy kis szünet után rákerül a pályára. A kép **ugyanaz a kalandtérkép marad** (a képe cserélődik), így a térképek listája nem telik meg. A doboz megnyitása önmagában nem változtat semmit; az első változtatás rákérdez, ha a pályát kézzel állítottad be. Ha nemet mondasz, az azonnali mód kikapcsol.
+- **🎮 Pálya erre a csatára**: ugyanezt kézzel, egy kattintással (kikapcsolt azonnali módnál).
+- Mindkettő: a kép a kaland saját térképeként a rács alá kerül, a rács a generált méretre áll, a terep a generáltra cserélődik (falak, víz, nehéz terep, ajtók), és kijelölődik a csapat **belépési pontja**. A szereplők maradnak.
+- Nagy térképnél a rajzolás pár másodpercig tart (a böngésző főszálán), ezért érdemes a csúszkákat a végén engedni el, vagy kikapcsolni az azonnali módot a hangolás idejére.
 
-A régi háttér és terep felülíródik (rákérdez), a szereplők és a többi beállítás maradnak. Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs mentett recept és nincs „új térkép belőle” / újrarajzolás gomb; ha később finomítani akarsz, jegyezd fel a seedet, vagy készítsd a pályát a világszerkesztőben.
+Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs mentett recept és nincs „új térkép belőle” / újrarajzolás gomb; ha később finomítani akarsz, jegyezd fel a seedet, vagy készítsd a pályát a világszerkesztőben.
 
 ## Mit tud
 
