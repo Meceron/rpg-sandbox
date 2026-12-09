@@ -7,7 +7,7 @@ test('the DM opens the demo adventure: the map, the party, the DM tools; selecti
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
   await expect(page.getByRole('button', { name: /Meghívó link/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'DM eszközök' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Terep festése' })).toBeVisible();
   for (const hero of ['Lyra Napfény', 'Grommak Vasököl', 'Selene Hajnalfény', 'Vex Zsebes']) await expect(party(page, hero)).toBeVisible();
 
   // the rogue: Sneak Attack is listed (automatic), the short rest is offered
@@ -30,7 +30,7 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await openAdventure(jaina, ADVENTURE);
     await expect(mapToken(jaina, 'Lyra Napfény')).toBeVisible();
     await expect(jaina.locator('.party-card')).toHaveCount(0); // the party list is the DM's
-    await expect(jaina.getByRole('heading', { name: 'DM eszközök' })).toHaveCount(0);
+    await expect(jaina.getByRole('heading', { name: 'Terep festése' })).toHaveCount(0);
     await expect(jaina.getByRole('button', { name: /Bestiary/ })).toHaveCount(0);
 
     // her mage: Arcane Recovery is listed in her own panel

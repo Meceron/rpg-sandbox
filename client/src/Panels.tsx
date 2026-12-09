@@ -368,49 +368,23 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
 
 // ---------- DM tools ----------
 
-export function DmTools({
-  view,
+/** DM panel: paint the terrain types on the battle grid. */
+export function TerrainTools({
   send,
   brush,
   setBrush,
   brushShape,
   setBrushShape,
-  generator,
 }: {
-  view: RoomView;
   send: Send;
   brush: Terrain | null;
   setBrush: (b: Terrain | null) => void;
   brushShape: BrushShape;
   setBrushShape: (s: BrushShape) => void;
-  /** The background generator, which sits under the size: paint, set the size, then draw the background (see MapGenerator). */
-  generator?: ReactNode;
 }) {
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<'pc' | 'npc'>('npc');
-  const [hp, setHp] = useState(10);
-  const [ac, setAc] = useState(12);
-  const [speed, setSpeed] = useState(30);
-  const [initBonus, setInitBonus] = useState(0);
-  const [hidden, setHidden] = useState(false);
-  const [cols, setCols] = useState(view.battle.cols);
-  const [rows, setRows] = useState(view.battle.rows);
-  // the grid changed elsewhere (a background picture, a generated map): the fields follow it
-  useEffect(() => {
-    setCols(view.battle.cols);
-    setRows(view.battle.rows);
-  }, [view.battle.cols, view.battle.rows]);
-
-  const add = () => {
-    send({ type: 'addToken', token: { name: name || (kind === 'npc' ? 'Ellenség' : 'Hős'), kind, hp, maxHp: hp, ac, speed, initBonus, hidden } });
-    setName('');
-  };
-
   return (
     <section className="panel">
-      <h3>DM eszközök</h3>
-
-      <h4>Terep festése</h4>
+      <h3>Terep festése</h3>
       <div className="chips">
         <button className={`chip ${brush === null ? 'on' : ''}`} onClick={() => setBrush(null)}>
           ✋ Kijelölés
@@ -442,7 +416,23 @@ export function DmTools({
       <div className="btn-row">
         <button onClick={() => confirm('Minden terepet töröl a pályáról. Biztos?') && send({ type: 'clearTerrain' })}>Terep törlése</button>
       </div>
+    </section>
+  );
+}
 
+/** DM panel: the size of the battle grid and, under it, the background generator (it draws from the grid's size and terrain). */
+export function GridTools({ view, send, generator }: { view: RoomView; send: Send; generator?: ReactNode }) {
+  const [cols, setCols] = useState(view.battle.cols);
+  const [rows, setRows] = useState(view.battle.rows);
+  // the grid changed elsewhere (a background picture, a generated map): the fields follow it
+  useEffect(() => {
+    setCols(view.battle.cols);
+    setRows(view.battle.rows);
+  }, [view.battle.cols, view.battle.rows]);
+
+  return (
+    <section className="panel">
+      <h3>Pálya és háttér</h3>
       <h4>Pálya mérete</h4>
       <div className="btn-row">
         <NumInput width={52} value={cols} min={4} max={100} onCommit={setCols} />×<NumInput width={52} value={rows} min={4} max={80} onCommit={setRows} />
@@ -458,8 +448,28 @@ export function DmTools({
         </span>
       </div>
       {generator}
+    </section>
+  );
+}
 
-      <h4>Új token</h4>
+/** DM panel: add a token (an enemy, a hero) to the battle. */
+export function NewTokenTools({ send }: { send: Send }) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<'pc' | 'npc'>('npc');
+  const [hp, setHp] = useState(10);
+  const [ac, setAc] = useState(12);
+  const [speed, setSpeed] = useState(30);
+  const [initBonus, setInitBonus] = useState(0);
+  const [hidden, setHidden] = useState(false);
+
+  const add = () => {
+    send({ type: 'addToken', token: { name: name || (kind === 'npc' ? 'Ellenség' : 'Hős'), kind, hp, maxHp: hp, ac, speed, initBonus, hidden } });
+    setName('');
+  };
+
+  return (
+    <section className="panel">
+      <h3>Új token</h3>
       <div className="form">
         <input placeholder="Név" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <div className="grid4">

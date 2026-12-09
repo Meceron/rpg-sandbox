@@ -6,7 +6,7 @@ import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
 import { UsersPage } from './UsersPage';
 import { HexMap } from './HexMap';
-import { DmTools, InitiativeBar, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { GridTools, InitiativeBar, InitiativePanel, LogPanel, NewTokenTools, TerrainTools, TokenPanel } from './Panels';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { BattleMapGenerator } from './MapGenerator';
 import { BattleBackgroundTools, EntranceTools, FogTools, battleImageUrl } from './BattleTools';
@@ -233,20 +233,9 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                 `rules-${i}`,
                 <Panel view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />,
               ]),
-              [
-                'dmtools',
-                isDm && (
-                  <DmTools
-                    view={view}
-                    send={send}
-                    brush={brush}
-                    setBrush={setBrush}
-                    brushShape={brushShape}
-                    setBrushShape={setBrushShape}
-                    generator={<BattleMapGenerator view={view} send={send} session={session} />}
-                  />
-                ),
-              ],
+              ['dmtools', isDm && <TerrainTools send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
+              ['grid', isDm && <GridTools view={view} send={send} generator={<BattleMapGenerator view={view} send={send} session={session} />} />],
+              ['newtoken', isDm && <NewTokenTools send={send} />],
               ['background', isDm && <BattleBackgroundTools view={view} send={send} session={session} />],
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
