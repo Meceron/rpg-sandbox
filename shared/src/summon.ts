@@ -1,6 +1,7 @@
 // Spells that put something on the map (Mage Hand, Find Steed, Summon Beast, Spiritual Weapon ...): the cast leaves a placeholder token next
 // to the caster. Its numbers are a starting point only (the DM sets the real ones); its owner moves it in the caster's turn and can dismiss it.
 
+import type { MonsterDef } from './monster';
 import type { SpellDef } from './spell';
 
 /** What a summoning spell leaves on the map. */
@@ -30,6 +31,10 @@ interface SummonRule {
   names?: RegExp;
   types?: string[];
   maxCr?: number;
+  /** The spell calls a pack: as many creatures as fit in the CR (one of CR 2, two of CR 1, four of CR 1/2, eight of CR 1/4). */
+  pack?: boolean;
+  /** The spell's own text must say this (when the text is known): the 2014 wording lists the creatures, the 2024 one gives the spell's own stat block instead. */
+  needs?: RegExp;
 }
 
 const FAMILIARS = /^(bat|cat|crab|frog|hawk|lizard|octopus|owl|poisonous snake|snake|quipper|rat|raven|sea horse|spider|weasel|toad)$/i;
@@ -38,21 +43,37 @@ const GREATER_STEEDS = /^(griffon|pegasus|peryton|dire wolf|rhinoceros|saber-too
 
 const RULES: [RegExp, SummonRule][] = [
   [/^find familiar$/i, { names: FAMILIARS }],
-  [/^(find steed|phantom steed)$/i, { names: STEEDS }],
-  [/^find greater steed$/i, { names: GREATER_STEEDS }],
+  [/^find steed$/i, { names: STEEDS, needs: /warhorse|mastiff|camel/i }],
+  [/^find greater steed$/i, { names: GREATER_STEEDS, needs: /griffon|pegasus/i }],
   [/^(animate dead|create undead)$/i, { names: /^(skeleton|zombie|ghoul|ghast|wight|mummy)$/i }],
-  [/^giant insect$/i, { names: /^giant (centipede|spider|wasp|scorpion)$/i }],
-  [/^conjure animals$/i, { types: ['beast'], maxCr: 2 }],
-  [/^conjure woodland beings$/i, { types: ['fey'], maxCr: 2 }],
-  [/^conjure minor elementals$/i, { types: ['elemental'], maxCr: 2 }],
-  [/^conjure elemental$/i, { types: ['elemental'], maxCr: 5 }],
-  [/^conjure fey$/i, { types: ['fey'], maxCr: 6 }],
-  [/^conjure celestial$/i, { types: ['celestial'], maxCr: 4 }],
+  [/^summon beast$/i, { names: /^bestial spirit$/i }],
+  [/^summon fey$/i, { names: /^fey spirit$/i }],
+  [/^summon undead$/i, { names: /^undead spirit$/i }],
+  [/^summon celestial$/i, { names: /^celestial spirit$/i }],
+  [/^summon construct$/i, { names: /^construct spirit$/i }],
+  [/^summon elemental$/i, { names: /^elemental spirit$/i }],
+  [/^summon aberration$/i, { names: /^aberrant spirit$/i }],
+  [/^summon fiend$/i, { names: /^fiendish spirit$/i }],
+  [/^summon dragon$/i, { names: /^draconic spirit$/i }],
+  [/^conjure animals$/i, { types: ['beast'], maxCr: 2, pack: true, needs: /challenge rating/i }],
+  [/^conjure woodland beings$/i, { types: ['fey'], maxCr: 2, pack: true, needs: /challenge rating/i }],
+  [/^conjure minor elementals$/i, { types: ['elemental'], maxCr: 2, pack: true, needs: /challenge rating/i }],
+  [/^conjure elemental$/i, { types: ['elemental'], maxCr: 5, needs: /challenge rating/i }],
+  [/^conjure fey$/i, { types: ['fey'], maxCr: 6, needs: /challenge rating/i }],
+  [/^conjure celestial$/i, { types: ['celestial'], maxCr: 4, needs: /challenge rating/i }],
 ];
 
-/** The bestiary creatures this spell's caster may pick as the summon (empty when the spell has no stat block to give). One entry per name: the first book wins. */
-export function summonChoices<M extends { name: string; type: string; crNum: number }>(spell: Pick<SpellDef, 'name'>, monsters: readonly M[]): M[] {
+type SummonSpell = Pick<SpellDef, 'name'> & { text?: string };
+
+/** The rule of a spell; none when its text (if known) is not the wording the rule was written for. */
+function ruleOf(spell: SummonSpell): SummonRule | undefined {
   const rule = RULES.find(([re]) => re.test(plain(spell.name)))?.[1];
+  return rule?.needs && spell.text && !rule.needs.test(spell.text) ? undefined : rule;
+}
+
+/** The bestiary creatures this spell's caster may pick as the summon (empty when the spell has no stat block to give). One entry per name: the first book wins. */
+export function summonChoices<M extends { name: string; type: string; crNum: number }>(spell: SummonSpell, monsters: readonly M[]): M[] {
+  const rule = ruleOf(spell);
   if (!rule) return [];
   const seen = new Set<string>();
   const out: M[] = [];
@@ -66,6 +87,13 @@ export function summonChoices<M extends { name: string; type: string; crNum: num
   return out.sort((a, b) => a.crNum - b.crNum || a.name.localeCompare(b.name));
 }
 
+/** How many of this creature the spell calls: a pack spell fills its CR (CR 2: 1, CR 1: 2, CR 1/2: 4, CR 1/4 or less: 8), any other spell calls one. */
+export function summonMaxCount(spell: SummonSpell, monster: { crNum: number }): number {
+  const rule = ruleOf(spell);
+  if (!rule?.pack || !rule.maxCr) return 1;
+  return monster.crNum <= 0 ? 8 : Math.max(1, Math.min(8, Math.floor(rule.maxCr / monster.crNum)));
+}
+
 /** Does casting this spell leave something on the map? */
 export function summonOf(spell: Pick<SpellDef, 'name'>): SummonInfo | null {
   const name = plain(spell.name);
@@ -73,4 +101,52 @@ export function summonOf(spell: Pick<SpellDef, 'name'>): SummonInfo | null {
   if (THINGS.test(name)) return { name, creature: false };
   if (CREATURES.test(name)) return { name, creature: true };
   return null;
+}
+
+// ---------- the 2024 Summon spirits: the stat block grows with the slot the spell was cast with ----------
+
+/** AC = ac + the spell's level; HP = hp + perLevel for each spell level above `above` (the lowest variant's HP where the spirit has several). */
+const SPIRITS: Record<string, { ac: number; hp: number; above: number; perLevel: number }> = {
+  'aberrant spirit': { ac: 11, hp: 40, above: 4, perLevel: 10 },
+  'bestial spirit': { ac: 11, hp: 20, above: 2, perLevel: 5 },
+  'celestial spirit': { ac: 11, hp: 40, above: 5, perLevel: 10 },
+  'construct spirit': { ac: 13, hp: 40, above: 4, perLevel: 15 },
+  'draconic spirit': { ac: 14, hp: 50, above: 5, perLevel: 10 },
+  'elemental spirit': { ac: 11, hp: 50, above: 4, perLevel: 10 },
+  'fey spirit': { ac: 12, hp: 30, above: 3, perLevel: 10 },
+  'fiendish spirit': { ac: 12, hp: 40, above: 6, perLevel: 15 },
+  'undead spirit': { ac: 11, hp: 20, above: 3, perLevel: 10 },
+};
+
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+/** Is this bestiary entry one of the Summon spells' spirits (whose numbers depend on the spell)? */
+export const isSpirit = (m: Pick<MonsterDef, 'name'>): boolean => m.name.toLowerCase() in SPIRITS;
+
+/**
+ * The spirit as it stands for a cast with a slot of `level` by a caster with spell attack bonus `bonus`: HP, AC and the actions with the numbers filled in
+ * ("Bonus equals your spell attack modifier" → "+7", "1d8 + 4 + summonSpellLevel" → "13 (1d8 + 7)", "half this spell's level" attacks → a count).
+ * Null for any other creature.
+ */
+export function scaleSpirit(m: MonsterDef, level: number, bonus: number): MonsterDef | null {
+  const rule = SPIRITS[m.name.toLowerCase()];
+  if (!rule) return null;
+  const attacks = Math.max(1, Math.floor(level / 2));
+  const fill = (text: string): string =>
+    text
+      .replace(/Bonus equals your spell attack modifier/gi, bonus < 0 ? `${bonus}` : `+${bonus}`)
+      .replace(/(\d+)d(\d+)\s*\+\s*(\d+)\s*\+\s*summonSpellLevel\s+([A-Za-z]+)/g, (_, n: string, d: string, flat: string, type: string) => {
+        const f = Number(flat) + level;
+        return `${Math.floor((Number(n) * (Number(d) + 1)) / 2) + f} (${n}d${d} + ${f}) ${type.toLowerCase()}`;
+      })
+      .replace(
+        /a number of (?:([A-Za-z' -]+?) )?attacks equal to half (?:this|the) spell's level \(round down\)/i,
+        (_, name?: string) => `${WORDS[Math.min(attacks, 9)]} ${name ? `${name} ` : ''}${attacks === 1 ? 'attack' : 'attacks'}`,
+      );
+  return {
+    ...m,
+    hp: rule.hp + rule.perLevel * Math.max(0, level - rule.above),
+    ac: rule.ac + level,
+    actions: m.actions.map((a) => ({ ...a, text: fill(a.text ?? '') })),
+  };
 }

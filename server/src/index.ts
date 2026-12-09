@@ -23,6 +23,8 @@ import {
   mergeSheet,
   lockProgress,
   summonChoices,
+  isSpirit,
+  summonMaxCount,
 } from '@rpg/shared';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
@@ -47,6 +49,7 @@ import {
   mapFileOf,
   worldOf,
   attackOptionsForActor,
+  monsterOf,
   atlasImageFile,
   setAtlas,
   attachedIds,
@@ -299,7 +302,19 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
   const cat = catalogOf(room.rulesetId, room.worldId);
   const spell = cat.spells.find((s) => s.id === req.query.spell);
   const choices = spell ? summonChoices(spell, cat.monsters) : [];
-  res.json(choices.map((m) => ({ id: m.id, name: m.name, cr: m.cr, size: m.size, type: m.type, hp: m.hp, ac: m.ac })));
+  res.json(
+    choices.map((m) => ({
+      id: m.id,
+      name: m.name,
+      cr: m.cr,
+      size: m.size,
+      type: m.type,
+      hp: m.hp,
+      ac: m.ac,
+      scales: isSpirit(m),
+      maxCount: summonMaxCount(spell!, m),
+    })),
+  );
 });
 // The stat block of a summoned creature: for the DM and the summon's owner (a bestiary entry stays a spoiler for everything else).
 app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
@@ -308,7 +323,7 @@ app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
   if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
   const t = room.battle.tokens.find((x) => x.id === req.params.id);
   if (!t?.monsterId || (actor.role !== 'dm' && !(t.summon && t.ownerId === actor.playerId))) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
+  const m = monsterOf(room, t);
   if (!m) return res.status(404).json({ error: 'A szörny nincs a katalógusban.' });
   res.json(m);
 });

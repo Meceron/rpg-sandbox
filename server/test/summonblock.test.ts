@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, sanitizeCharacter, summonChoices, type MonsterDef, type SpellDef } from '@rpg/shared';
+import {
+  mergeCatalogs,
+  monsterAttacks,
+  multiattackPlan,
+  sanitizeCharacter,
+  scaleSpirit,
+  summonChoices,
+  summonMaxCount,
+  type MonsterDef,
+  type SpellDef,
+} from '@rpg/shared';
 import {
   addPlayer,
   attackOptionsFor,
@@ -31,6 +41,7 @@ const spell = (id: string, name: string, level = 1): SpellDef => ({
 });
 const FAMILIAR = spell('find-familiar', 'Find Familiar');
 const ANIMALS = spell('conjure-animals', 'Conjure Animals', 3);
+const SUMMON_BEAST = spell('summon-beast', 'Summon Beast', 2);
 
 const monster = (id: string, name: string, type: string, crNum: number, extra: Partial<MonsterDef> = {}): MonsterDef => ({
   id,
@@ -82,20 +93,24 @@ test('summonChoices: fixed names for a familiar, a type and a CR cap for Conjure
     'beasts up to CR 2, weakest first',
   );
   assert.deepEqual(summonChoices({ name: 'Fireball' }, MONSTERS), []);
+  // the wording decides: the 2014 spell picks creatures by CR, the 2024 one calls spirits with the spell's own numbers
+  assert.equal(summonChoices({ ...ANIMALS, text: 'You summon fey spirits ... creature of challenge rating 2 or lower' }, MONSTERS).length, 4);
+  assert.deepEqual(summonChoices({ ...ANIMALS, text: 'You conjure nature spirits that appear as a Large pack of spectral animals.' }, MONSTERS), []);
+  assert.deepEqual(summonChoices({ name: 'Find Steed', text: 'You summon an otherworldly being that appears as a loyal steed.' }, MONSTERS), []);
   // one entry per name: the first book wins
   assert.equal(summonChoices(FAMILIAR, [OWL, { ...OWL, id: 'owl2', source: 'XMM' }]).length, 1);
 });
 
 function setup() {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [FAMILIAR, ANIMALS], monsters: MONSTERS }));
+  setCatalog(mergeCatalogs(prev, { spells: [FAMILIAR, ANIMALS, SUMMON_BEAST], monsters: [...MONSTERS, SPIRIT] }));
   const room: Room = createRoom('SMB001', 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', 'u-lyra-smb');
   const player: Actor = { role: 'player', playerId: p.id };
   room.battle.cols = 30;
   room.battle.rows = 20;
   const sheet = sanitizeCharacter(
-    { name: 'Lyra', classId: 'wizard', level: 5, abilities: { int: 16 }, spells: ['find-familiar', 'conjure-animals'] },
+    { name: 'Lyra', classId: 'wizard', level: 5, abilities: { int: 16 }, spells: ['find-familiar', 'conjure-animals', 'summon-beast'] },
     catalogOf('dnd5e-wow'),
     { id: 'smb-hero', ownerId: p.id, rulesetId: 'dnd5e-wow' },
     () => 'e',
@@ -153,4 +168,90 @@ test('a pick the spell does not allow, or none at all, leaves the plain placehol
     done();
   }
   void dm;
+});
+
+// the spirit as the 5e.tools importer leaves it: placeholder numbers, the real ones are in the spell
+const SPIRIT = monster('bestial-spirit', 'Bestial Spirit', 'beast', 0, {
+  hp: 1,
+  ac: 10,
+  actions: [
+    { name: 'Multiattack', text: "The spirit makes a number of Rend attacks equal to half this spell's level (round down)." },
+    { name: 'Rend', text: 'Közelharci támadás: Bonus equals your spell attack modifier, reach 5 ft. Találat: 1d8 + 4 + summonSpellLevel Piercing damage.' },
+  ],
+});
+
+test('scaleSpirit: HP, AC, to-hit, damage and the attack count follow the slot and the caster', () => {
+  const s = scaleSpirit(SPIRIT, 4, 7)!;
+  assert.deepEqual([s.hp, s.ac], [30, 15], 'Bestial: 20 + 5 per level above 2, AC 11 + level');
+  const rend = monsterAttacks(s.actions)[0];
+  assert.equal(rend.bonus, 7);
+  assert.deepEqual(rend.damage, [{ dice: '1d8', flat: 8, type: 'piercing' }], '1d8 + 4 + level 4');
+  assert.deepEqual(multiattackPlan(s.actions, monsterAttacks(s.actions)), [rend.id, rend.id], 'half the level: two attacks');
+  assert.equal(scaleSpirit(SPIRIT, 5, 7)!.hp, 35);
+  assert.match(scaleSpirit(SPIRIT, 2, 7)!.actions[0].text ?? '', /one Rend attack./, 'singular at level 2');
+  assert.equal(scaleSpirit(SPIRIT, 2, 7)!.hp, 20, 'the base at the spell level');
+  assert.equal(scaleSpirit(OWL, 4, 7), null, 'only the Summon spirits scale');
+  assert.deepEqual(
+    summonChoices({ name: 'Summon Beast' }, [SPIRIT, OWL]).map((m) => m.name),
+    ['Bestial Spirit'],
+  );
+});
+
+test('a Summon spell leaves its spirit scaled by the slot; the numbers come from the cast, not the bestiary', () => {
+  const { room, cast, summoned, pick, done } = setup();
+  try {
+    const spirit = pick('Bestial Spirit');
+    handleMessage(
+      room,
+      { role: 'dm', playerId: null },
+      { type: 'cast', casterId: room.battle.tokens.find((t) => t.characterId)!.id, spellId: 'summon-beast', slot: 3, free: true, summonId: spirit.id },
+    );
+    const t = summoned()!;
+    assert.deepEqual([t.hp, t.maxHp, t.ac], [25, 25, 14]);
+    assert.equal(t.summon?.level, 3);
+    const bonus = t.summon?.attackBonus ?? NaN;
+    assert.ok(Number.isFinite(bonus));
+    const [rend] = attackOptionsFor(room, t).filter((o) => o.name === 'Rend');
+    assert.equal(rend.bonus, bonus);
+    assert.deepEqual(rend.damage, [{ dice: '1d8', flat: 7, type: 'piercing' }]);
+  } finally {
+    done();
+  }
+  void cast;
+});
+
+test('summonMaxCount: a pack spell fills its CR, any other spell calls one', () => {
+  assert.equal(summonMaxCount(ANIMALS, { crNum: 2 }), 1);
+  assert.equal(summonMaxCount(ANIMALS, { crNum: 1 }), 2);
+  assert.equal(summonMaxCount(ANIMALS, { crNum: 0.5 }), 4);
+  assert.equal(summonMaxCount(ANIMALS, { crNum: 0.25 }), 8);
+  assert.equal(summonMaxCount(ANIMALS, { crNum: 0 }), 8);
+  assert.equal(summonMaxCount(FAMILIAR, { crNum: 0 }), 1);
+});
+
+test('Conjure Animals calls a pack: several tokens, capped by the CR, all gone with the next cast', () => {
+  const { room, me, cast: castSpell, pick, done } = setup();
+  const cast = (id: string, extra: object) => (delete me.slotsUsed, castSpell(id, extra)); // a level 5 wizard has two 3rd level slots: rest in between
+  try {
+    const wolf = pick('Wolf'); // CR 1/4: up to eight
+    const bear = pick('Brown Bear'); // CR 1: up to two
+    const pack = () => room.battle.tokens.filter((x) => x.summon?.spell === 'Conjure Animals');
+    cast('conjure-animals', { slot: 3, summonId: wolf.id, summonCount: 3 });
+    assert.deepEqual(
+      pack().map((x) => x.name),
+      ['Wolf 1 (Lyra)', 'Wolf 2 (Lyra)', 'Wolf 3 (Lyra)'],
+    );
+    assert.equal(new Set(pack().map((x) => `${x.q},${x.r}`)).size, 3, 'each on its own cell');
+    assert.ok(pack().every((x) => x.monsterId === wolf.id && x.hp === wolf.hp));
+    cast('conjure-animals', { slot: 3, summonId: wolf.id, summonCount: 99 });
+    assert.equal(pack().length, 8, 'capped at eight');
+    cast('conjure-animals', { slot: 3, summonId: bear.id, summonCount: 5 });
+    assert.equal(pack().length, 2, 'a CR 1 beast: two');
+    cast('conjure-animals', { slot: 3, summonId: bear.id });
+    assert.equal(pack().length, 1);
+    assert.equal(pack()[0].name, 'Brown Bear (Lyra)');
+    assert.ok(room.log.some((l) => /megidézte: 8× Wolf/.test(l.text)));
+  } finally {
+    done();
+  }
 });

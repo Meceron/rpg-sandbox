@@ -57,7 +57,11 @@ import {
   spellReachFeet,
   summonOf,
   summonChoices,
+  summonMaxCount,
+  scaleSpirit,
+  isSpirit,
   type SummonInfo,
+  type MonsterDef,
   invocationBoost,
   heroFeats,
   type CastBoost,
@@ -98,11 +102,17 @@ import {
 let attackRng: () => number = Math.random;
 export const setAttackRng = (f: () => number) => (attackRng = f);
 
+/** The bestiary entry behind a token; a Summon spirit as it was scaled when the spell was cast. */
+export function monsterOf(room: Room, t: Token): MonsterDef | undefined {
+  const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
+  return m && t.summon?.level !== undefined ? (scaleSpirit(m, t.summon.level, t.summon.attackBonus ?? 0) ?? m) : m;
+}
+
 /** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
 export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
   const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.monsterId) {
-    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    const m = monsterOf(room, t);
     if (m) {
       const singles = monsterAttacks(m.actions);
       const plan = multiattackPlan(m.actions, singles);
@@ -462,45 +472,64 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
   return null;
 }
 
-/** A summoning spell was cast: its placeholder token appears next to the caster (a new cast of the same spell replaces the old one). */
-function summon(room: Room, caster: Token, spell: SpellDef, info: SummonInfo, summonId?: string): void {
+/** A summoning spell was cast: its token (a pack spell: its tokens) appears next to the caster (a new cast of the same spell replaces the old ones). */
+function summon(
+  room: Room,
+  caster: Token,
+  spell: SpellDef,
+  info: SummonInfo,
+  summonId: string | undefined,
+  count: number | undefined,
+  slot: number,
+  attackBonus: number,
+): void {
   dismissSummons(room, caster.id, (s) => s.spell === spell.name);
-  const spot = freeNear(room, caster);
-  if (!spot) {
+  // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
+  const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
+  const picked = summonId ? summonChoices(spell, monsters).find((x) => x.id === summonId) : undefined;
+  // a Summon spirit grows with the slot and the caster's spell attack bonus
+  const m = picked ? (scaleSpirit(picked, slot, attackBonus) ?? picked) : undefined;
+  const scaled = !!picked && isSpirit(picked);
+  if (summonId && !m) addLog(room, `✨ ${spell.name}: ez a szörny nem idézhető vele, helyőrző token jelent meg.`, caster.hidden);
+  const n = picked ? clampInt(count, 1, summonMaxCount(spell, picked), 1) : 1;
+  if (room.battle.tokens.length + n > 200) throw new UserError('Túl sok token.');
+  const hp = m ? m.hp : info.creature ? 10 : 1;
+  const name = m ? m.name : info.name;
+  let placed = 0;
+  for (let i = 1; i <= n; i++) {
+    const spot = freeNear(room, caster);
+    if (!spot) break;
+    room.battle.tokens.push({
+      id: randomBytes(4).toString('hex'),
+      name: cleanStr(`${name}${n > 1 ? ` ${i}` : ''} (${caster.name})`, 40, name),
+      kind: caster.kind,
+      ownerId: caster.ownerId,
+      characterId: null,
+      monsterId: m?.id ?? null,
+      summon: { by: caster.id, spell: spell.name, ...(spell.concentration ? { concentration: true } : {}), ...(scaled ? { level: slot, attackBonus } : {}) },
+      q: spot.q,
+      r: spot.r,
+      color: caster.color,
+      hp,
+      maxHp: hp,
+      ac: m ? m.ac : 10,
+      speed: m ? m.speed : 30,
+      initBonus: m ? m.initBonus : 0,
+      initiative: null,
+      conditions: [],
+      hidden: caster.hidden,
+      movementUsed: 0,
+    });
+    placed += 1;
+  }
+  if (!placed) {
     addLog(room, `✨ ${spell.name}: nincs szabad hely ${publicName(caster)} mellett, a DM teheti le.`, caster.hidden);
     return;
   }
-  // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
-  const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
-  const m = summonId ? summonChoices(spell, monsters).find((x) => x.id === summonId) : undefined;
-  if (summonId && !m) addLog(room, `✨ ${spell.name}: ez a szörny nem idézhető vele, helyőrző token jelent meg.`, caster.hidden);
-  const hp = m ? m.hp : info.creature ? 10 : 1;
-  const name = m ? m.name : info.name;
-  room.battle.tokens.push({
-    id: randomBytes(4).toString('hex'),
-    name: cleanStr(`${name} (${caster.name})`, 40, name),
-    kind: caster.kind,
-    ownerId: caster.ownerId,
-    characterId: null,
-    monsterId: m?.id ?? null,
-    summon: { by: caster.id, spell: spell.name, ...(spell.concentration ? { concentration: true } : {}) },
-    q: spot.q,
-    r: spot.r,
-    color: caster.color,
-    hp,
-    maxHp: hp,
-    ac: m ? m.ac : 10,
-    speed: m ? m.speed : 30,
-    initBonus: m ? m.initBonus : 0,
-    initiative: null,
-    conditions: [],
-    hidden: caster.hidden,
-    movementUsed: 0,
-  });
   addLog(
     room,
     m
-      ? `✨ ${publicName(caster)} megidézte: ${m.name} (${m.hp} HP, VÉ ${m.ac}). A gazdája a saját körében mozgatja és támad vele.`
+      ? `✨ ${publicName(caster)} megidézte: ${placed > 1 ? `${placed}× ` : ''}${m.name} (${m.hp} HP, VÉ ${m.ac}${placed > 1 ? ' egyenként' : ''}). A gazdája a saját körében mozgatja és támad vele.${placed < n ? ` Csak ${placed} fért el mellette.` : ''}`
       : `✨ ${publicName(caster)} megidézte: ${info.name}. (Helyőrző token: az értékeit a DM állítja be; a gazdája a saját körében mozgatja.)`,
     caster.hidden,
   );
@@ -1026,7 +1055,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
   const summoned = summonOf(spell);
-  if (summoned) summon(room, caster, spell, summoned, msg.summonId);
+  if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
   room.rollSeq += 1;

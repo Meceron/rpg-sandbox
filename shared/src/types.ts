@@ -51,7 +51,13 @@ export interface Token {
   portrait?: string;
   monsterId?: string | null; // bestiary entry this token was spawned from (DM-only information)
   /** A placeholder left by a summoning spell (Mage Hand, Find Steed ...): the caster token and the spell. Moved in the caster's turn, dismissed by its owner, gone at 0 HP. */
-  summon?: { by: string; spell: string; concentration?: boolean };
+  summon?: {
+    by: string;
+    spell: string;
+    concentration?: boolean;
+    /** The slot level and the caster's spell attack bonus: what a Summon spirit's numbers are scaled with. */ level?: number;
+    attackBonus?: number;
+  };
   q: number;
   r: number;
   color: string;
@@ -454,6 +460,8 @@ export type ClientMsg =
       noPush?: boolean;
       /** A summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the bestiary entry the summon is. Without it a plain placeholder appears. */
       summonId?: string;
+      /** How many of the picked creature (a pack spell like Conjure Animals); the spell's limit applies. */
+      summonCount?: number;
     }
   /** A long rest: the spell slots, the hit points, the dying state and the concentration are back (the DM for anybody, a player for their own hero). */
   | { type: 'longRest'; id: string }
