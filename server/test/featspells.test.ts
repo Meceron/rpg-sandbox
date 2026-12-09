@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  featCastAs,
   featFreeCast,
   featSpellsOf,
   mergeCatalogs,
@@ -190,5 +191,57 @@ test('in play: a Tiefling casts Darkness once without a slot, the long rest give
   } finally {
     setCatalog(prev);
     setAttackRng(Math.random);
+  }
+});
+
+const CHAIN: FeatDef = {
+  id: 'chain',
+  name: 'Pact of the Chain',
+  source: 'builtin',
+  category: 'invocation',
+  text: 'You learn the Find Familiar spell and can cast it as a Magic action without expending a spell slot. When you cast the spell, you choose one of the normal forms for your familiar.',
+};
+
+test('Pact of the Chain / Legion: Find Familiar at will without a slot, as a Magic action (not its 1 hour)', () => {
+  assert.equal(featFreeCast(CHAIN.text), 'atwill');
+  assert.equal(featCastAs(CHAIN.text), 'action');
+  assert.equal(featCastAs('You can cast it as a Bonus Action once.'), 'bonus');
+  assert.equal(featCastAs(FEY.text), undefined);
+  // a "without a slot" that a rest limits is not at will
+  assert.equal(featFreeCast('You can cast it without a spell slot, and you must finish a Short Rest before you can cast it in this way again.'), undefined);
+
+  const prev = getCatalog();
+  const familiar: SpellDef = { ...spell('find-familiar', 'Find Familiar', 1), castingTime: 'longer', castingText: '1 óra', ritual: true };
+  setCatalog(mergeCatalogs(prev, { ...catalog, feats: [CHAIN], spells: [familiar] }));
+  try {
+    const room: Room = createRoom('FTS003', 'Teszt', 'dnd5e-wow', 'u-dm');
+    const p = addPlayer(room, 'Robi', 'u-robi-chain');
+    const player: Actor = { role: 'player', playerId: p.id };
+    const sheet = sanitizeCharacter(
+      { name: 'Robi', classId: 'blade', level: 3, feats: ['chain'] },
+      catalogOf('dnd5e-wow'),
+      { id: 'chain-hero', ownerId: p.id, rulesetId: 'dnd5e-wow', dm: true },
+      () => 'e',
+    );
+    assert.ok(sheet.spells?.includes('find-familiar'));
+    assert.deepEqual(
+      [featSpellsOf(sheet, catalogOf('dnd5e-wow')).get('find-familiar')?.free, featSpellsOf(sheet, catalogOf('dnd5e-wow')).get('find-familiar')?.castAs],
+      ['atwill', 'action'],
+    );
+    getCharacterBook().put(sheet);
+    handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+    handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+    const me = room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+    me.initiative = 20;
+    handleMessage(room, { role: 'dm', playerId: null }, { type: 'startCombat' });
+    const cast = (extra: object) => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'find-familiar', targetIds: [], ...extra });
+    // this hero has no slots; the pact's way is an action, even in combat (the spell's own 1 hour would not be)
+    assert.throws(() => cast({ slot: 1 }), /Nincs szabad 1\. szintű/);
+    cast({ featFree: true });
+    assert.equal(me.actionUsed, true);
+    assert.ok(room.battle.tokens.some((t) => t.summon?.by === me.id));
+    assert.throws(() => cast({ featFree: true }), /akciódat már elhasználtad/);
+  } finally {
+    setCatalog(prev);
   }
 });

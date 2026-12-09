@@ -892,17 +892,18 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const free = info.kind !== 'pc' || spell.level === 0 || featFree || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
-  // the turn: the action, bonus action or reaction the spell takes
+  // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
+  const castingTime = featFree && featSpell?.castAs ? featSpell.castAs : spell.castingTime;
   const combat = b.combat.active;
   const ownTurn = combat && b.combat.turnTokenId === caster.id;
   if (combat && !isDm) {
-    if (spell.castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
-    if (spell.castingTime === 'reaction') {
+    if (castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
+    if (castingTime === 'reaction') {
       if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
     } else {
       if (!ownTurn) throw new UserError('Nem a te köröd.');
-      if (spell.castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed)
-        throw new UserError(spell.castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
+      if (castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed)
+        throw new UserError(castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
     }
   }
 
@@ -1005,9 +1006,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   // from here on nothing fails: the economy and the slot are spent
   if (combat) {
-    if (spell.castingTime === 'reaction') caster.reactionUsed = true;
-    else if (spell.castingTime === 'bonus') caster.bonusUsed = true;
-    else if (spell.castingTime === 'action') {
+    if (castingTime === 'reaction') caster.reactionUsed = true;
+    else if (castingTime === 'bonus') caster.bonusUsed = true;
+    else if (castingTime === 'action') {
       caster.actionUsed = true;
       delete caster.attacksLeft;
     }

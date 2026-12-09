@@ -18,6 +18,8 @@ export interface FeatSpell {
   free?: 'long' | 'atwill';
   /** The level a free cast is cast at, when the text says ("as a 2nd-level spell"); none: the spell's own. */
   level?: number;
+  /** The free cast takes this instead of the spell's own casting time (Pact of the Chain: Find Familiar "as a Magic action"). */
+  castAs?: 'action' | 'bonus';
   ability: Ability;
 }
 
@@ -54,8 +56,17 @@ export function raceFreeCast(race: Pick<RaceDef, 'traits'>, spellName: string): 
 /** How a feat's text lets its spells be cast without a slot. */
 export function featFreeCast(text: string): FeatSpell['free'] {
   if (/\bat will\b/i.test(text)) return 'atwill';
-  const once = /without (?:expending )?a spell slot/i.test(text) || /\bcast (?:it|the spell|that spell|this spell|each of these spells) once\b/i.test(text);
-  return once && /long rest/i.test(text) ? 'long' : undefined;
+  const noSlot = /without (?:expending )?a spell slot/i.test(text);
+  const once = noSlot || /\bcast (?:it|the spell|that spell|this spell|each of these spells) once\b/i.test(text);
+  if (once && /long rest/i.test(text)) return 'long';
+  // "can cast it as a Magic action without expending a spell slot" and nothing limits it (Pact of the Chain): as often as wanted
+  return noSlot && !/\bonce\b|\brest\b/i.test(text) ? 'atwill' : undefined;
+}
+
+/** The casting time a feat's free cast takes, when its text says ("cast it as a Magic action", "as a Bonus Action"). */
+export function featCastAs(text: string): FeatSpell['castAs'] {
+  const m = /\bcast (?:it|the spell|that spell|this spell) as an? (Magic action|action|Bonus Action)\b/i.exec(text);
+  return m ? (/bonus/i.test(m[1]) ? 'bonus' : 'action') : undefined;
 }
 
 /** The key a once-per-long-rest free cast is counted under (Token.featureUsed). */
@@ -82,11 +93,13 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
       classAbility ??
       best;
     const free = featFreeCast(feat.text);
+    const castAs = featCastAs(feat.text);
     const picked = Object.entries(c.spellPicks ?? {})
       .filter(([key]) => key.startsWith(`${g.key}|`))
       .flatMap(([, ids]) => ids);
     for (const spellId of [...g.spells, ...picked])
-      if (!out.has(spellId)) out.set(spellId, { spellId, featId: feat.id, feat: feat.name, ability, ...(free ? { free } : {}) });
+      if (!out.has(spellId))
+        out.set(spellId, { spellId, featId: feat.id, feat: feat.name, ability, ...(free ? { free } : {}), ...(free && castAs ? { castAs } : {}) });
   }
   const race = raceOf(c, catalog);
   const raceGrant = grants.find((g) => g.key === 'race');

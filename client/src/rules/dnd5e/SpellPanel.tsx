@@ -200,17 +200,19 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       ? targets.map((id) => others.find((t) => t.id === id)).find((t) => t && distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet > reach)
       : undefined;
 
+  // a feat's free cast may take its own casting time (Pact of the Chain: Find Familiar as an action)
+  const castingTime = spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
   else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs felkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (!isDm && !(spell.level === 0 || useFeatFree || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
-  else if (!isDm && combat.active && spell.castingTime === 'longer') block = 'Csak harcon kívül.';
-  else if (!isDm && combat.active && spell.castingTime === 'action' && (!ownTurn || token.actionUsed))
+  else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
+  else if (!isDm && combat.active && castingTime === 'action' && (!ownTurn || token.actionUsed))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
-  else if (!isDm && combat.active && spell.castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
+  else if (!isDm && combat.active && castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
     block = ownTurn ? 'A bónusz cselekvést már elhasználtad.' : 'Nem a te köröd.';
-  else if (!isDm && combat.active && spell.castingTime === 'reaction' && token.reactionUsed) block = 'A reakciót már elhasználtad.';
+  else if (!isDm && combat.active && castingTime === 'reaction' && token.reactionUsed) block = 'A reakciót már elhasználtad.';
   else if (area && needsTarget && !locked) block = `Kattints a térképen (${describeArea(area)}).`;
   else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
   else if (!area && needsTarget && !targets.length) block = 'Válassz célpontot.';
