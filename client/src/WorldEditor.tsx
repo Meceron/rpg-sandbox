@@ -264,6 +264,7 @@ function MapsTab({ onLoggedOut }: { onLoggedOut: () => void }) {
             run={run}
             onChanged={put}
             onReload={load}
+            onSelect={setSelectedId}
             onDeleted={() => {
               setSelectedId(null);
               void load();
@@ -283,6 +284,7 @@ function MapEditor({
   onChanged,
   onReload,
   onDeleted,
+  onSelect,
 }: {
   map: AtlasMapView;
   maps: AtlasMapView[];
@@ -291,6 +293,7 @@ function MapEditor({
   onChanged: (m: AtlasMapView) => void;
   onReload: () => Promise<unknown> | void;
   onDeleted: () => void;
+  onSelect: (id: string) => void;
 }) {
   const [name, setName] = useState(map.name);
   const [description, setDescription] = useState(map.description);
@@ -383,7 +386,7 @@ function MapEditor({
         </button>
       </div>
 
-      {map.kind === 'battle' && <MapGenerator key={map.id} map={map} run={run} onReload={onReload} />}
+      {map.kind === 'battle' && <MapGenerator key={map.id} map={map} run={run} onReload={onReload} onCreated={onSelect} />}
 
       {map.image ? (
         <PinCanvas map={map} maps={maps} run={run} onReload={onReload} />

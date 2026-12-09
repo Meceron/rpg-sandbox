@@ -28,6 +28,7 @@ import {
   sanitizeRaceDef,
   sanitizeBackgroundDef,
   sanitizeFeatDef,
+  sanitizeGenSettings,
   sanitizeLanguageDef,
   type LanguageDef,
   sanitizeSpellDef,
@@ -75,6 +76,8 @@ interface PackMap {
   image: string | null;
   crop: unknown;
   battle: unknown;
+  /** The map generator's recipe (AtlasMap.gen), so a pack's generated map can be tweaked and drawn again. */
+  gen: unknown;
   pins: { key: string; x: unknown; y: unknown; kind: unknown; title: unknown; note: unknown; link: string | null }[];
 }
 
@@ -225,6 +228,7 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
       image,
       crop: m.crop,
       battle: m.battle,
+      gen: m.gen,
       pins: pins.map((p, j) => {
         if (!isObj(p)) throw new PackError(`${where} pins[${j}]: nem objektum.`);
         // a pin's key lets a newer version of the pack find it again; without one it is its place in the list
@@ -410,6 +414,7 @@ function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse
       description: m.description,
       parentId: m.parentKey ? ids.get(m.parentKey)! : null,
       crop: (m.crop ?? null) as never,
+      gen: sanitizeGenSettings(m.gen),
       ...(m.kind === 'battle' && isObj(m.battle) ? { battle: m.battle as never } : {}),
     });
     if (m.image) {
@@ -756,6 +761,7 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
         description: m.description,
         ...(image ? { image } : {}),
         ...(m.crop ? { crop: m.crop } : {}),
+        ...(m.gen ? { gen: m.gen } : {}),
         ...(m.kind === 'battle' && m.battle ? { battle: m.battle } : {}),
         pins: m.pins.map((p) => ({
           key: p.packKey ?? p.id,

@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BIOMES, GEN_LIMITS, TERRAIN_CHARS, generateTerrain, offsetNeighbors, renderMap, fractionToCell, axialToOffset } from '../src/index';
+import {
+  BIOMES,
+  GEN_LIMITS,
+  TERRAIN_CHARS,
+  generateTerrain,
+  offsetNeighbors,
+  renderMap,
+  fractionToCell,
+  axialToOffset,
+  sanitizeGenSettings,
+  genOptionsOf,
+  renderOptionsOf,
+} from '../src/index';
 
 const WALKABLE = new Set(['.', ',', '+', "'", 'L']); // floor, difficult ground and doors
 
@@ -243,4 +255,30 @@ test('solid rock is painted into the ground (no sprites): walls are rock coloure
     const border = Math.round(((4 * 1.5 + 0.5) / (1.5 * rows + 0.5)) * img.height);
     assert.ok(lum(border + 3) < lum(img.height - 8), `${style}: the floor under a wall to its north is in shadow`);
   }
+});
+
+test('generator settings: cleaned from anything, and the options they give match the generator', () => {
+  assert.equal(sanitizeGenSettings(null), null);
+  assert.equal(sanitizeGenSettings({ biome: 'nincs' }), null, 'an unknown biome');
+  const s = sanitizeGenSettings({ biome: 'cave', seed: 42, cols: 1, rows: 1000, treeScale: 0, decorDensity: 99, water: 5, style: 'x' })!;
+  assert.equal(s.seed, '42');
+  assert.equal(s.cols, GEN_LIMITS.minCols);
+  assert.equal(s.rows, GEN_LIMITS.maxRows);
+  assert.equal(s.treeScale, 0.5);
+  assert.equal(s.decorDensity, 2);
+  assert.equal(s.water, 0.8);
+  assert.equal(s.style, 'cartoon');
+  assert.equal(s.wall, undefined, 'a missing share stays the biome default');
+  assert.deepEqual(sanitizeGenSettings(s), s, 'cleaning is idempotent');
+  assert.deepEqual(generateTerrain(genOptionsOf(s)), generateTerrain({ biome: 'cave', cols: s.cols, rows: s.rows, seed: '42', water: 0.8 }));
+  assert.equal(renderOptionsOf({ ...s, decorOn: false }, 9).decor, 0, 'decor off = no decor');
+});
+
+test('a hand-edited layout (doors, locks, a painted wall) is drawn again at its own size', () => {
+  const t = generateTerrain({ biome: 'mine', cols: 30, rows: 20, seed: 'kézi' });
+  const edited = t.terrain.map((line, r) => (r === 10 ? line.slice(0, 5) + "+L'" + line.slice(8) : line));
+  const img = renderMap(edited, 30, 20, { biome: 'mine', seed: 'kézi', hexPx: 8 });
+  const plain = renderMap(t.terrain, 30, 20, { biome: 'mine', seed: 'kézi', hexPx: 8 });
+  assert.equal(img.width, plain.width);
+  assert.equal(img.height, plain.height);
 });

@@ -2,6 +2,8 @@
 
 A világszerkesztő **Térképek** fülén egy harci térkép alatt a **🎲 Térkép generálása** panel egy kész, játszható pályát készít: **kép + hexa-terep + belépési pont** egyben. A beállítások: biom, **stílus**, oszlop/sor, láb / mező, seed, három csúszka (fa/szikla, aljnövényzet/sás, víz), a **fák mérete** (50–160%) és a **Díszek** kapcsoló sűrűség-csúszkával (25–200%). A seed egy szöveg vagy szám: ugyanaz a seed ugyanazt a térképet adja; a 🎲 gomb újat sorsol. Az **Alkalmaz** a térkép képét és terepét lecseréli (rákérdez), utána a megszokott terepszerkesztővel kézzel javítható.
 
+A beállítások a térképhez **mentődnek** (`AtlasMap.gen`: `MapGenSettings`, `shared/src/mapgen/settings.ts`; a szerver tisztítja, az adatcsomag viszi), így a panel a térkép újranyitásakor ugyanazzal a recepttel áll fel. Két további művelet: **➕ Új térkép belőle** (új harci térkép ugyanazon szülő alatt a panel beállításaival, az eredeti változatlan marad) és **🖌 Kép újrarajzolása a mostani terepből** (a térkép mostani, kézzel javított terepét rajzolja újra a kiválasztott biom / stílus / seed szerint, a terep nem változik; így bármelyik meglévő térképnek egységes kinézetet lehet adni).
+
 ## Miért egységes a kinézet
 
 Minden biomot **ugyanaz a renderer** fest (`shared/src/mapgen/render.ts`): fény északnyugatról, ugyanaz az árnyalás, kontúr, árnyék és sprite-méret, a határok zajjal torzítva (szerves, nem hatszögletű). A biom csak palettát és sprite-fajtát ad. A terep és a kép ugyanabból a magból készül, ezért a kép mindig egyezik a járható réteggel.

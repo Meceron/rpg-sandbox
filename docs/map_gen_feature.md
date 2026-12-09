@@ -4,7 +4,10 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 ## Hol van
 
-**🌍 Világszerkesztő → 🗺 Térképek → egy harci térkép → 🎲 Térkép generálása** (összecsukható panel, csak harci térképnél látszik). A beállítások után az **✔ Alkalmaz erre a térképre** gomb rakja rá az eredményt. Az előnézet a panelben azonnal frissül.
+**🌍 Világszerkesztő → 🗺 Térképek → egy harci térkép → 🎲 Térkép generálása** (összecsukható panel, csak harci térképnél látszik). A beállítások után az **✔ Alkalmaz erre a térképre** gomb rakja rá az eredményt. Az előnézet a panelben azonnal frissül. Két további gomb:
+
+- **➕ Új térkép belőle**: új harci térképet készít a panel beállításaival ugyanazon szülő alatt, az eredeti térkép változatlan marad, és az új lesz kijelölve.
+- **🖌 Kép újrarajzolása a mostani terepből**: a térkép jelenlegi terepét (a kézi javításokkal, ajtókkal együtt) rajzolja újra a kiválasztott biom, stílus és seed szerint. A terep nem változik, így egy kézzel átfestett pályának is egységes kinézetet ad, bármelyik meglévő harci térképen.
 
 ## Mit tud
 
@@ -58,8 +61,9 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 ### Használat
 
 - **Az Alkalmaz felülírja** a térkép képét és terepét (rákérdez). A régi kép törlődik. A beállított **zárak** a terepet követik (ami már nem zárt ajtó, arról leesik), a **pinek** a helyükön maradnak, de a kép új, így érdemes átnézni őket.
-- A **beállítások nem mentődnek a térképhez**: csak a kész kép és terep tárolódik. A seedet és a csúszkákat te jegyezheted fel (pl. a térkép leírásában), ha később újra elő akarod állítani ugyanazt vagy kicsit módosítva.
-- Nincs **visszavonás** az Alkalmaz után, és nincs több változat egymás mellett; ha meg akarod tartani a régit, készíts másolatot a térképről (új harci térképet) előbb.
+- A **beállítások a térképhez mentődnek** (biom, stílus, seed, méret, csúszkák, díszek), a panel újranyitáskor ezekkel áll fel, és az adatcsomagba is bekerülnek. A kézi szerkesztés a mentett receptet nem írja át: a seed a generált terepet adná vissza, nem a kézzel javítottat. A javított terepet az **újrarajzolás** gomb használja.
+- Nincs **visszavonás** az Alkalmaz és az újrarajzolás után. Ha meg akarod tartani a régit, előbb használd az **➕ Új térkép belőle** gombot: az új változat külön térkép lesz. A térkép **másolata** (a már meglévő kép és terep átvétele) nincs: az új térkép mindig újra generálódik.
+- Az **újrarajzolás** mindig a kiválasztott biom palettájával és díszeivel fest: egy más jellegű, kézzel rajzolt terepen (pl. város) a fal, a víz és a nehéz terep is a biom kinézetét kapja.
 - A generálás **a böngészőben fut, a főszálon**: a játszható méretű képet ez idő alatt nem lehet használni a lapon. Mérések (a böngészőpanelben): 60×45 hexa rajzfilmes ~1,4 s, realisztikus ~3,3 s; a legnagyobb, 100×80 ~3,5 s, illetve ~8 s. Gyenge gépen lassabb.
 - A játszható kép legfeljebb ~12 megapixeles (a hexa mérete 10–26 képpont), **JPEG** formátumú, a feltöltési korlát 8 MB alatt marad (a mért legnagyobb ~3,5 MB). Nagyítva a kép nem éles, mint egy vektoros térkép.
 - Nincs **szerveroldali vagy parancssori** generálás, és nincs kötegelt mód (több térkép egyszerre); ez csak a világszerkesztő panelje.
@@ -71,4 +75,4 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 ### Ellenőrzöttség
 
-- A terepgenerátor és a renderer **automatikus teszteket** kapott (determinizmus, összefüggőség, arányok, méret, stílusok, ajtók, árnyék). A panel (`MapGenerator.tsx`) **nincs automatikusan tesztelve**; élesben a rajzolás, a JPEG-készítés és a méret mérése megtörtént a böngészőpanelben, a teljes Alkalmaz-gomb végigkattintása a felhasználó adatainak védelme miatt nem.
+- A terepgenerátor és a renderer **automatikus teszteket** kapott (determinizmus, összefüggőség, arányok, méret, stílusok, ajtók, árnyék). A panel (`MapGenerator.tsx`) **nincs automatikusan tesztelve**; élesben a rajzolás, a JPEG-készítés és a méret mérése megtörtént a böngészőpanelben, az Alkalmaz, az Új térkép belőle és az újrarajzolás gombot a felhasználó adatainak védelme miatt nem kattintottam végig; a szerveroldali tárolás (mentés, tisztítás, adatcsomag) viszont tesztelt.

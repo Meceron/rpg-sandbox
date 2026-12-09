@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BIOMES, type MapStyle, GEN_LIMITS, SQRT3, biomeById, generateTerrain, renderMap, type AtlasMapView, type BiomeDef } from '@rpg/shared';
+import {
+  BIOMES,
+  type MapStyle,
+  type MapGenSettings,
+  GEN_LIMITS,
+  SQRT3,
+  biomeById,
+  generateTerrain,
+  renderMap,
+  sanitizeGenSettings,
+  type AtlasMapView,
+  type BiomeDef,
+} from '@rpg/shared';
 import { api } from './api';
 import { NumInput } from './Panels';
 
@@ -24,24 +36,28 @@ export function MapGenerator({
   map,
   run,
   onReload,
+  onCreated,
 }: {
   map: AtlasMapView;
   run: (fn: () => Promise<unknown>) => Promise<void>;
   onReload: () => Promise<unknown> | void;
+  /** A new map was made from this one ("Új térkép belőle"): the editor selects it. */
+  onCreated?: (id: string) => void;
 }) {
-  const [biomeId, setBiomeId] = useState(BIOMES[0].id);
+  const saved = useMemo(() => sanitizeGenSettings(map.gen), [map.gen]); // the recipe this map was made from, if it was generated
+  const [biomeId, setBiomeId] = useState(saved?.biome ?? BIOMES[0].id);
   const biome: BiomeDef = biomeById(biomeId) ?? BIOMES[0];
-  const [cols, setCols] = useState(map.battle?.cols ?? 40);
-  const [rows, setRows] = useState(map.battle?.rows ?? 30);
-  const [feet, setFeet] = useState(map.battle?.feetPerHex ?? 5);
-  const [seed, setSeed] = useState(randomSeed);
-  const [wall, setWall] = useState<number | null>(null); // null = the biome's default
-  const [difficult, setDifficult] = useState<number | null>(null);
-  const [water, setWater] = useState<number | null>(null);
-  const [style, setStyle] = useState<MapStyle>('cartoon'); // the look: cartoon or realistic
-  const [treeScale, setTreeScale] = useState(1); // size of the trees / rocks
-  const [decorOn, setDecorOn] = useState(true); // flowers, fallen trees, bones ...
-  const [decorDensity, setDecorDensity] = useState(1);
+  const [cols, setCols] = useState(saved?.cols ?? map.battle?.cols ?? 40);
+  const [rows, setRows] = useState(saved?.rows ?? map.battle?.rows ?? 30);
+  const [feet, setFeet] = useState(saved?.feetPerHex ?? map.battle?.feetPerHex ?? 5);
+  const [seed, setSeed] = useState(saved?.seed ?? randomSeed());
+  const [wall, setWall] = useState<number | null>(saved?.wall ?? null); // null = the biome's default
+  const [difficult, setDifficult] = useState<number | null>(saved?.difficult ?? null);
+  const [water, setWater] = useState<number | null>(saved?.water ?? null);
+  const [style, setStyle] = useState<MapStyle>(saved?.style ?? 'cartoon'); // the look: cartoon or realistic
+  const [treeScale, setTreeScale] = useState(saved?.treeScale ?? 1); // size of the trees / rocks
+  const [decorOn, setDecorOn] = useState(saved?.decorOn ?? true); // flowers, fallen trees, bones ...
+  const [decorDensity, setDecorDensity] = useState(saved?.decorDensity ?? 1);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -67,35 +83,96 @@ export function MapGenerator({
     return () => clearTimeout(t);
   }, [layout, biome, seed, treeScale, decor, style]);
 
-  const apply = () => {
-    const hasWork = !!map.image || (map.battle?.terrain ?? []).some((line) => /[^.]/.test(line));
-    if (hasWork && !confirm('A térkép képe és terepe lecserélődik a generáltra. Folytatod?')) return;
+  /** The recipe as the panel holds it now (stored with the map). */
+  const settings: MapGenSettings = {
+    biome: biomeId,
+    style,
+    seed,
+    cols: layout.cols,
+    rows: layout.rows,
+    feetPerHex: feet,
+    wall: shares.wall,
+    difficult: shares.difficult,
+    water: shares.water,
+    treeScale,
+    decorOn,
+    decorDensity,
+  };
+
+  /** Paint `terrain` with the panel's biome / style / seed and put the picture on map `target`; returns the picture's size. */
+  const paintOnto = async (target: string, terrain: string[], cols: number, rows: number): Promise<string> => {
+    await new Promise((r) => setTimeout(r, 30)); // let the "drawing" note appear before the heavy work
+    const img = renderMap(terrain, cols, rows, { biome, seed, hexPx: playHexPx(cols, rows), treeScale, decor, style });
+    const el = document.createElement('canvas');
+    el.width = img.width;
+    el.height = img.height;
+    el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+    let blob = await toBlob(el, 0.9);
+    for (const q of [0.8, 0.7, 0.6]) if (blob.size > 7.5 * 1024 * 1024) blob = await toBlob(el, q);
+    setNote('Feltöltés…');
+    await api.uploadAtlasImage(target, new File([blob], 'generalt.jpg', { type: 'image/jpeg' }));
+    return `${img.width} × ${img.height} képpont`;
+  };
+
+  /** Run a drawing job with the busy flag and a note; `job` returns the closing note. */
+  const work = (job: () => Promise<string>) =>
     void run(async () => {
       setBusy(true);
       setNote('Rajzolás…');
       try {
-        await new Promise((r) => setTimeout(r, 30)); // let the "drawing" note appear before the heavy work
-        const px = playHexPx(layout.cols, layout.rows);
-        const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: px, treeScale, decor, style });
-        const el = document.createElement('canvas');
-        el.width = img.width;
-        el.height = img.height;
-        el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
-        let blob = await toBlob(el, 0.9);
-        for (const q of [0.8, 0.7, 0.6]) if (blob.size > 7.5 * 1024 * 1024) blob = await toBlob(el, q);
-        setNote('Feltöltés…');
-        await api.uploadAtlasImage(map.id, new File([blob], 'generalt.jpg', { type: 'image/jpeg' }));
-        await api.updateAtlasMap(map.id, {
-          kind: 'battle',
-          battle: { cols: layout.cols, rows: layout.rows, feetPerHex: feet, terrain: layout.terrain, entrance: layout.entrance },
-        });
-        await onReload();
-        setNote(`Kész: ${layout.cols} × ${layout.rows} hexa, ${img.width} × ${img.height} képpont.`);
+        setNote(await job());
       } finally {
         setBusy(false);
       }
     });
+
+  const hasTerrain = (map.battle?.terrain ?? []).some((line) => /[^.]/.test(line));
+
+  // new layout + picture on this map
+  const apply = () => {
+    if ((!!map.image || hasTerrain) && !confirm('A térkép képe és terepe lecserélődik a generáltra. Folytatod?')) return;
+    work(async () => {
+      const size = await paintOnto(map.id, layout.terrain, layout.cols, layout.rows);
+      await api.updateAtlasMap(map.id, {
+        kind: 'battle',
+        battle: { cols: layout.cols, rows: layout.rows, feetPerHex: feet, terrain: layout.terrain, entrance: layout.entrance },
+        gen: settings,
+      });
+      await onReload();
+      return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+    });
   };
+
+  // the same layout (as it is on the map now, with every hand edit), painted again in the chosen style
+  const redraw = () => {
+    const b = map.battle;
+    if (!b || !hasTerrain) return;
+    if (!confirm('A kép újrarajzolódik a térkép mostani terepéből a kiválasztott biom, stílus és seed szerint (a terep nem változik). Folytatod?')) return;
+    work(async () => {
+      const size = await paintOnto(map.id, b.terrain, b.cols, b.rows);
+      await api.updateAtlasMap(map.id, { gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex } });
+      await onReload();
+      return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
+    });
+  };
+
+  // a new map next to this one from the panel's settings; this map stays as it is
+  const spawn = () =>
+    work(async () => {
+      const created = await api.createAtlasMap({
+        name: `${map.name} (${biome.name.toLowerCase()}, ${seed})`.slice(0, 80),
+        parentId: map.parentId,
+        kind: 'battle',
+      });
+      const size = await paintOnto(created.id, layout.terrain, layout.cols, layout.rows);
+      await api.updateAtlasMap(created.id, {
+        battle: { cols: layout.cols, rows: layout.rows, feetPerHex: feet, terrain: layout.terrain, entrance: layout.entrance },
+        gen: settings,
+      });
+      await onReload();
+      onCreated?.(created.id);
+      return `Új térkép kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+    });
 
   const slider = (label: string, value: number, set: (v: number) => void, min = 0, max = 70) => (
     <label className="gen-slider">
@@ -155,7 +232,10 @@ export function MapGenerator({
           🎲 Új
         </button>
       </div>
-      <p className="muted small">{biome.description}</p>
+      <p className="muted small">
+        {biome.description}
+        {saved && ' · A beállítások a térképhez mentve vannak.'}
+      </p>
       <div className="row">
         {slider(biome.labels.wall, shares.wall, setWall)}
         {slider(biome.labels.difficult, shares.difficult, setDifficult)}
@@ -171,6 +251,16 @@ export function MapGenerator({
       <div className="btn-row">
         <button className="primary" disabled={busy} onClick={apply}>
           ✔ Alkalmaz erre a térképre
+        </button>
+        <button disabled={busy} onClick={spawn} title="Új harci térkép jön létre ugyanezzel a beállítással, ez a térkép változatlan marad">
+          ➕ Új térkép belőle
+        </button>
+        <button
+          disabled={busy || !hasTerrain}
+          onClick={redraw}
+          title="A térkép mostani terepét (a kézi javításokkal együtt) rajzolja újra a kiválasztott biom és stílus szerint; a terep nem változik"
+        >
+          🖌 Kép újrarajzolása a mostani terepből
         </button>
         {note && <span className="muted small">{note}</span>}
       </div>

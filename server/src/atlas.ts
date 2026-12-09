@@ -11,6 +11,7 @@ import {
   atlasChildren,
   atlasWouldLoop,
   cleanArc,
+  sanitizeGenSettings,
   type Atlas,
   type AtlasBattle,
   type AtlasCrop,
@@ -272,6 +273,14 @@ export class AtlasStore {
       if (m.kind === 'battle' && !m.battle) m.battle = sanitizeBattle(null, DEFAULT_BATTLE); // the terrain of a map switched back to free is kept
     }
     if (patch.crop !== undefined) m.crop = sanitizeCrop(patch.crop);
+    if (patch.gen !== undefined) {
+      if (patch.gen === null) delete m.gen;
+      else {
+        const gen = sanitizeGenSettings(patch.gen);
+        if (!gen) throw new AtlasError('Hibás térképgenerátor-beállítás.');
+        m.gen = gen;
+      }
+    }
     if (patch.battle !== undefined && m.kind === 'battle') m.battle = sanitizeBattle(patch.battle, m.battle ?? DEFAULT_BATTLE);
     this.store.save();
     return m;

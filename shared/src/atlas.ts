@@ -5,6 +5,7 @@ import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
 import type { DoorLock } from './types';
 import type { VisionArc } from './vision';
+import type { MapGenSettings } from './mapgen/settings';
 
 export type AtlasKind = 'free' | 'battle';
 
@@ -62,6 +63,8 @@ export interface AtlasMap {
   crop?: AtlasCrop | null;
   /** Only for battle maps. */
   battle: AtlasBattle | null;
+  /** The recipe the map generator made this map from (biome, seed, sliders ...), so it can be tweaked and drawn again. Absent = not a generated map. */
+  gen?: MapGenSettings;
   /** A map of a data pack: its key in the pack, so a newer version of the pack updates this very map (ids that adventures refer to stay). */
   packKey?: string;
 }
@@ -82,6 +85,8 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
 export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & {
   battle?: Partial<AtlasBattle> | null;
   crop?: AtlasCrop | null;
+  /** Generator settings to remember; null = forget them. */
+  gen?: MapGenSettings | null;
 };
 export type AtlasPinPatch = Partial<Pick<AtlasPin, 'x' | 'y' | 'kind' | 'title' | 'note' | 'linkMapId'>>;
 
