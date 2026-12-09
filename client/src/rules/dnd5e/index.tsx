@@ -4,6 +4,7 @@ import { CharacterSheet } from './CharacterSheet';
 import { CharacterWizard } from './CharacterWizard';
 import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
+import { EffectList } from './Effects';
 import { FeaturePanel } from './FeaturePanel';
 import { MarkPanel } from './MarkPanel';
 import { SpellPanel } from './SpellPanel';
@@ -35,4 +36,14 @@ const Concentration = ({ send, token, canRoll }: TokenExtraProps) => <Concentrat
 /** Hunter's Mark, Hex: whom the hero marked; the mark is moved from a creature at 0 HP. */
 const Mark = ({ view, send, token, canRoll }: TokenExtraProps) => <MarkPanel view={view} send={send} token={token} canRoll={canRoll} />;
 
-registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying, Concentration, Mark], CharacterSheet, CharacterWizard });
+/** The buffs, marks and concentration on the creature, with what they do and until when. */
+const Effects = ({ view, token }: TokenExtraProps) => <EffectList view={view} token={token} />;
+
+registerRulesUi({
+  engine: '5e',
+  sidebar: [Attack, Turn, Features, Spells],
+  tokenExtras: [Dying, Concentration, Effects, Mark],
+  TokenEffects: EffectList,
+  CharacterSheet,
+  CharacterWizard,
+});

@@ -14,7 +14,9 @@ import {
   type Character,
   type EquipmentItem,
   type ItemDef,
+  type RoomView,
   deriveStats,
+  getRuleset,
   equipmentFromItem,
   fmtMod,
   canLevelUp,
@@ -26,6 +28,7 @@ import { ItemDetail, ItemPickerModal } from '../../Items';
 import { Purse } from '../../Purse';
 import { History } from '../../History';
 import { LevelUpModal } from './LevelUp';
+import { effectsOf, EffectList } from './Effects';
 import { SubclassField } from './SubclassField';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
@@ -91,6 +94,7 @@ export function CharacterSheet({
   onCommit,
   onPortrait,
   dm,
+  view,
 }: {
   draft: Character;
   catalog: Catalog;
@@ -100,7 +104,10 @@ export function CharacterSheet({
   onPortrait?: (file: string | null) => void;
   /** The sheet is edited by the DM of the adventure: the limits of the picks do not bind. */
   dm?: boolean;
+  /** The adventure it is opened in: the hero's token there shows its active effects. */
+  view?: RoomView;
 }) {
+  const onMap = view?.battle.tokens.find((t) => t.characterId === draft.id);
   const [pickerOpen, setPickerOpen] = useState(false);
   // the features are folded; "all open / all closed" sets them together (a new key makes each entry start again from it)
   const [featuresOpen, setFeaturesOpen] = useState({ open: false, gen: 0 });
@@ -279,6 +286,30 @@ export function CharacterSheet({
           </>
         )}
       </div>
+
+      {view && onMap && (
+        <div className="sheet-effects">
+          <h4>Aktív hatások (a pályán)</h4>
+          {effectsOf(onMap, view.battle.tokens).length || onMap.conditions.length ? (
+            <>
+              <EffectList view={view} token={onMap} />
+              {onMap.conditions.length > 0 && (
+                <p className="small">
+                  Állapotok:{' '}
+                  {onMap.conditions
+                    .map(
+                      (c) =>
+                        `${getRuleset(view.rulesetId).conditions.find((x) => x.id === c)?.name ?? c}${onMap.conditionTurns?.[c] ? ` (még ${onMap.conditionTurns[c]} kör)` : ''}`,
+                    )
+                    .join(', ')}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="muted small">Most nincs rajta erősítés vagy állapot.</p>
+          )}
+        </div>
+      )}
 
       <h4>Harci értékek</h4>
       <div className="stats">

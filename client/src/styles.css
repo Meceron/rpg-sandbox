@@ -2210,6 +2210,38 @@ svg.map.picking {
 .feature-amount {
   width: 90px;
 }
+/* the active effects of a creature (5e): a short line on the party card, a list in the token panel and on the sheet */
+.effect-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 3px;
+}
+.effect-chip {
+  background: #ffffff10;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 5px;
+  cursor: help;
+  white-space: nowrap;
+}
+.effect-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sheet-effects {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 10px 6px;
+  margin: 8px 0;
+}
+.sheet-effects h4 {
+  margin-top: 4px;
+}
 /* a collapsible feature (the map's panel): the marker is drawn, the flex summary has none */
 summary.feature-head {
   cursor: pointer;

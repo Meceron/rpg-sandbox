@@ -7,6 +7,7 @@ import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type To
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
 import { InitiativeBar } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
+import { EffectList, effectsOf } from '../src/rules/dnd5e/Effects';
 import { featureBlock, type FeatureState } from '../src/rules/dnd5e/featureBlock';
 
 const token = (p: Partial<TokenView> & { id: string; name: string }): TokenView =>
@@ -273,4 +274,30 @@ test('LockDialog (the world editor): a plain door offers placing a lock, a locke
   const bolt = html(createElement(LockDialog, { terrain: 'lockeddoor', lock: undefined, onSet: noop, onClose: noop }));
   expect(bolt).toContain('Reteszelve');
   expect(bolt).not.toContain('Zár levétele');
+});
+
+test('the active effects of a hero: what each does and until when; short on the party card with the details in the tooltip', () => {
+  const cleric = token({ id: 'c', name: 'Selene', concentration: 'Bless' });
+  const hero = token({
+    id: 'h',
+    name: 'Lyra',
+    blessed: { by: 'c', spell: 'Bless' },
+    riders: [
+      { spell: 'Elemental Weapon', by: 'c', dice: '1d4', type: 'fire', attackBonus: 1, weaponOnly: true, concentration: true },
+      { spell: 'Divine Favor', by: 'h', dice: '1d4', type: 'radiant', weaponOnly: true, rounds: 7 },
+    ],
+    tempHp: 5,
+  });
+  const v = view('player', [cleric, hero]);
+  const list = effectsOf(hero, v.battle.tokens);
+  expect(list.map((e) => e.name)).toEqual(['Elemental Weapon', 'Divine Favor', 'Bless', 'Ideiglenes HP']);
+  expect(list[0].what).toContain('+1 a támadásra, +1d4 fire sebzés fegyveres találatkor');
+  expect(list[0].until).toBe('amíg Selene koncentrál');
+  expect(list[1].until).toBe('még 7 kör');
+  expect(effectsOf(cleric, v.battle.tokens).map((e) => e.name)).toEqual(['Bless']);
+  const full = html(createElement(EffectList, { view: v, token: hero }));
+  expect(full).toContain('<b>Bless</b>: +1d4 a támadásra és a mentőkre');
+  const compact = html(createElement(EffectList, { view: v, token: hero, compact: true }));
+  expect(compact).toContain('title="Divine Favor: +1d4 radiant sebzés fegyveres találatkor – még 7 kör"');
+  expect(html(createElement(EffectList, { view: v, token: token({ id: 'x', name: 'X' }) }))).toBe('');
 });

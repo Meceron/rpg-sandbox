@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getRuleset, initiativeOrder, raceLabel, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
 import { Avatar } from './Portrait';
+import { rulesUiFor } from './rules';
 
 type Send = (m: ClientMsg) => void;
 
@@ -33,6 +34,7 @@ export function PartyPanel({
   const offMap = view.characters.filter((c) => !tokens.some((t) => t.characterId === c.id));
   const conditions = getRuleset(view.rulesetId).conditions;
   const conditionName = (id: string) => conditions.find((c) => c.id === id)?.name ?? id;
+  const Effects = rulesUiFor(view.rulesetId).TokenEffects; // the buffs on a hero (Bless, Elemental Weapon ...), short
 
   return (
     <>
@@ -87,6 +89,7 @@ export function PartyPanel({
                   <span>👟 {t.speed} láb</span>
                 </div>
                 {t.conditions.length > 0 && <div className="small party-conds">{t.conditions.map(conditionName).join(', ')}</div>}
+                {Effects && <Effects view={view} token={t} compact />}
               </li>
             );
           })}

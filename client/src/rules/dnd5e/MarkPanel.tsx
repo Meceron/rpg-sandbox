@@ -10,39 +10,17 @@ type Send = (m: ClientMsg) => void;
 export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send: Send; token: TokenView; canRoll: boolean }) {
   const [to, setTo] = useState('');
   const mark = token.mark;
-  const riders = token.riders ?? [];
-  const blessed = token.blessed;
-  if (!mark && !riders.length && !blessed) return null;
-  // Bless: the d4 on the attack rolls and the saves
-  const blessLine = blessed && <span className="small">🙏 {blessed.spell}: +1d4 a támadásokra és a mentőkre</span>;
-  // Divine Favor, Elemental Weapon, Ebon Might ...: what the hero's hits add now
-  const riderLine = riders.map((r, i) => (
-    <span key={i} className="small">
-      ✨ {r.spell}: {r.meleeOnly ? 'közelharci ' : r.weaponOnly ? 'fegyveres ' : ''}találat
-      {[r.attackBonus ? ` +${r.attackBonus} a támadásra` : '', r.dice ? ` +${r.dice}${r.type ? ` ${r.type}` : ''}` : '', r.flat ? ` +${r.flat}` : '']
-        .filter(Boolean)
-        .join(',')}
-      {r.within ? ` (${r.within} lábon belül)` : ''}
-      {r.rounds ? ` · még ${r.rounds} kör` : r.concentration ? ' · amíg a kasztoló koncentrál' : ''}
-    </span>
-  ));
-  if (!mark)
-    return (
-      <div className="mark-panel">
-        {blessLine}
-        {riderLine}
-      </div>
-    );
+  // what the mark does is in the effects list (Effects); here only its move, once the marked creature is down or gone
+  if (!mark) return null;
   const marked = view.battle.tokens.find((t) => t.id === mark.targetId);
   const free = !marked || marked.dead || marked.down || (marked.hp !== undefined && marked.hp <= 0);
+  if (!free) return null;
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.id !== mark.targetId && !t.dead && !t.down);
   return (
     <div className="mark-panel">
-      {blessLine}
-      {riderLine}
       <span className="small">
         🎯 {mark.spell}: <b>{marked ? marked.name : 'eltűnt'}</b>
-        {free ? ' (0 HP – áthelyezhető)' : ` · ${mark.weaponOnly ? 'fegyveres ' : ''}találat +${mark.dice}${mark.type ? ` ${mark.type}` : ''}`}
+        {free ? ' (0 HP – áthelyezhető)' : ''}
       </span>
       {free && canRoll && (
         <div className="btn-row">

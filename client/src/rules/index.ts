@@ -46,6 +46,8 @@ export interface SheetProps {
   onCommit?: (p: Partial<Character>) => void;
   /** Absent when the viewer may not change the picture. */
   onPortrait?: (file: string | null) => void;
+  /** The adventure the sheet is opened in (its map shows the hero's active effects); absent outside one. */
+  view?: RoomView;
 }
 
 /** The character creation of a system: it makes the character (via the server) and reports it. The rule system is already chosen. */
@@ -64,6 +66,8 @@ export interface RulesUi {
   sidebar: ComponentType<RulesPanelProps>[];
   /** Blocks inside the token panel, in order (each decides by itself whether it has anything to show). */
   tokenExtras: ComponentType<TokenExtraProps>[];
+  /** The active effects of a creature (buffs, marks, concentration ...): `compact` for the party card. */
+  TokenEffects?: ComponentType<{ view: RoomView; token: TokenView; compact?: boolean }>;
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;

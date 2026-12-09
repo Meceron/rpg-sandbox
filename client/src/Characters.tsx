@@ -168,6 +168,7 @@ export function CharactersModal({
               <>
                 <Sheet
                   dm={isDm}
+                  view={view}
                   onCommit={commit}
                   draft={draft}
                   catalog={catalog}

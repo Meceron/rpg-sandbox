@@ -1,0 +1,95 @@
+import type { RoomView, TokenRider, TokenView } from '@rpg/shared';
+
+/** One active effect on a creature: what it does and until when. */
+export interface Effect {
+  key: string;
+  icon: string;
+  name: string;
+  what: string;
+  until: string;
+}
+
+const riderWhat = (r: TokenRider): string =>
+  [r.attackBonus ? `+${r.attackBonus} a támadásra` : '', r.dice ? `+${r.dice}${r.type ? ` ${r.type}` : ''} sebzés` : '', r.flat ? `+${r.flat} sebzés` : '']
+    .filter(Boolean)
+    .join(', ') +
+  ` ${r.meleeOnly ? 'közelharci ' : r.weaponOnly ? 'fegyveres ' : ''}találatkor` +
+  (r.within ? ` (${r.within} lábon belül)` : '');
+
+/**
+ * The buffs and marks on a creature (5e): its concentration, the spells on its hits (Divine Favor, Elemental Weapon, Ebon Might ...), Bless,
+ * Hunter's Mark (its own and the one on it), temporary hit points, a rage, a die of inspiration, the Dodge, a Help. `tokens`: the map's
+ * creatures, for the names of the casters.
+ */
+export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] {
+  const nameOf = (id: string) => (id === t.id ? 'te' : (tokens.find((x) => x.id === id)?.name ?? 'a kasztoló'));
+  const whileConc = (by: string) => (by === t.id ? 'amíg koncentrálsz' : `amíg ${nameOf(by)} koncentrál`);
+  const out: Effect[] = [];
+  if (t.concentration) out.push({ key: 'conc', icon: '🧠', name: t.concentration, what: 'koncentrál rá', until: 'amíg meg nem szakad (sérüléskor mentő)' });
+  for (const r of t.riders ?? [])
+    out.push({
+      key: `rider-${r.by}-${r.spell}`,
+      icon: '✨',
+      name: r.spell,
+      what: riderWhat(r) + (r.by !== t.id ? ` · ${nameOf(r.by)} varázslata` : ''),
+      until: r.rounds ? `még ${r.rounds} kör` : r.concentration ? whileConc(r.by) : 'az időtartam végéig (hosszú pihenő)',
+    });
+  if (t.blessed) out.push({ key: 'bless', icon: '🙏', name: t.blessed.spell, what: '+1d4 a támadásra és a mentőkre', until: whileConc(t.blessed.by) });
+  if (t.mark) {
+    const on = tokens.find((x) => x.id === t.mark!.targetId);
+    out.push({
+      key: 'mark',
+      icon: '🎯',
+      name: t.mark.spell,
+      what: `${on ? on.name : 'eltűnt lény'} megjelölve: ${t.mark.weaponOnly ? 'fegyveres ' : ''}találat +${t.mark.dice}${t.mark.type ? ` ${t.mark.type}` : ''}`,
+      until: whileConc(t.id),
+    });
+  }
+  for (const o of tokens)
+    if (o.id !== t.id && o.mark?.targetId === t.id)
+      out.push({
+        key: `marked-${o.id}`,
+        icon: '🎯',
+        name: o.mark.spell,
+        what: `${o.name} megjelölte: +${o.mark.dice} sebzést kap tőle`,
+        until: `amíg ${o.name} koncentrál`,
+      });
+  if (t.tempHp)
+    out.push({ key: 'temp', icon: '🛡', name: 'Ideiglenes HP', what: `+${t.tempHp} (a sebzés előbb ezt viszi)`, until: 'elfogyásig vagy hosszú pihenőig' });
+  if (t.raging)
+    out.push({ key: 'rage', icon: '😡', name: 'Düh', what: 'ellenállás a fizikai sebzésre, sebzésbónusz', until: 'a harc végéig, vagy ha véget veted' });
+  if (t.inspiration)
+    out.push({ key: 'insp', icon: '🎶', name: 'Inspirációs kocka', what: `d${t.inspiration} egy dobáshoz`, until: 'felhasználásig vagy a harc végéig' });
+  if (t.dodging) out.push({ key: 'dodge', icon: '🛡', name: 'Kitérés', what: 'a támadások hátránnyal mennek rá', until: 'a következő köröd elejéig' });
+  if (t.helpedBy)
+    out.push({ key: 'help', icon: '🤝', name: 'Segítség', what: 'a következő támadása előnnyel megy', until: `${nameOf(t.helpedBy)} következő köréig` });
+  return out;
+}
+
+/**
+ * The active effects of a creature. `compact`: one short line of icons and names (the party card; the details in the tooltip); otherwise
+ * one line per effect with what it does and until when (the token panel, the sheet).
+ */
+export function EffectList({ view, token, compact }: { view: RoomView; token: TokenView; compact?: boolean }) {
+  const list = effectsOf(token, view.battle.tokens);
+  if (!list.length) return null;
+  if (compact)
+    return (
+      <div className="small effect-chips">
+        {list.map((e) => (
+          <span key={e.key} className="effect-chip" title={`${e.name}: ${e.what} – ${e.until}`}>
+            {e.icon} {e.name}
+          </span>
+        ))}
+      </div>
+    );
+  return (
+    <ul className="effect-list small">
+      {list.map((e) => (
+        <li key={e.key}>
+          {e.icon} <b>{e.name}</b>: {e.what} <span className="muted">· {e.until}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
