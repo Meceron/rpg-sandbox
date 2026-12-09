@@ -2,11 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATTACK_LIMITS,
   attackModifiers,
+  castableSpells,
   combineMode,
   distance,
   getRuleset,
+  isSmiteSpell,
   parseDamageExpr,
   parseDice,
+  smiteAllowsRanged,
+  spellDamage,
   type AttackOption,
   type ClientMsg,
   type DamagePart,
@@ -16,6 +20,7 @@ import {
 } from '@rpg/shared';
 import type { Session } from '../../api';
 import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
+import { useCatalog, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
 
@@ -46,6 +51,17 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [busy, setBusy] = useState(false);
   const [reaction, setReaction] = useState(false); // an attack out of turn: a reaction
   const [smite, setSmite] = useState(0); // Divine Smite: the level of the slot to spend on the next hit (0 = none)
+  // a smite spell cast with this hit (Searing Smite, Shining Smite ...) and its slot level
+  const [smiteSpell, setSmiteSpell] = useState('');
+  const [smiteSlot, setSmiteSlot] = useState(0);
+  const spells = useSpells(view.rulesetId, view.worldId);
+  const catalog = useCatalog(view.rulesetId, view.worldId);
+  const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
+  const smiteSpells = useMemo(() => {
+    if (!sheet || !spells || !catalog) return [];
+    const castable = castableSpells(sheet, { ...catalog, spells });
+    return spells.filter((s) => (castable ? castable.has(s.id) : sheet.spells?.includes(s.id)) && isSmiteSpell(s)).sort((a, b) => a.level - b.level);
+  }, [sheet, spells, catalog]);
   const [note, setNote] = useState('');
   const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
@@ -152,6 +168,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
               ? 'Hiányos támadás (bónusz, sebzés).'
               : rules?.problem || '';
 
+  const sSpell = smiteSpells.find((x) => x.id === smiteSpell) ?? null;
+
   /** One attack: the 3D dice, the message; resolves true when the server answered with a result (false: it refused or did not answer). */
   const swing = async (o: AttackOption, r: NonNullable<ReturnType<typeof rulesOf>>, tg: NonNullable<typeof target>, asReact: boolean): Promise<boolean> => {
     const needD20 = r.mode === 'normal' ? 1 : 2;
@@ -181,10 +199,14 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(manual !== 'normal' ? { mode: manual } : {}),
       ...(asReact ? { reaction: true } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
+      ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
+        ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
+        : {}),
       d20,
       dmg,
     });
     if (smite) setSmite(0); // it belongs to this one attack
+    if (sSpell) setSmiteSpell(''); // so does a smite spell (spent on a hit; on a miss it may be chosen again)
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
     for (let i = 0; i < 40; i++) {
       await new Promise((r2) => window.setTimeout(r2, 100));
@@ -336,6 +358,38 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
               (token.slotsUsed?.[i] ?? 0) < max ? [<option key={i} value={i + 1}>{`${i + 1}. szintű hely (${Math.min(5, i + 2)}d8)`}</option>] : [],
             )}
           </select>
+        </label>
+      )}
+      {smiteSpells.length > 0 && (
+        <label
+          className="inline small"
+          title="Találatkor a hely és a bónusz cselekvés elhasználódik, és a varázslat extra sebzése a találathoz adódik; mellé nem költ semmit"
+        >
+          ✨ Sújtás:{' '}
+          <select
+            value={smiteSpell}
+            aria-label="Sújtó varázslat"
+            onChange={(e) => {
+              setSmiteSpell(e.target.value);
+              setSmiteSlot(spells?.find((s) => s.id === e.target.value)?.level ?? 0);
+            }}
+          >
+            <option value="">nincs</option>
+            {smiteSpells.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({spellDamage(s, s.level, sheet?.level ?? 1)[0]?.dice})
+              </option>
+            ))}
+          </select>
+          {sSpell && (
+            <select value={Math.max(sSpell.level, smiteSlot)} aria-label="A sújtás helye" onChange={(e) => setSmiteSlot(Number(e.target.value))}>
+              {(token.slotsMax ?? []).flatMap((max, i) =>
+                i + 1 >= sSpell.level && (token.slotsUsed?.[i] ?? 0) < max
+                  ? [<option key={i} value={i + 1}>{`${i + 1}. szintű hely (${spellDamage(sSpell, i + 1, sheet?.level ?? 1)[0]?.dice})`}</option>]
+                  : [],
+              )}
+            </select>
+          )}
         </label>
       )}
       {rules && !rules.problem && (

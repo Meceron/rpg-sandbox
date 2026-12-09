@@ -1156,3 +1156,55 @@ test("Health Funnel: hit dice + Cha each become the summon's temporary HP; damag
     done();
   }
 });
+
+test('a smite spell rides on a melee weapon hit: its dice, the slot and the bonus action only on a hit, the save against its condition', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const wrath = {
+      id: 'wrath-t',
+      name: 'Wrathful Smite',
+      source: 'XPHB',
+      level: 1,
+      school: 'N',
+      castingTime: 'bonus',
+      castingText: '1 bónusz akció',
+      range: 'Önmaga',
+      components: 'V',
+      duration: '1 perc',
+      concentration: false,
+      ritual: false,
+      damage: [{ dice: '1d6', flat: 0, type: 'necrotic' }],
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+      text: 'The target takes an extra 1d6 Necrotic damage from the attack, and it must succeed on a Wisdom saving throw or have the Frightened condition.',
+    };
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [wrath] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['wrath-t'] });
+    ogre.hp = ogre.maxHp = 500;
+    // cast on its own it is refused: it goes with a hit
+    failsWith(() => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'wrath-t', targetIds: [ogre.id] }), /Támadás panelen/);
+    startOn(room, me.id);
+    // a miss spends nothing
+    handleMessage(room, player, swing(w, 'w0', { smiteSpell: 'wrath-t', d20: [2] }));
+    assert.equal(me.slotsUsed, undefined);
+    assert.equal(me.bonusUsed, undefined);
+    assert.ok(log(room).some((l) => /Wrathful Smite nem sült el/.test(l)));
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    // a hit: 2d6 [3, 4] + 3 and the smite's 1d6 (a d6 -> 4); the ogre's Wisdom save (11 - 2) fails against DC 13
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smiteSpell: 'wrath-t' }));
+    assert.equal(ogre.hp, 500 - 10 - 4);
+    assert.deepEqual(me.slotsUsed?.slice(0, 1), [1]);
+    assert.equal(me.bonusUsed, true);
+    assert.ok(ogre.conditions.includes('frightened'));
+    assert.ok(log(room).some((l) => /✨ Wrathful Smite: \+1d6 necrotic sebzés/.test(l)));
+    // the bonus action is gone: no second smite this turn
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { smiteSpell: 'wrath-t' })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});

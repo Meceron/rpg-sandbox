@@ -25,6 +25,8 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  isSmiteSpell,
+  smiteAllowsRanged,
   spellRider,
   durationRounds,
   spellTargetCount,
@@ -258,6 +260,25 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
     }
   }
+  // a smite spell (Searing Smite, Shining Smite ...): cast with this hit; the slot and the bonus action go only if it hits
+  let smiteSpell: SpellDef | null = null;
+  let smiteSlot = 0;
+  let smiteInfo: CasterInfo | null = null;
+  if (msg.smiteSpell) {
+    if (smite) throw new UserError('Egy találatra egy sújtás: az Isteni sújtás vagy a varázslat.');
+    const sp = catalogOf(room.rulesetId, room.worldId).spells.find((s) => s.id === String(msg.smiteSpell));
+    if (!sp || !isSmiteSpell(sp)) throw new UserError('Ez nem sújtó varázslat.');
+    const info = casterInfo(room, att);
+    if (actor.role !== 'dm' && !info.known?.has(sp.id)) throw new UserError(`A(z) ${sp.name} nincs előkészítve.`);
+    if (opt.source !== 'weapon' && opt.source !== 'unarmed') throw new UserError(`A(z) ${sp.name} fegyveres (vagy pusztakezes) találatra jár.`);
+    if (!melee && !smiteAllowsRanged(sp)) throw new UserError(`A(z) ${sp.name} közelharci találatra jár.`);
+    smiteSlot = clampInt(msg.smiteSlot ?? sp.level, sp.level, 9, sp.level);
+    if (info.kind === 'pc' && (info.slots[smiteSlot - 1] ?? 0) - (att.slotsUsed?.[smiteSlot - 1] ?? 0) <= 0)
+      throw new UserError(`Nincs szabad ${smiteSlot}. szintű varázshelyed.`);
+    if (b.combat.active && actor.role !== 'dm' && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad (a sújtás az).');
+    smiteSpell = sp;
+    smiteInfo = info;
+  }
   // the turn's economy is spent now that the attack is certain to happen
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
@@ -303,6 +324,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
   const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
   if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
+  // the smite spell's first damage (a higher slot adds its dice); a later burn (Searing Smite) is the DM's
+  const smitePart = smiteSpell ? spellDamage(smiteSpell, smiteSlot, smiteInfo!.level)[0] : null;
+  if (smitePart) damage = [...damage, { ...smitePart, type: smitePart.type || kind0 }];
   // Hunter's Mark, Hex: the marked creature takes the extra dice from every hit (the 2014 Hunter's Mark: weapon hits only)
   const marked = att.mark?.targetId === tgt.id && (!att.mark.weaponOnly || opt.source === 'weapon') ? att.mark : null;
   if (marked) damage = [...damage, { dice: marked.dice, flat: 0, type: marked.type || kind0 }];
@@ -330,6 +354,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     att.slotsUsed ??= Array(9).fill(0);
     att.slotsUsed[smite - 1] += 1;
   }
+  if (res.hit && smiteSpell && smiteInfo!.kind === 'pc') {
+    att.slotsUsed ??= Array(9).fill(0);
+    att.slotsUsed[smiteSlot - 1] += 1;
+  }
+  if (res.hit && smiteSpell && b.combat.active) att.bonusUsed = true;
 
   // the damage: a raging target takes half of the weapon kinds, a half-orc's critical hit adds a die, a rogue may dodge the half of a hit
   const resisted = res.hit ? resistedTotal(tgt, res) : 0;
@@ -361,6 +390,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
+  if (smiteSpell && !res.hit) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
+  if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   if (res.hit && rider) addLog(room, `   ✨ ${rider.spell}: +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzés.`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
@@ -935,6 +966,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   // a ritual: the spell's own level, no slot, 10 minutes longer (so never in combat, not even for the DM's hero)
   const ritual = !!msg.ritual && spell.level > 0 && !featFree;
   if (ritual && !spell.ritual) throw new UserError('Ez a varázslat nem rituálé.');
+  if (!isDm && isSmiteSpell(spell)) throw new UserError(`A(z) ${spell.name} egy találattal együtt megy: a Támadás panelen válaszd ki.`);
   if (ritual && b.combat.active) throw new UserError('Rituálét csak harcon kívül lehet elmondani (+10 perc).');
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
   const slot =
@@ -1470,6 +1502,41 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
 const IMMOBILE = ['paralyzed', 'petrified', 'stunned', 'unconscious'];
 
 const conditionName = (room: Room, id: string): string => getRuleset(room.rulesetId).conditions.find((c) => c.id === id)?.name ?? id;
+
+/** A smite spell hit: its log line, the concentration it takes, and the save against its condition (Blinding, Wrathful, Staggering Smite ...). */
+function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: number, info: CasterInfo, part: DamagePart | null, secret: boolean): void {
+  const A = publicName(att);
+  const T = publicName(tgt);
+  addLog(
+    room,
+    `   ✨ ${spell.name}${slot > spell.level ? ` (${slot}. szintű hellyel)` : ''}: +${part ? `${part.dice}${part.type ? ` ${part.type}` : ''}` : ''} sebzés.`,
+    secret,
+  );
+  if (spell.concentration) {
+    if (att.conditions.includes('concentrating')) breakConcentration(room, att, `új varázslat: ${spell.name}`);
+    if (!att.conditions.includes('concentrating')) att.conditions.push('concentrating');
+    att.concentration = spell.name;
+    addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, att.hidden);
+  }
+  const ruleset = getRuleset(room.rulesetId);
+  const conditions = (spell.conditions ?? []).filter((c) => ruleset.conditions.some((x) => x.id === c));
+  if (!spell.save || !conditions.length || tgt.dead || tgt.hp <= 0) {
+    if (spell.save)
+      addLog(room, `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentőt dob a varázslat további hatása ellen (DC ${info.saveDc}); a DM alkalmazza.`, secret);
+    return;
+  }
+  const roll = 1 + Math.floor(attackRng() * 20);
+  const total = roll + saveBonusOf(room, tgt, spell.save.ability);
+  const failed = total < info.saveDc;
+  if (failed) {
+    for (const c of conditions) {
+      addCondition(tgt, c);
+      if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
+    }
+  }
+  const names = conditions.map((c) => ruleset.conditions.find((x) => x.id === c)?.name ?? c).join(', ');
+  addLog(room, `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentője: ${roll} → ${total} (DC ${info.saveDc}) – ${failed ? names : 'sikerült'}.`, secret);
+}
 
 function addCondition(t: Token, id: string): void {
   if (!t.conditions.includes(id)) t.conditions.push(id);

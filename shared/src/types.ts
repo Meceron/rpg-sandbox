@@ -521,6 +521,9 @@ export type ClientMsg =
       dmg?: number[][];
       /** Divine Smite: the level (1-9) of the spell slot spent on a melee hit for extra radiant damage. */
       smite?: number;
+      /** A smite spell (Searing Smite, Shining Smite ...) cast with this attack: spent only on a hit, with the slot `smiteSlot`. */
+      smiteSpell?: string;
+      smiteSlot?: number;
     }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }

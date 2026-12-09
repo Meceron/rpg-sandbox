@@ -748,7 +748,7 @@ test("Divine Favor, Fount of Moonlight: the cast hurts nobody; the caster's hits
 
     // Fount of Moonlight: melee hits, while concentrating
     handleMessage(room, player, cast(me.id, 'fount', { slot: 2 }));
-    assert.equal(me.rider?.concentration, true);
+    assert.equal((me as { rider?: { concentration?: boolean } }).rider?.concentration, true);
     handleMessage(room, dm, { type: 'moveToken', id: slow.id, q: me.q + 1, r: me.r });
     const before = slow.hp;
     handleMessage(room, player, {

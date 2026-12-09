@@ -303,6 +303,18 @@ export function durationRounds(duration: string | undefined): number | null {
   return m ? Number(m[1]) * 10 : null;
 }
 
+/**
+ * A smite spell: its damage rides on a weapon hit (2024: cast "immediately after hitting a target"; 2014: "the next time you hit a creature
+ * with a melee weapon attack"). Searing Smite, Shining Smite, the 2024 Divine Smite ...
+ */
+export const isSmiteSpell = (spell: Pick<SpellDef, 'name' | 'text' | 'level' | 'damage'>): boolean =>
+  spell.level > 0 &&
+  !!spell.damage?.length &&
+  (/\bsmite$/i.test(spell.name.trim()) || /\b(?:next|first) time you hit (?:a creature )?with a (?:melee )?weapon attack/i.test(spell.text ?? ''));
+
+/** A smite that a ranged weapon hit carries too ("with a weapon attack": 2014 Branding, Banishing Smite); the others want a melee hit. */
+export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'>): boolean => /\bhit (?:a creature )?with a weapon attack/i.test(spell.text ?? '');
+
 export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
   const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);
