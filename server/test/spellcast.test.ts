@@ -74,6 +74,15 @@ const DARTS = spell({
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
 const MAGE_HAND = spell({ id: 'mage-hand', name: 'Mage Hand', level: 0, range: '30 láb' });
+const MARK = spell({
+  id: 'hunters-mark',
+  name: "Hunter's Mark",
+  castingTime: 'bonus',
+  concentration: true,
+  range: '90 láb',
+  damage: [{ dice: '1d6', flat: 0, type: 'force' }],
+  text: 'Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.',
+});
 const ALARM = spell({ id: 'alarm', name: 'Alarm', ritual: true, range: '30 láb' });
 const SUMMON_BEAST = spell({ id: 'summon-beast', name: 'Summon Beast', level: 2, concentration: true, range: '90 láb' });
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
@@ -171,6 +180,7 @@ function setup(
         MAGE_HAND,
         SUMMON_BEAST,
         ALARM,
+        MARK,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -639,6 +649,53 @@ test("a caster's summons leave with it: its token removed, the hero taken out of
     );
   } finally {
     c.done();
+  }
+});
+
+test("Hunter's Mark: no damage at the cast; the caster's hits on the marked creature add 1d6; it moves from a creature at 0 HP; it ends with the concentration", () => {
+  const { room, player, me, slow, quick, done } = setup(['hunters-mark', 'fire-bolt', 'bless']);
+  try {
+    const hp0 = slow.hp;
+    handleMessage(room, player, cast(me.id, 'hunters-mark', { targetIds: [slow.id] }));
+    assert.equal(slow.hp, hp0, 'the cast hurts nobody');
+    assert.equal(me.mark?.targetId, slow.id);
+    assert.equal(me.concentration, "Hunter's Mark");
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'hunters-mark', { targetIds: [slow.id, quick.id] })), /Egy lényt jelölj meg/);
+    // a weapon hit (here a plain attack of the token): +1d6 force (a d6 -> 4)
+    handleMessage(room, player, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: slow.id,
+      custom: { name: 'Íj', bonus: 20, damage: '5', type: 'piercing', rangeFt: 150 },
+      d20: [15],
+    });
+    assert.equal(slow.hp, hp0 - 9);
+    assert.ok(log(room).some((l) => /🎯 Hunter's Mark: \+1d6 force sebzés a megjelölt célpontnak/.test(l)));
+    // the other creature gets no extra
+    const q0 = quick.hp;
+    handleMessage(room, player, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: quick.id,
+      custom: { name: 'Íj', bonus: 20, damage: '5', type: 'piercing', rangeFt: 150 },
+      d20: [15],
+    });
+    assert.equal(quick.hp, q0 - 5);
+    // a spell attack roll counts too
+    const before = slow.hp;
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15] }));
+    const bolt = before - slow.hp;
+    assert.ok(bolt > 4, `fire bolt + mark: ${bolt}`);
+    // the mark moves only from a creature at 0 HP
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'moveMark', payload: { id: me.id, targetId: quick.id } }), /0 HP/);
+    slow.hp = 0;
+    handleMessage(room, player, { type: 'rule', action: 'moveMark', payload: { id: me.id, targetId: quick.id } });
+    assert.equal(me.mark?.targetId, quick.id);
+    // a new concentration spell ends it
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    assert.equal(me.mark, undefined);
+  } finally {
+    done();
   }
 });
 

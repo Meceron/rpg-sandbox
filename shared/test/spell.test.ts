@@ -7,6 +7,7 @@ import {
   casterKind,
   spellDamage,
   spellDarts,
+  spellMark,
   spellHealDice,
   splitDarts,
   spellOnClassList,
@@ -133,4 +134,19 @@ test('a slowing area: the text decides; a step in it costs at least 2, difficult
   assert.equal(slowsInArea('it has half its speed until the start of your next turn'), true);
   assert.equal(slowsInArea('A beam of silvery light shines down.'), false);
   assert.deepEqual([zoneStepCost(1, true), zoneStepCost(2, true), zoneStepCost(1, false)], [2, 2, 1]);
+});
+
+test("Hunter's Mark, Hex: the mark's extra dice come from the text; the 2014 Hunter's Mark counts weapon hits only", () => {
+  assert.deepEqual(spellMark({ text: 'You deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.' }), {
+    dice: '1d6',
+    type: 'force',
+    weaponOnly: false,
+  });
+  assert.deepEqual(spellMark({ text: 'you deal an extra 1d6 damage to the target whenever you hit it with a weapon attack, and you have advantage' }), {
+    dice: '1d6',
+    type: '',
+    weaponOnly: true,
+  });
+  assert.deepEqual(spellMark({ text: 'you deal an extra 1d6 necrotic damage to the target whenever you hit it with an attack.' })?.type, 'necrotic');
+  assert.equal(spellMark({ text: 'A bolt of fire deals 1d10 fire damage.' }), null);
 });

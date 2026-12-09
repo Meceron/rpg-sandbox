@@ -24,6 +24,7 @@ import {
   rollDamage,
   spellDamage,
   spellDarts,
+  spellMark,
   splitDarts,
   spellHealDice,
   areaCells,
@@ -299,6 +300,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
   const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
   if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
+  // Hunter's Mark, Hex: the marked creature takes the extra dice from every hit (the 2014 Hunter's Mark: weapon hits only)
+  const marked = att.mark?.targetId === tgt.id && (!att.mark.weaponOnly || opt.source === 'weapon') ? att.mark : null;
+  if (marked) damage = [...damage, { dice: marked.dice, flat: 0, type: marked.type || kind0 }];
 
   // a Champion's critical range, with a weapon or the fists
   const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
@@ -351,6 +355,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
+  if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
   if (dodged) addLog(room, `   🤸 ${T} Rendkívüli kitérése (reakció): a sebzés fele (→ ${dealt}).`, secret);
@@ -453,6 +458,7 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   }
   delete t.concentration;
   delete t.concentrationSaves;
+  delete t.mark; // Hunter's Mark, Hex
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
   dismissSummons(room, t.id, (s) => !!s.concentration);
@@ -771,6 +777,31 @@ function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number)
 }
 
 /** The player (or the DM) rolls the hero's waiting concentration save: the first one, with the roller's d20 if it came along. */
+/**
+ * Hunter's Mark, Hex: when the marked creature drops to 0 HP (or is gone), the caster moves the mark to another creature as a bonus action,
+ * while the spell lasts.
+ */
+function doMoveMark(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  const strict = actor.role !== 'dm';
+  if (strict && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  if (!t.mark) throw new UserError(`${t.name} nem jelölt meg senkit.`);
+  const old = room.battle.tokens.find((x) => x.id === t.mark!.targetId);
+  if (old && old.hp > 0 && !old.dead) throw new UserError('A jelet csak akkor teheted át, ha a megjelölt lény 0 HP-ra esett.');
+  const to = findToken(room, String(p.targetId ?? ''));
+  if (to.id === t.id || to.dead || to.hp <= 0) throw new UserError('Élő lényt jelölj meg.');
+  if (strict && to.hidden) throw new UserError('Nem látod a célpontot.');
+  const b = room.battle;
+  if (b.combat.active && strict) {
+    if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+    if (t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    t.bonusUsed = true;
+  }
+  t.mark = { ...t.mark, targetId: to.id };
+  addLog(room, `🎯 ${publicName(t)} áthelyezi a jelet (${t.mark.spell}): ${publicName(to)}.`, t.hidden || to.hidden);
+}
+
 function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const t = findToken(room, String(p.id ?? ''));
@@ -968,6 +999,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
+  // Hunter's Mark, Hex: one creature is marked, nobody is hurt now
+  const mark = spellMark(spell);
+  if (mark && targets.length !== 1) throw new UserError('Egy lényt jelölj meg.');
   // Magic Missile: the darts of the cast, sent to the targets as the caster split them (evenly when not said)
   const dartsN = spellDarts(spell, slot);
   let darts: number[] | null = null;
@@ -1067,7 +1101,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   };
 
   let newZone: Zone | null = null;
-  if (spell.persistent && area && areaHexes && parts.length) {
+  let markOn: Token | null = null;
+  if (mark) {
+    // Hunter's Mark, Hex: no damage now; the mark is set after the concentration block (a new concentration ends the old mark)
+    markOn = targets[0];
+  } else if (spell.persistent && area && areaHexes && parts.length) {
     // an area that stays: nobody is hit now; it strikes whoever starts a turn in it, or enters it (see zoneStrike)
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
     const zoneConditions = (spell.conditions ?? []).filter((c) => ruleset.conditions.some((x) => x.id === c));
@@ -1107,7 +1145,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const mode = combineMode(mods, manual);
       const dice = i === 0 ? firstDice : {};
       const bonus = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
-      const res = resolveAttack({ bonus, ac: t.ac, mode, damage: parts, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
+      // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
+      const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
+      const damage = marked ? [...parts, { dice: marked.dice, flat: 0, type: marked.type || (parts[0]?.type ?? '') }] : parts;
+      const res = resolveAttack({ bonus, ac: t.ac, mode, damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
@@ -1116,6 +1157,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
+      if (res.hit && marked)
+        addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
       addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
         afterHurt(room, t, h, res.total, res.crit);
@@ -1197,6 +1240,15 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (!caster.conditions.includes('concentrating')) caster.conditions.push('concentrating');
     caster.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
+  }
+  if (markOn && mark) {
+    caster.mark = { targetId: markOn.id, spell: spell.name, dice: mark.dice, type: mark.type, ...(mark.weaponOnly ? { weaponOnly: true } : {}) };
+    addLog(
+      room,
+      `   🎯 ${publicName(markOn)} megjelölve: ${A} ${mark.weaponOnly ? 'fegyveres ' : ''}találatai +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoznak neki, amíg a varázslat tart.`,
+      secretOf(markOn),
+    );
+    summary.push(`${publicName(markOn)}: megjelölve`);
   }
   const summoned = summonOf(spell);
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
@@ -1838,7 +1890,7 @@ function maxSlotsOf(t: Token): number[] | null {
 export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
-  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic, concentrationSave: doConcentrationSave },
+  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic, concentrationSave: doConcentrationSave, moveMark: doMoveMark },
   slowCells: slowCellsFor,
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;

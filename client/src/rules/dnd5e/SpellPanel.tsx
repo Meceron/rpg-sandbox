@@ -18,6 +18,7 @@ import {
   parseDice,
   spellDamage,
   spellDarts,
+  spellMark,
   splitDarts,
   spellHealDice,
   summonOf,
@@ -193,11 +194,15 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const ownTurn = combat.active && combat.turnTokenId === token.id;
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const level = sheet?.level ?? 5;
-  const parts: DamagePart[] = spell?.heal
-    ? [{ dice: spellHealDice(spell, castSlot) ?? '', flat: 0, type: 'gyógyítás' }]
-    : spell
-      ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
-      : [];
+  // Hunter's Mark, Hex: casting marks a creature, the damage comes with the caster's later hits
+  const mark = spell ? spellMark(spell) : null;
+  const parts: DamagePart[] = mark
+    ? []
+    : spell?.heal
+      ? [{ dice: spellHealDice(spell, castSlot) ?? '', flat: 0, type: 'gyógyítás' }]
+      : spell
+        ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
+        : [];
   const needsTarget = !!(spell && (spell.attack || spell.save || spell.damage || spell.heal));
   const reach = reachFeet;
   const hit = area && locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : targets;
@@ -513,9 +518,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
             {spell.save ? `${spell.save.ability.toUpperCase()} mentő${spell.save.half ? ', siker: fele' : ''}. ` : ''}
             {dartsN
               ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
-              : parts.length
-                ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
-                : ''}
+              : mark
+                ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
+                : parts.length
+                  ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
+                  : ''}
           </p>
         </>
       )}

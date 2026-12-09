@@ -250,6 +250,15 @@ const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4
  * from the text ("You create three glowing darts"), a higher slot adds the darts its text says ("one more dart for each slot level above 1").
  * Only a spell that hits without a roll or a save counts: every dart deals the spell's damage to the creature it is sent to.
  */
+/**
+ * A spell that marks a creature (Hunter's Mark, Hex): "you deal an extra 1d6 Force damage to the target whenever you hit it with an attack
+ * roll". Casting it deals no damage; the caster's later hits on the marked creature do. null for any other spell.
+ */
+export function spellMark(spell: Pick<SpellDef, 'text'>): { dice: string; type: string; weaponOnly: boolean } | null {
+  const m = /\bextra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage to the target whenever you hit it with an? (weapon )?attack/i.exec(spell.text ?? '');
+  return m ? { dice: m[1], type: (m[2] ?? '').toLowerCase(), weaponOnly: !!m[3] } : null;
+}
+
 export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
   const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);

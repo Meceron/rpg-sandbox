@@ -106,6 +106,8 @@ export interface Token {
   concentration?: string;
   /** A player's hero was hurt while concentrating: the DCs of the Constitution saves its player still has to roll (one per damage, in order). */
   concentrationSaves?: number[];
+  /** Hunter's Mark, Hex: the creature this caster marked; its hits on it deal the extra dice (weaponOnly: only weapon attacks, 2014 Hunter's Mark). */
+  mark?: { targetId: string; spell: string; dice: string; type: string; weaponOnly?: boolean };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */

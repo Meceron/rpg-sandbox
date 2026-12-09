@@ -2498,3 +2498,15 @@ svg.map.picking {
 .map-generator.boxed .gen-slider input[type='range'] {
   width: 100%;
 }
+
+/* Hunter's Mark, Hex: whom the hero marked */
+.mark-panel {
+  border: 1px solid #b0683a;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 8px 0;
+  background: #2a1a10aa;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

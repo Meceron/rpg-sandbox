@@ -5,6 +5,7 @@ import { CharacterWizard } from './CharacterWizard';
 import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
 import { FeaturePanel } from './FeaturePanel';
+import { MarkPanel } from './MarkPanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
@@ -31,4 +32,7 @@ const Dying = ({ view, send, token, canRoll }: TokenExtraProps) =>
 /** A concentrating hero was hurt: the saves its player rolls. */
 const Concentration = ({ send, token, canRoll }: TokenExtraProps) => <ConcentrationSavePanel send={send} token={token} canRoll={canRoll} />;
 
-registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying, Concentration], CharacterSheet, CharacterWizard });
+/** Hunter's Mark, Hex: whom the hero marked; the mark is moved from a creature at 0 HP. */
+const Mark = ({ view, send, token, canRoll }: TokenExtraProps) => <MarkPanel view={view} send={send} token={token} canRoll={canRoll} />;
+
+registerRulesUi({ engine: '5e', sidebar: [Attack, Turn, Features, Spells], tokenExtras: [Dying, Concentration, Mark], CharacterSheet, CharacterWizard });
