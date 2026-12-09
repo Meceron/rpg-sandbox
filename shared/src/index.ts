@@ -45,3 +45,4 @@ export * from './area';
 export * from './brush';
 export * from './packs';
 export * from './features';
+export * from './mapgen';

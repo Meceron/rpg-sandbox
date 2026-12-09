@@ -1,0 +1,122 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BIOMES, GEN_LIMITS, TERRAIN_CHARS, generateTerrain, offsetNeighbors, renderMap, fractionToCell, axialToOffset } from '../src/index';
+
+const WALKABLE = new Set(['.', ',']);
+
+function piecesOf(rows: string[]): number {
+  const R = rows.length;
+  const C = rows[0].length;
+  const seen = new Set<number>();
+  let pieces = 0;
+  for (let s = 0; s < R * C; s++) {
+    if (seen.has(s) || !WALKABLE.has(rows[Math.floor(s / C)][s % C])) continue;
+    pieces++;
+    const stack = [s];
+    seen.add(s);
+    while (stack.length) {
+      const i = stack.pop()!;
+      for (const [c, r] of offsetNeighbors(i % C, Math.floor(i / C), C, R)) {
+        const j = r * C + c;
+        if (!seen.has(j) && WALKABLE.has(rows[r][c])) {
+          seen.add(j);
+          stack.push(j);
+        }
+      }
+    }
+  }
+  return pieces;
+}
+
+test('the generator is deterministic: same seed, same map; another seed, another map', () => {
+  for (const b of BIOMES) {
+    const a = generateTerrain({ biome: b.id, cols: 40, rows: 30, seed: 5 });
+    assert.deepEqual(generateTerrain({ biome: b.id, cols: 40, rows: 30, seed: 5 }), a);
+    assert.notDeepEqual(generateTerrain({ biome: b.id, cols: 40, rows: 30, seed: 6 }).terrain, a.terrain);
+  }
+  // text seeds work as well
+  assert.deepEqual(
+    generateTerrain({ biome: 'forest', cols: 30, rows: 20, seed: 'Elveszett erdő' }),
+    generateTerrain({ biome: 'forest', cols: 30, rows: 20, seed: 'Elveszett erdő' }),
+  );
+});
+
+test('every generated map is one walkable piece, only uses known terrain characters and has the asked size', () => {
+  const known = new Set([TERRAIN_CHARS.floor, TERRAIN_CHARS.wall, TERRAIN_CHARS.water, TERRAIN_CHARS.difficult]);
+  for (const b of BIOMES)
+    for (let seed = 1; seed <= 12; seed++) {
+      const t = generateTerrain({ biome: b.id, cols: 45, rows: 32, seed });
+      assert.equal(t.terrain.length, 32);
+      for (const line of t.terrain) {
+        assert.equal(line.length, 45);
+        for (const ch of line) assert.ok(known.has(ch), `${b.id}/${seed}: unknown '${ch}'`);
+      }
+      assert.equal(piecesOf(t.terrain), 1, `${b.id}/${seed}: the walkable ground must be one piece`);
+      const e = fractionToCell(t.cols, t.rows, t.entrance.x, t.entrance.y);
+      const o = axialToOffset(e.q, e.r);
+      assert.equal(t.terrain[o.row][o.col], '.', `${b.id}/${seed}: the entrance stands on open ground`);
+    }
+});
+
+test('the shares the user asks for are kept (about), and the sliders really change the map', () => {
+  const share = (rows: string[], ch: string) => rows.join('').split(ch).length - 1;
+  const total = 50 * 36;
+  const few = generateTerrain({ biome: 'forest', cols: 50, rows: 36, seed: 9, wall: 0.1 });
+  const many = generateTerrain({ biome: 'forest', cols: 50, rows: 36, seed: 9, wall: 0.5 });
+  assert.ok(share(few.terrain, '#') / total < 0.2);
+  assert.ok(share(many.terrain, '#') / total > 0.4);
+  const dry = generateTerrain({ biome: 'swamp', cols: 50, rows: 36, seed: 9, water: 0.05 });
+  const wet = generateTerrain({ biome: 'swamp', cols: 50, rows: 36, seed: 9, water: 0.5 });
+  assert.ok(share(wet.terrain, '~') > share(dry.terrain, '~') * 3);
+});
+
+test('sizes are clamped to what the generator and the grid can take', () => {
+  const t = generateTerrain({ biome: 'forest', cols: 3, rows: 500, seed: 1 });
+  assert.equal(t.cols, GEN_LIMITS.minCols);
+  assert.equal(t.rows, GEN_LIMITS.maxRows);
+});
+
+test('the renderer makes a picture that matches the grid, is deterministic and differs by biome', () => {
+  const t = generateTerrain({ biome: 'forest', cols: 14, rows: 10, seed: 3 });
+  const a = renderMap(t.terrain, t.cols, t.rows, { biome: 'forest', seed: 3, hexPx: 10 });
+  // the picture is the grid's bounding box: sqrt(3) * (cols + 0.5) wide, 1.5 * rows + 0.5 tall, in hex sizes
+  assert.ok(Math.abs(a.width - Math.sqrt(3) * 14.5 * 10) <= 1);
+  assert.ok(Math.abs(a.height - 15.5 * 10) <= 1);
+  assert.equal(a.data.length, a.width * a.height * 4);
+  assert.ok(
+    a.data.every((v, i) => i % 4 !== 3 || v === 255),
+    'opaque',
+  );
+  const again = renderMap(t.terrain, t.cols, t.rows, { biome: 'forest', seed: 3, hexPx: 10 });
+  assert.deepEqual(again.data, a.data);
+  const swamp = renderMap(t.terrain, t.cols, t.rows, { biome: 'swamp', seed: 3, hexPx: 10 });
+  assert.notDeepEqual(swamp.data, a.data);
+});
+
+test('the picture shows the terrain: water is blue, open ground is green', () => {
+  const cols = 12;
+  const rows = 9;
+  const mid = (ch: string) => Array.from({ length: rows }, (_, r) => (r < 3 ? ch.repeat(cols) : '.'.repeat(cols)));
+  const px = (rowsTxt: string[], biome: string) => {
+    const img = renderMap(rowsTxt, cols, rows, { biome, seed: 1, hexPx: 12 });
+    const avg = (y0: number, y1: number) => {
+      let r = 0,
+        g = 0,
+        b = 0,
+        n = 0;
+      for (let y = y0; y < y1; y++)
+        for (let x = img.width * 0.2; x < img.width * 0.8; x++) {
+          const o = (y * img.width + Math.floor(x)) * 4;
+          r += img.data[o];
+          g += img.data[o + 1];
+          b += img.data[o + 2];
+          n++;
+        }
+      return [r / n, g / n, b / n];
+    };
+    return { top: avg(8, img.height * 0.18), floor: avg(img.height * 0.6, img.height * 0.9) };
+  };
+  const water = px(mid('~'), 'forest');
+  assert.ok(water.top[2] > water.top[0] + 20, 'water is blue');
+  assert.ok(water.floor[1] > water.floor[2], 'open ground is green');
+});
