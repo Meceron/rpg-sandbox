@@ -1208,3 +1208,29 @@ test('a smite spell rides on a melee weapon hit: its dice, the slot and the bonu
     done();
   }
 });
+
+test('a buff on the weapon (Magic Weapon, Elemental Weapon): its bonus goes on the attack roll, its damage on a weapon hit', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    me.riders = [
+      { spell: 'Magic Weapon', by: me.id, dice: '', type: '', attackBonus: 1, flat: 1, weaponOnly: true },
+      { spell: 'Elemental Weapon', by: me.id, dice: '1d4', type: 'fire', attackBonus: 1, weaponOnly: true },
+    ];
+    // 2d6 [3, 4] + 3, Magic Weapon +1, Elemental Weapon's d4 (-> 3)
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 500 - 10 - 1 - 3);
+    assert.ok(log(room).some((l) => /✨ Magic Weapon: \+1 a támadásra, \+1 sebzés/.test(l)));
+    assert.ok(log(room).some((l) => /✨ Elemental Weapon: \+1 a támadásra, \+1d4 fire sebzés/.test(l)));
+    // the to-hit: the weapon's +6 (Str +3, proficiency +3) and the two +1s
+    assert.ok(
+      log(room).some((l) => l.includes('⚔') && /\+8 = /.test(l)),
+      log(room)
+        .filter((l) => l.includes('⚔'))
+        .join(' | '),
+    );
+  } finally {
+    done();
+  }
+});

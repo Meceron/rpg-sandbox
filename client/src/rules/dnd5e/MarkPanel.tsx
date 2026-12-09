@@ -10,19 +10,22 @@ type Send = (m: ClientMsg) => void;
 export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send: Send; token: TokenView; canRoll: boolean }) {
   const [to, setTo] = useState('');
   const mark = token.mark;
-  const rider = token.rider;
+  const riders = token.riders ?? [];
   const blessed = token.blessed;
-  if (!mark && !rider && !blessed) return null;
+  if (!mark && !riders.length && !blessed) return null;
   // Bless: the d4 on the attack rolls and the saves
   const blessLine = blessed && <span className="small">🙏 {blessed.spell}: +1d4 a támadásokra és a mentőkre</span>;
-  // Divine Favor, Fount of Moonlight: what the hero's hits add now
-  const riderLine = rider && (
-    <span className="small">
-      ✨ {rider.spell}: {rider.meleeOnly ? 'közelharci ' : rider.weaponOnly ? 'fegyveres ' : ''}találat +{rider.dice}
-      {rider.type ? ` ${rider.type}` : ''}
-      {rider.rounds ? ` · még ${rider.rounds} kör` : rider.concentration ? ' · amíg koncentrálsz' : ''}
+  // Divine Favor, Elemental Weapon, Ebon Might ...: what the hero's hits add now
+  const riderLine = riders.map((r, i) => (
+    <span key={i} className="small">
+      ✨ {r.spell}: {r.meleeOnly ? 'közelharci ' : r.weaponOnly ? 'fegyveres ' : ''}találat
+      {[r.attackBonus ? ` +${r.attackBonus} a támadásra` : '', r.dice ? ` +${r.dice}${r.type ? ` ${r.type}` : ''}` : '', r.flat ? ` +${r.flat}` : '']
+        .filter(Boolean)
+        .join(',')}
+      {r.within ? ` (${r.within} lábon belül)` : ''}
+      {r.rounds ? ` · még ${r.rounds} kör` : r.concentration ? ' · amíg a kasztoló koncentrál' : ''}
     </span>
-  );
+  ));
   if (!mark)
     return (
       <div className="mark-panel">

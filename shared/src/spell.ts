@@ -288,13 +288,96 @@ export function spellMark(spell: Pick<SpellDef, 'text'>): { dice: string; type: 
   return m ? { dice: m[1], type: (m[2] ?? '').toLowerCase(), weaponOnly: !!m[3] } : null;
 }
 
+/** What a buff spell adds to its holder's hits (see spellRider). */
+export interface SpellRider {
+  /** The extra dice on a hit ('' : none, Magic Weapon) and their type ('' : the attack's own). */
+  dice: string;
+  type: string;
+  /** The damage types the caster chooses from (Elemental Weapon, Spirit Shroud); `type` is then the chosen one. */
+  types?: string[];
+  /** A bonus to the attack roll, and a flat one to the damage (Magic Weapon: +1 and +1). */
+  attackBonus?: number;
+  flat?: number;
+  weaponOnly: boolean;
+  meleeOnly: boolean;
+  /** Only against a creature this near (Spirit Shroud: 10 feet). */
+  within?: number;
+  /** Who holds it: the caster, or the targets (the wielder of a touched weapon, the creatures of Ebon Might). */
+  holder: 'self' | 'target';
+  /** It lasts until the end of the caster's next turn (Ebon Might). */
+  untilNextTurn?: boolean;
+}
+
+const typeList = (text: string): string[] =>
+  text
+    .split(/,\s*(?:or\s+)?|\s+or\s+/i)
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+
 /**
- * A spell that makes the caster's own hits stronger (Divine Favor: "your attacks with weapons deal an extra 1d4 Radiant damage on a hit",
- * Fount of Moonlight: "your melee attacks deal an extra 2d6 Radiant damage on a hit"). Casting it deals no damage. null for any other spell.
+ * A spell that makes hits stronger instead of hurting anyone when cast. The caster's own hits: Divine Favor ("your attacks with weapons deal
+ * an extra 1d4 Radiant damage on a hit"), Fount of Moonlight (melee), Spirit Shroud (within 10 feet, a chosen type). A touched weapon:
+ * Elemental Weapon (+1 to hit, 1d4 of a chosen type), Magic Weapon (+1 to hit and damage), Holy Weapon (2d8 radiant). Allies: Ebon Might
+ * (1d4 force until the end of the caster's next turn). A higher slot raises the bonus and the dice as the spell's `higher` text says.
+ * null for any other spell.
  */
-export function spellRider(spell: Pick<SpellDef, 'text'>): { dice: string; type: string; weaponOnly: boolean; meleeOnly: boolean } | null {
-  const m = /\byour (melee )?(weapon )?attacks( with (?:a )?weapons?)? deal an extra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage on a hit/i.exec(spell.text ?? '');
-  return m ? { dice: m[4], type: (m[5] ?? '').toLowerCase(), weaponOnly: !!(m[2] || m[3]), meleeOnly: !!m[1] } : null;
+export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef, 'level' | 'higher'>>, slot = spell.level ?? 0): SpellRider | null {
+  const text = spell.text ?? '';
+  let r: SpellRider | null = null;
+  let m: RegExpExecArray | null;
+  if ((m = /\byour (melee )?(weapon )?attacks( with (?:a )?weapons?)? deal an extra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage on a hit/i.exec(text)))
+    r = { dice: m[4], type: (m[5] ?? '').toLowerCase(), weaponOnly: !!(m[2] || m[3]), meleeOnly: !!m[1], holder: 'self' };
+  else if (
+    (m =
+      /\bany attack you make deals (\d+d\d+) extra damage when you hit a creature within (\d+) feet of you\. This damage is ([A-Za-z, ]+?) \(your choice/i.exec(
+        text,
+      ))
+  ) {
+    const types = typeList(m[3]);
+    r = { dice: m[1], type: types[0] ?? '', types, weaponOnly: false, meleeOnly: false, within: Number(m[2]), holder: 'self' };
+  } else if ((m = /\bwhen it hits a target with an attack roll, the attack deals an extra (\d+d\d+) ([A-Za-z]+) damage/i.exec(text)))
+    r = {
+      dice: m[1],
+      type: m[2].toLowerCase(),
+      weaponOnly: false,
+      meleeOnly: false,
+      holder: 'target',
+      ...(/until the end of your next turn/i.test(text) ? { untilNextTurn: true } : {}),
+    };
+  else if ((m = /\bweapon attacks made with it deal an extra (\d+d\d+) ([A-Za-z]+) damage on a hit/i.exec(text)))
+    r = { dice: m[1], type: m[2].toLowerCase(), weaponOnly: true, meleeOnly: false, holder: 'target' };
+  else {
+    const bonus = /\bweapon\b[^.]*?\+(\d) bonus to attack rolls( and damage rolls)?/i.exec(text);
+    if (bonus) {
+      const extra = /deals an extra (\d+d\d+) damage of the chosen type/i.exec(text);
+      const types = extra ? typeList(/Choose one of the following damage types: ([A-Za-z, ]+?)\./i.exec(text)?.[1] ?? '') : [];
+      r = {
+        dice: extra?.[1] ?? '',
+        type: types[0] ?? '',
+        ...(types.length ? { types } : {}),
+        attackBonus: Number(bonus[1]),
+        ...(bonus[2] ? { flat: Number(bonus[1]) } : {}),
+        weaponOnly: true,
+        meleeOnly: false,
+        holder: 'target',
+      };
+    }
+  }
+  if (!r) return null;
+  // a higher slot: "If you use a level 5–6 spell slot, the bonus ... increases to +2, and the extra damage increases to 2d4"
+  if (slot > (spell.level ?? 0))
+    for (const sentence of (spell.higher ?? '').split(/(?<=\.)\s+/)) {
+      const from = /\blevel (\d)/i.exec(sentence);
+      if (!from || slot < Number(from[1])) continue;
+      const plus = /\+(\d)/.exec(sentence);
+      if (plus && r.attackBonus) {
+        r.attackBonus = Number(plus[1]);
+        if (r.flat) r.flat = r.attackBonus;
+      }
+      const dice = /increases to (\d+d\d+)/i.exec(sentence);
+      if (dice && r.dice) r.dice = dice[1];
+    }
+  return r;
 }
 
 /** The rounds of a duration in minutes ("1 perc", "1 minute": 10); null for anything else. */

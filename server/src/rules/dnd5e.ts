@@ -10,6 +10,7 @@ import {
   deriveStats,
   type ClientMsg,
   type Token,
+  type TokenRider,
   getRuleset,
   hexKey,
   TERRAINS,
@@ -331,9 +332,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // Hunter's Mark, Hex: the marked creature takes the extra dice from every hit (the 2014 Hunter's Mark: weapon hits only)
   const marked = att.mark?.targetId === tgt.id && (!att.mark.weaponOnly || opt.source === 'weapon') ? att.mark : null;
   if (marked) damage = [...damage, { dice: marked.dice, flat: 0, type: marked.type || kind0 }];
-  // Divine Favor, Fount of Moonlight: every hit of the caster (with a weapon / in melee, as the spell says)
-  const rider = att.rider && (!att.rider.weaponOnly || opt.source === 'weapon') && (!att.rider.meleeOnly || melee) ? att.rider : null;
-  if (rider) damage = [...damage, { dice: rider.dice, flat: 0, type: rider.type || kind0 }];
+  // Divine Favor, Elemental Weapon, Spirit Shroud, Ebon Might ...: the buffs on the attacker's hits (a weapon / melee one, near enough)
+  const riders = ridersFor(att, opt.source === 'weapon', melee, ft);
+  const riderHit = riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0);
+  damage = [...damage, ...riderParts(riders, kind0)];
 
   // a Champion's critical range, with a weapon or the fists
   const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
@@ -341,13 +343,13 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
-  let res = attackWith(opt.bonus + blessed.add);
+  let res = attackWith(opt.bonus + blessed.add + riderHit);
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= tgt.ac) {
-      res = attackWith(opt.bonus + blessed.add + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + riderHit + roll, res.d20);
       inspired = roll;
       delete att.inspiration;
     }
@@ -397,7 +399,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (smiteSpell && !res.hit) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
-  if (res.hit && rider) addLog(room, `   ✨ ${rider.spell}: +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzés.`, secret);
+  for (const r of riders) if (res.hit || r.attackBonus) addLog(room, riderLine(r), secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
   if (dodged) addLog(room, `   🤸 ${T} Rendkívüli kitérése (reakció): a sebzés fele (→ ${dealt}).`, secret);
@@ -502,7 +504,7 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.concentration;
   delete t.concentrationSaves;
   delete t.mark; // Hunter's Mark, Hex
-  if (t.rider?.concentration) delete t.rider; // Fount of Moonlight, the 2014 Divine Favor
+  for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration); // Fount of Moonlight, Elemental Weapon ...
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
@@ -776,6 +778,35 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 }
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
+/** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
+function ridersFor(t: Token, weapon: boolean, melee: boolean, ft: number): TokenRider[] {
+  return (t.riders ?? []).filter((r) => (!r.weaponOnly || weapon) && (!r.meleeOnly || melee) && (r.within === undefined || ft <= r.within));
+}
+
+/** The damage parts of the buffs: their dice (of their type, else the attack's) and a flat bonus. */
+function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
+  return riders.flatMap((r) => [
+    ...(r.dice ? [{ dice: r.dice, flat: 0, type: r.type || kind }] : []),
+    ...(r.flat ? [{ dice: '', flat: r.flat, type: kind }] : []),
+  ]);
+}
+
+const riderLine = (r: TokenRider): string =>
+  `   ✨ ${r.spell}: ${[
+    r.attackBonus ? `+${r.attackBonus} a támadásra` : '',
+    r.dice ? `+${r.dice}${r.type ? ` ${r.type}` : ''}` : '',
+    r.flat ? `+${r.flat}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ')}${r.dice || r.flat ? ' sebzés' : ''}.`;
+
+/** Take some buffs off a creature. */
+function dropRiders(t: Token, which: (r: TokenRider) => boolean): void {
+  if (!t.riders) return;
+  t.riders = t.riders.filter((r) => !which(r));
+  if (!t.riders.length) delete t.riders;
+}
+
 /** Bless: the d4 a blessed creature adds to an attack roll or a saving throw (0: not blessed), and the note for the log. */
 function blessDie(t: Token): { add: number; note: string } {
   if (!t.blessed) return { add: 0, note: '' };
@@ -1061,7 +1092,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   // Hunter's Mark, Hex: one creature is marked, nobody is hurt now
   const mark = spellMark(spell);
   // Divine Favor, Fount of Moonlight: the caster's hits get stronger, nobody is hurt now
-  const rider = mark ? null : spellRider(spell);
+  const rider = mark ? null : spellRider(spell, slot);
+  if (rider?.types && msg.riderType !== undefined && !rider.types.includes(String(msg.riderType).toLowerCase()))
+    throw new UserError(`Válassz sebzéstípust: ${rider.types.join(', ')}.`);
   if (mark && targets.length !== 1) throw new UserError('Egy lényt jelölj meg.');
   // Magic Missile: the darts of the cast, sent to the targets as the caster split them (evenly when not said)
   const dartsN = spellDarts(spell, slot);
@@ -1211,13 +1244,21 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const bonus = (isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus) + blessed.add;
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
-      const rider = caster.rider && !caster.rider.weaponOnly && (!caster.rider.meleeOnly || spell.attack === 'melee') ? caster.rider : null;
+      const riders = ridersFor(caster, false, spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);
       const damage = [
         ...parts,
         ...(marked ? [{ dice: marked.dice, flat: 0, type: marked.type || (parts[0]?.type ?? '') }] : []),
-        ...(rider ? [{ dice: rider.dice, flat: 0, type: rider.type || (parts[0]?.type ?? '') }] : []),
+        ...riderParts(riders, parts[0]?.type ?? ''),
       ];
-      const res = resolveAttack({ bonus, ac: t.ac, mode, damage, ...dice, autoCrit: mods.autoCrit, rng: attackRng });
+      const res = resolveAttack({
+        bonus: bonus + riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0),
+        ac: t.ac,
+        mode,
+        damage,
+        ...dice,
+        autoCrit: mods.autoCrit,
+        rng: attackRng,
+      });
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
@@ -1228,7 +1269,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       );
       if (res.hit && marked)
         addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
-      if (res.hit && rider) addLog(room, `   ✨ ${rider.spell}: +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzés.`, secretOf(t));
+      for (const r of riders) if (res.hit || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
       addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
         afterHurt(room, t, h, res.total, res.crit);
@@ -1326,19 +1367,41 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     summary.push(`${publicName(markOn)}: megjelölve`);
   }
   if (rider) {
-    const rounds = spell.concentration ? null : durationRounds(spell.duration);
-    caster.rider = {
+    // the caster's own hits, or the targets' (the wielder of the touched weapon; Ebon Might's allies; nobody picked: the caster)
+    const holders = rider.holder === 'self' || !targets.length ? [caster] : targets;
+    // until the end of the caster's next turn: the end of this turn counts first when it is the caster's own
+    const rounds = rider.untilNextTurn ? (ownTurn ? 2 : 1) : spell.concentration ? null : durationRounds(spell.duration);
+    const type = rider.types ? (msg.riderType ? String(msg.riderType).toLowerCase() : rider.types[0]) : rider.type;
+    // cast again, the old one ends ("The spell ends early if you cast it again")
+    for (const o of b.tokens) dropRiders(o, (r) => r.by === caster.id && r.spell === spell.name);
+    const made: TokenRider = {
       spell: spell.name,
+      by: caster.id,
       dice: rider.dice,
-      type: rider.type,
+      type,
+      ...(rider.attackBonus ? { attackBonus: rider.attackBonus } : {}),
+      ...(rider.flat ? { flat: rider.flat } : {}),
       ...(rider.weaponOnly ? { weaponOnly: true } : {}),
       ...(rider.meleeOnly ? { meleeOnly: true } : {}),
+      ...(rider.within ? { within: rider.within } : {}),
       ...(spell.concentration ? { concentration: true } : {}),
       ...(rounds ? { rounds } : {}),
     };
+    for (const h of holders) (h.riders ??= []).push({ ...made });
     const which = rider.meleeOnly ? 'közelharci ' : rider.weaponOnly ? 'fegyveres ' : '';
-    const until = spell.concentration ? ', amíg koncentrál' : rounds ? ` (${rounds} kör)` : '';
-    addLog(room, `   ✨ ${A} ${which}találatai +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzést okoznak${until}.`, caster.hidden);
+    const what = [
+      made.attackBonus ? `+${made.attackBonus} a támadásra` : '',
+      made.dice ? `+${made.dice}${type ? ` ${type}` : ''} sebzés` : '',
+      made.flat ? `+${made.flat} sebzés` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const until = spell.concentration ? `, amíg ${A} koncentrál` : rider.untilNextTurn ? `, ${A} következő körének végéig` : rounds ? ` (${rounds} kör)` : '';
+    addLog(
+      room,
+      `   ✨ ${holders.map(publicName).join(', ')}: ${which}találat ${what}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
+      caster.hidden,
+    );
     summary.push('erősítés');
   }
   const summoned = summonOf(spell);
@@ -1710,7 +1773,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   if (b.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
   delete t.slotsUsed;
   delete t.tempHp;
-  delete t.rider;
+  delete t.riders;
   breakConcentration(room, t, 'pihenő');
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
@@ -2046,19 +2109,19 @@ export const dnd5e: RulesEngine = {
       delete t.sneakOn;
       delete t.vexes;
       delete t.sapped;
-      if (t.rider && !t.rider.concentration) delete t.rider; // a minute is over with the fight
+      dropRiders(t, (r) => !!r.rounds); // a minute (Divine Favor), a turn (Ebon Might) is over with the fight
     }
   },
   turnEnded(room, t) {
     clearOpportunities(room, t.id);
-    // a rider with a duration (the 2024 Divine Favor: 1 minute) counts down the caster's own turns
-    if (t.rider?.rounds) {
-      t.rider.rounds -= 1;
-      if (t.rider.rounds <= 0) {
-        addLog(room, `✨ ${publicName(t)}: a(z) ${t.rider.spell} véget ért.`, t.hidden);
-        delete t.rider;
-      }
-    }
+    // a buff with a duration (the 2024 Divine Favor: 1 minute, Ebon Might: the caster's next turn) counts down its caster's turns
+    for (const o of room.battle.tokens)
+      for (const r of o.riders ?? [])
+        if (r.by === t.id && r.rounds) {
+          r.rounds -= 1;
+          if (r.rounds <= 0) addLog(room, `✨ ${publicName(o)}: a(z) ${r.spell} véget ért.`, o.hidden);
+        }
+    for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && r.rounds !== undefined && r.rounds <= 0);
     zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
   },

@@ -54,6 +54,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
   const [asRitual, setAsRitual] = useState(false);
+  const [riderType, setRiderType] = useState(''); // the damage type of a buff that offers some (Elemental Weapon, Spirit Shroud)
   const [push, setPush] = useState(true);
   // a summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the creatures to pick from ('' = a plain placeholder)
   const [summonOpts, setSummonOpts] = useState<
@@ -201,7 +202,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   // Hunter's Mark, Hex: casting marks a creature, the damage comes with the caster's later hits
   const mark = spell ? spellMark(spell) : null;
   // Divine Favor, Fount of Moonlight: the caster's own hits get the dice, the cast hurts nobody
-  const rider = spell && !mark ? spellRider(spell) : null;
+  const rider = spell && !mark ? spellRider(spell, castSlot) : null;
+  const chosenType = rider?.types ? (rider.types.includes(riderType) ? riderType : rider.types[0]) : '';
   const parts: DamagePart[] =
     mark || rider
       ? []
@@ -212,7 +214,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
           : [];
   const needsTarget = !!(spell && !rider && (spell.attack || spell.save || spell.damage || spell.heal));
   // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
-  const targetMax = spell ? spellTargetCount(spell, castSlot) : null;
+  // a touched weapon's buff (Elemental Weapon, Magic Weapon): its wielder is the one target (none: the caster's own weapon)
+  const targetMax = spell ? (rider?.holder === 'target' && !area ? 1 : spellTargetCount(spell, castSlot)) : null;
   const buffTargets = !!spell && !needsTarget && !area && !summonOf(spell) && targetMax !== null && reachFeet !== 0;
   const pickTargets = needsTarget || buffTargets;
   const reach = reachFeet;
@@ -305,6 +308,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         ...(spell.level > 0 ? { slot: castSlot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
         ...(useRitual ? { ritual: true } : {}),
+        ...(chosenType ? { riderType: chosenType } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
         ...(summonId && summonOpts.some((o) => o.id === summonId)
           ? { summonId, ...(summonCount > 1 ? { summonCount } : {}), ...(summonVariant && picked?.variants.includes(summonVariant) ? { summonVariant } : {}) }
@@ -495,7 +499,19 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               </select>
             </label>
           )}
-          {area && needsTarget && (
+          {rider?.types && (
+            <label>
+              Sebzéstípus
+              <select value={chosenType} onChange={(e) => setRiderType(e.target.value)}>
+                {rider.types.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {area && (needsTarget || !!rider) && (
             <div className="spell-targets">
               <span className="muted small">
                 Terület: <b>{describeArea(area)}</b>
@@ -563,7 +579,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               : mark
                 ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
                 : rider
-                  ? `Erősítés: amíg tart, ${rider.meleeOnly ? 'a közelharci' : rider.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${rider.dice}${rider.type ? ` ${rider.type}` : ''} sebzést okoz.`
+                  ? `Erősítés: amíg tart, ${rider.holder === 'self' ? '' : rider.weaponOnly ? 'a megérintett fegyver ' : 'a kiválasztott lények '}${rider.meleeOnly ? 'közelharci ' : rider.weaponOnly && rider.holder === 'self' ? 'fegyveres ' : ''}találat${rider.holder === 'self' ? 'od' : 'a'} ${[rider.attackBonus ? `+${rider.attackBonus} a támadásra` : '', rider.dice ? `+${rider.dice}${chosenType || rider.type ? ` ${chosenType || rider.type}` : ''} sebzés` : '', rider.flat ? `+${rider.flat} sebzés` : ''].filter(Boolean).join(', ')}${rider.within ? ` (${rider.within} lábon belül)` : ''}${rider.untilNextTurn ? ', a következő köröd végéig' : ''}.`
                   : parts.length
                     ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
                     : ''}

@@ -107,6 +107,23 @@ const FOUNT = spell({
   damage: [{ dice: '2d6', flat: 0, type: 'radiant' }],
   text: 'Until the spell ends, you have Resistance to Radiant damage, and your melee attacks deal an extra 2d6 Radiant damage on a hit.',
 });
+const ELEMENTAL = spell({
+  id: 'elemental-weapon',
+  name: 'Elemental Weapon',
+  level: 3,
+  concentration: true,
+  range: 'Érintés',
+  text: 'A nonmagical weapon you touch becomes a magic weapon. Choose one of the following damage types: Acid, Cold, Fire, Lightning, or Thunder. For the duration, the weapon has a +1 bonus to attack rolls and deals an extra 1d4 damage of the chosen type when it hits.',
+});
+const EBON = spell({
+  id: 'ebon-might',
+  name: 'Ebon Might',
+  castingTime: 'bonus',
+  range: 'Önmaga',
+  area: { shape: 'emanation', size: 10, origin: 'self' },
+  damage: [{ dice: '1d4', flat: 0, type: 'force' }],
+  text: 'Each creature of your choice in a 10-foot Emanation originating from you is empowered until the end of your next turn. While a creature is empowered, when it hits a target with an attack roll, the attack deals an extra 1d4 Force damage.',
+});
 const ALARM = spell({ id: 'alarm', name: 'Alarm', ritual: true, range: '30 láb' });
 const SUMMON_BEAST = spell({ id: 'summon-beast', name: 'Summon Beast', level: 2, concentration: true, range: '90 láb' });
 const AREA_BALL = { ...FIREBALL, id: 'area-ball', name: 'Fireball (sablon)', area: { shape: 'sphere' as const, size: 20, origin: 'point' as const } };
@@ -207,6 +224,8 @@ function setup(
         MARK,
         FAVOR,
         FOUNT,
+        ELEMENTAL,
+        EBON,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -764,7 +783,7 @@ test("Divine Favor, Fount of Moonlight: the cast hurts nobody; the caster's hits
     const hp0 = slow.hp;
     handleMessage(room, player, cast(me.id, 'divine-favor'));
     assert.equal(slow.hp, hp0);
-    assert.deepEqual(me.rider, { spell: 'Divine Favor', dice: '1d4', type: 'radiant', weaponOnly: true, rounds: 10 });
+    assert.deepEqual(me.riders, [{ spell: 'Divine Favor', by: me.id, dice: '1d4', type: 'radiant', weaponOnly: true, rounds: 10 }]);
     // a spell attack is no weapon attack: nothing extra (a d10 -> 6)
     handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15] }));
     assert.ok(!log(room).some((l) => /Divine Favor: \+1d4/.test(l)));
@@ -772,11 +791,11 @@ test("Divine Favor, Fount of Moonlight: the cast hurts nobody; the caster's hits
     me.initiative = 20;
     handleMessage(room, dm, { type: 'startCombat' });
     handleMessage(room, dm, { type: 'endCombat' });
-    assert.equal(me.rider, undefined);
+    assert.equal(me.riders, undefined);
 
     // Fount of Moonlight: melee hits, while concentrating
     handleMessage(room, player, cast(me.id, 'fount', { slot: 2 }));
-    assert.equal((me as { rider?: { concentration?: boolean } }).rider?.concentration, true);
+    assert.equal((me.riders as { concentration?: boolean }[] | undefined)?.[0]?.concentration, true);
     handleMessage(room, dm, { type: 'moveToken', id: slow.id, q: me.q + 1, r: me.r });
     const before = slow.hp;
     handleMessage(room, player, {
@@ -789,7 +808,54 @@ test("Divine Favor, Fount of Moonlight: the cast hurts nobody; the caster's hits
     assert.equal(before - slow.hp, 2 + 8, 'two d6 (4 each) on a melee hit');
     assert.ok(log(room).some((l) => /Fount of Moonlight: \+2d6 radiant sebzés/.test(l)));
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
-    assert.equal(me.rider, undefined, 'a new concentration ends it');
+    assert.equal(me.riders, undefined, 'a new concentration ends it');
+  } finally {
+    done();
+  }
+});
+
+test("Elemental Weapon on a touched ally's weapon (a chosen type), Ebon Might on the chosen creatures around the caster until its next turn ends; the caster's concentration ends them", () => {
+  const { room, player, mate, me, friend, slow, quick, done } = setup(['elemental-weapon', 'ebon-might', 'bless']);
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(4, 5) });
+    handleMessage(room, dm, { type: 'moveToken', id: quick.id, ...offsetToAxial(6, 5) });
+    assert.throws(
+      () => handleMessage(room, player, cast(me.id, 'elemental-weapon', { slot: 3, targetIds: [friend.id], riderType: 'radiant' })),
+      /Válassz sebzéstípust: acid, cold, fire, lightning, thunder/,
+    );
+    handleMessage(room, player, cast(me.id, 'elemental-weapon', { slot: 3, targetIds: [friend.id], riderType: 'fire' }));
+    assert.deepEqual(friend.riders, [
+      { spell: 'Elemental Weapon', by: me.id, dice: '1d4', type: 'fire', attackBonus: 1, weaponOnly: true, concentration: true },
+    ]);
+    assert.equal(me.riders, undefined, "the caster touched another one's weapon");
+    // Ebon Might: the ally beside the caster, not the creature it left out (the far one is out of the emanation anyway)
+    handleMessage(room, player, cast(me.id, 'ebon-might', { exclude: [quick.id] }));
+    assert.equal(friend.riders?.length, 2);
+    assert.equal(quick.riders, undefined);
+    assert.equal(slow.riders, undefined);
+    assert.equal(slow.hp, slow.maxHp, 'Ebon Might hurts nobody');
+    // the ally's hit (no weapon of its own here: a plain attack) gets Ebon Might's 1d4 force, not the weapon's buff
+    const before = slow.hp;
+    handleMessage(room, mate, {
+      type: 'attack',
+      attackerId: friend.id,
+      targetId: slow.id,
+      custom: { name: 'Csapás', bonus: 20, damage: '2', type: 'slashing', rangeFt: 60 },
+      d20: [15],
+    });
+    assert.equal(before - slow.hp, 2 + 3, 'a d4 -> 3 (the rng gives 0.5)');
+    assert.ok(log(room).some((l) => /Ebon Might: \+1d4 force sebzés/.test(l)));
+    assert.ok(!log(room).some((l) => /Elemental Weapon: \+1 a támadásra/.test(l)));
+    // a fight's end is the end of Ebon Might (a turn); the concentration ends the weapon's
+    me.initiative = 20;
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.deepEqual(
+      friend.riders?.map((r) => r.spell),
+      ['Elemental Weapon'],
+    );
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    assert.equal(friend.riders, undefined);
   } finally {
     done();
   }

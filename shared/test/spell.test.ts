@@ -174,6 +174,7 @@ test("a self buff's dice on the caster's hits: Divine Favor (weapon, 2014 and 20
     type: 'radiant',
     weaponOnly: true,
     meleeOnly: false,
+    holder: 'self',
   });
   assert.equal(spellRider({ text: 'Until the spell ends, your weapon attacks deal an extra 1d4 radiant damage on a hit.' })?.weaponOnly, true);
   assert.deepEqual(spellRider({ text: 'your melee attacks deal an extra 2d6 Radiant damage on a hit.' })?.meleeOnly, true);
@@ -181,4 +182,42 @@ test("a self buff's dice on the caster's hits: Divine Favor (weapon, 2014 and 20
   assert.equal(durationRounds('1 perc'), 10);
   assert.equal(durationRounds('Koncentráció, 10 perc'), 100);
   assert.equal(durationRounds('1 óra'), null);
+});
+
+test('weapon and ally buffs: Elemental Weapon (a chosen type, a higher slot), Magic Weapon (to hit and damage), Holy Weapon, Spirit Shroud, Ebon Might', () => {
+  const elemental = {
+    level: 3,
+    text: 'A nonmagical weapon you touch becomes a magic weapon. Choose one of the following damage types: Acid, Cold, Fire, Lightning, or Thunder. For the duration, the weapon has a +1 bonus to attack rolls and deals an extra 1d4 damage of the chosen type when it hits.',
+    higher:
+      'If you use a level 5–6 spell slot, the bonus to attack rolls increases to +2, and the extra damage increases to 2d4. If you use a level 7+ spell slot, the bonus increases to +3, and the extra damage increases to 3d4.',
+  };
+  assert.deepEqual(spellRider(elemental), {
+    dice: '1d4',
+    type: 'acid',
+    types: ['acid', 'cold', 'fire', 'lightning', 'thunder'],
+    attackBonus: 1,
+    weaponOnly: true,
+    meleeOnly: false,
+    holder: 'target',
+  });
+  assert.deepEqual([spellRider(elemental, 5)?.attackBonus, spellRider(elemental, 5)?.dice], [2, '2d4']);
+  assert.deepEqual([spellRider(elemental, 8)?.attackBonus, spellRider(elemental, 8)?.dice], [3, '3d4']);
+  const magic = {
+    level: 2,
+    text: 'You touch a nonmagical weapon. Until the spell ends, that weapon becomes a magic weapon with a +1 bonus to attack rolls and damage rolls.',
+    higher: 'The bonus increases to +2 with a level 3–5 spell slot. The bonus increases to +3 with a level 6+ spell slot.',
+  };
+  assert.deepEqual([spellRider(magic)?.attackBonus, spellRider(magic)?.flat, spellRider(magic)?.dice], [1, 1, '']);
+  assert.deepEqual([spellRider(magic, 4)?.attackBonus, spellRider(magic, 4)?.flat], [2, 2]);
+  assert.deepEqual([spellRider(magic, 6)?.attackBonus, spellRider(magic, 6)?.flat], [3, 3]);
+  const holy = spellRider({ text: 'In addition, weapon attacks made with it deal an extra 2d8 radiant damage on a hit.' });
+  assert.deepEqual([holy?.dice, holy?.type, holy?.holder, holy?.weaponOnly], ['2d8', 'radiant', 'target', true]);
+  const shroud = spellRider({
+    text: 'Until the spell ends, any attack you make deals 1d8 extra damage when you hit a creature within 10 feet of you. This damage is radiant, necrotic, or cold (your choice when you cast the spell).',
+  });
+  assert.deepEqual([shroud?.within, shroud?.types, shroud?.holder], [10, ['radiant', 'necrotic', 'cold'], 'self']);
+  const ebon = spellRider({
+    text: 'Each creature of your choice in a 10-foot Emanation originating from you is empowered until the end of your next turn. While a creature is empowered, when it hits a target with an attack roll, the attack deals an extra 1d4 Force damage.',
+  });
+  assert.deepEqual([ebon?.dice, ebon?.type, ebon?.holder, ebon?.untilNextTurn], ['1d4', 'force', 'target', true]);
 });

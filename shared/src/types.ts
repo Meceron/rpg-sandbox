@@ -38,6 +38,23 @@ export const lockToggled = (t: Terrain): Terrain | null => (t === 'lockeddoor' ?
 
 export type TokenKind = 'pc' | 'npc';
 
+/** A buff on a creature's hits (see Token.riders). */
+export interface TokenRider {
+  spell: string;
+  /** The caster. */
+  by: string;
+  dice: string;
+  type: string;
+  attackBonus?: number;
+  flat?: number;
+  weaponOnly?: boolean;
+  meleeOnly?: boolean;
+  /** Only against a creature this near (feet). */
+  within?: number;
+  concentration?: boolean;
+  rounds?: number;
+}
+
 /** Server-side token (full information). */
 export interface Token {
   id: string;
@@ -109,12 +126,12 @@ export interface Token {
   /** Hunter's Mark, Hex: the creature this caster marked; its hits on it deal the extra dice (weaponOnly: only weapon attacks, 2014 Hunter's Mark). */
   mark?: { targetId: string; spell: string; dice: string; type: string; weaponOnly?: boolean };
   /**
-   * Divine Favor, Fount of Moonlight: every hit of this caster deals the extra dice (weaponOnly: weapon attacks, meleeOnly: melee attacks).
-   * A concentration spell's ends with the concentration; another counts down the caster's turns (`rounds`) and ends with the fight.
+   * Buffs on this creature's hits (Divine Favor, Elemental Weapon, Magic Weapon, Spirit Shroud, Ebon Might ...), each from its caster `by`.
+   * A concentration spell's end with the caster's concentration; one with `rounds` counts down the caster's turns and ends with the fight.
    */
+  riders?: TokenRider[];
   /** Bless: a d4 is added to this creature's attack rolls and saving throws while its caster (`by`) concentrates. */
   blessed?: { by: string; spell: string };
-  rider?: { spell: string; dice: string; type: string; weaponOnly?: boolean; meleeOnly?: boolean; concentration?: boolean; rounds?: number };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */
@@ -490,6 +507,8 @@ export type ClientMsg =
       featFree?: boolean;
       /** Cast a ritual spell as a ritual: no slot, 10 minutes longer, so only out of combat. */
       ritual?: boolean;
+      /** The damage type chosen for a buff that offers some (Elemental Weapon: acid, cold, fire ...; Spirit Shroud). */
+      riderType?: string;
       attackBonus?: number;
       saveDc?: number;
       /** Do not use Repelling Blast: the creature the spell hits stays where it is. */
