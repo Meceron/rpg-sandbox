@@ -112,6 +112,8 @@ export interface Token {
    * Divine Favor, Fount of Moonlight: every hit of this caster deals the extra dice (weaponOnly: weapon attacks, meleeOnly: melee attacks).
    * A concentration spell's ends with the concentration; another counts down the caster's turns (`rounds`) and ends with the fight.
    */
+  /** Bless: a d4 is added to this creature's attack rolls and saving throws while its caster (`by`) concentrates. */
+  blessed?: { by: string; spell: string };
   rider?: { spell: string; dice: string; type: string; weaponOnly?: boolean; meleeOnly?: boolean; concentration?: boolean; rounds?: number };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;

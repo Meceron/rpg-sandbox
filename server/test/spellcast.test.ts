@@ -61,7 +61,13 @@ const HOLD = spell({
   conditions: ['paralyzed'],
   conditionRounds: 10,
 });
-const BLESS = spell({ id: 'bless', name: 'Bless', concentration: true, range: '30 láb', text: 'You bless up to three creatures within range.' });
+const BLESS = spell({
+  id: 'bless',
+  name: 'Bless',
+  concentration: true,
+  range: '30 láb',
+  text: 'You bless up to three creatures within range. Whenever a target makes an attack roll or a saving throw before the spell ends, the target adds 1d4 to the attack roll or save.',
+});
 const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const DARTS = spell({
@@ -370,7 +376,7 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // lumbering Wis 10: d20 11 + 0 = 11 < 14: held
     assert.deepEqual([slow.conditions, slow.conditionTurns], [['paralyzed'], { paralyzed: 10 }]);
     assert.deepEqual([me.conditions.includes('concentrating'), me.concentration], [true, 'Hold Person']);
-    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
     assert.equal(me.concentration, 'Bless', 'a new concentration spell replaces the old one');
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Hold Person): új varázslat: Bless')));
 
@@ -725,6 +731,25 @@ test('a buff on creatures (Bless): its targets are named in the log, no more tha
     assert.throws(() => handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id, slow.id, quick.id] })), /Legfeljebb 3 célpontot/);
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id, friend.id] }));
     assert.ok(log(room).some((l) => /varázsol: Bless → Lyra, Thrall/.test(l)));
+    assert.deepEqual(me.blessed, { by: me.id, spell: 'Bless' });
+    assert.equal(friend.blessed?.spell, 'Bless');
+    assert.equal(slow.blessed, undefined);
+    // the d4 shows on an attack roll of a blessed creature
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, q: me.q + 1, r: me.r });
+    handleMessage(room, player, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: slow.id,
+      custom: { name: 'Bot', bonus: 2, damage: '1', type: 'bludgeoning', rangeFt: 5 },
+      d20: [10],
+    });
+    assert.ok(log(room).some((l) => /🙏 Bless \+[1-4] a támadásra/.test(l)));
+    // a new concentration ends the old blessing on every target
+    me.actionUsed = false;
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id], slot: 2 }));
+    assert.equal((slow.blessed as { spell: string } | undefined)?.spell, 'Bless');
+    assert.equal(friend.blessed, undefined);
+    assert.equal(me.blessed, undefined);
   } finally {
     done();
   }

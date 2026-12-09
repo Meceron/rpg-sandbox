@@ -1196,7 +1196,7 @@ test('a smite spell rides on a melee weapon hit: its dice, the slot and the bonu
     // a hit: 2d6 [3, 4] + 3 and the smite's 1d6 (a d6 -> 4); the ogre's Wisdom save (11 - 2) fails against DC 13
     handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smiteSpell: 'wrath-t' }));
     assert.equal(ogre.hp, 500 - 10 - 4);
-    assert.deepEqual(me.slotsUsed?.slice(0, 1), [1]);
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(0, 1), [1]);
     assert.equal(me.bonusUsed, true);
     assert.ok(ogre.conditions.includes('frightened'));
     assert.ok(log(room).some((l) => /✨ Wrathful Smite: \+1d6 necrotic sebzés/.test(l)));

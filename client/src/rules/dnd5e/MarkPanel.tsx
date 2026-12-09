@@ -11,7 +11,10 @@ export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send
   const [to, setTo] = useState('');
   const mark = token.mark;
   const rider = token.rider;
-  if (!mark && !rider) return null;
+  const blessed = token.blessed;
+  if (!mark && !rider && !blessed) return null;
+  // Bless: the d4 on the attack rolls and the saves
+  const blessLine = blessed && <span className="small">🙏 {blessed.spell}: +1d4 a támadásokra és a mentőkre</span>;
   // Divine Favor, Fount of Moonlight: what the hero's hits add now
   const riderLine = rider && (
     <span className="small">
@@ -20,12 +23,19 @@ export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send
       {rider.rounds ? ` · még ${rider.rounds} kör` : rider.concentration ? ' · amíg koncentrálsz' : ''}
     </span>
   );
-  if (!mark) return <div className="mark-panel">{riderLine}</div>;
+  if (!mark)
+    return (
+      <div className="mark-panel">
+        {blessLine}
+        {riderLine}
+      </div>
+    );
   const marked = view.battle.tokens.find((t) => t.id === mark.targetId);
   const free = !marked || marked.dead || marked.down || (marked.hp !== undefined && marked.hp <= 0);
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.id !== mark.targetId && !t.dead && !t.down);
   return (
     <div className="mark-panel">
+      {blessLine}
       {riderLine}
       <span className="small">
         🎯 {mark.spell}: <b>{marked ? marked.name : 'eltűnt'}</b>

@@ -25,6 +25,7 @@ import {
   spellDamage,
   spellDarts,
   spellMark,
+  isBlessSpell,
   isSmiteSpell,
   smiteAllowsRanged,
   spellRider,
@@ -338,13 +339,15 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
   const attackWith = (bonus: number, d20?: number[]) =>
     resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
-  let res = attackWith(opt.bonus);
+  // Bless: a d4 on the attack roll
+  const blessed = blessDie(att);
+  let res = attackWith(opt.bonus + blessed.add);
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= tgt.ac) {
-      res = attackWith(opt.bonus + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + roll, res.d20);
       inspired = roll;
       delete att.inspiration;
     }
@@ -387,6 +390,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
   const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${tgt.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
+  if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
@@ -447,9 +451,10 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
     if (tgt.hp <= 0 || tgt.conditions.includes('prone')) return;
     const dc = 8 + mod + (heroOf(room, att)?.d.proficiency ?? 2);
     const roll = 1 + Math.floor(attackRng() * 20);
-    const total = roll + saveBonusOf(room, tgt, 'con');
+    const blessed = blessDie(tgt);
+    const total = roll + saveBonusOf(room, tgt, 'con') + blessed.add;
     if (total < dc) addCondition(tgt, 'prone');
-    say(`${T} Állóképesség-mentője ${total} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
+    say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
   } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
   else if (kind === 'push') say(`${A} legfeljebb 10 lábra ellökheti ${T} tokenjét (ha Nagy vagy kisebb).`);
   else if (kind === 'cleave') say(`${A} egy második, szomszédos ellenfelet is megtámadhat (körönként egyszer).`);
@@ -498,6 +503,7 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.concentrationSaves;
   delete t.mark; // Hunter's Mark, Hex
   if (t.rider?.concentration) delete t.rider; // Fount of Moonlight, the 2014 Divine Favor
+  for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
   dismissSummons(room, t.id, (s) => !!s.concentration);
@@ -634,10 +640,11 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   let line = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
   let saved = false;
   if (z.save) {
-    const bonus = saveBonusOf(room, t, z.save.ability);
+    const blessed = blessDie(t);
+    const bonus = saveBonusOf(room, t, z.save.ability) + blessed.add;
     const d20 = 1 + Math.floor(attackRng() * 20);
     saved = d20 + bonus >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
     total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
   }
   if (total > 0) {
@@ -769,6 +776,13 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 }
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
+/** Bless: the d4 a blessed creature adds to an attack roll or a saving throw (0: not blessed), and the note for the log. */
+function blessDie(t: Token): { add: number; note: string } {
+  if (!t.blessed) return { add: 0, note: '' };
+  const add = 1 + Math.floor(attackRng() * 4);
+  return { add, note: ` (${t.blessed.spell} +${add})` };
+}
+
 function saveBonusOf(room: Room, t: Token, ability: Ability): number {
   const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.characterId) {
@@ -807,8 +821,9 @@ function concentrationCheck(room: Room, t: Token, damage: number): void {
 
 /** One concentration save is rolled: kept, or the spell ends. */
 function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
-  const bonus = saveBonusOf(room, t, 'con');
-  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc}`;
+  const blessed = blessDie(t);
+  const bonus = saveBonusOf(room, t, 'con') + blessed.add;
+  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${dc}`;
   const ok = d20 + bonus >= dc;
   if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
   else breakConcentration(room, t, text);
@@ -1192,7 +1207,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       );
       const mode = combineMode(mods, manual);
       const dice = i === 0 ? firstDice : {};
-      const bonus = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
+      const blessed = blessDie(caster);
+      const bonus = (isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus) + blessed.add;
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
       const rider = caster.rider && !caster.rider.weaponOnly && (!caster.rider.meleeOnly || spell.attack === 'melee') ? caster.rider : null;
@@ -1294,6 +1310,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (!caster.conditions.includes('concentrating')) caster.conditions.push('concentrating');
     caster.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
+  }
+  // Bless: the targets add a d4 to their attack rolls and saves while the caster concentrates
+  if (isBlessSpell(spell) && targets.length) {
+    for (const t of targets) t.blessed = { by: caster.id, spell: spell.name };
+    addLog(room, `   🙏 ${targets.map(publicName).join(', ')}: +1d4 a támadásokra és a mentőkre, amíg ${A} koncentrál.`, caster.hidden);
   }
   if (markOn && mark) {
     caster.mark = { targetId: markOn.id, spell: spell.name, dice: mark.dice, type: mark.type, ...(mark.weaponOnly ? { weaponOnly: true } : {}) };
@@ -1526,7 +1547,8 @@ function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: n
     return;
   }
   const roll = 1 + Math.floor(attackRng() * 20);
-  const total = roll + saveBonusOf(room, tgt, spell.save.ability);
+  const blessed = blessDie(tgt);
+  const total = roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add;
   const failed = total < info.saveDc;
   if (failed) {
     for (const c of conditions) {

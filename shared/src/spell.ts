@@ -315,6 +315,10 @@ export const isSmiteSpell = (spell: Pick<SpellDef, 'name' | 'text' | 'level' | '
 /** A smite that a ranged weapon hit carries too ("with a weapon attack": 2014 Branding, Banishing Smite); the others want a melee hit. */
 export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'>): boolean => /\bhit (?:a creature )?with a weapon attack/i.test(spell.text ?? '');
 
+/** Bless: the targets add a d4 to their attack rolls and saving throws ("adds 1d4 to the attack roll or save", 2014: "roll a d4 and add"). */
+export const isBlessSpell = (spell: Pick<SpellDef, 'text'>): boolean =>
+  /\badds? 1d4 to the attack roll or sav|\broll a d4 and add the number rolled to the attack roll or saving throw/i.test(spell.text ?? '');
+
 export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
   const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);
