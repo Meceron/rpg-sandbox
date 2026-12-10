@@ -4,7 +4,7 @@
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { convertCatalog, convertClasses, convertInvocations, convertLanguages, convertRaces } from './convert';
+import { convertCatalog, convertClasses, convertInvocations, convertLanguages, convertMetamagic, convertRaces } from './convert';
 import { addSpellClasses, type SpellClassLookup } from './spells';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
@@ -106,6 +106,25 @@ if (args.includes('--invocations-only')) {
   process.exit(0);
 }
 
+// --metamagic WoW:XPHB (a WoW catalog: the 2024 options under its own source) or --metamagic PHB,TCE,XPHB (each option under its own book):
+// the Sorcerer's Metamagic options (optionalfeatures.json) as feats. --metamagic-only puts them into an earlier import and leaves the rest as it was.
+const metamagicArg = opt('metamagic', '');
+const metamagicOwn = metamagicArg.includes(':') ? metamagicArg.split(':')[0].trim() : undefined;
+const metamagicSources = (metamagicArg.includes(':') ? metamagicArg.split(':')[1] : metamagicArg)
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const metamagic = async () => (metamagicSources.length ? convertMetamagic(await getJson('optionalfeatures.json'), metamagicSources, metamagicOwn) : []);
+if (args.includes('--metamagic-only')) {
+  if (!metamagicSources.length) throw new Error('Add meg a könyveket: --metamagic WoW:XPHB vagy --metamagic PHB,TCE,XPHB');
+  const old = JSON.parse(readFileSync(outFile, 'utf8'));
+  const fresh = await metamagic();
+  old.feats = [...(old.feats ?? []).filter((x: { category?: string }) => x.category !== 'metamagic'), ...fresh];
+  writeFileSync(outFile, JSON.stringify(old, null, 1));
+  console.log(`${fresh.length} metamágia-opció került a(z) ${outFile} fájlba (${metamagicArg}).`);
+  process.exit(0);
+}
+
 // --languages WoW (or PHB,XPHB): the languages of these books (languages.json), each under its own book. --languages-only puts them into an
 // earlier import and leaves the rest of it as it was.
 const languageSources = opt('languages', '')
@@ -174,7 +193,8 @@ const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, it
 const listed = addSpellClasses(catalog.spells ?? [], await spellLookup());
 console.log(`${listed} varázslat kapott osztálylistát`);
 const invocationFeats = await invocations();
-if (invocationFeats.length) catalog.feats = invocationFeats;
+const metamagicFeats = await metamagic();
+if (invocationFeats.length || metamagicFeats.length) catalog.feats = [...invocationFeats, ...metamagicFeats];
 const languageDefs = await languages();
 if (languageDefs.length) catalog.languages = languageDefs;
 mkdirSync(outDir, { recursive: true });

@@ -469,7 +469,12 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   }
   for (const id of c.feats ?? []) {
     const feat = catalog.feats?.find((f) => f.id === id);
-    if (feat) features.push({ source: feat.category === 'invocation' ? 'Invokáció' : 'Feat', name: feat.name, text: feat.text });
+    if (feat)
+      features.push({
+        source: feat.category === 'invocation' ? 'Invokáció' : feat.category === 'metamagic' ? 'Metamágia' : 'Feat',
+        name: feat.name,
+        text: feat.text,
+      });
   }
 
   const tools = Object.values(c.featChoices ?? {}).flatMap((choice) => toolPicks(choice));

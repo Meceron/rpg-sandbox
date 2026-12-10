@@ -878,7 +878,7 @@ export function convertCatalog(
   };
 }
 
-// ---------- Warlock invocations (optionalfeatures.json, feature type "EI") ----------
+// ---------- Warlock invocations and Sorcerer Metamagic (optionalfeatures.json, feature types "EI" and "MM") ----------
 
 const title = (s: string): string => s.replace(/\b([a-z])/g, (c) => c.toUpperCase()).replace(/\b(Of|The)\b/g, (w) => w.toLowerCase());
 
@@ -937,6 +937,30 @@ export function convertInvocations(raw: J, sources: string[], ownSource: string)
       });
     }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The Sorcerer's Metamagic options of the given books as feats (category "metamagic"). With `ownSource` (a WoW catalog: its Evoker is the
+ * 2024 Sorcerer) they are filed under it, the first book winning a name; without it every book's option stays under its own book (a catalog
+ * of the 2014 and the 2024 rules has both Twinned Spells, each for its own rules).
+ */
+export function convertMetamagic(raw: J, sources: string[], ownSource?: string): FeatDef[] {
+  const all: J[] = (raw?.optionalfeature ?? []).filter((o: J) => (o.featureType ?? []).includes('MM'));
+  const out = new Map<string, FeatDef>();
+  for (const src of sources.map((s) => s.toLowerCase()))
+    for (const o of all.filter((x) => String(x.source).toLowerCase() === src)) {
+      const key = ownSource ? String(o.name).toLowerCase() : `${String(o.name).toLowerCase()}|${src}`;
+      if (out.has(key)) continue;
+      const own = ownSource?.toLowerCase();
+      out.set(key, {
+        id: `metamagic-${slug(o.name)}-${own ?? src}${own && src !== own ? `-${src}` : ''}`,
+        name: stripTags(String(o.name)),
+        source: ownSource ?? String(o.source),
+        category: 'metamagic',
+        text: clip(flattenEntries(o.entries), 3000),
+      });
+    }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source));
 }
 
 // ---------- languages (languages.json) ----------

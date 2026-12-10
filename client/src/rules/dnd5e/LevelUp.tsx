@@ -108,7 +108,12 @@ export function LevelUpModal({
       .filter((f) => of(f) && !known.has(f.id))
       .sort((a, b) => a.name.localeCompare(b.name));
   const feats = offeredFeats(
-    (f) => f.category !== 'invocation' && f.category !== 'origin' && (plan.epic || f.category !== 'epic') && featKey(f.name) !== 'abilityscoreimprovement',
+    (f) =>
+      f.category !== 'invocation' &&
+      f.category !== 'metamagic' &&
+      f.category !== 'origin' &&
+      (plan.epic || f.category !== 'epic') &&
+      featKey(f.name) !== 'abilityscoreimprovement',
   );
   const later = { ...draft, level: plan.level };
   // a repeatable invocation (2024 Agonizing Blast, Eldritch Spear) may be taken again for another cantrip

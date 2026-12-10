@@ -12,6 +12,7 @@ import {
   featKey,
   featSkillCount,
   invocationMax,
+  metamagicMax,
   isRepeatable,
   unmetPrerequisites,
   originAllowance,
@@ -411,8 +412,11 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
   const free = list.filter((f) => f.id !== givenDef?.id);
   const invocations = free.filter((f) => f.category === 'invocation');
   const origins = free.filter((f) => f.category === 'origin');
-  const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin');
+  const metamagic = free.filter((f) => f.category === 'metamagic');
+  const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin' && f.category !== 'metamagic');
   const idsIn = (of: FeatDef[]) => taken.filter((id) => of.some((f) => f.id === id));
+  const mmMax = metamagicMax(draft, catalog);
+  const mmUsed = idsIn(metamagic).length;
   const originLeft = originAllowance(draft, catalog) - idsIn(origins).length;
   const max = invocationMax(draft, catalog);
   const used = idsIn(invocations).length;
@@ -433,7 +437,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
         catalog={catalog}
         title=""
         add="+ Feat felvétele…"
-        entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id))}
+        entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id) && !idsIn(metamagic).includes(id))}
         offer={others}
         blocked={missing}
         draft={draft}
@@ -458,6 +462,17 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
           blocked={missing}
           entries={idsIn(invocations)}
           offer={invocations}
+          draft={draft}
+          onChange={onChange}
+        />
+      )}
+      {metamagic.length > 0 && (mmMax > 0 || mmUsed > 0) && (
+        <FeatList
+          catalog={catalog}
+          title={`Metamágia (Sorcerer): ${mmUsed} / ${mmMax}${mmUsed > mmMax ? ' – több a szintnél' : ''}`}
+          add={dm || mmUsed < mmMax ? '+ Metamágia-opció felvétele…' : ''}
+          entries={idsIn(metamagic)}
+          offer={metamagic}
           draft={draft}
           onChange={onChange}
         />

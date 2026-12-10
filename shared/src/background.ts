@@ -17,7 +17,7 @@ export interface BackgroundDef {
 }
 
 /** What kind of feat it is. An origin feat is only given (a background, a trait, an invocation), an invocation is a Warlock's. Absent: a general feat. */
-export const FEAT_CATEGORIES = ['origin', 'general', 'fighting-style', 'epic', 'invocation'] as const;
+export const FEAT_CATEGORIES = ['origin', 'general', 'fighting-style', 'epic', 'invocation', 'metamagic'] as const;
 export type FeatCategory = (typeof FEAT_CATEGORIES)[number];
 
 export interface FeatDef {

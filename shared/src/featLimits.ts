@@ -41,6 +41,20 @@ export function newInvocationPlaces(c: Pick<Character, 'classId' | 'feats'>, lev
   return Math.max(0, invocationMax({ classId: c.classId, level }, catalog) - held);
 }
 
+/**
+ * How many Metamagic options the hero's class and level give (0: the class has none). The class's Metamagic features say when: the 2024
+ * Sorcerer (its first at level 2) gets two at each (2/4/6), the 2014 one (first at level 3) two and then one more (2/3/4).
+ */
+export function metamagicMax(c: Pick<Character, 'classId' | 'level'>, catalog: Catalog): number {
+  const at = (catalog.classes.find((k) => k.id === c.classId)?.features ?? [])
+    .filter((f) => /^metamagic$/i.test(f.name.trim()))
+    .map((f) => f.level)
+    .sort((a, b) => a - b);
+  if (!at.length) return 0;
+  const later = at[0] <= 2 ? 2 : 1;
+  return at.reduce((n, level, i) => (c.level >= level ? (i === 0 ? 2 : n + later) : n), 0);
+}
+
 export const isRepeatable = (feat: Pick<FeatDef, 'text'>): boolean => /\bRepeatable\b/.test(feat.text);
 
 // The armor training of the classes (by name; a class of a data pack is not checked). Light: everybody but these; shields like medium.
@@ -151,6 +165,8 @@ export function allowedFeats(
     if (feat.category === 'invocation') {
       const have = out.filter((id) => find(id)?.category === 'invocation').length;
       if (have >= invocationMax(next, catalog) || unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue;
+    } else if (feat.category === 'metamagic') {
+      if (out.filter((id) => find(id)?.category === 'metamagic').length >= metamagicMax(next, catalog)) continue;
     } else if (feat.category === 'origin') {
       if (out.filter((id) => find(id)?.category === 'origin').length >= originAllowance(sheet, catalog)) continue;
     } else if (unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue; // a level, spellcasting, a Fighting Style ...
