@@ -198,10 +198,13 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
   // in combat an attack is the Attack action (the first one; Multiattack / Extra Attack give more), or a reaction out of turn
   const ownTurn = b.combat.active && b.combat.turnTokenId === att.id;
-  const asReaction = b.combat.active && !ownTurn && !!msg.reaction;
+  // Pact of the Chain / the Legion: the familiar's reaction attack, one of its master's attacks given up for it
+  const master = msg.forgo ? forgoMaster(room, att) : null;
+  const asReaction = b.combat.active && !ownTurn && (!!msg.reaction || !!master);
   if (actor.role !== 'dm') {
     if (att.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-    if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction) throw new UserError('Nem a te köröd. (Lehetőségi támadásnál jelöld a reakciót.)');
+    if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction && !master)
+      throw new UserError('Nem a te köröd. (Lehetőségi támadásnál jelöld a reakciót.)');
     const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
     if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
@@ -212,7 +215,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   }
 
   // an opportunity attack: the target is struck where it stood when it left the reach
-  const offer = asReaction ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
+  const offer = asReaction && !master ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
   const tgtAt = offer ? { q: offer.q, r: offer.r } : { q: tgt.q, r: tgt.r };
 
   // the attack: one of the token's own, or a hand-typed one
@@ -336,6 +339,18 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       if (more > 0) att.attacksLeft = more;
     }
   } else if (asReaction) att.reactionUsed = true;
+  if (master) {
+    // one attack of the master's Attack action goes (its first one starts the action)
+    if (master.attacksLeft) {
+      master.attacksLeft -= 1;
+      if (master.attacksLeft <= 0) delete master.attacksLeft;
+    } else {
+      master.actionUsed = true;
+      const more = attacksPerAction(room, master) - 1;
+      if (more > 0) master.attacksLeft = more;
+    }
+    addLog(room, `🜏 ${publicName(master)} egy támadása helyett ${publicName(att)} támad (reakció).`, master.hidden || att.hidden);
+  }
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
 
@@ -1728,6 +1743,24 @@ function burnAtTurnStart(room: Room, t: Token): void {
     burn();
     if (t.burning && !t.dead && t.hp > 0) save();
   }
+}
+
+/**
+ * Pact of the Chain / the Legion: the master of a familiar that attacks in place of one of the master's attacks. It is the master's turn
+ * in combat, the master has the pact and an attack of its Attack action left, the familiar has its reaction.
+ */
+function forgoMaster(room: Room, fam: Token): Token {
+  const b = room.battle;
+  const by = fam.summon?.by;
+  const master = by ? b.tokens.find((t) => t.id === by) : undefined;
+  if (!master) throw new UserError('Ez nem egy hős familiárisa.');
+  if (!heroOf(room, master)?.rules.some((r) => r.key === 'familiar-attack'))
+    throw new UserError(`${master.name} nem engedheti át a támadását (Pact of the Chain / the Legion kell hozzá).`);
+  if (!b.combat.active || b.combat.turnTokenId !== master.id) throw new UserError(`Csak ${master.name} körében, az Attack akciójában.`);
+  if (master.actionUsed && !master.attacksLeft) throw new UserError(`${master.name} akciója már elfogyott.`);
+  if (master.conditions.some((c) => CANNOT_ACT.includes(c))) throw new UserError(`${master.name} most nem tud cselekedni.`);
+  if (fam.reactionUsed) throw new UserError(`${fam.name} reakciója már elfogyott.`);
+  return master;
 }
 
 /** A smite spell hit: its log line, the concentration it takes, and the save against its condition (Blinding, Wrathful, Staggering Smite ...). */

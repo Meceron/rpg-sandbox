@@ -112,6 +112,17 @@ export const FEATURE_RULES: FeatureRule[] = [
     recharge: 'long',
     summary: 'Bónusz cselekvés: életerő-kockákat költesz, mindegyikhez + Karizma-módosító; az összeget az idézett lényed ideiglenes HP-ként kapja.',
   },
+  // Pact of the Chain / the Legion (WoW): the familiar attacks with its reaction in place of one of the warlock's attacks
+  {
+    key: 'familiar-attack',
+    label: 'Familiáris támadása',
+    names: ['pact of the chain', 'pact of the legion'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A köröd Attack akciójában egy támadásod helyett a familiárisod támad, a reakciójával: a familiáris Támadás paneljén jelöld a „gazdám támadása helyett” dobozt.',
+  },
   {
     key: 'arcane-recovery',
     names: ['arcane recovery', 'arkánus helyreállítás'],

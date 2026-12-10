@@ -51,6 +51,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [manual, setManual] = useState<RollMode>('normal');
   const [busy, setBusy] = useState(false);
   const [reaction, setReaction] = useState(false); // an attack out of turn: a reaction
+  const [forgo, setForgo] = useState(false); // Pact of the Chain / the Legion: the familiar attacks in place of one of its master's attacks
   const [smite, setSmite] = useState(0); // Divine Smite: the level of the slot to spend on the next hit (0 = none)
   // a smite spell cast with this hit (Searing Smite, Shining Smite ...) and its slot level
   const [smiteSpell, setSmiteSpell] = useState('');
@@ -154,24 +155,29 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const stuck = !isDm ? token.conditions.find((c) => CANNOT_ACT.includes(c)) : undefined;
   const inCombat = view.battle.combat.active;
   const ownTurn = inCombat && view.battle.combat.turnTokenId === token.id;
+  // a familiar in its master's turn: it may attack in place of one of the master's attacks (Pact of the Chain / the Legion; the server checks the pact)
+  const master = inCombat && token.summon ? view.battle.tokens.find((t) => t.id === token.summon!.by && t.id === view.battle.combat.turnTokenId) : undefined;
+  const forgoing = !!master && forgo;
   // out of turn an attack is a reaction (an opportunity attack): the player has to say so
-  const asReaction = inCombat && !ownTurn && reaction;
+  const asReaction = inCombat && !ownTurn && (reaction || forgoing);
   const fist = !!token.flurry && opt?.source === 'unarmed'; // a strike of the Flurry of Blows costs no action
   const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed;
-  const notYourTurn = !isDm && inCombat && !ownTurn && !reaction;
+  const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
     : !isDm && asReaction && token.reactionUsed
       ? 'A reakciót már elhasználtad.'
-      : !isDm && spent
-        ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
-        : stuck
-          ? `${token.name} most nem tud támadni.`
-          : !target
-            ? 'Válassz célpontot.'
-            : !opt
-              ? 'Hiányos támadás (bónusz, sebzés).'
-              : rules?.problem || '';
+      : forgoing && master!.actionUsed && !master!.attacksLeft
+        ? `${master!.name} akciója már elfogyott.`
+        : !isDm && spent
+          ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
+          : stuck
+            ? `${token.name} most nem tud támadni.`
+            : !target
+              ? 'Válassz célpontot.'
+              : !opt
+                ? 'Hiányos támadás (bónusz, sebzés).'
+                : rules?.problem || '';
 
   const sSpell = smiteSpells.find((x) => x.id === smiteSpell) ?? null;
 
@@ -203,6 +209,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         : { attackId: o.id }),
       ...(manual !== 'normal' ? { mode: manual } : {}),
       ...(asReact ? { reaction: true } : {}),
+      ...(asReact && forgoing ? { forgo: true } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
@@ -416,7 +423,15 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
             ? 'Gurul…'
             : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
-        {inCombat && !ownTurn && (
+        {master && (
+          <label
+            className="inline small"
+            title={`Pact of the Chain / the Legion: ${master.name} Attack akciójából egy támadás helyett ez a lény támad, a reakciójával`}
+          >
+            <input type="checkbox" checked={forgo} onChange={(e) => setForgo(e.target.checked)} /> {master.name} támadása helyett
+          </label>
+        )}
+        {inCombat && !ownTurn && !forgoing && (
           <label className="inline small" title="Lehetőségi támadás vagy más körön kívüli támadás: a reakciódat használja">
             <input type="checkbox" checked={reaction} onChange={(e) => setReaction(e.target.checked)} /> reakció
           </label>

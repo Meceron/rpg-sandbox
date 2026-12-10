@@ -1477,3 +1477,59 @@ test('Thunderous Smite: a failed Strength save pushes the target 10 feet away an
     done();
   }
 });
+
+test('Pact of the Legion / the Chain: the familiar attacks with its reaction in place of one attack of its master, in the master turn', () => {
+  const w = setup('warlock', { cha: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [
+          {
+            id: 'legion',
+            name: 'Pact of the Legion',
+            source: 'WoW',
+            category: 'invocation',
+            text: 'Additionally, when you take the Attack action, you can forgo one of your own attacks to allow your familiar to make one attack with its Reaction.',
+          },
+        ],
+      } as never),
+    );
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, backgroundId: undefined, feats: [] });
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name: 'Fel Imp', kind: 'pc', ownerId: me.ownerId, hp: 10, maxHp: 10, ac: 13, speed: 30, ...offsetToAxial(5, 6) },
+    });
+    const imp = room.battle.tokens.find((t) => t.name === 'Fel Imp')!;
+    imp.summon = { by: me.id, spell: 'Find Familiar' };
+    imp.initiative = 1;
+    ogre.hp = ogre.maxHp = 500;
+    const bite = {
+      type: 'attack' as const,
+      attackerId: imp.id,
+      targetId: ogre.id,
+      custom: { name: 'Fullánk', bonus: 5, damage: '1d4+3', type: 'piercing', rangeFt: 30 },
+      d20: [12],
+      forgo: true,
+    };
+    startOn(room, me.id);
+    // without the pact it is refused
+    failsWith(() => handleMessage(room, player, bite), /nem engedheti át/);
+    book.put({ ...book.get(me.characterId!)!, feats: ['legion'] });
+    handleMessage(room, player, bite);
+    assert.equal(ogre.hp, 500 - 6); // 1d4 (3) + 3
+    assert.equal(imp.reactionUsed, true);
+    assert.equal(me.actionUsed, true); // the warlock's one attack is gone
+    assert.ok(log(room).some((l) => /🜏 Hős egy támadása helyett Fel Imp támad/.test(l)));
+    failsWith(() => handleMessage(room, player, bite), /akciója már elfogyott/);
+    // the master's own attack is gone too
+    failsWith(() => handleMessage(room, player, swing(w, 'w0')), /akciód már elhasználtad/);
+    // not in another turn
+    handleMessage(room, dm, { type: 'nextTurn' });
+    delete imp.reactionUsed;
+    failsWith(() => handleMessage(room, player, bite), /Csak Hős körében/);
+  } finally {
+    done();
+  }
+});

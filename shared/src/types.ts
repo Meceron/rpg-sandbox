@@ -576,6 +576,8 @@ export type ClientMsg =
       /** A smite spell (Searing Smite, Shining Smite ...) cast with this attack: spent only on a hit, with the slot `smiteSlot`. */
       smiteSpell?: string;
       smiteSlot?: number;
+      /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */
+      forgo?: boolean;
     }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
