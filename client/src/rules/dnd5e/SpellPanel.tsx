@@ -8,6 +8,11 @@ import {
   castableSpells,
   heroFeats,
   invocationBoost,
+  METAMAGIC_NOTE,
+  metamagicCost,
+  metamagicFits,
+  metamagicOf,
+  TRANSMUTABLE,
   areaCells,
   areaBounds,
   parseTerrainRows,
@@ -58,6 +63,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const [asRitual, setAsRitual] = useState(false);
   const [riderType, setRiderType] = useState(''); // the damage type of a buff that offers some (Elemental Weapon, Spirit Shroud)
   const [push, setPush] = useState(true);
+  const [metaKey, setMetaKey] = useState(''); // a Metamagic option put on the cast ('' = none)
+  const [metaType, setMetaType] = useState('fire'); // Transmuted Spell: the new damage type
   // a summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the creatures to pick from ('' = a plain placeholder)
   const [summonOpts, setSummonOpts] = useState<
     { id: string; name: string; cr: string; hp: number; ac: number; scales: boolean; maxCount: number; variants: string[] }[]
@@ -138,7 +145,14 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     () => (spell && sheet && catalog ? invocationBoost(sheet, heroFeats(sheet, catalog), spell, deriveStats(sheet, catalog).mods.cha) : null),
     [spell, sheet, catalog],
   );
-  const reachFeet = spell ? (boost ? boost.reachFt : spellReachFeet(spell.range)) : null;
+  // the hero's Metamagic options (a sorcerer) that fit this spell, and the sorcery points left
+  const metaOptions = useMemo(() => (sheet && catalog ? metamagicOf(heroFeats(sheet, catalog)) : []), [sheet, catalog]);
+  const sorcery = token?.features?.find((f) => f.key === 'font-of-magic');
+  const metaFits = spell && sorcery ? metaOptions.filter((o) => metamagicFits(o, spell)) : [];
+  const meta = metaFits.find((o) => o.key === metaKey) ?? null;
+  const baseReach = spell ? (boost ? boost.reachFt : spellReachFeet(spell.range)) : null;
+  // Distant Spell: twice the range, a touch 30 feet
+  const reachFeet = meta?.key === 'distant' && baseReach ? (baseReach === 5 ? 30 : baseReach * 2) : baseReach;
   // the hero's feat spells (cast without a slot as the feat says) and the spells ready now (prepared)
   const withSpells = useMemo(() => (catalog && spells ? { ...catalog, spells } : null), [catalog, spells]);
   const featSpells = useMemo(() => (sheet && withSpells ? featSpellsOf(sheet, withSpells) : null), [sheet, withSpells]);
@@ -220,7 +234,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const needsTarget = !!(spell && !rider && !arming && (spell.attack || spell.save || spell.damage || spell.heal));
   // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
   // a touched weapon's buff (Elemental Weapon, Magic Weapon): its wielder is the one target (none: the caster's own weapon)
-  const targetMax = spell ? (rider?.holder === 'target' && !area ? 1 : spellTargetCount(spell, castSlot)) : null;
+  const counted = spell ? (rider?.holder === 'target' && !area ? 1 : spellTargetCount(spell, castSlot)) : null;
+  const targetMax = counted !== null && meta?.key === 'twinned' ? counted + 1 : counted; // Twinned Spell: one more
   const buffTargets = !!spell && !needsTarget && !area && !summonOf(spell) && targetMax !== null && reachFeet !== 0;
   const pickTargets = needsTarget || buffTargets;
   const reach = reachFeet;
@@ -232,10 +247,12 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       : undefined;
 
   // a feat's free cast may take its own casting time (Pact of the Chain: Find Familiar as an action)
-  const castingTime = spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
+  const castingTime = meta?.key === 'quickened' ? 'bonus' : spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
+  const metaCost = meta && spell ? metamagicCost(meta, spell, castSlot) : 0;
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
+  else if (meta && (sorcery?.left ?? 0) < metaCost) block = `A(z) ${meta.name} ${metaCost} varázslópontba kerül (${sorcery?.left ?? 0} van).`;
   else if (!isDm && isSmiteSpell(spell) && !smiteWaits(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
   else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
@@ -315,6 +332,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         ...(useRitual ? { ritual: true } : {}),
         ...(chosenType ? { riderType: chosenType } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
+        ...(meta ? { metamagic: meta.key, ...(meta.key === 'transmuted' ? { metamagicType: metaType } : {}) } : {}),
         ...(summonId && summonOpts.some((o) => o.id === summonId)
           ? { summonId, ...(summonCount > 1 ? { summonCount } : {}), ...(summonVariant && picked?.variants.includes(summonVariant) ? { summonVariant } : {}) }
           : {}),
@@ -516,6 +534,29 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               </select>
             </label>
           )}
+          {spell && metaFits.length > 0 && (
+            <label title={meta ? METAMAGIC_NOTE[meta.key] : 'Metamágia: egy opció varázslópontért (Font of Magic)'}>
+              Metamágia ({sorcery?.left ?? 0} pont)
+              <select value={meta?.key ?? ''} aria-label="Metamágia" onChange={(e) => setMetaKey(e.target.value)}>
+                <option value="">nincs</option>
+                {metaFits.map((o) => (
+                  <option key={o.key} value={o.key} disabled={(sorcery?.left ?? 0) < metamagicCost(o, spell, castSlot)}>
+                    {o.name} ({metamagicCost(o, spell, castSlot)} pont)
+                  </option>
+                ))}
+              </select>
+              {meta?.key === 'transmuted' && (
+                <select value={metaType} aria-label="Új sebzéstípus" onChange={(e) => setMetaType(e.target.value)}>
+                  {TRANSMUTABLE.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+          )}
+          {meta && <p className="muted small">🔮 {METAMAGIC_NOTE[meta.key]}</p>}
           {area && (needsTarget || !!rider) && (
             <div className="spell-targets">
               <span className="muted small">

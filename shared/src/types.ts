@@ -546,6 +546,9 @@ export type ClientMsg =
       saveDc?: number;
       /** Do not use Repelling Blast: the creature the spell hits stays where it is. */
       noPush?: boolean;
+      /** A Metamagic option the caster puts on the spell (MetamagicKey), paid with sorcery points; `metamagicType`: Transmuted Spell's new damage type. */
+      metamagic?: string;
+      metamagicType?: string;
       /** A summoning spell with stat blocks (Find Familiar, Find Steed, Conjure Animals ...): the bestiary entry the summon is. Without it a plain placeholder appears. */
       summonId?: string;
       /** How many of the picked creature (a pack spell like Conjure Animals); the spell's limit applies. */

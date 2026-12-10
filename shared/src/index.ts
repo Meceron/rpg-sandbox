@@ -26,6 +26,7 @@ export * from './progressLock';
 export * from './subclassEffects';
 export * from './spellGrants';
 export * from './invocations';
+export * from './metamagic';
 export * from './summon';
 export * from './language';
 export * from './spellPrep';
