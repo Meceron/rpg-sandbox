@@ -31,6 +31,7 @@ import {
   smiteAllowsRanged,
   spellRider,
   durationRounds,
+  dieAtLevel,
   spellTargetCount,
   splitDarts,
   spellHealDice,
@@ -140,7 +141,8 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
   if (t.characterId) {
     const c = getCharacterBook().get(t.characterId);
     if (c) {
-      const singles = characterAttacks(c, deriveStats(c, cat), cat.items);
+      const d = deriveStats(c, cat);
+      const singles = shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items));
       const n = heroAttacksPerAction(c.classId, c.level);
       if (n < 2) return singles;
       // Extra Attack: each weapon also as a whole action
@@ -156,6 +158,27 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     }
   }
   return [];
+}
+
+/**
+ * Shillelagh: a club's or quarterstaff's melee use rolls the spell's die, with the spellcasting modifier when it is higher than Strength
+ * (a club and a quarterstaff are no finesse weapons: their option uses Strength).
+ */
+function shillelagh(t: Token, str: number, options: AttackOption[]): AttackOption[] {
+  const r = t.riders?.find((x) => x.weaponDie);
+  if (!r) return options;
+  const up = Math.max(0, (r.castMod ?? str) - str);
+  return options.map((o) =>
+    o.source === 'weapon' && o.reach !== null && /\b(club|quarterstaff|bunkó|furkósbot)\b/i.test(o.name)
+      ? {
+          ...o,
+          name: `${o.name} (${r.spell})`.slice(0, ATTACK_LIMITS.name),
+          bonus: o.bonus + up,
+          damage: o.damage.map((p, i) => (i === 0 ? { ...p, dice: /^\d/.test(r.weaponDie!) ? r.weaponDie! : `1${r.weaponDie}`, flat: p.flat + up } : p)),
+          ...(o.abilityMod !== undefined ? { abilityMod: o.abilityMod + up } : {}),
+        }
+      : o,
+  );
 }
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
@@ -333,7 +356,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const marked = att.mark?.targetId === tgt.id && (!att.mark.weaponOnly || opt.source === 'weapon') ? att.mark : null;
   if (marked) damage = [...damage, { dice: marked.dice, flat: 0, type: marked.type || kind0 }];
   // Divine Favor, Elemental Weapon, Spirit Shroud, Ebon Might ...: the buffs on the attacker's hits (a weapon / melee one, near enough)
-  const riders = ridersFor(att, opt.source === 'weapon', melee, ft);
+  const riders = ridersFor(att, opt.source, melee, ft);
   const riderHit = riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0);
   damage = [...damage, ...riderParts(riders, kind0)];
 
@@ -353,6 +376,13 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       inspired = roll;
       delete att.inspiration;
     }
+  }
+  // Reduce: the dice come off a hit, not below 1
+  let shrunk = 0;
+  const shrink = res.hit ? riders.find((r) => r.minus) : undefined;
+  if (shrink) {
+    shrunk = rollDamage([{ dice: shrink.minus!, flat: 0, type: '' }], undefined, attackRng).total;
+    res = { ...res, total: Math.max(1, res.total - shrunk) };
   }
   if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
   if (res.hit && smite) {
@@ -399,7 +429,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (smiteSpell && !res.hit) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
-  for (const r of riders) if (res.hit || r.attackBonus) addLog(room, riderLine(r), secret);
+  for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
+  if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
   if (dodged) addLog(room, `   🤸 ${T} Rendkívüli kitérése (reakció): a sebzés fele (→ ${dealt}).`, secret);
@@ -504,7 +535,8 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.concentration;
   delete t.concentrationSaves;
   delete t.mark; // Hunter's Mark, Hex
-  for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration); // Fount of Moonlight, Elemental Weapon ...
+  for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration);
+  for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite // Fount of Moonlight, Elemental Weapon ...
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
@@ -644,9 +676,9 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   if (z.save) {
     const blessed = blessDie(t);
     const bonus = saveBonusOf(room, t, z.save.ability) + blessed.add;
-    const d20 = 1 + Math.floor(attackRng() * 20);
+    const { d20, note: twice } = saveD20(t, z.save.ability);
     saved = d20 + bonus >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
     total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
   }
   if (total > 0) {
@@ -779,8 +811,28 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 /** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
-function ridersFor(t: Token, weapon: boolean, melee: boolean, ft: number): TokenRider[] {
-  return (t.riders ?? []).filter((r) => (!r.weaponOnly || weapon) && (!r.meleeOnly || melee) && (r.within === undefined || ft <= r.within));
+function ridersFor(t: Token, source: string, melee: boolean, ft: number): TokenRider[] {
+  const weapon = source === 'weapon';
+  return (t.riders ?? []).filter(
+    (r) =>
+      !r.weaponDie && // Shillelagh is in the weapon's own option
+      (!r.weaponOnly || weapon) &&
+      (!r.strike || weapon || source === 'unarmed') &&
+      (!r.meleeOnly || melee) &&
+      (r.within === undefined || ft <= r.within),
+  );
+}
+
+/** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
+function saveD20(t: Token, ability: Ability): { d20: number; note: string } {
+  const one = () => 1 + Math.floor(attackRng() * 20);
+  if (ability !== 'str') return { d20: one(), note: '' };
+  const adv = t.riders?.some((r) => r.strSave === 'adv');
+  const dis = t.riders?.some((r) => r.strSave === 'dis');
+  if (adv === dis) return { d20: one(), note: '' };
+  const a = one();
+  const b = one();
+  return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? 'előny' : 'hátrány'}: ${a}, ${b})` };
 }
 
 /** The damage parts of the buffs: their dice (of their type, else the attack's) and a flat bonus. */
@@ -1095,6 +1147,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const rider = mark ? null : spellRider(spell, slot);
   if (rider?.types && msg.riderType !== undefined && !rider.types.includes(String(msg.riderType).toLowerCase()))
     throw new UserError(`Válassz sebzéstípust: ${rider.types.join(', ')}.`);
+  if (rider?.modes && msg.riderType !== undefined && !rider.modes.includes(String(msg.riderType).toLowerCase()))
+    throw new UserError(`Válassz: ${rider.modes.join(' / ')}.`);
   if (mark && targets.length !== 1) throw new UserError('Egy lényt jelölj meg.');
   // Magic Missile: the darts of the cast, sent to the targets as the caster split them (evenly when not said)
   const dartsN = spellDarts(spell, slot);
@@ -1244,7 +1298,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const bonus = (isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus) + blessed.add;
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
-      const riders = ridersFor(caster, false, spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);
+      const riders = ridersFor(caster, 'spell', spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);
       const damage = [
         ...parts,
         ...(marked ? [{ dice: marked.dice, flat: 0, type: marked.type || (parts[0]?.type ?? '') }] : []),
@@ -1269,7 +1323,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       );
       if (res.hit && marked)
         addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
-      for (const r of riders) if (res.hit || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
+      for (const r of riders) if ((res.hit && (r.dice || r.flat)) || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
       addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
         afterHurt(room, t, h, res.total, res.crit);
@@ -1285,11 +1339,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
     if (rolled.total) addLog(room, `   ↳ ${describeParts(rolled.damage)} (a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
     for (const t of targets) {
-      const bonus = saveBonusOf(room, t, spell.save.ability);
-      const d20 = 1 + Math.floor(attackRng() * 20);
+      const blessed = blessDie(t);
+      const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
+      const { d20, note: twice } = saveD20(t, spell.save.ability);
       const ok = d20 + bonus >= dc;
       const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
-      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
       if (total > 0) {
         const h = inflictOn(t, total, false);
         addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
@@ -1368,7 +1423,28 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   }
   if (rider) {
     // the caster's own hits, or the targets' (the wielder of the touched weapon; Ebon Might's allies; nobody picked: the caster)
-    const holders = rider.holder === 'self' || !targets.length ? [caster] : targets;
+    let holders = rider.holder === 'self' || !targets.length ? [caster] : targets;
+    // an unwilling creature (the other side's) saves (Enlarge/Reduce: Constitution); a success: no effect on it
+    if (rider.holder === 'target' && spell.save) {
+      const save = spell.save;
+      holders = holders.filter((h) => {
+        if (h.kind === caster.kind) return true;
+        const blessed = blessDie(h);
+        const { d20, note } = saveD20(h, save.ability);
+        const total = d20 + saveBonusOf(room, h, save.ability) + blessed.add;
+        const ok = total >= info.saveDc;
+        addLog(
+          room,
+          `   ↳ ${publicName(h)} ${save.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${info.saveDc}) – ${ok ? 'nem hat rá' : 'hat rá'}.`,
+          h.hidden,
+        );
+        return !ok;
+      });
+    }
+    // Enlarge/Reduce: the form the caster chose
+    const mode = rider.modes ? (msg.riderType ? String(msg.riderType).toLowerCase() : rider.modes[0]) : '';
+    // Shillelagh: the die at the caster's level, and the spellcasting modifier
+    const die = rider.weaponDie ? dieAtLevel(spell, rider.weaponDie, info.level) : '';
     // until the end of the caster's next turn: the end of this turn counts first when it is the caster's own
     const rounds = rider.untilNextTurn ? (ownTurn ? 2 : 1) : spell.concentration ? null : durationRounds(spell.duration);
     const type = rider.types ? (msg.riderType ? String(msg.riderType).toLowerCase() : rider.types[0]) : rider.type;
@@ -1377,8 +1453,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     const made: TokenRider = {
       spell: spell.name,
       by: caster.id,
-      dice: rider.dice,
+      dice: mode === 'reduce' ? '' : rider.dice,
       type,
+      ...(mode === 'reduce' ? { minus: rider.dice, strSave: 'dis' as const } : mode === 'enlarge' ? { strSave: 'adv' as const } : {}),
+      ...(rider.strike ? { strike: true } : {}),
+      ...(die ? { weaponDie: die, castMod: info.attackBonus - (heroOf(room, caster)?.d.proficiency ?? 2) } : {}),
       ...(rider.attackBonus ? { attackBonus: rider.attackBonus } : {}),
       ...(rider.flat ? { flat: rider.flat } : {}),
       ...(rider.weaponOnly ? { weaponOnly: true } : {}),
@@ -1390,6 +1469,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     for (const h of holders) (h.riders ??= []).push({ ...made });
     const which = rider.meleeOnly ? 'közelharci ' : rider.weaponOnly ? 'fegyveres ' : '';
     const what = [
+      made.weaponDie ? `a bunkó / furkósbot kockája ${made.weaponDie}, a varázsló képességével` : '',
+      mode === 'enlarge' ? 'megnagyobbodik (Erő-mentő előnnyel)' : mode === 'reduce' ? `összezsugorodik (−${rider.dice} sebzés, Erő-mentő hátránnyal)` : '',
       made.attackBonus ? `+${made.attackBonus} a támadásra` : '',
       made.dice ? `+${made.dice}${type ? ` ${type}` : ''} sebzés` : '',
       made.flat ? `+${made.flat} sebzés` : '',
@@ -1397,11 +1478,13 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       .filter(Boolean)
       .join(', ');
     const until = spell.concentration ? `, amíg ${A} koncentrál` : rider.untilNextTurn ? `, ${A} következő körének végéig` : rounds ? ` (${rounds} kör)` : '';
-    addLog(
-      room,
-      `   ✨ ${holders.map(publicName).join(', ')}: ${which}találat ${what}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
-      caster.hidden,
-    );
+    if (!holders.length) addLog(room, `   ↳ A(z) ${spell.name} senkire nem hatott.`, caster.hidden);
+    else
+      addLog(
+        room,
+        `   ✨ ${holders.map(publicName).join(', ')}: ${which}találat ${what}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
+        caster.hidden,
+      );
     summary.push('erősítés');
   }
   const summoned = summonOf(spell);
@@ -1587,6 +1670,34 @@ const IMMOBILE = ['paralyzed', 'petrified', 'stunned', 'unconscious'];
 
 const conditionName = (room: Room, id: string): string => getRuleset(room.rulesetId).conditions.find((c) => c.id === id)?.name ?? id;
 
+/** Searing Smite's flames at the start of the burning creature's turn: the dice and the save (2024), or the save and the dice (2014). */
+function burnAtTurnStart(room: Room, t: Token): void {
+  const f = t.burning;
+  if (!f || t.dead) return;
+  const T = publicName(t);
+  const burn = () => {
+    const rolled = rollDamage([{ dice: f.dice, flat: 0, type: f.type }], undefined, attackRng);
+    const h = hurt(t, rolled.total);
+    addLog(room, `🔥 ${T} ég (${f.spell}): ${describeParts(rolled.damage)} → ${t.hp}/${t.maxHp} HP`, t.hidden);
+    afterHurt(room, t, h, rolled.total, false);
+  };
+  const save = () => {
+    const blessed = blessDie(t);
+    const { d20, note } = saveD20(t, f.ability);
+    const total = d20 + saveBonusOf(room, t, f.ability) + blessed.add;
+    const ok = total >= f.dc;
+    addLog(room, `   ↳ ${T} ${f.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${f.dc}) – ${ok ? 'a láng kialszik' : 'tovább ég'}.`, t.hidden);
+    if (ok) delete t.burning;
+    return ok;
+  };
+  if (f.saveFirst) {
+    if (!save()) burn();
+  } else {
+    burn();
+    if (t.burning && !t.dead && t.hp > 0) save();
+  }
+}
+
 /** A smite spell hit: its log line, the concentration it takes, and the save against its condition (Blinding, Wrathful, Staggering Smite ...). */
 function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: number, info: CasterInfo, part: DamagePart | null, secret: boolean): void {
   const A = publicName(att);
@@ -1602,6 +1713,28 @@ function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: n
     att.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, att.hidden);
   }
+  // Searing Smite: the flames burn at the start of each of the target's turns until a save puts them out
+  if (spell.save && /\bat the start of each of its turns until the spell ends\b/i.test(spell.text ?? '') && !tgt.dead && tgt.hp > 0) {
+    const later = /\ball the damage increases\b/i.test(spell.higher ?? '') ? part : (spell.damage?.[1] ?? part);
+    const rounds = spell.concentration ? null : durationRounds(spell.duration);
+    tgt.burning = {
+      spell: spell.name,
+      by: att.id,
+      dice: later?.dice || '1d6',
+      type: later?.type || 'fire',
+      ability: spell.save.ability,
+      dc: info.saveDc,
+      ...(/\bmust make an? \w+ saving throw\. On a failed save, it takes\b/i.test(spell.text ?? '') ? { saveFirst: true } : {}),
+      ...(spell.concentration ? { concentration: true } : {}),
+      ...(rounds ? { rounds } : {}),
+    };
+    addLog(
+      room,
+      `   🔥 ${T} lángra kap: minden köre elején ${tgt.burning.dice} ${tgt.burning.type}, ${spell.save.ability.toUpperCase()}-mentő (DC ${info.saveDc}) oltja el.`,
+      secret,
+    );
+    return;
+  }
   const ruleset = getRuleset(room.rulesetId);
   const conditions = (spell.conditions ?? []).filter((c) => ruleset.conditions.some((x) => x.id === c));
   if (!spell.save || !conditions.length || tgt.dead || tgt.hp <= 0) {
@@ -1609,7 +1742,7 @@ function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: n
       addLog(room, `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentőt dob a varázslat további hatása ellen (DC ${info.saveDc}); a DM alkalmazza.`, secret);
     return;
   }
-  const roll = 1 + Math.floor(attackRng() * 20);
+  const { d20: roll } = saveD20(tgt, spell.save.ability);
   const blessed = blessDie(tgt);
   const total = roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add;
   const failed = total < info.saveDc;
@@ -1774,6 +1907,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   delete t.slotsUsed;
   delete t.tempHp;
   delete t.riders;
+  delete t.burning;
   breakConcentration(room, t, 'pihenő');
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
@@ -2110,6 +2244,7 @@ export const dnd5e: RulesEngine = {
       delete t.vexes;
       delete t.sapped;
       dropRiders(t, (r) => !!r.rounds); // a minute (Divine Favor), a turn (Ebon Might) is over with the fight
+      delete t.burning;
     }
   },
   turnEnded(room, t) {
@@ -2122,6 +2257,11 @@ export const dnd5e: RulesEngine = {
           if (r.rounds <= 0) addLog(room, `✨ ${publicName(o)}: a(z) ${r.spell} véget ért.`, o.hidden);
         }
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && r.rounds !== undefined && r.rounds <= 0);
+    for (const o of room.battle.tokens)
+      if (o.burning?.by === t.id && o.burning.rounds && --o.burning.rounds <= 0) {
+        addLog(room, `🔥 ${publicName(o)}: a(z) ${o.burning.spell} véget ért.`, o.hidden);
+        delete o.burning;
+      }
     zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
   },
@@ -2130,6 +2270,7 @@ export const dnd5e: RulesEngine = {
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
     zonesAtTurnStart(room, t);
+    burnAtTurnStart(room, t);
   },
   conditionsChanged(room, t, before) {
     // the DM took 'concentrating' off by hand: it counts as losing the concentration

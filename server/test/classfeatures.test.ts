@@ -18,6 +18,7 @@ import {
 } from '@rpg/shared';
 import {
   addPlayer,
+  attackOptionsForActor,
   buildView,
   catalogOf,
   createRoom,
@@ -105,6 +106,7 @@ const RACES: RaceDef[] = [
 const ITEMS = [
   weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
   weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
+  weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
 ];
 
 /**
@@ -1230,6 +1232,156 @@ test('a buff on the weapon (Magic Weapon, Elemental Weapon): its bonus goes on t
         .filter((l) => l.includes('⚔'))
         .join(' | '),
     );
+  } finally {
+    done();
+  }
+});
+
+const spellOf = (id: string, name: string, level: number, text: string, extra: object = {}) => ({
+  id,
+  name,
+  source: 'XPHB',
+  level,
+  school: 'T',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '30 láb',
+  components: 'V',
+  duration: '1 perc',
+  concentration: false,
+  ritual: false,
+  text,
+  ...extra,
+});
+
+test('Searing Smite: the flames burn at the start of the target turns (2024: damage, then the save; 2014: the save first)', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const searing = spellOf(
+      'searing-t',
+      'Searing Smite',
+      1,
+      'As you hit the target, it takes an extra 1d6 Fire damage from the attack. At the start of each of its turns until the spell ends, the target takes 1d6 Fire damage and then makes a Constitution saving throw. On a failed save, the spell continues. On a successful save, the spell ends.',
+      {
+        castingTime: 'bonus',
+        damage: [
+          { dice: '1d6', flat: 0, type: 'fire' },
+          { dice: '1d6', flat: 0, type: 'fire' },
+        ],
+        save: { ability: 'con', half: false },
+        higher: 'All the damage increases by 1d6 for each spell slot level above 1.',
+        higherDice: '1d6',
+      },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [searing] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['searing-t'] });
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    // a hit with a 2nd-level slot: 2d6 [3, 4] + 3 and the smite's 2d6 (4 + 4); the flames take the slot's dice too
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smiteSpell: 'searing-t', smiteSlot: 2 }));
+    assert.equal(ogre.hp, 500 - 10 - 8);
+    assert.deepEqual([ogre.burning?.dice, ogre.burning?.type, ogre.burning?.dc, ogre.burning?.saveFirst], ['2d6', 'fire', 13, undefined]);
+    // the ogre's turn: 2d6 (8) fire, then its Con save 11 + 3 = 14 against 13 puts the flames out
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, ogre.id);
+    assert.equal(ogre.hp, 500 - 18 - 8);
+    assert.equal(ogre.burning, undefined);
+    assert.ok(log(room).some((l) => /🔥 Ogre ég \(Searing Smite\)/.test(l)));
+    // 2014: the save comes first; a failure burns, and the flames go on
+    ogre.burning = { spell: 'Searing Smite', by: me.id, dice: '1d6', type: 'fire', ability: 'con', dc: 20, saveFirst: true, concentration: true };
+    const hp = ogre.hp;
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.hp, hp - 4);
+    assert.ok(ogre.burning);
+    // the caster's concentration ends: so do the flames
+    me.conditions.push('concentrating');
+    me.concentration = 'Searing Smite';
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: me.conditions.filter((c) => c !== 'concentrating') } });
+    assert.equal(ogre.burning, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Enlarge/Reduce: the chosen form, a Con save of an unwilling creature; the dice added or taken off a weapon / unarmed hit', () => {
+  const w = setup('paladin', { cha: 18, str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const er = spellOf(
+      'er-t',
+      'Enlarge/Reduce',
+      2,
+      'If the target is an unwilling creature, it can make a Constitution saving throw.\nEnlarge. The target’s attacks with its enlarged weapons or Unarmed Strikes deal an extra 1d4 damage on a hit.\nReduce. The target’s attacks with its reduced weapons or Unarmed Strikes deal 1d4 less damage on a hit (this can’t reduce the damage below 1).',
+      { concentration: true, save: { ability: 'con', half: false } },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [er] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['er-t'] });
+    // the ogre: Con save 11 + 3 = 14 against DC 15 (8 + Cha 4 + 3) fails
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'er-t', targetIds: [ogre.id], riderType: 'reduce' });
+    assert.deepEqual(
+      ogre.riders?.map((r) => [r.spell, r.dice, r.minus, r.strSave, r.strike]),
+      [['Enlarge/Reduce', '', '1d4', 'dis', true]],
+    );
+    assert.ok(log(room).some((l) => /Ogre CON-mentője: 11 → 14 \(DC 15\) – hat rá/.test(l)));
+    failsWith(
+      () => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'er-t', targetIds: [me.id], riderType: 'huge' }),
+      /Válassz: enlarge \/ reduce/,
+    );
+    // the caster enlarges itself (no save for a willing one): the old casting ends
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'er-t', targetIds: [me.id], riderType: 'enlarge' });
+    assert.equal(ogre.riders?.length ?? 0, 0);
+    assert.deepEqual(
+      me.riders?.map((r) => [r.dice, r.minus, r.strSave]),
+      [['1d4', undefined, 'adv']],
+    );
+    // a greatsword hit: 2d6 [3, 4] + 3 and the 1d4 (-> 3)
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 500 - 10 - 3);
+    // reduced: the d4 (3) comes off
+    me.riders = [{ spell: 'Enlarge/Reduce', by: me.id, dice: '', type: '', minus: '1d4', strSave: 'dis', strike: true }];
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 500 - 13 - 7);
+    assert.ok(log(room).some((l) => /🔽 Enlarge\/Reduce \(kicsinyítve\): −3 sebzés/.test(l)));
+  } finally {
+    done();
+  }
+});
+
+test('Shillelagh: the club rolls the spell die of the caster level, with the spellcasting modifier', () => {
+  const w = setup('warlock', { cha: 16, str: 10 }, ['club-t', 'greatsword-t']);
+  const { room, player, me, done } = w;
+  try {
+    const sh = spellOf(
+      'shillelagh-t',
+      'Shillelagh',
+      0,
+      'For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon’s damage die becomes a d8.',
+      { castingTime: 'bonus', range: 'Önmaga', higher: 'The damage die changes when you reach levels 5 (d10), 11 (d12), and 17 (2d6).' },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [sh] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['shillelagh-t'] });
+    const club = () => attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('club-t'))!;
+    assert.deepEqual([club().bonus, club().damage[0].dice, club().damage[0].flat], [3, '1d4', 0]);
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'shillelagh-t', targetIds: [] });
+    assert.deepEqual(
+      me.riders?.map((r) => [r.weaponDie, r.castMod]),
+      [['d10', 3]],
+    );
+    // level 5: a d10, Cha +3 instead of Str +0 on the attack and the damage
+    assert.deepEqual([club().name, club().bonus, club().damage[0].dice, club().damage[0].flat], ['club-t (Shillelagh)', 6, '1d10', 3]);
+    // the greatsword is not touched
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    assert.deepEqual([sword.bonus, sword.damage[0].dice], [3, '2d6']);
   } finally {
     done();
   }

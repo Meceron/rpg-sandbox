@@ -66,6 +66,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
 
+  // Shillelagh changes a club's option: the list is asked for again when it starts or ends
+  const shillelagh = token?.riders?.find((r) => r.weaponDie)?.weaponDie ?? '';
   // the token's own attacks (a bestiary entry's, a character's weapons)
   useEffect(() => {
     setOptions([]);
@@ -85,7 +87,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     return () => {
       live = false;
     };
-  }, [token?.id, token?.name, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [token?.id, token?.name, shillelagh, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targets = view.battle.tokens.filter((t) => t.id !== token?.id);
   const target = targets.find((t) => t.id === targetId) ?? null;

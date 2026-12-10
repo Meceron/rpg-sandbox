@@ -306,6 +306,12 @@ export interface SpellRider {
   holder: 'self' | 'target';
   /** It lasts until the end of the caster's next turn (Ebon Might). */
   untilNextTurn?: boolean;
+  /** A weapon or an Unarmed Strike (Enlarge/Reduce), not only a weapon. */
+  strike?: boolean;
+  /** The forms the caster chooses from (Enlarge/Reduce: 'enlarge' adds the dice, 'reduce' takes them off). */
+  modes?: string[];
+  /** Shillelagh: a club's or quarterstaff's die becomes this one, and the spellcasting ability may be used for it. */
+  weaponDie?: string;
 }
 
 const typeList = (text: string): string[] =>
@@ -344,6 +350,11 @@ export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef
       holder: 'target',
       ...(/until the end of your next turn/i.test(text) ? { untilNextTurn: true } : {}),
     };
+  else if (/\bEnlarge\.[\s\S]*\bReduce\./.test(text) && (m = /\bdeal (?:an extra )?(\d+d\d+) (?:extra )?damage/i.exec(text)))
+    // Enlarge/Reduce: the size's dice on the target's weapon (and, 2024, unarmed) hits; its Strength saves with advantage / disadvantage
+    r = { dice: m[1], type: '', weaponOnly: false, meleeOnly: false, strike: true, holder: 'target', modes: ['enlarge', 'reduce'] };
+  else if ((m = /\bdamage rolls of melee attacks using that weapon, and the weapon[’']s damage die becomes an? (d\d+)/i.exec(text)))
+    r = { dice: '', type: '', weaponOnly: true, meleeOnly: true, holder: 'self', weaponDie: m[1] };
   else if ((m = /\bweapon attacks made with it deal an extra (\d+d\d+) ([A-Za-z]+) damage on a hit/i.exec(text)))
     r = { dice: m[1], type: m[2].toLowerCase(), weaponOnly: true, meleeOnly: false, holder: 'target' };
   else {
@@ -378,6 +389,13 @@ export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef
       if (dice && r.dice) r.dice = dice[1];
     }
   return r;
+}
+
+/** A cantrip's die at a caster level: "The damage die changes when you reach levels 5 (d10), 11 (d12), and 17 (2d6)" (Shillelagh). */
+export function dieAtLevel(spell: Pick<SpellDef, 'higher'>, base: string, level: number): string {
+  let die = base;
+  for (const m of (spell.higher ?? '').matchAll(/\b(\d+) \((\d*d\d+)\)/g)) if (level >= Number(m[1])) die = m[2];
+  return die;
 }
 
 /** The rounds of a duration in minutes ("1 perc", "1 minute": 10); null for anything else. */

@@ -203,7 +203,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const mark = spell ? spellMark(spell) : null;
   // Divine Favor, Fount of Moonlight: the caster's own hits get the dice, the cast hurts nobody
   const rider = spell && !mark ? spellRider(spell, castSlot) : null;
-  const chosenType = rider?.types ? (rider.types.includes(riderType) ? riderType : rider.types[0]) : '';
+  const choices = rider?.types ?? rider?.modes;
+  const chosenType = choices ? (choices.includes(riderType) ? riderType : choices[0]) : '';
   const parts: DamagePart[] =
     mark || rider
       ? []
@@ -499,13 +500,13 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               </select>
             </label>
           )}
-          {rider?.types && (
+          {choices && (
             <label>
-              Sebzéstípus
+              {rider?.modes ? 'Hatás' : 'Sebzéstípus'}
               <select value={chosenType} onChange={(e) => setRiderType(e.target.value)}>
-                {rider.types.map((t) => (
+                {choices.map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {t === 'enlarge' ? 'Nagyítás' : t === 'reduce' ? 'Kicsinyítés' : t}
                   </option>
                 ))}
               </select>
@@ -578,11 +579,17 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
               : mark
                 ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
-                : rider
-                  ? `Erősítés: amíg tart, ${rider.holder === 'self' ? '' : rider.weaponOnly ? 'a megérintett fegyver ' : 'a kiválasztott lények '}${rider.meleeOnly ? 'közelharci ' : rider.weaponOnly && rider.holder === 'self' ? 'fegyveres ' : ''}találat${rider.holder === 'self' ? 'od' : 'a'} ${[rider.attackBonus ? `+${rider.attackBonus} a támadásra` : '', rider.dice ? `+${rider.dice}${chosenType || rider.type ? ` ${chosenType || rider.type}` : ''} sebzés` : '', rider.flat ? `+${rider.flat} sebzés` : ''].filter(Boolean).join(', ')}${rider.within ? ` (${rider.within} lábon belül)` : ''}${rider.untilNextTurn ? ', a következő köröd végéig' : ''}.`
-                  : parts.length
-                    ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
-                    : ''}
+                : rider?.weaponDie
+                  ? `Erősítés: amíg tart, a bunkód / furkósbotod közelharci kockája ${rider.weaponDie} (szinttel nő), és a varázsló képességeddel támadsz és sebzel vele.`
+                  : rider?.modes
+                    ? chosenType === 'reduce'
+                      ? `Kicsinyítés: a célpont fegyveres és pusztakezes találata −${rider.dice} sebzést okoz (legalább 1), Erő-mentője hátránnyal megy. Az ellenfél Con-mentőt dob ellene.`
+                      : `Nagyítás: a célpont fegyveres és pusztakezes találata +${rider.dice} sebzést okoz, Erő-mentője előnnyel megy. Az ellenfél Con-mentőt dob ellene.`
+                    : rider
+                      ? `Erősítés: amíg tart, ${rider.holder === 'self' ? '' : rider.weaponOnly ? 'a megérintett fegyver ' : 'a kiválasztott lények '}${rider.meleeOnly ? 'közelharci ' : rider.weaponOnly && rider.holder === 'self' ? 'fegyveres ' : ''}találat${rider.holder === 'self' ? 'od' : 'a'} ${[rider.attackBonus ? `+${rider.attackBonus} a támadásra` : '', rider.dice ? `+${rider.dice}${chosenType || rider.type ? ` ${chosenType || rider.type}` : ''} sebzés` : '', rider.flat ? `+${rider.flat} sebzés` : ''].filter(Boolean).join(', ')}${rider.within ? ` (${rider.within} lábon belül)` : ''}${rider.untilNextTurn ? ', a következő köröd végéig' : ''}.`
+                      : parts.length
+                        ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
+                        : ''}
           </p>
         </>
       )}

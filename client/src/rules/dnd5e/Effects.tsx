@@ -9,12 +9,22 @@ export interface Effect {
   until: string;
 }
 
-const riderWhat = (r: TokenRider): string =>
-  [r.attackBonus ? `+${r.attackBonus} a támadásra` : '', r.dice ? `+${r.dice}${r.type ? ` ${r.type}` : ''} sebzés` : '', r.flat ? `+${r.flat} sebzés` : '']
-    .filter(Boolean)
-    .join(', ') +
-  ` ${r.meleeOnly ? 'közelharci ' : r.weaponOnly ? 'fegyveres ' : ''}találatkor` +
-  (r.within ? ` (${r.within} lábon belül)` : '');
+const riderWhat = (r: TokenRider): string => {
+  if (r.weaponDie) return `a bunkó / furkósbot kockája ${r.weaponDie}, a varázslóképességgel`;
+  const parts = [
+    r.strSave === 'adv' ? 'megnagyobbodott: Erő-mentő előnnyel' : r.strSave === 'dis' ? 'összezsugorodott: Erő-mentő hátránnyal' : '',
+    r.attackBonus ? `+${r.attackBonus} a támadásra` : '',
+    r.dice ? `+${r.dice}${r.type ? ` ${r.type}` : ''} sebzés` : '',
+    r.minus ? `−${r.minus} sebzés` : '',
+    r.flat ? `+${r.flat} sebzés` : '',
+  ].filter(Boolean);
+  const hits = r.dice || r.minus || r.flat || r.attackBonus;
+  return (
+    parts.join(', ') +
+    (hits ? ` ${r.meleeOnly ? 'közelharci ' : r.strike ? 'fegyveres / pusztakezes ' : r.weaponOnly ? 'fegyveres ' : ''}találatkor` : '') +
+    (r.within ? ` (${r.within} lábon belül)` : '')
+  );
+};
 
 /**
  * The buffs and marks on a creature (5e): its concentration, the spells on its hits (Divine Favor, Elemental Weapon, Ebon Might ...), Bless,
@@ -33,6 +43,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       name: r.spell,
       what: riderWhat(r) + (r.by !== t.id ? ` · ${nameOf(r.by)} varázslata` : ''),
       until: r.rounds ? `még ${r.rounds} kör` : r.concentration ? whileConc(r.by) : 'az időtartam végéig (hosszú pihenő)',
+    });
+  if (t.burning)
+    out.push({
+      key: 'burn',
+      icon: '🔥',
+      name: t.burning.spell,
+      what: `ég: köre elején ${t.burning.dice} ${t.burning.type}, ${t.burning.ability.toUpperCase()}-mentő (DC ${t.burning.dc}) oltja el`,
+      until: t.burning.concentration ? whileConc(t.burning.by) : t.burning.rounds ? `legfeljebb még ${t.burning.rounds} kör` : 'amíg el nem oltják',
     });
   if (t.blessed) out.push({ key: 'bless', icon: '🙏', name: t.blessed.spell, what: '+1d4 a támadásra és a mentőkre', until: whileConc(t.blessed.by) });
   if (t.mark) {

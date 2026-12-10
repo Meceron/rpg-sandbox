@@ -9,6 +9,7 @@ import {
   spellDarts,
   spellMark,
   spellRider,
+  dieAtLevel,
   durationRounds,
   spellTargetCount,
   spellHealDice,
@@ -220,4 +221,23 @@ test('weapon and ally buffs: Elemental Weapon (a chosen type, a higher slot), Ma
     text: 'Each creature of your choice in a 10-foot Emanation originating from you is empowered until the end of your next turn. While a creature is empowered, when it hits a target with an attack roll, the attack deals an extra 1d4 Force damage.',
   });
   assert.deepEqual([ebon?.dice, ebon?.type, ebon?.holder, ebon?.untilNextTurn], ['1d4', 'force', 'target', true]);
+});
+
+test('Enlarge/Reduce and Shillelagh are read as buffs: a form to choose, a weapon die', () => {
+  const er = spellRider({
+    text: 'Enlarge. The target also has Advantage on Strength checks. The target’s attacks with its enlarged weapons or Unarmed Strikes deal an extra 1d4 damage on a hit.\nReduce. The target’s attacks deal 1d4 less damage on a hit.',
+  });
+  assert.deepEqual([er?.dice, er?.holder, er?.strike, er?.modes], ['1d4', 'target', true, ['enlarge', 'reduce']]);
+  const er14 = spellRider({ text: 'Enlarge. While these weapons are enlarged, the target’s attack with them deal 1d4 extra damage.\nReduce. ...' });
+  assert.equal(er14?.dice, '1d4');
+  const shillelagh = {
+    text: 'For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon’s damage die becomes a d8.',
+    higher: 'The damage die changes when you reach levels 5 (d10), 11 (d12), and 17 (2d6).',
+  };
+  assert.deepEqual([spellRider(shillelagh)?.weaponDie, spellRider(shillelagh)?.holder], ['d8', 'self']);
+  assert.deepEqual(
+    [1, 5, 11, 17].map((l) => dieAtLevel(shillelagh, 'd8', l)),
+    ['d8', 'd10', 'd12', '2d6'],
+  );
+  assert.equal(dieAtLevel({ higher: '' }, 'd8', 20), 'd8');
 });

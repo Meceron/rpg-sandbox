@@ -53,6 +53,31 @@ export interface TokenRider {
   within?: number;
   concentration?: boolean;
   rounds?: number;
+  /** A weapon or an Unarmed Strike counts (Enlarge/Reduce). */
+  strike?: boolean;
+  /** Dice taken off a hit, not below 1 (Reduce). */
+  minus?: string;
+  /** Strength saving throws with advantage / disadvantage (Enlarge / Reduce). */
+  strSave?: 'adv' | 'dis';
+  /** Shillelagh: a club's or quarterstaff's die, and the spellcasting modifier it may use. */
+  weaponDie?: string;
+  castMod?: number;
+}
+
+/**
+ * Searing Smite: at the start of each of its turns the creature burns. 2024: it takes the dice, then saves (a success ends it); 2014
+ * (saveFirst): it saves, and takes the dice on a failure. It ends with the caster's concentration or when its rounds run out.
+ */
+export interface TokenBurn {
+  spell: string;
+  by: string;
+  dice: string;
+  type: string;
+  ability: Ability;
+  dc: number;
+  saveFirst?: boolean;
+  concentration?: boolean;
+  rounds?: number;
 }
 
 /** Server-side token (full information). */
@@ -130,6 +155,8 @@ export interface Token {
    * A concentration spell's end with the caster's concentration; one with `rounds` counts down the caster's turns and ends with the fight.
    */
   riders?: TokenRider[];
+  /** Searing Smite's flames on this creature. */
+  burning?: TokenBurn;
   /** Bless: a d4 is added to this creature's attack rolls and saving throws while its caster (`by`) concentrates. */
   blessed?: { by: string; spell: string };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
