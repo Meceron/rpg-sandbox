@@ -35,7 +35,7 @@ docker compose -f docker-compose.prod.yml up --build -d     # -> http://localhos
 
 ## Mit telepíts zipből
 
-🌍 Világszerkesztő → **📦 Csomagok**, három al-fülön: **📚 Szabálykönyvek**, **🌍 Világok**, **🎨 Témák**. Egy telepített csomag újabb verzióját a **⬆ Frissítés** gomb tölti be.
+🌍 Világszerkesztő → **📦 Csomagok**, három al-fülön: **📚 Szabálykönyvek**, **🌍 Világok**, **🎨 Témák**. Egy telepített csomag újabb verzióját a **⬆ Frissítés** gomb tölti be; több zip egyszerre is kijelölhető (a már telepítettek frissülnek).
 
 | Zip | Mi van benne | Hogyan készül (a saját gépen) |
 | --- | --- | --- |

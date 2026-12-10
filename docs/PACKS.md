@@ -100,7 +100,7 @@ A szerver a zip **kicsomagolása előtt** dönt (a fejléc szerinti méret és a
 
 ## Frissítés
 
-A telepített csomag mellett a **⬆ Frissítés** gombbal (vagy `PUT /api/packs/<world|lexicon>/<id>`) egy **újabb verzió** tölthető be ugyanazzal a fajtával és azonosítóval; más csomag fájlja 409-et kap.
+A telepített csomag mellett a **⬆ Frissítés** gombbal (vagy `PUT /api/packs/<world|lexicon>/<id>`) egy **újabb verzió** tölthető be ugyanazzal a fajtával és azonosítóval; más csomag fájlja 409-et kap. A telepítő fájlválasztóban **több zip** is kijelölhető egyszerre: egymás után mennek fel (`POST /api/packs?replace=1`), a már telepített csomag frissül, az új települ, a hibás fájl a saját sorában jelzi az okát, és a többit nem állítja meg. A szerver 10 percenként legfeljebb 12 telepítést vagy frissítést fogad.
 
 - **Világ:** a térképeket és a pineket a **kulcsuk** párosítja a meglévőkhöz (a telepítéskor kapott `packKey`), így a megmaradó térképek és pinek **azonosítója nem változik**, vagyis a kalandok, amelyek hivatkoznak rájuk (helyszín, jelenet-pálya, atlasz-ablak, rejtett pinek), mennek tovább. Ami megváltozott (név, leírás, szülő, kép, pályarajz, pin-adatok), átíródik; az új kulcsú térkép és pin létrejön; ami a fájlból kimaradt, törlődik. Egy térkép, amelynek a fájlban nincs képe, **megtartja a régit**. A régi, már nem használt képfájlok törlődnek.
 - **Védelem:** ha az új verzió elhagyna egy olyan térképet, amelyre bármelyik kaland hivatkozik, a frissítés **hibát ad, és semmi sem változik** (a lista megnevezi a térképeket). Hibás fájlnál (pl. szülő-hurok) minden visszaáll az előző állapotra, a közben írt képekkel együtt.

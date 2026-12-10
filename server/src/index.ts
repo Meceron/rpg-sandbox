@@ -1096,7 +1096,7 @@ app.get('/api/admin/backup', (req, res) => {
   }
 });
 
-const packLimit = limit(new RateLimiter(6, 6 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors)
+const packLimit = limit(new RateLimiter(12, 12 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors; a several-file upload goes one by one)
 let packBusy = false; // one install at a time (reading a pack is synchronous work)
 const editorOnly: express.RequestHandler = (req, res, next) => {
   if (requireEditor(req, res)) next();
@@ -1179,7 +1179,14 @@ app.delete('/api/theme-packs/:theme', editorOnly, (req, res) =>
 
 app.get('/api/packs', editorOnly, (_req, res) => res.json({ packs: listPacks(DATA_DIR), limits: PACK_LIMITS, max: MAX_PACKS }));
 
-// the raw body is the zip file
+/** What an update needs to know of the server: a world's atlas, whether a room stands on one of its maps. */
+const packUpdateHooks = (by: string) => ({
+  atlasOf: (id: string) => worlds.atlas(id),
+  mapInUse: (worldId: string, mapId: string) => store.all().some((r) => worldOf(r) === worldId && roomUsesAtlasMap(r, mapId)),
+  by,
+});
+
+// the raw body is the zip file (?replace=1: update a pack installed before)
 app.post('/api/packs', editorOnly, packLimit, express.raw({ type: () => true, limit: PACK_LIMITS.zipBytes }), (req, res) => {
   const user = requireEditor(req, res);
   if (!user) return;
@@ -1189,7 +1196,16 @@ app.post('/api/packs', editorOnly, packLimit, express.raw({ type: () => true, li
     try {
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
-      const info = installPack(DATA_DIR, readPack(body), user.username);
+      const pack = readPack(body);
+      // ?replace=1 (the tab's several-file upload): a pack installed before is updated instead (the same as its ⬆ Frissítés)
+      const m = pack.manifest;
+      if (req.query.replace === '1' && modules.get(m.kind, m.id) && modules.isPack(m.kind, m.id)) {
+        const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
+        if (info.kind === 'lexicon') reloadCatalog();
+        console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
+        return { ...info, updated: true };
+      }
+      const info = installPack(DATA_DIR, pack, user.username);
       if (info.kind === 'lexicon') reloadCatalog();
       console.log(`Csomag telepítve: ${info.kind}:${info.id} (${user.username})`);
       return info;
@@ -1214,11 +1230,7 @@ app.put('/api/packs/:kind/:id', editorOnly, packLimit, express.raw({ type: () =>
       const pack = readPack(body);
       if (pack.manifest.kind !== kind || pack.manifest.id !== req.params.id)
         throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
-      const info = updatePack(DATA_DIR, pack, {
-        atlasOf: (id) => worlds.atlas(id),
-        mapInUse: (worldId, mapId) => store.all().some((r) => worldOf(r) === worldId && roomUsesAtlasMap(r, mapId)),
-        by: user.username,
-      });
+      const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
       if (info.kind === 'lexicon') reloadCatalog();
       console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
       return info;

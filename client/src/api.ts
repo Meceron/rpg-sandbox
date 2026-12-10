@@ -241,11 +241,16 @@ export const api = {
     call<AdminUsers>(`/api/admin/users/${enc(username)}`, { method: 'DELETE', body: { withAdventures } }),
   adminBackup: (): Promise<void> => download('/api/admin/backup', 'hexarpg-mentes.sqlite'),
   adminSetRole: (username: string, role: string, on: boolean) => call<AdminUsers>('/api/admin/roles', { method: 'PUT', body: { username, role, on } }),
-  installPack: async (file: File): Promise<PackInfo> => {
-    const res = await fetch('/api/packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+  /** `replace`: a pack installed before is updated instead (the several-file upload); `updated` says which happened. */
+  installPack: async (file: File, replace = false): Promise<PackInfo & { updated?: boolean }> => {
+    const res = await fetch(`/api/packs${replace ? '?replace=1' : ''}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` },
+      body: file,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
-    return data as PackInfo;
+    return data as PackInfo & { updated?: boolean };
   },
   themePacks: () => call<ThemePack[]>('/api/theme-packs'),
   installThemePack: async (file: File): Promise<ThemePack> => {

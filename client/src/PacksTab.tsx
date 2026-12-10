@@ -34,6 +34,8 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [section, setSection] = useState<Section>('lexicon');
+  // the several-file upload: one line a file (installed / updated / refused, with the reason)
+  const [results, setResults] = useState<{ file: string; ok: boolean; text: string }[]>([]);
 
   const load = useCallback(
     () =>
@@ -66,12 +68,38 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
     }
   };
 
-  const install = (file: File) =>
+  /**
+   * One zip or several: they go up one after another (the server installs one at a time); a pack installed before is updated. A refused
+   * file does not stop the rest; every file gets its line.
+   */
+  const installMany = (files: File[]) =>
     run(async () => {
-      const p = await api.installPack(file);
-      await refresh();
-      setSection(p.kind); // a zip of the other kind was chosen: show it where it landed
-      return `Telepítve: ${p.name} (${summary(p)}).`;
+      setResults([]);
+      const done: { file: string; ok: boolean; text: string }[] = [];
+      let last: PackKind | null = null;
+      for (const file of files) {
+        try {
+          const p = await api.installPack(file, true);
+          last = p.kind;
+          done.push({
+            file: file.name,
+            ok: true,
+            text: `${p.updated ? 'Frissítve' : 'Telepítve'}: ${p.name}${p.version ? ` v${p.version}` : ''} (${summary(p)})`,
+          });
+        } catch (e) {
+          done.push({ file: file.name, ok: false, text: (e as Error).message });
+        }
+        setResults([...done]);
+      }
+      if (last) {
+        await refresh();
+        setSection(last); // a zip of the other kind was chosen: show it where it landed
+      }
+      const good = done.filter((d) => d.ok).length;
+      if (files.length > 1) return `${good} / ${files.length} csomag rendben.`;
+      if (!good) throw new Error(done[0]?.text ?? 'Hiba');
+      setResults([]);
+      return `${done[0].text}.`;
     });
 
   const update = (p: PackInfo, file: File) =>
@@ -105,6 +133,7 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
             className={section === id ? 'primary' : ''}
             onClick={() => {
               setSection(id);
+              setResults([]);
               setInfo('');
               setError('');
             }}
@@ -131,16 +160,28 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
               ref={input}
               type="file"
               accept=".zip,application/zip"
+              multiple
+              aria-label="Csomagok (.zip, több is)"
               disabled={busy}
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void install(f);
+                const files = [...(e.target.files ?? [])];
                 e.target.value = '';
+                if (files.length) void installMany(files);
               }}
             />
+            <p className="muted small">Több zip is kijelölhető egyszerre; ami már telepítve van, az frissül (a meglévő kalandok és térképek megmaradnak).</p>
             {busy && <p className="muted small">Dolgozom… (nagy csomagnál ez egy kis ideig tart)</p>}
             {info && <p className="small">✅ {info}</p>}
             {error && <p className="error small">{error}</p>}
+            {results.length > 0 && (
+              <ul className="small pack-results">
+                {results.map((r, i) => (
+                  <li key={i} className={r.ok ? '' : 'error'}>
+                    {r.ok ? '✅' : '❌'} <b>{r.file}</b>: {r.text}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="panel" style={{ marginBottom: 12 }}>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { env, login } from './helpers';
@@ -16,6 +17,19 @@ test('the admin installs a world and a rules zip from the browser', async ({ pag
   await expect(page.getByText(/Telepítve: Böngésző-világ/)).toBeVisible();
   await chooser.setInputFiles(path.join(env().zips, 'browser-rules.zip'));
   await expect(page.getByText(/Telepítve: Böngésző-szabályok/)).toBeVisible();
+  // several at once: the installed ones are updated, a broken file gets its own line and stops nothing
+  const zip = (name: string) => ({ name, mimeType: 'application/zip', buffer: readFileSync(path.join(env().zips, name)) });
+  await chooser.setInputFiles([
+    zip('browser-world.zip'),
+    { name: 'rossz.zip', mimeType: 'application/zip', buffer: Buffer.from('nem zip') },
+    zip('browser-rules.zip'),
+  ]);
+  await expect(page.getByText('2 / 3 csomag rendben.')).toBeVisible();
+  const lines = page.locator('.pack-results li');
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(0)).toContainText('Frissítve: Böngésző-világ');
+  await expect(lines.nth(1)).toContainText('❌ rossz.zip');
+  await expect(lines.nth(2)).toContainText('Frissítve: Böngésző-szabályok');
   // each kind has a tab of its own
   const installed = page.locator('.panel', { hasText: 'Telepített csomagok' });
   await expect(installed.getByText('Böngésző-szabályok')).toBeVisible();
