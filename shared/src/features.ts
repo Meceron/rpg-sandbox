@@ -24,8 +24,12 @@ export interface FeatureRule {
   /** Lower case names the feature goes by: the English name of the rulebooks, the Hungarian one of the built-in classes. */
   names: string[];
   cost: FeatureCost;
-  /** Who it is used on: the hero alone (default), a creature within touch (5 ft), an ally in sight (60 ft), a creature the hero summoned. */
-  target?: 'touch' | 'ally' | 'summon';
+  /** Who it is used on: the hero alone (default), a creature within touch (5 ft), an ally in sight (60 ft), a creature the hero summoned, any creature in reach. */
+  target?: 'touch' | 'ally' | 'summon' | 'creature';
+  /** The feature's text must say this too (one name, several effects: a cleric's Channel Divinity has Turn Undead, a paladin's has not). */
+  text?: RegExp;
+  /** A short rest gives back this many uses (the rest come back with a long rest): the 2024 Channel Divinity. */
+  shortRegain?: number;
   /** Uses between rests (for a pool, like Lay on Hands, the points). Absent = no limit. */
   uses?: (c: FeatureCtx) => number;
   /** When the uses come back: a short or a long rest. */
@@ -122,6 +126,47 @@ export const FEATURE_RULES: FeatureRule[] = [
     auto: true,
     summary:
       'A köröd Attack akciójában egy támadásod helyett a familiárisod támad, a reakciójával: a familiáris Támadás paneljén jelöld a „gazdám támadása helyett” dobozt.',
+  },
+  // Channel Divinity (2024 cleric, the WoW priest): two uses (three from level 6, four from 18), one back with a short rest
+  {
+    key: 'turn-undead',
+    label: 'Channel Divinity: Turn Undead',
+    pool: 'channel-divinity',
+    names: ['channel divinity'],
+    text: /\bDivine Spark\b[\s\S]*\bTurn Undead\b|\bTurn Undead\b[\s\S]*\bDivine Spark\b/,
+    cost: 'action',
+    uses: (c) => (c.level >= 18 ? 4 : c.level >= 6 ? 3 : 2),
+    recharge: 'long',
+    shortRegain: 1,
+    summary:
+      'Akció: a 30 lábon belüli ellenséges élőholtak Bölcsesség-mentőt dobnak a varázsló DC-d ellen; akinek nem sikerül, 1 percig Megrémült és Cselekvésképtelen (a sérülés nem szünteti meg: a DM leveheti).',
+  },
+  {
+    key: 'divine-spark',
+    label: 'Channel Divinity: Divine Spark',
+    pool: 'channel-divinity',
+    names: ['channel divinity'],
+    text: /\bDivine Spark\b/,
+    cost: 'action',
+    target: 'creature',
+    uses: (c) => (c.level >= 18 ? 4 : c.level >= 6 ? 3 : 2),
+    recharge: 'long',
+    shortRegain: 1,
+    summary:
+      'Akció: egy lény 30 lábon belül. Gyógyít 1d8 + Bölcsesség-módosítót (7. szinttől 2d8, 13.-tól 3d8, 18.-tól 4d8), vagy ugyanennyi radiant / necrotic sebzést okoz, Con-mentővel a feléért.',
+  },
+  // the 2014 cleric: one use (two from level 6, three from 18), all back with a short rest
+  {
+    key: 'turn-undead-2014',
+    label: 'Channel Divinity: Turn Undead',
+    pool: 'channel-divinity',
+    names: ['channel divinity'],
+    text: /^(?![\s\S]*\bDivine Spark\b)[\s\S]*\bTurn Undead\b/,
+    cost: 'action',
+    uses: (c) => (c.level >= 18 ? 3 : c.level >= 6 ? 2 : 1),
+    recharge: 'short',
+    summary:
+      'Akció: a 30 lábon belüli ellenséges élőholtak Bölcsesség-mentőt dobnak a varázsló DC-d ellen; akinek nem sikerül, 1 percig elűzöd (Megrémült és Cselekvésképtelen; a sérülés nem szünteti meg: a DM leveheti).',
   },
   {
     key: 'arcane-recovery',
@@ -237,7 +282,8 @@ export function featureRulesFor(features: Derived['features']): FeatureRule[] {
   const found = new Map<string, FeatureRule>();
   for (const f of features) {
     const n = normalizeFeatureName(f.name);
-    for (const rule of FEATURE_RULES) if (rule.names.includes(n) && !found.has(rule.key)) found.set(rule.key, rule);
+    for (const rule of FEATURE_RULES)
+      if (rule.names.includes(n) && (!rule.text || rule.text.test(f.text ?? '')) && !found.has(rule.key)) found.set(rule.key, rule);
   }
   return [...found.values()];
 }
@@ -280,7 +326,7 @@ export interface FeatureView {
   name: string;
   summary: string;
   cost: FeatureCost;
-  target?: 'touch' | 'ally' | 'summon';
+  target?: 'touch' | 'ally' | 'summon' | 'creature';
   recharge: Recharge;
   /** Uses (points) between rests, null = no limit. */
   max: number | null;

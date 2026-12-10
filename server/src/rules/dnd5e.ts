@@ -2136,11 +2136,20 @@ function doShortRest(room: Room, actor: Actor, payload: unknown): void {
     t.hitDiceUsed = (t.hitDiceUsed ?? 0) + 1;
   }
   const back: string[] = [];
+  const done = new Set<string>(); // a pool (Channel Divinity's two effects) comes back once
   for (const rule of hero.rules) {
     const key = usageKey(rule);
+    if (done.has(key)) continue;
+    done.add(key);
     if (featureRecharge(rule, hero.ctx) === 'short' && t.featureUsed?.[key]) {
       delete t.featureUsed[key];
       if (!back.includes(rule.names[0])) back.push(rule.names[0]);
+    } else if (rule.shortRegain && t.featureUsed?.[key]) {
+      // the 2024 Channel Divinity: one use back
+      t.featureUsed[key] = Math.max(0, t.featureUsed[key] - rule.shortRegain);
+      if (!t.featureUsed[key]) delete t.featureUsed[key];
+      const label = `${rule.names[0]} (${rule.shortRegain})`;
+      if (!back.includes(label)) back.push(label);
     }
   }
   if (t.featureUsed && !Object.keys(t.featureUsed).length) delete t.featureUsed;
@@ -2210,6 +2219,71 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         t.hidden,
       );
       return;
+    case 'turn-undead':
+    case 'turn-undead-2014': {
+      const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.wis;
+      const undead = b.tokens.filter(
+        (o) =>
+          !o.dead &&
+          o.hp > 0 &&
+          o.kind !== t.kind &&
+          !(strict && o.hidden) &&
+          distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= 30 &&
+          /\bundead\b/i.test(monsterOf(room, o)?.type ?? ''),
+      );
+      if (!undead.length) throw new UserError('Nincs ellenséges élőholt 30 lábon belül.');
+      settle(1);
+      addLog(room, `☀️ ${name} élőholtakat űz (Channel Divinity, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
+      for (const o of undead) {
+        const blessed = blessDie(o);
+        const { d20, note } = saveD20(o, 'wis');
+        const total = d20 + saveBonusOf(room, o, 'wis') + blessed.add;
+        const failed = total < dc;
+        if (failed)
+          for (const c of ['frightened', 'incapacitated']) {
+            addCondition(o, c);
+            (o.conditionTurns ??= {})[c] = 10;
+          }
+        addLog(
+          room,
+          `   ↳ ${publicName(o)}: ${d20}${note} → ${total} – ${failed ? 'elűzve (Megrémült, Cselekvésképtelen, 10 kör)' : 'ellenáll'}.`,
+          t.hidden || o.hidden,
+        );
+      }
+      return;
+    }
+    case 'divine-spark': {
+      const who = target();
+      if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > 30) throw new UserError('A célpont túl messze van (30 láb).');
+      const mode = p.mode === 'radiant' || p.mode === 'necrotic' ? p.mode : 'heal';
+      if (mode === 'heal' && who.hp >= who.maxHp) throw new UserError(`${who.name} életereje már tele van.`);
+      const n = level >= 18 ? 4 : level >= 13 ? 3 : level >= 7 ? 2 : 1;
+      const wis = hero.d.mods.wis;
+      const rolls = Array.from({ length: n }, () => 1 + Math.floor(attackRng() * 8));
+      const sum = Math.max(0, rolls.reduce((a, r) => a + r, 0) + wis);
+      settle(1);
+      const W = publicName(who);
+      const dice = `${n}d8 [${rolls.join(', ')}] ${wis >= 0 ? '+' : '−'} ${Math.abs(wis)}`;
+      if (mode === 'heal') {
+        const healed = healToken(room, who, sum);
+        addLog(room, `✨ ${name} Divine Sparkja: ${W} ${dice} → +${healed} HP`, t.hidden || who.hidden);
+        return;
+      }
+      const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + wis;
+      const blessed = blessDie(who);
+      const { d20, note } = saveD20(who, 'con');
+      const total = d20 + saveBonusOf(room, who, 'con') + blessed.add;
+      const ok = total >= dc;
+      const dealt = ok ? Math.floor(sum / 2) : sum;
+      const h = hurt(who, dealt);
+      addLog(
+        room,
+        `✨ ${name} Divine Sparkja: ${W} ${dice} ${mode} – CON-mentő ${d20}${note} → ${total} (DC ${dc}) ${ok ? 'sikeres, a fele' : 'sikertelen'}: ${dealt} sebzés → ${who.hp}/${who.maxHp} HP`,
+        t.hidden || who.hidden,
+      );
+      afterHurt(room, who, h, dealt, false);
+      return;
+    }
     case 'second-wind': {
       if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
       const roll = 1 + Math.floor(attackRng() * 10);

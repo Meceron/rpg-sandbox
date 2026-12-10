@@ -1563,3 +1563,57 @@ test('Great Weapon Fighting: a 1 or 2 of the two-handed weapon dice counts as 3 
     done();
   }
 });
+
+test('Channel Divinity (2024): Turn Undead frightens the undead near, Divine Spark heals or hurts; a short rest gives one use back', () => {
+  const cleric = {
+    ...cls('cleric-t', 'Cleric', 8, [], { spellcasting: 'wis' }),
+    features: [
+      {
+        level: 1,
+        name: 'Channel Divinity',
+        text: 'You start with two such effects: Divine Spark and Turn Undead. You regain one of its expended uses when you finish a Short Rest.',
+      },
+    ],
+  };
+  const paladin24 = {
+    ...cls('paladin-t', 'Paladin', 10, [], { spellcasting: 'cha' }),
+    features: [{ level: 1, name: 'Channel Divinity', text: 'You start with one such effect: Divine Sense.' }],
+  };
+  const ZOMBIE = { ...OGRE, id: 'zombie', name: 'Zombie', type: 'undead', abilities: { ...OGRE.abilities, wis: 6 } };
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { classes: [cleric, paladin24], monsters: [ZOMBIE] } as never));
+  const w = setup('cleric-t', { wis: 16 });
+  const { room, player, me, ogre, done } = w;
+  try {
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'zombie' });
+    const zombie = room.battle.tokens.find((t) => t.monsterId === 'zombie')!;
+    handleMessage(room, dm, { type: 'moveToken', id: zombie.id, ...offsetToAxial(5, 7) });
+    const keys = () =>
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)
+        ?.features?.map((f) => f.key) ?? [];
+    assert.ok(keys().includes('turn-undead') && keys().includes('divine-spark') && !keys().includes('turn-undead-2014'));
+    startOn(room, me.id);
+    // the zombie: Wis 11 - 2 = 9 against DC 14 (8 + 3 + 3); the ogre is no undead
+    use(room, player, me, 'turn-undead');
+    assert.ok(zombie.conditions.includes('frightened') && zombie.conditions.includes('incapacitated'));
+    assert.equal(zombie.conditionTurns?.frightened, 10);
+    assert.ok(!ogre.conditions.includes('frightened'));
+    assert.equal(me.featureUsed?.['channel-divinity'], 1);
+    // Divine Spark (the DM's turn rules are looser): 1d8 (5) + 3 necrotic; the ogre's Con save 11 + 3 = 14 meets DC 14: the half
+    use(room, dm, me, 'divine-spark', { targetId: ogre.id, mode: 'necrotic' });
+    assert.equal(ogre.hp, 59 - 4);
+    failsWith(() => use(room, dm, me, 'divine-spark', { targetId: ogre.id, mode: 'heal' }), /nincs több használat/);
+    // a short rest: one use back, not both
+    handleMessage(room, dm, { type: 'endCombat' });
+    shortRest(room, player, me, 0);
+    assert.equal(me.featureUsed?.['channel-divinity'], 1);
+    // a paladin's Channel Divinity has no Turn Undead
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, classId: 'paladin-t' });
+    assert.ok(!keys().some((k) => k.startsWith('turn-undead') || k === 'divine-spark'));
+  } finally {
+    done();
+    setCatalog(prev);
+  }
+});

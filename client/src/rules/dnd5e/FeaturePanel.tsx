@@ -13,6 +13,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const [target, setTarget] = useState(''); // the ally of a Bardic Inspiration
   const [touchId, setTouchId] = useState(''); // the one Lay on Hands touches ('' = the hero itself)
   const [amount, setAmount] = useState('');
+  const [spark, setSpark] = useState('heal'); // Divine Spark: heal, or radiant / necrotic damage
   const [dice, setDice] = useState(1);
   const combat = view.battle.combat;
   const isDm = view.you.role === 'dm';
@@ -27,6 +28,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === 'pc' && !t.dead);
   // the creatures this hero summoned (Health Funnel feeds them)
   const mine = view.battle.tokens.filter((t) => t.summon?.by === token.id && !t.dead);
+  // any creature within 30 feet (Divine Spark), the hero included
+  const near = view.battle.tokens.filter((t) => !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet <= 30);
   const touch = view.battle.tokens.filter((t) => t.kind === 'pc' && !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) <= 1);
 
   const block = (f: FeatureView): string =>
@@ -99,7 +102,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
         .filter((f) => !f.auto)
         .map((f) => {
           const why = block(f);
-          const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : [];
+          const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : f.target === 'creature' ? near : [];
           const summonId = f.target === 'summon' ? (picks.some((t) => t.id === target) ? target : (picks[0]?.id ?? '')) : '';
           const diceLeft = hitDice?.left ?? 0;
           return (
@@ -124,6 +127,25 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                       </option>
                     ))}
                   </select>
+                )}
+                {f.target === 'creature' && (
+                  <>
+                    <select value={target} aria-label="Kire?" onChange={(e) => setTarget(e.target.value)}>
+                      <option value="">Kire?</option>
+                      {picks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} · {distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet} láb
+                        </option>
+                      ))}
+                    </select>
+                    {f.key === 'divine-spark' && (
+                      <select value={spark} aria-label="Gyógyít vagy sebez?" onChange={(e) => setSpark(e.target.value)}>
+                        <option value="heal">gyógyít</option>
+                        <option value="radiant">radiant sebzés</option>
+                        <option value="necrotic">necrotic sebzés</option>
+                      </select>
+                    )}
+                  </>
                 )}
                 {f.target === 'summon' && (
                   <>
@@ -172,18 +194,20 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                   </>
                 )}
                 <button
-                  disabled={!!why || (f.target === 'ally' && !target) || (f.target === 'summon' && (!summonId || diceLeft <= 0))}
+                  disabled={!!why || ((f.target === 'ally' || f.target === 'creature') && !target) || (f.target === 'summon' && (!summonId || diceLeft <= 0))}
                   title={why || f.summary}
                   onClick={() =>
                     run(
                       f.key,
                       f.target === 'ally'
                         ? { targetId: target }
-                        : f.target === 'summon'
-                          ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
-                          : f.target === 'touch'
-                            ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
-                            : {},
+                        : f.target === 'creature'
+                          ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
+                          : f.target === 'summon'
+                            ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
+                            : f.target === 'touch'
+                              ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
+                              : {},
                     )
                   }
                 >
