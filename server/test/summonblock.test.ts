@@ -8,6 +8,7 @@ import {
   scaleSpirit,
   spiritVariants,
   summonChoices,
+  pactFamiliarForms,
   summonMaxCount,
   type MonsterDef,
   type SpellDef,
@@ -319,4 +320,28 @@ test('a Summon cast with a variant keeps it on the token: HP, attacks and statbl
   } finally {
     done();
   }
+});
+
+test("a warlock pact adds its familiar forms to Find Familiar (the Legion's Fel Imp, the Chain's special forms), not to other spells", () => {
+  const IMP = monster('imp', 'Imp', 'fiend', 1);
+  const FEL = monster('fel-imp', 'Fel Imp', 'fiend', 1);
+  const forms = pactFamiliarForms([
+    { text: 'You learn the Find Familiar spell. When you cast the spell, you summon a Fel Imp familiar.' },
+    {
+      text: 'you choose one of the normal forms for your familiar or one of the following special forms: Imp, Pseudodragon, Quasit, or Sprite (see appendix B).',
+    },
+  ]);
+  assert.deepEqual(forms, ['fel imp', 'imp', 'pseudodragon', 'quasit', 'sprite']);
+  assert.deepEqual(
+    summonChoices(FAMILIAR, [...MONSTERS, IMP, FEL], forms).map((m) => m.name),
+    ['Cat', 'Owl', 'Fel Imp', 'Imp'],
+  );
+  assert.deepEqual(
+    summonChoices(FAMILIAR, [...MONSTERS, IMP, FEL]).map((m) => m.name),
+    ['Cat', 'Owl'],
+  );
+  assert.equal(
+    summonChoices(ANIMALS, [...MONSTERS, IMP], forms).some((m) => m.name === 'Imp'),
+    false,
+  );
 });

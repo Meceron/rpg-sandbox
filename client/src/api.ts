@@ -185,9 +185,9 @@ export const api = {
   items: (code: string) => call<ItemDef[]>(`/api/rooms/${enc(code)}/items`),
   monsters: (code: string) => call<MonsterDef[]>(`/api/rooms/${enc(code)}/monsters`),
   // the stat blocks a summoning spell lets its caster pick, and the stat block of a summoned creature (the DM's and its owner's)
-  summonOptions: (code: string, spellId: string) =>
+  summonOptions: (code: string, spellId: string, casterId?: string) =>
     call<{ id: string; name: string; cr: string; size: string; type: string; hp: number; ac: number; scales: boolean; maxCount: number; variants: string[] }[]>(
-      `/api/rooms/${enc(code)}/summon-options?spell=${enc(spellId)}`,
+      `/api/rooms/${enc(code)}/summon-options?spell=${enc(spellId)}${casterId ? `&caster=${enc(casterId)}` : ''}`,
     ),
   tokenStatblock: (code: string, tokenId: string) => call<MonsterDef>(`/api/rooms/${enc(code)}/tokens/${enc(tokenId)}/statblock`),
 

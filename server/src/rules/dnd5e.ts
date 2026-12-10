@@ -71,6 +71,7 @@ import {
   spellReachFeet,
   summonOf,
   summonChoices,
+  pactFamiliarForms,
   summonMaxCount,
   scaleSpirit,
   spiritVariants,
@@ -601,6 +602,12 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
   return null;
 }
 
+/** The familiar forms a hero's pact adds to Find Familiar (Pact of the Chain's special forms, the Legion's Fel Imp). */
+export function familiarFormsOf(room: Room, caster: Token): string[] {
+  const c = caster.characterId ? getCharacterBook().get(caster.characterId) : undefined;
+  return c ? pactFamiliarForms(heroFeats(c, catalogOf(c.rulesetId, c.worldId))) : [];
+}
+
 /** A summoning spell was cast: its token (a pack spell: its tokens) appears next to the caster (a new cast of the same spell replaces the old ones). */
 function summon(
   room: Room,
@@ -616,7 +623,7 @@ function summon(
   dismissSummons(room, caster.id, (s) => s.spell === spell.name);
   // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
   const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
-  const picked = summonId ? summonChoices(spell, monsters).find((x) => x.id === summonId) : undefined;
+  const picked = summonId ? summonChoices(spell, monsters, familiarFormsOf(room, caster)).find((x) => x.id === summonId) : undefined;
   // a Summon spirit grows with the slot and the caster's spell attack bonus
   const variant = picked && summonVariant && spiritVariants(picked).includes(summonVariant) ? summonVariant : undefined;
   const m = picked ? (scaleSpirit(picked, slot, attackBonus, variant) ?? picked) : undefined;
@@ -1529,7 +1536,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     else
       addLog(
         room,
-        `   ✨ ${holders.map(publicName).join(', ')}: ${which}találat ${what}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
+        `   ✨ ${holders.map(publicName).join(', ')}: ${made.weaponDie || mode ? what : `${which}találat ${what}`}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
         caster.hidden,
       );
     summary.push('erősítés');

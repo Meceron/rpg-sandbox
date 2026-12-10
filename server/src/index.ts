@@ -74,6 +74,7 @@ import {
   setCatalog,
   setMapImage,
   usedMapFiles,
+  familiarFormsOf,
 } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
@@ -303,7 +304,8 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
   if (!room || !authenticate(room, bearerToken(req))) return res.status(403).json({ error: 'Nincs jogosultságod.' });
   const cat = catalogOf(room.rulesetId, room.worldId);
   const spell = cat.spells.find((s) => s.id === req.query.spell);
-  const choices = spell ? summonChoices(spell, cat.monsters) : [];
+  const caster = typeof req.query.caster === 'string' ? room.battle.tokens.find((t) => t.id === req.query.caster) : undefined;
+  const choices = spell ? summonChoices(spell, cat.monsters, caster ? familiarFormsOf(room, caster) : []) : [];
   res.json(
     choices.map((m) => ({
       id: m.id,

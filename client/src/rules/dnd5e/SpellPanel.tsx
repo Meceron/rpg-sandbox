@@ -106,7 +106,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
     if (!spell || !summonOf(spell)) return;
     let live = true;
     api
-      .summonOptions(view.code, spell.id)
+      .summonOptions(view.code, spell.id, token?.id)
       .then((list) => {
         if (!live) return;
         setSummonOpts(list);
@@ -117,7 +117,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spell?.id, view.code]);
+  }, [spell?.id, view.code, token?.id]);
 
   // the result comes back as the DM's notification entry: show it on the table
   useEffect(() => {

@@ -71,14 +71,38 @@ function ruleOf(spell: SummonSpell): SummonRule | undefined {
   return rule?.needs && spell.text && !rule.needs.test(spell.text) ? undefined : rule;
 }
 
-/** The bestiary creatures this spell's caster may pick as the summon (empty when the spell has no stat block to give). One entry per name: the first book wins. */
-export function summonChoices<M extends { name: string; type: string; crNum: number }>(spell: SummonSpell, monsters: readonly M[]): M[] {
+/**
+ * The familiar forms a warlock's pact adds to Find Familiar: Pact of the Chain's "special forms: Imp, Pseudodragon, Quasit ...", the WoW Pact
+ * of the Legion's "you summon a Fel Imp familiar".
+ */
+export function pactFamiliarForms(feats: readonly { text?: string }[]): string[] {
+  const out: string[] = [];
+  for (const f of feats) {
+    const text = f.text ?? '';
+    const special = /\bspecial forms?:?\s*([^.(]+)/i.exec(text);
+    if (special) for (const n of special[1].split(/,\s*(?:or\s+)?|\s+or\s+/)) if (n.trim()) out.push(n.trim().replace(/^(?:a|an)\s+/i, ''));
+    const one = /\byou summon an? ([A-Z][\w' -]*?) familiar\b/.exec(text);
+    if (one) out.push(one[1].trim());
+  }
+  return [...new Set(out.map((n) => n.toLowerCase()))];
+}
+
+/**
+ * The bestiary creatures this spell's caster may pick as the summon (empty when the spell has no stat block to give). One entry per name: the
+ * first book wins. `forms`: the familiar forms of the caster's pact (Find Familiar only), by lower case name.
+ */
+export function summonChoices<M extends { name: string; type: string; crNum: number }>(
+  spell: SummonSpell,
+  monsters: readonly M[],
+  forms: readonly string[] = [],
+): M[] {
   const rule = ruleOf(spell);
   if (!rule) return [];
+  const pact = /^find familiar$/i.test(plain(spell.name)) ? new Set(forms) : new Set<string>();
   const seen = new Set<string>();
   const out: M[] = [];
   for (const m of monsters) {
-    const fits = rule.names ? rule.names.test(m.name) : !!rule.types?.includes(m.type) && m.crNum <= (rule.maxCr ?? 0);
+    const fits = pact.has(m.name.toLowerCase()) || (rule.names ? rule.names.test(m.name) : !!rule.types?.includes(m.type) && m.crNum <= (rule.maxCr ?? 0));
     const key = m.name.toLowerCase();
     if (!fits || seen.has(key)) continue;
     seen.add(key);
