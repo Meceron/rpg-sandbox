@@ -211,7 +211,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                     )
                   }
                 >
-                  {f.active ? '😮‍💨 Vége' : 'Használom'}
+                  {f.key.startsWith('indomitable') ? (f.active ? 'Leveszem' : '🛡 Élesítem') : f.active ? '😮‍💨 Vége' : 'Használom'}
                 </button>
               </div>
               {why && <p className="muted small">{why}</p>}

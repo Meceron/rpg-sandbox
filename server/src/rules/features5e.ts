@@ -73,7 +73,7 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       left: usesLeft(t, rule, hero.ctx),
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
-      ...(rule.key === 'rage' && t.raging ? { active: true } : {}),
+      ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) ? { active: true } : {}),
     };
   });
 }

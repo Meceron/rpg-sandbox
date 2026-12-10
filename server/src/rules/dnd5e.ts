@@ -536,7 +536,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
     const dc = 8 + mod + (heroOf(room, att)?.d.proficiency ?? 2);
     const roll = 1 + Math.floor(attackRng() * 20);
     const blessed = blessDie(tgt);
-    const total = roll + saveBonusOf(room, tgt, 'con') + blessed.add;
+    const total = indomitable(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add);
     if (total < dc) addCondition(tgt, 'prone');
     say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
   } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
@@ -735,8 +735,9 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
     const blessed = blessDie(t);
     const bonus = saveBonusOf(room, t, z.save.ability) + blessed.add;
     const { d20, note: twice } = saveD20(t, z.save.ability);
-    saved = d20 + bonus >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    const got = indomitable(room, t, z.save.ability, z.save.dc, d20 + bonus);
+    saved = got >= z.save.dc;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
     total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
   }
   if (total > 0) {
@@ -942,6 +943,33 @@ function saveBonusOf(room: Room, t: Token, ability: Ability): number {
 
 const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`);
 
+/**
+ * Indomitable (a fighter): a failed saving throw of a hero who armed it is rolled again, and the new roll stands (2024: plus the fighter's
+ * level). One use is spent and the arming ends. The roll is logged here; the caller goes on with the total it gets back.
+ */
+function indomitable(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  if (total >= dc || !t.indomitable) return total;
+  const hero = heroOf(room, t);
+  const rule = hero?.rules.find((r) => r.key === 'indomitable' || r.key === 'indomitable-2014');
+  if (!hero || !rule || (usesLeft(t, rule, hero.ctx) ?? 0) <= 0) {
+    delete t.indomitable;
+    return total;
+  }
+  spendUses(t, rule, 1);
+  delete t.indomitable;
+  const blessed = blessDie(t);
+  const { d20, note } = saveD20(t, ability);
+  const level = rule.key === 'indomitable' ? hero.ctx.level : 0;
+  const bonus = saveBonusOf(room, t, ability) + blessed.add;
+  const again = d20 + bonus + level;
+  addLog(
+    room,
+    `🛡 ${publicName(t)} Indomitable: a sikertelen ${ability.toUpperCase()}-mentőt (${total}) újradobja: d20 [${d20}]${note} ${signed(bonus)}${blessed.note}${level ? ` +${level} (szint)` : ''} = ${again} vs DC ${dc} – ${again >= dc ? 'sikeres' : 'sikertelen'}.`,
+    t.hidden,
+  );
+  return again;
+}
+
 /** A hero of a player rolls its own concentration saves; a monster's, a summon's and a plain token's are rolled at once. */
 const asksConcentrationSave = (t: Token): boolean => t.kind === 'pc' && !!t.ownerId && !!t.characterId && !t.summon;
 
@@ -964,8 +992,9 @@ function concentrationCheck(room: Room, t: Token, damage: number): void {
 function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;
-  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${dc}`;
-  const ok = d20 + bonus >= dc;
+  const got = indomitable(room, t, 'con', dc, d20 + bonus);
+  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${dc}`;
+  const ok = got >= dc;
   if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
   else breakConcentration(room, t, text);
   return ok;
@@ -1414,9 +1443,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const blessed = blessDie(t);
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       const { d20, note: twice } = saveD20(t, spell.save.ability);
-      const ok = d20 + bonus >= dc;
+      const got = indomitable(room, t, spell.save.ability, dc, d20 + bonus);
+      const ok = got >= dc;
       const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
-      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
       if (total > 0) {
         const h = inflictOn(t, total, false);
         addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
@@ -1503,7 +1533,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         if (h.kind === caster.kind) return true;
         const blessed = blessDie(h);
         const { d20, note } = saveD20(h, save.ability);
-        const total = d20 + saveBonusOf(room, h, save.ability) + blessed.add;
+        const total = indomitable(room, h, save.ability, info.saveDc, d20 + saveBonusOf(room, h, save.ability) + blessed.add);
         const ok = total >= info.saveDc;
         addLog(
           room,
@@ -1756,7 +1786,7 @@ function burnAtTurnStart(room: Room, t: Token): void {
   const save = () => {
     const blessed = blessDie(t);
     const { d20, note } = saveD20(t, f.ability);
-    const total = d20 + saveBonusOf(room, t, f.ability) + blessed.add;
+    const total = indomitable(room, t, f.ability, f.dc, d20 + saveBonusOf(room, t, f.ability) + blessed.add);
     const ok = total >= f.dc;
     addLog(room, `   ↳ ${T} ${f.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${f.dc}) – ${ok ? 'a láng kialszik' : 'tovább ég'}.`, t.hidden);
     if (ok) delete t.burning;
@@ -1840,7 +1870,7 @@ function smiteLands(
   if (push && spell.save && !tgt.dead && tgt.hp > 0) {
     const blessed = blessDie(tgt);
     const { d20, note } = saveD20(tgt, spell.save.ability);
-    const total = d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add;
+    const total = indomitable(room, tgt, spell.save.ability, info.saveDc, d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
     const failed = total < info.saveDc;
     addLog(
       room,
@@ -1862,7 +1892,7 @@ function smiteLands(
   }
   const { d20: roll } = saveD20(tgt, spell.save.ability);
   const blessed = blessDie(tgt);
-  const total = roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add;
+  const total = indomitable(room, tgt, spell.save.ability, info.saveDc, roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
   const failed = total < info.saveDc;
   if (failed) {
     for (const c of conditions) {
@@ -2176,7 +2206,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   if (!rule) throw new UserError('Ennek a karakternek nincs ilyen használható képessége.');
   if (t.dead) throw new UserError(`${t.name} halott.`);
   const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
-  if (strict && stuck) throw new UserError(`${t.name} most nem cselekedhet.`);
+  if (strict && stuck && !rule.key.startsWith('indomitable')) throw new UserError(`${t.name} most nem cselekedhet.`);
   const name = publicName(t);
   const level = hero.ctx.level;
   const feet = feetPerHex(room);
@@ -2210,6 +2240,17 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   };
 
   switch (rule.key) {
+    // Indomitable is armed (or put away): the next failed saving throw is rolled again (indomitable()), the use is spent then
+    case 'indomitable':
+    case 'indomitable-2014':
+      if (t.indomitable) delete t.indomitable;
+      else t.indomitable = true;
+      addLog(
+        room,
+        `🛡 ${name} ${t.indomitable ? 'élesíti az Indomitable-t: a következő sikertelen mentőjét újradobja' : 'leveszi az Indomitable élesítését'}.`,
+        t.hidden,
+      );
+      return;
     case 'lucky':
     case 'lucky-2014':
       settle(1);
@@ -2237,7 +2278,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       for (const o of undead) {
         const blessed = blessDie(o);
         const { d20, note } = saveD20(o, 'wis');
-        const total = d20 + saveBonusOf(room, o, 'wis') + blessed.add;
+        const total = indomitable(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add);
         const failed = total < dc;
         if (failed)
           for (const c of ['frightened', 'incapacitated']) {
@@ -2272,7 +2313,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + wis;
       const blessed = blessDie(who);
       const { d20, note } = saveD20(who, 'con');
-      const total = d20 + saveBonusOf(room, who, 'con') + blessed.add;
+      const total = indomitable(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add);
       const ok = total >= dc;
       const dealt = ok ? Math.floor(sum / 2) : sum;
       const h = hurt(who, dealt);

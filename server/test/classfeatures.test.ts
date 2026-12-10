@@ -1617,3 +1617,58 @@ test('Channel Divinity (2024): Turn Undead frightens the undead near, Divine Spa
     setCatalog(prev);
   }
 });
+
+test('Indomitable: armed ahead, it rolls the next failed save again (2024: plus the level), spends a use and is put away', () => {
+  const fighter = {
+    ...cls('fighter-ind', 'Fighter', 10, []),
+    features: [
+      {
+        level: 9,
+        name: 'Indomitable',
+        text: 'If you fail a saving throw, you can reroll it with a bonus equal to your Fighter level. You must use the new roll.',
+      },
+    ],
+  };
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { classes: [fighter] } as never));
+  const w = setup('fighter-ind', { con: 14 }, [], 9);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const view = () =>
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)
+        ?.features?.find((f) => f.key === 'indomitable');
+    assert.deepEqual([view()?.left, view()?.max, view()?.active], [1, 1, undefined]);
+    const hitAndSave = () => {
+      me.conditions.push('concentrating');
+      me.concentration = 'Bless';
+      handleMessage(room, dm, slash(ogre.id, me.id));
+      handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } });
+    };
+    // armed: the failed save (1 + bonus < 10) is rolled again, 11 + bonus + 9 keeps the spell
+    use(room, player, me, 'indomitable');
+    assert.equal(view()?.active, true);
+    hitAndSave();
+    assert.ok(me.conditions.includes('concentrating'));
+    assert.ok(log(room).some((l) => /Indomitable: a sikertelen CON-mentőt \(\d+\) újradobja: d20 \[11\] \+\d+ \+9 \(szint\)/.test(l)));
+    assert.equal(me.featureUsed?.indomitable, 1);
+    assert.equal(me.indomitable, undefined);
+    // no use left: it cannot be armed, and the next failed save stands
+    failsWith(() => use(room, player, me, 'indomitable'), /nincs több használat/);
+    hitAndSave();
+    assert.ok(!me.conditions.includes('concentrating'));
+    // a 2014 text (no Fighter level): the other rule, the roll without a bonus
+    const book = getCharacterBook();
+    fighter.features[0].text = 'Beginning at 9th level, you can reroll a saving throw that you fail.';
+    setCatalog(mergeCatalogs(prev, { classes: [fighter] } as never));
+    book.put({ ...book.get(me.characterId!)! });
+    const keys =
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)
+        ?.features?.map((f) => f.key) ?? [];
+    assert.ok(keys.includes('indomitable-2014') && !keys.includes('indomitable'));
+  } finally {
+    done();
+    setCatalog(prev);
+  }
+});

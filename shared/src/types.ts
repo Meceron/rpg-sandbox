@@ -171,6 +171,8 @@ export interface Token {
   tempHp?: number;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
   raging?: boolean;
+  /** Indomitable is armed (a fighter): the next failed saving throw is rolled again, which spends a use. */
+  indomitable?: boolean;
   /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */
   inspiration?: number;
   /** Heroic Inspiration: the DM gives it, its holder spends it on a reroll or hands it to a companion. */

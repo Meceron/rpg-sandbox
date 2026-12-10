@@ -1,5 +1,5 @@
 // Class features with a mechanical effect: Second Wind, Action Surge, Rage, Sneak Attack, Lay on Hands, Bardic Inspiration, Cunning Action,
-// Arcane Recovery, Divine Smite, Uncanny Dodge, the Ki moves of the monk, Relentless Endurance and Savage Attacks of the half-orc. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
+// Arcane Recovery, Divine Smite, Indomitable, Channel Divinity, Fighting Style (attack.ts), Uncanny Dodge, the Ki moves of the monk, Relentless Endurance and Savage Attacks of the half-orc. A class feature of the catalog is only a name and a text; this table says which names the 5e engine knows, what a use costs,
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
 import { proficiencyBonus, type Ability, type Derived } from './character';
@@ -167,6 +167,29 @@ export const FEATURE_RULES: FeatureRule[] = [
     recharge: 'short',
     summary:
       'Akció: a 30 lábon belüli ellenséges élőholtak Bölcsesség-mentőt dobnak a varázsló DC-d ellen; akinek nem sikerül, 1 percig elűzöd (Megrémült és Cselekvésképtelen; a sérülés nem szünteti meg: a DM leveheti).',
+  },
+  // Indomitable (a fighter, from level 9): armed in advance, it rolls the next failed saving throw again (the save happens in another's turn)
+  {
+    key: 'indomitable',
+    label: 'Indomitable',
+    names: ['indomitable'],
+    text: /Fighter level/i,
+    cost: 'none',
+    uses: (c) => (c.level >= 17 ? 3 : c.level >= 13 ? 2 : 1),
+    recharge: 'long',
+    summary:
+      'Élesítsd előre: a következő sikertelen mentődet újradobod, a szinteddel mint bónusszal, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
+  },
+  {
+    key: 'indomitable-2014',
+    label: 'Indomitable',
+    names: ['indomitable'],
+    text: /^(?![\s\S]*Fighter level)/i,
+    cost: 'none',
+    uses: (c) => (c.level >= 17 ? 3 : c.level >= 13 ? 2 : 1),
+    recharge: 'long',
+    summary:
+      'Élesítsd előre: a következő sikertelen mentődet újradobod, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
   },
   {
     key: 'arcane-recovery',

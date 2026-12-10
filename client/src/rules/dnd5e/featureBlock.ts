@@ -14,7 +14,8 @@ export interface FeatureState {
 /** Why a feature cannot be used right now ('' = it can). The same rules the server checks, so a button is greyed out before a message is refused. */
 export function featureBlock(f: FeatureView, s: FeatureState): string {
   if (f.active) return ''; // ending a rage is free
-  if (s.stuck) return 'Most nem cselekedhetsz.';
+  // Indomitable is armed ahead (no action): a stunned fighter may do it too
+  if (s.stuck && !f.key.startsWith('indomitable')) return 'Most nem cselekedhetsz.';
   if (f.left !== null && f.left <= 0) return `Nincs több használat (${f.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
   if (f.restOnly && s.combatActive) return 'Csak harcon kívül.';
   if (s.combatActive && !s.isDm && f.cost !== 'none') {
