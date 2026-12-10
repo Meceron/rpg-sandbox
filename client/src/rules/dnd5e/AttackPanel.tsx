@@ -298,7 +298,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         <select value={attackId} onChange={(e) => setAttackId(e.target.value)}>
           {options.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.name} ({sign(o.bonus)}; {o.damage.map(partText).join(' + ')})
+              {o.name} ({sign(o.bonus)}; {o.damage.map(partText).join(' + ')}
+              {o.style ? `; ${o.style}` : ''})
             </option>
           ))}
           <option value="custom">Egyedi támadás…</option>

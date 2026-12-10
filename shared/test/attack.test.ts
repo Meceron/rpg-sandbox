@@ -116,6 +116,67 @@ test('characterAttacks: weapons from the equipment, finesse uses the better of S
   assert.deepEqual(by['Ütés (fegyvertelen)'].damage[0], { dice: '', flat: 4, type: 'bludgeoning' }, 'a fist: 1 + Str');
 });
 
+test('characterAttacks: the fighting styles (Archery, Dueling, Thrown Weapon Fighting, Great Weapon Fighting, Unarmed Fighting)', () => {
+  const base: ItemDef = {
+    id: 'sword',
+    name: 'Longsword',
+    source: 'x',
+    category: 'weapon',
+    kind: 'item',
+    rarity: '',
+    dexCap: null,
+    damage: '1d8 slashing',
+    properties: ['Versatile (1d10)'],
+    mastery: [],
+    text: '',
+  };
+  const maul: ItemDef = { ...base, id: 'maul', name: 'Maul', damage: '2d6 bludgeoning', properties: ['Heavy', 'Two-Handed'] };
+  const bow: ItemDef = { ...base, id: 'bow', name: 'Longbow', damage: '1d8 piercing', properties: ['Ammunition', 'Heavy', 'Two-Handed'] };
+  const axe: ItemDef = { ...base, id: 'axe', name: 'Handaxe', damage: '1d6 slashing', properties: ['Light', 'Thrown'] };
+  const c = { ...emptyCharacter('c1', 'u1', 'dnd5e'), level: 1, abilities: { str: 16, dex: 14, con: 10, int: 10, wis: 10, cha: 10 } };
+  const eq = (item: ItemDef, equipped: boolean) => ({
+    id: item.id,
+    name: item.name,
+    qty: 1,
+    kind: 'item' as const,
+    equipped,
+    ac: 0,
+    dexCap: null,
+    itemId: item.id,
+  });
+  const styled = (styles: [string, string][], equipment: ReturnType<typeof eq>[]) => {
+    const sheet = { ...c, equipment };
+    const d = deriveStats(sheet, BUILTIN_CATALOG);
+    d.features.push(...styles.map(([name, text]) => ({ source: 'Feat', name, text })));
+    return Object.fromEntries(characterAttacks(sheet, d, [base, maul, bow, axe]).map((a) => [a.name, a]));
+  };
+  const prof = 2;
+  const all: [string, string][] = [
+    ['Archery', 'You gain a +2 bonus to attack rolls you make with Ranged weapons.'],
+    ['Dueling', 'you gain a +2 bonus to damage rolls with that weapon.'],
+    ['Thrown Weapon Fighting', 'you gain a +2 bonus to the damage roll.'],
+    ['Great Weapon Fighting', 'you can treat any 1 or 2 on a damage die as a 3.'],
+  ];
+  // only the longsword in hand: Dueling counts; the bow shoots better; the axe throws harder
+  let by = styled(all, [eq(base, true), eq(maul, false), eq(bow, false), eq(axe, false)]);
+  assert.deepEqual([by.Longsword.damage[0].flat, by.Longsword.style], [3 + 2, 'Dueling']);
+  assert.deepEqual([by.Longbow.bonus, by.Longbow.style], [2 + prof + 2, 'Archery']);
+  assert.deepEqual([by['Handaxe (hajítva)'].damage[0].flat, by.Handaxe.damage[0].flat], [3 + 2, 3 + 2], 'Dueling for the axe in hand, Thrown for the throw');
+  assert.deepEqual([by.Maul.gwf, by.Maul.damage[0].flat], ['min3', 3], 'a two-handed maul: Great Weapon Fighting, no Dueling');
+  assert.equal(by.Longbow.gwf, undefined, 'not on a ranged weapon');
+  // two weapons in hand: no Dueling
+  by = styled(all, [eq(base, true), eq(axe, true)]);
+  assert.equal(by.Longsword.damage[0].flat, 3);
+  // the 2014 wording rerolls
+  by = styled([['Great Weapon Fighting', 'you can reroll the die and must use the new roll']], [eq(maul, true)]);
+  assert.equal(by.Maul.gwf, 'reroll');
+  // Unarmed Fighting: a d8 with empty hands, a d6 with a weapon in hand
+  by = styled([['Unarmed Fighting', 'deal Bludgeoning damage equal to 1d6 plus your Strength modifier']], []);
+  assert.deepEqual(by['Ütés (fegyvertelen)'].damage[0], { dice: '1d8', flat: 3, type: 'bludgeoning' });
+  by = styled([['Unarmed Fighting', '1d6']], [eq(base, true)]);
+  assert.equal(by['Ütés (fegyvertelen)'].damage[0].dice, '1d6');
+});
+
 test('attackModifiers: conditions give advantage / disadvantage, and cancel each other', () => {
   assert.deepEqual(attackModifiers([], [], 5, true), { adv: [], dis: [], autoCrit: false });
   assert.deepEqual(attackModifiers(['poisoned'], [], 5, true).dis, ['poisoned']);

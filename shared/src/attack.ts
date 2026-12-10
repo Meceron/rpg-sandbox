@@ -32,6 +32,10 @@ export interface AttackOption {
   abilityMod?: number;
   /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
   steps?: string[];
+  /** Great Weapon Fighting on a two-handed (or versatile) melee weapon: a 1 or 2 of the weapon's dice counts as 3 (2014 wording: rerolled once). */
+  gwf?: 'min3' | 'reroll';
+  /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
+  style?: string;
 }
 
 export const ATTACK_LIMITS = { name: 60, bonus: 30, parts: 4, dice: 30 } as const;
@@ -135,6 +139,17 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
   const str = modOf(d, 'str');
   const dex = modOf(d, 'dex');
   const seen = new Set<string>();
+  // the fighting styles (2024: Fighting Style feats) that shape the attacks
+  const style = (name: string) => d.features.find((f) => f.name.trim().toLowerCase() === name);
+  const archery = !!style('archery');
+  const dueling = !!style('dueling');
+  const thrownStyle = !!style('thrown weapon fighting');
+  const gwfText = style('great weapon fighting')?.text ?? (style('great weapon fighting') ? ' ' : undefined);
+  const gwf: AttackOption['gwf'] = gwfText === undefined ? undefined : /\breroll\b/i.test(gwfText) ? 'reroll' : 'min3';
+  const unarmedStyle = !!style('unarmed fighting');
+  const itemOf = (e: Character['equipment'][number]) => (e.itemId ? items.find((i) => i.id === e.itemId) : undefined);
+  const wielded = c.equipment.filter((e) => e.equipped && !!itemOf(e)?.damage);
+  const shielded = c.equipment.some((e) => e.equipped && e.kind === 'shield');
   for (const e of c.equipment) {
     const item = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
     const m = item?.damage ? /^(\d+d\d+)\s*(\w+)?/i.exec(item.damage) : null;
@@ -147,17 +162,29 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
     const finesse = has('finesse');
     const plus = magicPlus(item.bonus, e.name, item.name);
     const mastery = d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) ? item.mastery?.[0]?.split('|')[0] : undefined;
-    const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => ({
-      id: `w${out.length}`,
-      name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
-      bonus: mod + d.proficiency + plus,
-      damage: [{ dice: m[1].toLowerCase(), flat: mod + plus, type: (m[2] ?? '').toLowerCase() }],
-      reach,
-      range,
-      source: 'weapon',
-      ...(finesse ? { finesse: true } : {}),
-      ...(mastery ? { mastery, abilityMod: mod } : {}),
-    });
+    const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => {
+      // Archery: +2 to hit with a ranged weapon; Dueling: +2 damage with a one-handed melee weapon and no other weapon; Thrown Weapon
+      // Fighting: +2 damage on a throw; Great Weapon Fighting: the weapon's low dice count as 3 with a two-handed (versatile) melee weapon
+      const melee = reach !== null;
+      const hit = archery && ammo ? 2 : 0;
+      const duel = dueling && melee && !has('two-handed') && wielded.length <= 1 ? 2 : 0;
+      const toss = thrownStyle && !melee && thrown ? 2 : 0;
+      const great = gwf && melee && (has('two-handed') || has('versatile')) ? gwf : undefined;
+      const styleName = hit ? 'Archery' : duel ? 'Dueling' : toss ? 'Thrown Weapon Fighting' : great ? 'Great Weapon Fighting' : '';
+      return {
+        id: `w${out.length}`,
+        name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
+        bonus: mod + d.proficiency + plus + hit,
+        damage: [{ dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() }],
+        reach,
+        range,
+        source: 'weapon',
+        ...(finesse ? { finesse: true } : {}),
+        ...(mastery ? { mastery, abilityMod: mod } : {}),
+        ...(great ? { gwf: great } : {}),
+        ...(styleName ? { style: styleName } : {}),
+      };
+    };
     if (ammo)
       out.push(
         make('', dex, null, /longbow/i.test(item.name) ? [150, 600] : /crossbow/i.test(item.name) && /heavy|light/i.test(item.name) ? [100, 400] : [80, 320]),
@@ -170,15 +197,16 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
   // a monk's Martial Arts: the Dexterity or Strength modifier, and a die that grows with the level instead of a flat 1
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;
+  // Unarmed Fighting: a d6 (a d8 with no weapon and no shield in hand) + Strength; a monk keeps the bigger die
+  const martialDie = martial ? (c.level >= 17 ? 10 : c.level >= 11 ? 8 : c.level >= 5 ? 6 : 4) : 0;
+  const styleDie = unarmedStyle ? (!wielded.length && !shielded ? 8 : 6) : 0;
+  const fistDie = Math.max(martialDie, styleDie);
   out.push({
     id: 'unarmed',
     name: 'Ütés (fegyvertelen)',
     bonus: fist + d.proficiency,
-    damage: [
-      martial
-        ? { dice: `1d${c.level >= 17 ? 10 : c.level >= 11 ? 8 : c.level >= 5 ? 6 : 4}`, flat: fist, type: 'bludgeoning' }
-        : { dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' },
-    ],
+    damage: [fistDie ? { dice: `1d${fistDie}`, flat: fist, type: 'bludgeoning' } : { dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }],
+    ...(styleDie > martialDie ? { style: 'Unarmed Fighting' } : {}),
     reach: 5,
     range: null,
     source: 'unarmed',

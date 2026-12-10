@@ -408,6 +408,23 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       delete att.inspiration;
     }
   }
+  // Great Weapon Fighting: the weapon's 1s and 2s count as 3 (2014 wording: rerolled once, the new roll stands)
+  let greatNote = '';
+  const weaponRoll = res.hit && opt.gwf ? res.damage[0] : undefined;
+  if (weaponRoll?.part.dice) {
+    const sides = parseDice(weaponRoll.part.dice)?.sides ?? 0;
+    const fix = (v: number) => (v > 2 ? v : opt.gwf === 'min3' ? 3 : 1 + Math.floor(attackRng() * sides));
+    const values = weaponRoll.values.map(fix);
+    const extra = weaponRoll.extra.map(fix);
+    const changed = [...weaponRoll.values, ...weaponRoll.extra].filter((v) => v <= 2).length;
+    if (changed) {
+      const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+      const total = Math.max(0, sum(values) + sum(extra) + weaponRoll.part.flat);
+      const damage = [{ ...weaponRoll, values, extra, total }, ...res.damage.slice(1)];
+      res = { ...res, damage, total: res.total - weaponRoll.total + total };
+      greatNote = `   🗡 Great Weapon Fighting: ${changed} kocka ${opt.gwf === 'min3' ? '1-es / 2-es → 3' : 'újradobva'}.`;
+    }
+  }
   // Reduce: the dice come off a hit, not below 1
   let shrunk = 0;
   const shrink = res.hit ? riders.find((r) => r.minus) : undefined;
@@ -463,6 +480,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
+  if (greatNote) addLog(room, greatNote, secret);
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);

@@ -1533,3 +1533,33 @@ test('Pact of the Legion / the Chain: the familiar attacks with its reaction in 
     done();
   }
 });
+
+test('Great Weapon Fighting: a 1 or 2 of the two-handed weapon dice counts as 3 (2024), the log tells it', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [
+          {
+            id: 'gwf',
+            name: 'Great Weapon Fighting',
+            source: 'builtin',
+            category: 'fighting-style',
+            text: 'When you roll damage for an attack you make with a Melee weapon that you are holding with two hands, you can treat any 1 or 2 on a damage die as a 3.',
+          },
+        ],
+      } as never),
+    );
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, backgroundId: undefined, feats: ['gwf'] });
+    ogre.hp = ogre.maxHp = 500;
+    // 2d6 [1, 2] -> [3, 3], + 3
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[1, 2]] }));
+    assert.equal(ogre.hp, 500 - 9);
+    assert.ok(log(room).some((l) => /Great Weapon Fighting: 2 kocka 1-es \/ 2-es → 3/.test(l)));
+    assert.ok(log(room).some((l) => /2d6 \[3, 3\] \+3 slashing/.test(l)));
+  } finally {
+    done();
+  }
+});
