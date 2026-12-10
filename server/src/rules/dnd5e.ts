@@ -67,6 +67,9 @@ import {
   type TokenView,
   RAGE_RESISTED,
   arcaneRecovery,
+  featureMax,
+  normalizeFeatureName,
+  slotPointCost,
   casterKind,
   spellReachFeet,
   summonOf,
@@ -2219,7 +2222,8 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
     if (rule.cost === 'action' && t.actionUsed) throw new UserError('Az akciódat már elhasználtad ebben a körben.');
   }
   const left = usesLeft(t, rule, hero.ctx);
-  if (!ending && left !== null && left <= 0)
+  // Font of Magic with no points left can still turn a slot into points
+  if (!ending && left !== null && left <= 0 && !(rule.key === 'font-of-magic' && p.mode !== 'toSlot'))
     throw new UserError(`${rule.names[0]}: nincs több használat (${featureRecharge(rule, hero.ctx) === 'short' ? 'rövid' : 'hosszú'} pihenőig).`);
   // what the use costs in the turn (only once it is certain to happen)
   const settle = (spent: number): void => {
@@ -2413,6 +2417,51 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         t.disengaged = true;
         addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
       }
+      return;
+    }
+    // Font of Magic: a spell slot into sorcery points (its level, up to the pool's maximum), or points into a spent slot (bonus action)
+    case 'font-of-magic': {
+      const lv = clampInt(p.slot, 1, 9, 1);
+      const toSlot = p.mode === 'toSlot';
+      const used = t.featureUsed?.sorcery ?? 0;
+      const slots = casterInfo(room, t).slots;
+      const spent = t.slotsUsed?.[lv - 1] ?? 0;
+      // the 2024 sorcerer turns a slot into points with no action; the 2014 one and making a slot take a bonus action
+      const text = hero.d.features.find((f) => normalizeFeatureName(f.name) === 'font of magic')?.text ?? '';
+      const bonus = toSlot || !/Sorcery Points column/i.test(text);
+      if (toSlot) {
+        const price = slotPointCost(lv);
+        if (!price) throw new UserError('Varázslópontokból legfeljebb 5. szintű hely lehet.');
+        if ((left ?? 0) < price) throw new UserError(`Egy ${lv}. szintű helyhez ${price} varázslópont kell (${left ?? 0} van).`);
+        if (spent <= 0) throw new UserError(`Nincs elhasznált ${lv}. szintű varázshelyed, amit visszatölthetnél.`);
+      } else {
+        if ((slots[lv - 1] ?? 0) - spent <= 0) throw new UserError(`Nincs szabad ${lv}. szintű varázshelyed.`);
+        if (used <= 0) throw new UserError('A varázslópontjaid tele vannak.');
+      }
+      if (inCombat && strict && bonus) {
+        if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+        if (t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+      }
+      if (inCombat && bonus) t.bonusUsed = true;
+      t.slotsUsed ??= Array(9).fill(0);
+      if (toSlot) {
+        t.slotsUsed[lv - 1] -= 1;
+        if (t.slotsUsed.every((n) => n <= 0)) delete t.slotsUsed;
+        spendUses(t, rule, slotPointCost(lv));
+      } else {
+        t.slotsUsed[lv - 1] += 1;
+        const back = Math.min(lv, used);
+        t.featureUsed = { ...t.featureUsed, sorcery: used - back };
+        if (!t.featureUsed.sorcery) delete t.featureUsed.sorcery;
+      }
+      const now = (featureMax(rule, hero.ctx) ?? 0) - (t.featureUsed?.sorcery ?? 0);
+      addLog(
+        room,
+        toSlot
+          ? `🔮 ${name} ${slotPointCost(lv)} varázslópontból visszatölt egy ${lv}. szintű varázshelyet (${now} pont maradt).`
+          : `🔮 ${name} egy ${lv}. szintű varázshelyet varázslópontokká alakít: ${now} pont.`,
+        t.hidden,
+      );
       return;
     }
     case 'arcane-recovery': {

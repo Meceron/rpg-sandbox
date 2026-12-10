@@ -1672,3 +1672,48 @@ test('Indomitable: armed ahead, it rolls the next failed save again (2024: plus 
     setCatalog(prev);
   }
 });
+
+test('Font of Magic: a slot turns into sorcery points (2024: no action), points into a spent slot (bonus action); never above the maximum', () => {
+  const sorcerer = {
+    ...cls('sorcerer-t', 'Sorcerer', 6, [], { spellcasting: 'cha', caster: 'full' }),
+    features: [
+      {
+        level: 2,
+        name: 'Font of Magic',
+        text: 'You have 2 Sorcery Points, and you gain more as you reach higher levels, as shown in the Sorcery Points column of the Sorcerer Features table.',
+      },
+    ],
+  } as ClassDef;
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { classes: [sorcerer] } as never));
+  const w = setup('sorcerer-t', { cha: 16 });
+  const { room, player, me, done } = w;
+  try {
+    const font = () =>
+      buildView(room, player, new Set())
+        .battle.tokens.find((t) => t.id === me.id)
+        ?.features?.find((f) => f.key === 'font-of-magic');
+    assert.deepEqual([font()?.left, font()?.max], [5, 5]);
+    // full: a slot gives nothing
+    failsWith(() => use(room, player, me, 'font-of-magic', { mode: 'toPoints', slot: 1 }), /tele vannak/);
+    // points into a slot: only a spent one, 5th level at most
+    failsWith(() => use(room, player, me, 'font-of-magic', { mode: 'toSlot', slot: 2 }), /Nincs elhasznált 2\./);
+    me.slotsUsed = [0, 1, 0, 0, 0, 0, 0, 0, 0];
+    startOn(room, me.id);
+    use(room, player, me, 'font-of-magic', { mode: 'toSlot', slot: 2 });
+    assert.equal(me.slotsUsed, undefined);
+    assert.equal(me.featureUsed?.sorcery, 3);
+    assert.equal(me.bonusUsed, true);
+    me.slotsUsed = [1, 0, 0, 0, 0, 0, 0, 0, 0];
+    failsWith(() => use(room, player, me, 'font-of-magic', { mode: 'toSlot', slot: 1 }), /bónusz cselekvésedet már/);
+    me.slotsUsed = undefined;
+    // a 3rd level slot gives 3 points back (2024: no action, the bonus action is already gone)
+    use(room, player, me, 'font-of-magic', { mode: 'toPoints', slot: 3 });
+    assert.equal(me.featureUsed?.sorcery, undefined);
+    assert.equal(me.slotsUsed?.[2], 1);
+    assert.ok(log(room).some((l) => /3\. szintű varázshelyet varázslópontokká alakít: 5 pont/.test(l)));
+  } finally {
+    done();
+    setCatalog(prev);
+  }
+});

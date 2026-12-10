@@ -16,7 +16,7 @@ export function featureBlock(f: FeatureView, s: FeatureState): string {
   if (f.active) return ''; // ending a rage is free
   // Indomitable is armed ahead (no action): a stunned fighter may do it too
   if (s.stuck && !f.key.startsWith('indomitable')) return 'Most nem cselekedhetsz.';
-  if (f.left !== null && f.left <= 0) return `Nincs több használat (${f.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
+  if (f.left !== null && f.left <= 0 && f.key !== 'font-of-magic') return `Nincs több használat (${f.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
   if (f.restOnly && s.combatActive) return 'Csak harcon kívül.';
   if (s.combatActive && !s.isDm && f.cost !== 'none') {
     if (!s.ownTurn) return 'Nem a te köröd.';

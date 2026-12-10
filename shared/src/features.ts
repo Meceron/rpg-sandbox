@@ -191,6 +191,19 @@ export const FEATURE_RULES: FeatureRule[] = [
     summary:
       'Élesítsd előre: a következő sikertelen mentődet újradobod, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
   },
+  // Font of Magic (a sorcerer, the WoW evoker, from level 2): sorcery points, as many as the level, for Metamagic; a spell slot is turned
+  // into points (its level), points into a slot (5th level at most)
+  {
+    key: 'font-of-magic',
+    label: 'Font of Magic (varázslópontok)',
+    pool: 'sorcery',
+    names: ['font of magic'],
+    cost: 'none',
+    uses: (c) => (c.level >= 2 ? c.level : 0),
+    recharge: 'long',
+    summary:
+      'Varázslópontok (annyi, amennyi a szinted) a Metamágiához. Egy varázshelyet pontokká alakíthatsz (a hely szintjét kapod; 2014-ben bónusz cselekvés, 2024-ben ingyen), vagy pontokból egy elhasznált helyet töltesz vissza, bónusz cselekvéssel (1.: 2, 2.: 3, 3.: 5, 4.: 6, 5.: 7 pont).',
+  },
   {
     key: 'arcane-recovery',
     names: ['arcane recovery', 'arkánus helyreállítás'],
@@ -316,6 +329,9 @@ export const usageKey = (rule: FeatureRule): string => rule.pool ?? rule.key;
 
 export const featureMax = (rule: FeatureRule, ctx: FeatureCtx): number | null => (rule.uses ? Math.max(0, Math.round(rule.uses(ctx))) : null);
 export const featureRecharge = (rule: FeatureRule, ctx: FeatureCtx): Recharge => (typeof rule.recharge === 'function' ? rule.recharge(ctx) : rule.recharge);
+
+/** What a spell slot of a level costs in sorcery points (Font of Magic: 1st to 5th level; 0 = it cannot be made). */
+export const slotPointCost = (level: number): number => [0, 2, 3, 5, 6, 7][level] ?? 0;
 
 /** The Rage damage bonus of a level (melee attacks). */
 export const rageDamage = (level: number): number => (level >= 16 ? 4 : level >= 9 ? 3 : 2);

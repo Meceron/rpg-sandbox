@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { distance, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
+import { distance, slotPointCost, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 
 import { featureBlock } from './featureBlock';
 
@@ -15,6 +15,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const [amount, setAmount] = useState('');
   const [spark, setSpark] = useState('heal'); // Divine Spark: heal, or radiant / necrotic damage
   const [dice, setDice] = useState(1);
+  const [fontMode, setFontMode] = useState<'toPoints' | 'toSlot'>('toPoints'); // Font of Magic: a slot into points, or points into a slot
+  const [fontSlot, setFontSlot] = useState(0);
   const combat = view.battle.combat;
   const isDm = view.you.role === 'dm';
   if (!token || token.kind !== 'pc' || token.dead || !(isDm || token.ownerId === view.you.playerId)) return null;
@@ -85,6 +87,14 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const layTarget = touch.find((t) => t.id === (touchId || token.id)) ?? token;
   const missing = Math.max(0, (layTarget.maxHp ?? 0) - (layTarget.hp ?? 0));
 
+  // Font of Magic: the slot levels it can work on now (a free slot to turn into points; a spent one of 1st-5th level to fill)
+  const slotsMax = token.slotsMax ?? [];
+  const slotsUsed = token.slotsUsed ?? [];
+  const fontLevels = slotsMax
+    .map((n, i) => i + 1)
+    .filter((lv) => (fontMode === 'toPoints' ? (slotsMax[lv - 1] ?? 0) - (slotsUsed[lv - 1] ?? 0) > 0 : slotPointCost(lv) > 0 && (slotsUsed[lv - 1] ?? 0) > 0));
+  const fontLevel = fontLevels.includes(fontSlot) ? fontSlot : (fontLevels[0] ?? 0);
+
   const autos = features.filter((f) => f.auto && f.key !== 'cunning-action');
   return (
     <section className="panel feature-panel">
@@ -147,6 +157,22 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                     )}
                   </>
                 )}
+                {f.key === 'font-of-magic' && (
+                  <>
+                    <select value={fontMode} aria-label="Merre alakítasz?" onChange={(e) => setFontMode(e.target.value as 'toPoints' | 'toSlot')}>
+                      <option value="toPoints">varázshely → pontok</option>
+                      <option value="toSlot">pontok → varázshely</option>
+                    </select>
+                    <select value={fontLevel} aria-label="A hely szintje" onChange={(e) => setFontSlot(Number(e.target.value))}>
+                      {!fontLevels.length && <option value={0}>{fontMode === 'toPoints' ? 'Nincs szabad helyed' : 'Nincs elhasznált helyed'}</option>}
+                      {fontLevels.map((lv) => (
+                        <option key={lv} value={lv}>
+                          {lv}. szint{fontMode === 'toSlot' ? ` (${slotPointCost(lv)} pont)` : ` (+${lv} pont)`}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
                 {f.target === 'summon' && (
                   <>
                     <select value={summonId} aria-label="Melyik idézett lény?" onChange={(e) => setTarget(e.target.value)}>
@@ -194,20 +220,27 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                   </>
                 )}
                 <button
-                  disabled={!!why || ((f.target === 'ally' || f.target === 'creature') && !target) || (f.target === 'summon' && (!summonId || diceLeft <= 0))}
+                  disabled={
+                    !!why ||
+                    (f.key === 'font-of-magic' && (!fontLevel || (fontMode === 'toSlot' && (f.left ?? 0) < slotPointCost(fontLevel)))) ||
+                    ((f.target === 'ally' || f.target === 'creature') && !target) ||
+                    (f.target === 'summon' && (!summonId || diceLeft <= 0))
+                  }
                   title={why || f.summary}
                   onClick={() =>
                     run(
                       f.key,
-                      f.target === 'ally'
-                        ? { targetId: target }
-                        : f.target === 'creature'
-                          ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
-                          : f.target === 'summon'
-                            ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
-                            : f.target === 'touch'
-                              ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
-                              : {},
+                      f.key === 'font-of-magic'
+                        ? { mode: fontMode, slot: fontLevel }
+                        : f.target === 'ally'
+                          ? { targetId: target }
+                          : f.target === 'creature'
+                            ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
+                            : f.target === 'summon'
+                              ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
+                              : f.target === 'touch'
+                                ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
+                                : {},
                     )
                   }
                 >
