@@ -62,6 +62,8 @@ export interface TokenRider {
   /** Shillelagh: a club's or quarterstaff's die, and the spellcasting modifier it may use. */
   weaponDie?: string;
   castMod?: number;
+  /** Shillelagh 2024: a Force damage choice beside the weapon's own type. */
+  force?: boolean;
 }
 
 /**
@@ -157,6 +159,8 @@ export interface Token {
   riders?: TokenRider[];
   /** Searing Smite's flames on this creature. */
   burning?: TokenBurn;
+  /** A 2014 smite cast and waiting for the caster's next weapon hit (it ends with the concentration). */
+  smiteReady?: { spellId: string; spell: string; slot: number };
   /** Bless: a d4 is added to this creature's attack rolls and saving throws while its caster (`by`) concentrates. */
   blessed?: { by: string; spell: string };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */

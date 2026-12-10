@@ -312,6 +312,8 @@ export interface SpellRider {
   modes?: string[];
   /** Shillelagh: a club's or quarterstaff's die becomes this one, and the spellcasting ability may be used for it. */
   weaponDie?: string;
+  /** Shillelagh 2024: the hit may deal Force damage instead of the weapon's type. */
+  force?: boolean;
 }
 
 const typeList = (text: string): string[] =>
@@ -354,7 +356,15 @@ export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef
     // Enlarge/Reduce: the size's dice on the target's weapon (and, 2024, unarmed) hits; its Strength saves with advantage / disadvantage
     r = { dice: m[1], type: '', weaponOnly: false, meleeOnly: false, strike: true, holder: 'target', modes: ['enlarge', 'reduce'] };
   else if ((m = /\bdamage rolls of melee attacks using that weapon, and the weapon[’']s damage die becomes an? (d\d+)/i.exec(text)))
-    r = { dice: '', type: '', weaponOnly: true, meleeOnly: true, holder: 'self', weaponDie: m[1] };
+    r = {
+      dice: '',
+      type: '',
+      weaponOnly: true,
+      meleeOnly: true,
+      holder: 'self',
+      weaponDie: m[1],
+      ...(/\bcan be Force damage\b/i.test(text) ? { force: true } : {}),
+    };
   else if ((m = /\bweapon attacks made with it deal an extra (\d+d\d+) ([A-Za-z]+) damage on a hit/i.exec(text)))
     r = { dice: m[1], type: m[2].toLowerCase(), weaponOnly: true, meleeOnly: false, holder: 'target' };
   else {
@@ -412,6 +422,15 @@ export const isSmiteSpell = (spell: Pick<SpellDef, 'name' | 'text' | 'level' | '
   spell.level > 0 &&
   !!spell.damage?.length &&
   (/\bsmite$/i.test(spell.name.trim()) || /\b(?:next|first) time you hit (?:a creature )?with a (?:melee )?weapon attack/i.test(spell.text ?? ''));
+
+/** A 2014 smite: cast first (a bonus action, concentration), it lands with "the next time you hit" a creature with a weapon attack. */
+export const smiteWaits = (spell: Pick<SpellDef, 'text'>): boolean => /\b(?:next|first) time you hit\b/i.test(spell.text ?? '');
+
+/** Thunderous Smite: a failed save pushes the target away ("pushed 10 feet away from you") and, as the text says, knocks it prone. */
+export function smitePush(spell: Pick<SpellDef, 'text'>): { ft: number; prone: boolean } | null {
+  const m = /\bpushed (\d+) feet (?:directly )?away from you\b([^.]*)/i.exec(spell.text ?? '');
+  return m ? { ft: Number(m[1]), prone: /\bprone\b/i.test(m[2]) } : null;
+}
 
 /** A smite that a ranged weapon hit carries too ("with a weapon attack": 2014 Branding, Banishing Smite); the others want a melee hit. */
 export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'>): boolean => /\bhit (?:a creature )?with a weapon attack/i.test(spell.text ?? '');

@@ -21,6 +21,8 @@ import {
   spellDarts,
   spellMark,
   isSmiteSpell,
+  smiteWaits,
+  smiteAllowsRanged,
   spellRider,
   splitDarts,
   spellHealDice,
@@ -213,7 +215,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         : spell
           ? spellDamage(spell, castSlot, level).map((p, i) => (i === 0 && boost?.flat ? { ...p, flat: p.flat + boost.flat } : p))
           : [];
-  const needsTarget = !!(spell && !rider && (spell.attack || spell.save || spell.damage || spell.heal));
+  // a 2014 smite is cast first: it waits for the next weapon hit, with no target now
+  const arming = !!spell && isSmiteSpell(spell) && smiteWaits(spell);
+  const needsTarget = !!(spell && !rider && !arming && (spell.attack || spell.save || spell.damage || spell.heal));
   // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
   // a touched weapon's buff (Elemental Weapon, Magic Weapon): its wielder is the one target (none: the caster's own weapon)
   const targetMax = spell ? (rider?.holder === 'target' && !area ? 1 : spellTargetCount(spell, castSlot)) : null;
@@ -232,7 +236,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
-  else if (!isDm && isSmiteSpell(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
+  else if (!isDm && isSmiteSpell(spell) && !smiteWaits(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
   else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
   else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
@@ -579,17 +583,19 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
               ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
               : mark
                 ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
-                : rider?.weaponDie
-                  ? `Erősítés: amíg tart, a bunkód / furkósbotod közelharci kockája ${rider.weaponDie} (szinttel nő), és a varázsló képességeddel támadsz és sebzel vele.`
-                  : rider?.modes
-                    ? chosenType === 'reduce'
-                      ? `Kicsinyítés: a célpont fegyveres és pusztakezes találata −${rider.dice} sebzést okoz (legalább 1), Erő-mentője hátránnyal megy. Az ellenfél Con-mentőt dob ellene.`
-                      : `Nagyítás: a célpont fegyveres és pusztakezes találata +${rider.dice} sebzést okoz, Erő-mentője előnnyel megy. Az ellenfél Con-mentőt dob ellene.`
-                    : rider
-                      ? `Erősítés: amíg tart, ${rider.holder === 'self' ? '' : rider.weaponOnly ? 'a megérintett fegyver ' : 'a kiválasztott lények '}${rider.meleeOnly ? 'közelharci ' : rider.weaponOnly && rider.holder === 'self' ? 'fegyveres ' : ''}találat${rider.holder === 'self' ? 'od' : 'a'} ${[rider.attackBonus ? `+${rider.attackBonus} a támadásra` : '', rider.dice ? `+${rider.dice}${chosenType || rider.type ? ` ${chosenType || rider.type}` : ''} sebzés` : '', rider.flat ? `+${rider.flat} sebzés` : ''].filter(Boolean).join(', ')}${rider.within ? ` (${rider.within} lábon belül)` : ''}${rider.untilNextTurn ? ', a következő köröd végéig' : ''}.`
-                      : parts.length
-                        ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
-                        : ''}
+                : arming
+                  ? `Előre elmondott sújtás: a következő ${smiteAllowsRanged(spell!) ? '' : 'közelharci '}fegyveres találatod viszi (+${parts[0] ? `${parts[0].dice}${parts[0].type ? ` ${parts[0].type}` : ''}` : ''}), amíg koncentrálsz.`
+                  : rider?.weaponDie
+                    ? `Erősítés: amíg tart, a bunkód / furkósbotod közelharci kockája ${rider.weaponDie} (szinttel nő), és a varázsló képességeddel támadsz és sebzel vele${rider.force ? '; a Támadás panelen force sebzést is választhatsz' : ''}.`
+                    : rider?.modes
+                      ? chosenType === 'reduce'
+                        ? `Kicsinyítés: a célpont fegyveres és pusztakezes találata −${rider.dice} sebzést okoz (legalább 1), Erő-mentője hátránnyal megy. Az ellenfél Con-mentőt dob ellene.`
+                        : `Nagyítás: a célpont fegyveres és pusztakezes találata +${rider.dice} sebzést okoz, Erő-mentője előnnyel megy. Az ellenfél Con-mentőt dob ellene.`
+                      : rider
+                        ? `Erősítés: amíg tart, ${rider.holder === 'self' ? '' : rider.weaponOnly ? 'a megérintett fegyver ' : 'a kiválasztott lények '}${rider.meleeOnly ? 'közelharci ' : rider.weaponOnly && rider.holder === 'self' ? 'fegyveres ' : ''}találat${rider.holder === 'self' ? 'od' : 'a'} ${[rider.attackBonus ? `+${rider.attackBonus} a támadásra` : '', rider.dice ? `+${rider.dice}${chosenType || rider.type ? ` ${chosenType || rider.type}` : ''} sebzés` : '', rider.flat ? `+${rider.flat} sebzés` : ''].filter(Boolean).join(', ')}${rider.within ? ` (${rider.within} lábon belül)` : ''}${rider.untilNextTurn ? ', a következő köröd végéig' : ''}.`
+                        : parts.length
+                          ? `Kockák: ${parts.map((p) => `${p.dice}${p.type ? ` ${p.type}` : ''}`).join(' + ')}.`
+                          : ''}
           </p>
         </>
       )}

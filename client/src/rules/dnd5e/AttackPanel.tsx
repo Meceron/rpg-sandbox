@@ -7,6 +7,7 @@ import {
   distance,
   getRuleset,
   isSmiteSpell,
+  smiteWaits,
   parseDamageExpr,
   parseDice,
   smiteAllowsRanged,
@@ -60,7 +61,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const smiteSpells = useMemo(() => {
     if (!sheet || !spells || !catalog) return [];
     const castable = castableSpells(sheet, { ...catalog, spells });
-    return spells.filter((s) => (castable ? castable.has(s.id) : sheet.spells?.includes(s.id)) && isSmiteSpell(s)).sort((a, b) => a.level - b.level);
+    return spells
+      .filter((s) => (castable ? castable.has(s.id) : sheet.spells?.includes(s.id)) && isSmiteSpell(s) && !smiteWaits(s))
+      .sort((a, b) => a.level - b.level);
   }, [sheet, spells, catalog]);
   const [note, setNote] = useState('');
   const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
@@ -361,6 +364,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
             )}
           </select>
         </label>
+      )}
+      {token.smiteReady && (
+        <p className="muted small" title="Az előre elmondott (2014-es) sújtás: a következő fegyveres találatod viszi">
+          ✨ {token.smiteReady.spell} vár a következő találatra ({token.smiteReady.slot}. szintű hely).
+        </p>
       )}
       {smiteSpells.length > 0 && (
         <label

@@ -1364,7 +1364,7 @@ test('Shillelagh: the club rolls the spell die of the caster level, with the spe
       'shillelagh-t',
       'Shillelagh',
       0,
-      'For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon’s damage die becomes a d8.',
+      'For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon’s damage die becomes a d8. If the attack deals damage, it can be Force damage or the weapon’s normal damage type (your choice).',
       { castingTime: 'bonus', range: 'Önmaga', higher: 'The damage die changes when you reach levels 5 (d10), 11 (d12), and 17 (2d6).' },
     );
     setCatalog(mergeCatalogs(getCatalog(), { spells: [sh] } as never));
@@ -1379,9 +1379,100 @@ test('Shillelagh: the club rolls the spell die of the caster level, with the spe
     );
     // level 5: a d10, Cha +3 instead of Str +0 on the attack and the damage
     assert.deepEqual([club().name, club().bonus, club().damage[0].dice, club().damage[0].flat], ['club-t (Shillelagh)', 6, '1d10', 3]);
+    // 2024: a Force damage option beside it
+    const force = attackOptionsForActor(room, player, me.id).find((o) => o.id === `${club().id}f`)!;
+    assert.deepEqual([force.name, force.damage[0].type, force.damage[0].dice], ['club-t (Shillelagh, force)', 'force', '1d10']);
     // the greatsword is not touched
     const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
     assert.deepEqual([sword.bonus, sword.damage[0].dice], [3, '2d6']);
+  } finally {
+    done();
+  }
+});
+
+test('a 2014 smite is cast first (slot, bonus action, concentration) and lands with the next melee weapon hit; a miss keeps it waiting', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const searing = spellOf(
+      'searing14-t',
+      'Searing Smite',
+      1,
+      'The next time you hit a creature with a melee weapon attack during the spell’s duration, your weapon flares with white-hot intensity, and the attack deals an extra 1d6 fire damage to the target and causes the target to ignite in flames.\nAt the start of each of its turns until the spell ends, the target must make a Constitution saving throw. On a failed save, it takes 1d6 fire damage. On a successful save, the spells ends.',
+      {
+        castingTime: 'bonus',
+        range: 'Önmaga',
+        concentration: true,
+        damage: [
+          { dice: '1d6', flat: 0, type: 'fire' },
+          { dice: '1d6', flat: 0, type: 'fire' },
+        ],
+        save: { ability: 'con', half: false },
+        higherDice: '1d6',
+      },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [searing] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['searing14-t'] });
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    // it cannot be picked with the hit
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { smiteSpell: 'searing14-t' })), /előbb elmondandó/);
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'searing14-t', targetIds: [] });
+    assert.deepEqual(me.smiteReady, { spellId: 'searing14-t', spell: 'Searing Smite', slot: 1 });
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(0, 1), [1]);
+    assert.equal(me.bonusUsed, true);
+    assert.ok(me.conditions.includes('concentrating'));
+    // a miss: it waits
+    handleMessage(room, player, swing(w, 'w0', { d20: [2] }));
+    assert.ok(me.smiteReady);
+    assert.ok(log(room).some((l) => /Searing Smite tovább vár/.test(l)));
+    // a hit: 2d6 [3, 4] + 3 and the 1d6 (4); the flames, tied to the concentration; nothing more is spent
+    delete me.actionUsed;
+    delete me.attacksLeft;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 500 - 10 - 4);
+    assert.equal(me.smiteReady, undefined);
+    assert.deepEqual((me.slotsUsed as number[] | undefined)?.slice(0, 1), [1]);
+    assert.deepEqual([ogre.burning?.saveFirst, ogre.burning?.concentration], [true, true]);
+    assert.ok(me.conditions.includes('concentrating'));
+    // a new cast ends with the concentration when it never landed
+    me.slotsUsed = Array(9).fill(0);
+    delete me.bonusUsed;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'searing14-t', targetIds: [] });
+    assert.ok(me.smiteReady);
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: me.conditions.filter((c) => c !== 'concentrating') } });
+    assert.equal(me.smiteReady, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Thunderous Smite: a failed Strength save pushes the target 10 feet away and knocks it prone', () => {
+  const w = setup('paladin', { str: 16, cha: 20 }, ['greatsword-t']);
+  const { room, player, me, friend, ogre, done } = w;
+  try {
+    const thunder = spellOf(
+      'thunder-t',
+      'Thunderous Smite',
+      1,
+      'Your strike rings with thunder that is audible within 300 feet of you, and the target takes an extra 2d6 Thunder damage from the attack. Additionally, if the target is a creature, it must succeed on a Strength saving throw or be pushed 10 feet away from you and have the Prone condition.',
+      { castingTime: 'bonus', range: 'Önmaga', damage: [{ dice: '2d6', flat: 0, type: 'thunder' }], save: { ability: 'str', half: false } },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [thunder] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['thunder-t'] });
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(5, 10) }); // out of the way
+    ogre.hp = ogre.maxHp = 500;
+    const at = { q: ogre.q, r: ogre.r };
+    // the ogre's Str save 11 + 4 = 15 against DC 16 (8 + Cha 5 + 3) fails
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]], smiteSpell: 'thunder-t' }));
+    assert.ok(ogre.conditions.includes('prone'));
+    assert.notDeepEqual({ q: ogre.q, r: ogre.r }, at);
+    assert.ok(
+      log(room).some((l) => /Thunderous Smite: Ogre 10 lábbal hátrébb kerül/.test(l)),
+      log(room).join('\n'),
+    );
   } finally {
     done();
   }

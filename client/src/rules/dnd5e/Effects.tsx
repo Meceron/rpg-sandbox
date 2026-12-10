@@ -10,7 +10,7 @@ export interface Effect {
 }
 
 const riderWhat = (r: TokenRider): string => {
-  if (r.weaponDie) return `a bunkó / furkósbot kockája ${r.weaponDie}, a varázslóképességgel`;
+  if (r.weaponDie) return `a bunkó / furkósbot kockája ${r.weaponDie}, a varázslóképességgel${r.force ? ', force sebzés is választható' : ''}`;
   const parts = [
     r.strSave === 'adv' ? 'megnagyobbodott: Erő-mentő előnnyel' : r.strSave === 'dis' ? 'összezsugorodott: Erő-mentő hátránnyal' : '',
     r.attackBonus ? `+${r.attackBonus} a támadásra` : '',
@@ -43,6 +43,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       name: r.spell,
       what: riderWhat(r) + (r.by !== t.id ? ` · ${nameOf(r.by)} varázslata` : ''),
       until: r.rounds ? `még ${r.rounds} kör` : r.concentration ? whileConc(r.by) : 'az időtartam végéig (hosszú pihenő)',
+    });
+  if (t.smiteReady)
+    out.push({
+      key: 'smite-ready',
+      icon: '✨',
+      name: t.smiteReady.spell,
+      what: `a következő fegyveres találat viszi (${t.smiteReady.slot}. szintű hely)`,
+      until: 'amíg koncentrál, vagy amíg talál',
     });
   if (t.burning)
     out.push({

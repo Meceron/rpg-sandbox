@@ -10,6 +10,8 @@ import {
   spellMark,
   spellRider,
   dieAtLevel,
+  smitePush,
+  smiteWaits,
   durationRounds,
   spellTargetCount,
   spellHealDice,
@@ -240,4 +242,16 @@ test('Enlarge/Reduce and Shillelagh are read as buffs: a form to choose, a weapo
     ['d8', 'd10', 'd12', '2d6'],
   );
   assert.equal(dieAtLevel({ higher: '' }, 'd8', 20), 'd8');
+});
+
+test('the 2014 smites wait for the next hit; Thunderous Smite pushes', () => {
+  assert.equal(smiteWaits({ text: 'The next time you hit a creature with a melee weapon attack during this spell’s duration' }), true);
+  assert.equal(smiteWaits({ text: 'The first time you hit with a melee weapon attack during this spell’s duration' }), true);
+  assert.equal(smiteWaits({ text: 'The target takes an extra 1d6 Necrotic damage from the attack' }), false);
+  assert.deepEqual(smitePush({ text: 'it must succeed on a Strength saving throw or be pushed 10 feet away from you and knocked prone.' }), {
+    ft: 10,
+    prone: true,
+  });
+  assert.deepEqual(smitePush({ text: 'or be pushed 10 feet away from you and have the Prone condition.' }), { ft: 10, prone: true });
+  assert.equal(smitePush({ text: 'Wrathful' }), null);
 });

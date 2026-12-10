@@ -29,6 +29,8 @@ import {
   isBlessSpell,
   isSmiteSpell,
   smiteAllowsRanged,
+  smitePush,
+  smiteWaits,
   spellRider,
   durationRounds,
   dieAtLevel,
@@ -168,17 +170,20 @@ function shillelagh(t: Token, str: number, options: AttackOption[]): AttackOptio
   const r = t.riders?.find((x) => x.weaponDie);
   if (!r) return options;
   const up = Math.max(0, (r.castMod ?? str) - str);
-  return options.map((o) =>
-    o.source === 'weapon' && o.reach !== null && /\b(club|quarterstaff|bunkó|furkósbot)\b/i.test(o.name)
-      ? {
-          ...o,
-          name: `${o.name} (${r.spell})`.slice(0, ATTACK_LIMITS.name),
-          bonus: o.bonus + up,
-          damage: o.damage.map((p, i) => (i === 0 ? { ...p, dice: /^\d/.test(r.weaponDie!) ? r.weaponDie! : `1${r.weaponDie}`, flat: p.flat + up } : p)),
-          ...(o.abilityMod !== undefined ? { abilityMod: o.abilityMod + up } : {}),
-        }
-      : o,
-  );
+  const die = /^\d/.test(r.weaponDie!) ? r.weaponDie! : `1${r.weaponDie}`;
+  return options.flatMap((o) => {
+    if (o.source !== 'weapon' || o.reach === null || !/\b(club|quarterstaff|bunkó|furkósbot)\b/i.test(o.name)) return [o];
+    const made = (type?: string): AttackOption => ({
+      ...o,
+      id: type ? `${o.id}f` : o.id,
+      name: `${o.name} (${r.spell}${type ? `, ${type}` : ''})`.slice(0, ATTACK_LIMITS.name),
+      bonus: o.bonus + up,
+      damage: o.damage.map((p, i) => (i === 0 ? { ...p, dice: die, flat: p.flat + up, ...(type ? { type } : {}) } : p)),
+      ...(o.abilityMod !== undefined ? { abilityMod: o.abilityMod + up } : {}),
+    });
+    // 2024: the hit may be Force damage instead of the weapon's own type (a second option)
+    return r.force ? [made(), made('force')] : [made()];
+  });
 }
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
@@ -293,6 +298,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     if (smite) throw new UserError('Egy találatra egy sújtás: az Isteni sújtás vagy a varázslat.');
     const sp = catalogOf(room.rulesetId, room.worldId).spells.find((s) => s.id === String(msg.smiteSpell));
     if (!sp || !isSmiteSpell(sp)) throw new UserError('Ez nem sújtó varázslat.');
+    if (smiteWaits(sp)) throw new UserError(`A(z) ${sp.name} előbb elmondandó (bónusz cselekvés): a következő találatod viszi.`);
     const info = casterInfo(room, att);
     if (actor.role !== 'dm' && !info.known?.has(sp.id)) throw new UserError(`A(z) ${sp.name} nincs előkészítve.`);
     if (opt.source !== 'weapon' && opt.source !== 'unarmed') throw new UserError(`A(z) ${sp.name} fegyveres (vagy pusztakezes) találatra jár.`);
@@ -303,6 +309,15 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     if (b.combat.active && actor.role !== 'dm' && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad (a sújtás az).');
     smiteSpell = sp;
     smiteInfo = info;
+  }
+  // a 2014 smite cast earlier: this weapon hit carries it (its slot and bonus action are already spent)
+  let armed = false;
+  const ready = !smiteSpell && att.smiteReady ? catalogOf(room.rulesetId, room.worldId).spells.find((s) => s.id === att.smiteReady!.spellId) : undefined;
+  if (ready && opt.source === 'weapon' && (melee || smiteAllowsRanged(ready))) {
+    smiteSpell = ready;
+    smiteSlot = att.smiteReady!.slot;
+    smiteInfo = casterInfo(room, att);
+    armed = true;
   }
   // the turn's economy is spent now that the attack is certain to happen
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
@@ -389,11 +404,12 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     att.slotsUsed ??= Array(9).fill(0);
     att.slotsUsed[smite - 1] += 1;
   }
-  if (res.hit && smiteSpell && smiteInfo!.kind === 'pc') {
+  if (res.hit && armed) delete att.smiteReady;
+  if (res.hit && smiteSpell && !armed && smiteInfo!.kind === 'pc') {
     att.slotsUsed ??= Array(9).fill(0);
     att.slotsUsed[smiteSlot - 1] += 1;
   }
-  if (res.hit && smiteSpell && b.combat.active) att.bonusUsed = true;
+  if (res.hit && smiteSpell && !armed && b.combat.active) att.bonusUsed = true;
 
   // the damage: a raging target takes half of the weapon kinds, a half-orc's critical hit adds a die, a rogue may dodge the half of a hit
   const resisted = res.hit ? resistedTotal(tgt, res) : 0;
@@ -426,8 +442,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
-  if (smiteSpell && !res.hit) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
-  if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret);
+  if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
+  if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
+  if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
@@ -535,8 +552,9 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.concentration;
   delete t.concentrationSaves;
   delete t.mark; // Hunter's Mark, Hex
-  for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration);
-  for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite // Fount of Moonlight, Elemental Weapon ...
+  for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration); // Fount of Moonlight, Elemental Weapon ...
+  for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite
+  delete t.smiteReady; // a 2014 smite that never landed
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
@@ -772,10 +790,10 @@ function sizeOf(room: Room, t: Token): string {
  * Repelling Blast: the creature a cantrip hit is pushed straight away from the caster, as far as the invocation says, and stops at a wall
  * (a closed door too: a push does not open it), at another creature or at the edge of the map.
  */
-function repel(room: Room, caster: Token, t: Token, boost: { pushFt: number; pushMaxSize?: string }): void {
+function repel(room: Room, caster: Token, t: Token, boost: { pushFt: number; pushMaxSize?: string }, label = 'Repelling Blast'): void {
   const b = room.battle;
   const T = publicName(t);
-  const say = (text: string) => addLog(room, `   ↳ Repelling Blast: ${text}`, caster.hidden || t.hidden);
+  const say = (text: string) => addLog(room, `   ↳ ${label}: ${text}`, caster.hidden || t.hidden);
   if (t.dead || t.id === caster.id) return;
   if (!pushableSize(sizeOf(room, t), boost.pushMaxSize)) return say(`${T} túl nagy ahhoz, hogy ellökjék.`);
   const ft = feetPerHex(room);
@@ -1064,7 +1082,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   // a ritual: the spell's own level, no slot, 10 minutes longer (so never in combat, not even for the DM's hero)
   const ritual = !!msg.ritual && spell.level > 0 && !featFree;
   if (ritual && !spell.ritual) throw new UserError('Ez a varázslat nem rituálé.');
-  if (!isDm && isSmiteSpell(spell)) throw new UserError(`A(z) ${spell.name} egy találattal együtt megy: a Támadás panelen válaszd ki.`);
+  // a 2024 smite goes with a hit (the Attack panel); a 2014 one is cast first and lands with the next weapon hit
+  const arming = isSmiteSpell(spell) && smiteWaits(spell);
+  if (!isDm && isSmiteSpell(spell) && !arming) throw new UserError(`A(z) ${spell.name} egy találattal együtt megy: a Támadás panelen válaszd ki.`);
   if (ritual && b.combat.active) throw new UserError('Rituálét csak harcon kívül lehet elmondani (+10 perc).');
   // the slot: a cantrip needs none, a spell its own level or higher; monsters and plain tokens cast for free
   const slot =
@@ -1098,7 +1118,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const boost = info.boost?.(spell);
   const reachFt = boost ? boost.reachFt : spellReachFeet(spell.range);
   // Divine Favor, Fount of Moonlight hurt nobody when cast: no target is needed
-  const needsTarget = !!(spell.attack || spell.save || spell.heal || (spell.damage && !spellRider(spell)));
+  const needsTarget = !arming && !!(spell.attack || spell.save || spell.heal || (spell.damage && !spellRider(spell)));
   const from = { q: caster.q, r: caster.r };
   let areaHexes: { q: number; r: number }[] | null = null;
   let targets: Token[];
@@ -1231,6 +1251,18 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
     caster.hidden,
   );
+  if (arming) {
+    // the 2014 smite: the slot and the bonus action are spent, the concentration starts; the dice wait for the next weapon hit
+    if (spell.concentration) {
+      if (caster.conditions.includes('concentrating')) breakConcentration(room, caster, `új varázslat: ${spell.name}`);
+      if (!caster.conditions.includes('concentrating')) caster.conditions.push('concentrating');
+      caster.concentration = spell.name;
+      addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
+    }
+    caster.smiteReady = { spellId: spell.id, spell: spell.name, slot };
+    addLog(room, `   ✨ ${A} következő ${smiteAllowsRanged(spell) ? '' : 'közelharci '}fegyveres találata viszi a(z) ${spell.name} erejét.`, caster.hidden);
+    return;
+  }
   const summary: string[] = [];
   let dealt = 0;
 
@@ -1457,7 +1489,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       type,
       ...(mode === 'reduce' ? { minus: rider.dice, strSave: 'dis' as const } : mode === 'enlarge' ? { strSave: 'adv' as const } : {}),
       ...(rider.strike ? { strike: true } : {}),
-      ...(die ? { weaponDie: die, castMod: info.attackBonus - (heroOf(room, caster)?.d.proficiency ?? 2) } : {}),
+      ...(die ? { weaponDie: die, castMod: info.attackBonus - (heroOf(room, caster)?.d.proficiency ?? 2), ...(rider.force ? { force: true } : {}) } : {}),
       ...(rider.attackBonus ? { attackBonus: rider.attackBonus } : {}),
       ...(rider.flat ? { flat: rider.flat } : {}),
       ...(rider.weaponOnly ? { weaponOnly: true } : {}),
@@ -1699,7 +1731,17 @@ function burnAtTurnStart(room: Room, t: Token): void {
 }
 
 /** A smite spell hit: its log line, the concentration it takes, and the save against its condition (Blinding, Wrathful, Staggering Smite ...). */
-function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: number, info: CasterInfo, part: DamagePart | null, secret: boolean): void {
+function smiteLands(
+  room: Room,
+  att: Token,
+  tgt: Token,
+  spell: SpellDef,
+  slot: number,
+  info: CasterInfo,
+  part: DamagePart | null,
+  secret: boolean,
+  armed = false,
+): void {
   const A = publicName(att);
   const T = publicName(tgt);
   addLog(
@@ -1707,7 +1749,7 @@ function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: n
     `   ✨ ${spell.name}${slot > spell.level ? ` (${slot}. szintű hellyel)` : ''}: +${part ? `${part.dice}${part.type ? ` ${part.type}` : ''}` : ''} sebzés.`,
     secret,
   );
-  if (spell.concentration) {
+  if (spell.concentration && !armed) {
     if (att.conditions.includes('concentrating')) breakConcentration(room, att, `új varázslat: ${spell.name}`);
     if (!att.conditions.includes('concentrating')) att.conditions.push('concentrating');
     att.concentration = spell.name;
@@ -1733,6 +1775,24 @@ function smiteLands(room: Room, att: Token, tgt: Token, spell: SpellDef, slot: n
       `   🔥 ${T} lángra kap: minden köre elején ${tgt.burning.dice} ${tgt.burning.type}, ${spell.save.ability.toUpperCase()}-mentő (DC ${info.saveDc}) oltja el.`,
       secret,
     );
+    return;
+  }
+  // Thunderous Smite: a failed Strength save pushes the target away and knocks it prone
+  const push = spell.save ? smitePush(spell) : null;
+  if (push && spell.save && !tgt.dead && tgt.hp > 0) {
+    const blessed = blessDie(tgt);
+    const { d20, note } = saveD20(tgt, spell.save.ability);
+    const total = d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add;
+    const failed = total < info.saveDc;
+    addLog(
+      room,
+      `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${info.saveDc}) – ${failed ? (push.prone ? 'ellökik és elesik' : 'ellökik') : 'sikerült'}.`,
+      secret,
+    );
+    if (failed) {
+      repel(room, att, tgt, { pushFt: push.ft }, spell.name);
+      if (push.prone && !tgt.dead) addCondition(tgt, 'prone');
+    }
     return;
   }
   const ruleset = getRuleset(room.rulesetId);
@@ -1908,6 +1968,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   delete t.tempHp;
   delete t.riders;
   delete t.burning;
+  delete t.smiteReady;
   breakConcentration(room, t, 'pihenő');
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
