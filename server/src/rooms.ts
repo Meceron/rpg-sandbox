@@ -88,6 +88,7 @@ import {
   cleanStr,
   feetPerHex,
   findToken,
+  getCatalog,
   getCharacterBook,
   heroCells,
   openCells,
@@ -1526,6 +1527,21 @@ function advanceTurn(room: Room, currentId: string | null): void {
 
 // ---------- per-client views ----------
 
+/**
+ * The pictures of the monsters by id, made once per catalog (a view is made for every client on every change, and catalogOf filters
+ * anew each time). The whole catalog is asked: a monster's id is unique in it, and the token's entry came from it.
+ */
+const monsterImages = new WeakMap<object, Map<string, string>>();
+function monsterImageOf(monsterId: string): string | undefined {
+  const monsters = getCatalog().monsters;
+  let byId = monsterImages.get(monsters);
+  if (!byId) {
+    byId = new Map(monsters.filter((m) => m.image).map((m) => [m.id, m.image!]));
+    monsterImages.set(monsters, byId);
+  }
+  return byId.get(monsterId);
+}
+
 function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
   const bloodied = t.hp > 0 && t.hp <= t.maxHp / 2;
   const down = t.hp <= 0;
@@ -1682,6 +1698,8 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     .map((t) => {
       const v = tokenView(t, actor.role);
       if (!dm && t.ownerId !== actor.playerId) delete v.opportunity; // the offers are for the owner's panel only
+      const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
+      if (picture) v.monsterImage = picture;
       return { ...v, ...engineFor(room).viewToken(room, t) };
     });
   let known = b.terrain;

@@ -29,6 +29,7 @@ import {
   reachable,
   terrainAt,
   portraitUrl,
+  catalogImageUrl,
   facingAngle,
 } from '@rpg/shared';
 
@@ -541,6 +542,8 @@ function TokenGlyph({
   const dying = t.kind === 'pc' && !t.dead && !!t.down;
   const fails = t.deathSaves?.failures ?? 0;
   const wins = t.deathSaves?.successes ?? 0;
+  // the token's face: the hero's portrait, or the picture of the monster's bestiary entry
+  const face = !imageKey ? null : t.portrait ? portraitUrl(t.portrait, imageKey) : t.monsterImage ? catalogImageUrl(t.monsterImage, imageKey) : null;
   return (
     <g
       transform={`translate(${x} ${y})`}
@@ -558,14 +561,14 @@ function TokenGlyph({
         </g>
       )}
       <circle r={R} fill={t.color} className={`body ${t.kind}`} />
-      {t.portrait && imageKey && (
+      {face && (
         <>
           <clipPath id={`face-${t.id}`}>
             <circle r={R - 1} />
           </clipPath>
           <image
             className="face"
-            href={portraitUrl(t.portrait, imageKey)}
+            href={face}
             x={-R}
             y={-R}
             width={R * 2}
@@ -576,7 +579,7 @@ function TokenGlyph({
           <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
         </>
       )}
-      {!(t.portrait && imageKey) && (
+      {!face && (
         <text className="tok-initials" dy=".35em" textAnchor="middle">
           {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
         </text>
@@ -607,7 +610,7 @@ function TokenGlyph({
         </g>
       )}
       {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
-      {t.portrait && imageKey && (
+      {face && (
         <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
           {t.name}
         </text>

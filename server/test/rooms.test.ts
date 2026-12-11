@@ -332,6 +332,24 @@ test('bestiary: DM spawns numbered monster tokens with stats from the entry', ()
   }
 });
 
+test('bestiary: a monster token shows its entry\'s picture, also one added after it was placed', () => {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
+  try {
+    const { room, p } = setup();
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'goblin' });
+    const face = () => buildView(room, { role: 'player', playerId: p.id }, new Set()).battle.tokens.find((t) => t.name === 'Goblin')!.monsterImage;
+    assert.equal(face(), undefined, 'no picture yet');
+    setCatalog(mergeCatalogs(prev, { monsters: [{ ...GOBLIN, image: '0123456789abcdef.webp' }] }));
+    assert.equal(face(), '0123456789abcdef.webp', 'players see how it looks');
+    assert.equal(buildView(room, dm, new Set()).battle.tokens.find((t) => t.name === 'Goblin')!.monsterImage, '0123456789abcdef.webp');
+    room.battle.tokens.find((t) => t.name === 'Goblin')!.portrait = 'own.png';
+    assert.equal(face(), undefined, 'a portrait of its own wins');
+  } finally {
+    setCatalog(prev);
+  }
+});
+
 test('bestiary: rolled HP stays within the formula range; players never see monsterId', () => {
   const prev = getCatalog();
   setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));

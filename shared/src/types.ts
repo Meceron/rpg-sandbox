@@ -202,6 +202,12 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   features?: FeatureView[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */
   hitDice?: HitDiceView;
+  /**
+   * A monster token without a portrait of its own: the picture of its bestiary entry (a catalog picture, see catalogImageUrl). Looked up
+   * when the view is made, so the tokens already on the map get a picture added or changed later too. Players see it as well: it is how
+   * the creature looks, not which entry it is (the entry's id stays the DM's).
+   */
+  monsterImage?: string;
 }
 
 export interface Combat {
