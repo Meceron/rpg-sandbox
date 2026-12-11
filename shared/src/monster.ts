@@ -32,6 +32,8 @@ export interface MonsterDef {
   bonus: Trait[];
   reactions: Trait[];
   legendary: Trait[];
+  /** Legendary actions a round, when the book says another number than 3 (see legendaryOf). */
+  legendaryUses?: number;
   /** A picture uploaded by a world editor (stored file name, see catalogImageUrl). */
   image?: string;
 }

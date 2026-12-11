@@ -52,7 +52,9 @@ export function stripTags(s: string): string {
     .replace(/\{@actSave (\w+)\}/g, (_m, a: string) => `${a.toUpperCase()} mentő`)
     .replace(/\{@actSaveFail\}/g, 'Sikertelen:')
     .replace(/\{@actSaveSuccessOrFail\}/g, 'Sikeres vagy sikertelen:')
-    .replace(/\{@actSaveSuccess\}/g, 'Sikeres:');
+    .replace(/\{@actSaveSuccess\}/g, 'Sikeres:')
+    // "Fire Breath {@recharge 5}" -> "Fire Breath (Recharge 5–6)"; a bare {@recharge} is a 6 (the limit reader, monsterAbility.ts, needs the word)
+    .replace(/\{@recharge(?:\s+(\d))?\}/g, (_m, n?: string) => (n && n !== '6' ? `(Recharge ${n}–6)` : '(Recharge 6)'));
   for (let i = 0; i < 4 && /\{@/.test(out); i++) {
     out = out.replace(/\{@h\}/g, 'Találat: ').replace(/\{@(\w+)\s*([^{}]*)\}/g, (_m, _tag: string, body: string) => body.split('|')[0]);
   }
@@ -703,6 +705,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
       bonus: traitList(m.bonus),
       reactions: traitList(m.reaction),
       legendary: traitList(m.legendary),
+      ...(typeof m.legendaryActions === 'number' && m.legendaryActions !== 3 && m.legendary?.length ? { legendaryUses: m.legendaryActions } : {}),
     });
   }
   return out;

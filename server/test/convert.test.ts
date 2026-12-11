@@ -305,6 +305,25 @@ const bestiary = [
   },
 ];
 
+test('monsters: a recharge keeps its word (the limit reader needs it), the legendary count when it is not 3', () => {
+  const raw = structuredClone(bestiary[0].monster[0]) as Record<string, unknown>;
+  raw.action = [
+    {
+      name: 'Gloom Breath {@recharge 5}',
+      entries: ['{@actSave dex} {@dc 15}, each creature in a 30-foot Cone. {@actSaveFail} 22 ({@damage 4d10}) Necrotic damage.'],
+    },
+    { name: 'Howl {@recharge}', entries: ['Loud.'] },
+  ];
+  raw.legendaryActions = 2;
+  const { catalog } = convertCatalog({ races: { race: [] }, classFiles: [], monsterFiles: [{ monster: [raw] }] }, { sources: ['WoW'] });
+  const m = catalog.monsters[0];
+  assert.deepEqual(
+    m.actions.map((a) => a.name),
+    ['Gloom Breath (Recharge 5–6)', 'Howl (Recharge 6)'],
+  );
+  assert.equal(m.legendaryUses, 2);
+});
+
 test('monsters: stats, 2024 initiative, speeds, lists, source filter', () => {
   const { catalog, report } = convertCatalog({ races: { race: [] }, classFiles: [], monsterFiles: bestiary }, { sources: ['WoW'] });
   assert.deepEqual(

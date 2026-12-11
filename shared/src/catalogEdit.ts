@@ -137,6 +137,8 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
   if (str(input.hpFormula, 30)) out.hpFormula = str(input.hpFormula, 30);
   const passive = optNum(input.passive, 0, 40);
   if (passive !== undefined) out.passive = passive;
+  const legendaryUses = optNum(input.legendaryUses, 1, 9);
+  if (legendaryUses !== undefined && out.legendary.length) out.legendaryUses = legendaryUses;
   if (base?.image) out.image = base.image;
   return out;
 }
