@@ -32,6 +32,13 @@ import {
   splitDarts,
   spellHealDice,
   summonOf,
+  abilityKey,
+  abilityLimit,
+  abilityLimitLabel,
+  abilitySpent,
+  legendaryOf,
+  monsterAbilitySpells,
+  monsterSpellRef,
   type ClientMsg,
   type DamagePart,
   type RoomView,
@@ -41,6 +48,7 @@ import {
 import { api } from '../../api';
 import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { getAim, lockAim, setAim, useAim } from '../../aimStore';
+import { useMonster } from '../../monsterStore';
 import { SpellDetail, SpellPickerModal, castingShort, levelLabel, useCatalog, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
@@ -52,6 +60,9 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const isDm = view.you.role === 'dm';
+  // a monster's saving-throw abilities (a breath, a Wing Attack): the DM casts them like spells, with their own DC and template
+  const monster = useMonster(view.code, token?.monsterId, isDm);
+  const abilitySpells = useMemo(() => (monster ? monsterAbilitySpells(monster) : []), [monster]);
   const [sel, setSel] = useState<string | null>(null);
   const [lvl, setLvl] = useState<number | null>(null); // the level chip shown in the picker (null: all)
   const [slot, setSlot] = useState(0);
@@ -82,7 +93,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const allowed = !!token && (isDm || token.ownerId === view.you.playerId);
 
   // the spell of the list chosen; slots: the lowest free one at least the spell's level
-  const spell: SpellDef | null = (spells ?? []).find((s) => s.id === sel) ?? null;
+  const spell: SpellDef | null = abilitySpells.find((s) => s.id === sel) ?? (spells ?? []).find((s) => s.id === sel) ?? null;
   const max = token?.slotsMax ?? null;
   const used = token?.slotsUsed ?? [];
   const freeSlots = (l: number) => (max ? (max[l - 1] ?? 0) - (used[l - 1] ?? 0) : 0);
@@ -249,9 +260,22 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   // a feat's free cast may take its own casting time (Pact of the Chain: Find Familiar as an action)
   const castingTime = meta?.key === 'quickened' ? 'bonus' : spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
   const metaCost = meta && spell ? metamagicCost(meta, spell, castSlot) : 0;
+  // a monster ability: spent (Recharge, X/Day), or a legendary one off its turn and paid from the round's pool
+  const ref = spell ? monsterSpellRef(spell.id) : null;
+  const refAbility = ref ? abilitySpells.find((s) => s.id === spell!.id) : undefined;
+  const refLimit = ref && monster ? abilityLimit(monster[ref.section]?.[ref.index]?.name ?? '') : null;
+  const legend = monster ? legendaryOf(monster) : null;
+  const refLegend = ref?.section === 'legendary' ? legend?.options.find((o) => o.index === ref.index) : undefined;
+  const legendLeft = (legend?.uses ?? 0) - (token.legendaryUsed ?? 0);
+  let abilityBlock = '';
+  if (ref && refLimit && abilitySpent(refLimit, token.abilityUsed?.[abilityKey(ref.section, ref.index)]))
+    abilityBlock = 'Elhasználva (a Szörnyképességek panelen kézzel feltölthető).';
+  else if (refLegend && ownTurn) abilityBlock = 'Legendás akció más lény körének végén jár.';
+  else if (refLegend && refLegend.cost > legendLeft) abilityBlock = `${Math.max(0, legendLeft)} legendás akció maradt, ez ${refLegend.cost}-be kerül.`;
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
+  else if (abilityBlock) block = abilityBlock;
   else if (meta && (sorcery?.left ?? 0) < metaCost) block = `A(z) ${meta.name} ${metaCost} varázslópontba kerül (${sorcery?.left ?? 0} van).`;
   else if (!isDm && isSmiteSpell(spell) && !smiteWaits(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
   else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
@@ -416,6 +440,22 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         Varázslat
         <select value={sel ?? ''} onChange={(e) => setSel(e.target.value || null)}>
           <option value="">– válassz –</option>
+          {abilitySpells.length > 0 && (
+            <optgroup label="🐉 Szörnyképességek">
+              {abilitySpells.map((s) => {
+                const r = monsterSpellRef(s.id)!;
+                const lim = abilityLimit(monster?.[r.section]?.[r.index]?.name ?? '');
+                const cost = r.section === 'legendary' ? legend?.options.find((o) => o.index === r.index)?.cost : undefined;
+                return (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                    {lim ? ` (${abilityLimitLabel(lim)}${abilitySpent(lim, token.abilityUsed?.[abilityKey(r.section, r.index)]) ? ', elhasználva' : ''})` : ''}
+                    {cost ? ` – 👑 legendás, ${cost} akció` : ''}
+                  </option>
+                );
+              })}
+            </optgroup>
+          )}
           {shownLevels.map((l) => (
             <optgroup key={l} label={levelLabel(l)}>
               {known
@@ -444,7 +484,10 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         <>
           <details className="dm-edit">
             <summary>
-              {spell.name} – {levelLabel(spell.level)}, {castingShort(spell.castingText)}, {spell.range}
+              {spell.name} –{' '}
+              {refAbility
+                ? `szörnyképesség, ${refAbility.save?.ability.toUpperCase()} mentő DC ${refAbility.saveDc}${refAbility.area ? `, ${describeArea(refAbility.area)}` : ''}`
+                : `${levelLabel(spell.level)}, ${castingShort(spell.castingText)}, ${spell.range}`}
             </summary>
             <SpellDetail spell={spell} />
           </details>

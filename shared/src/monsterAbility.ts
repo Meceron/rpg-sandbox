@@ -39,6 +39,10 @@ export const abilityBaseName = (name: string): string =>
     .replace(/\s[2-6]$/, '')
     .trim();
 
+/** The limit in words, for the DM's panels: "újratöltés 5–6", "pihenőnként", "3/nap". */
+export const abilityLimitLabel = (l: AbilityLimit): string =>
+  l.kind === 'recharge' ? `újratöltés ${l.min}–6` : l.kind === 'rest' ? 'pihenőnként' : `${l.per}/nap`;
+
 /** Is the entry spent (a recharge / rest ability used, or every daily use gone)? */
 export function abilitySpent(limit: AbilityLimit | null, used: number | undefined): boolean {
   if (!limit || !used) return false;
@@ -203,7 +207,7 @@ export function monsterAbilitySpell(m: MonsterDef, section: AbilitySection, inde
   const first = eff.damage[0];
   return {
     id: monsterSpellId(section, index),
-    name: entry.name,
+    name: abilityBaseName(entry.name),
     source: m.source,
     level: 0,
     school: '',

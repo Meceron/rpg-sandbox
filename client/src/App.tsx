@@ -3,6 +3,7 @@ import type { BrushShape, Terrain } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
+import { loadMonsters } from './monsterStore';
 import { Home } from './Home';
 import { UsersPage } from './UsersPage';
 import { HexMap } from './HexMap';
@@ -133,8 +134,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   // The bestiary is DM-only; load it once the server has told us we are the DM.
   useEffect(() => {
     if (role === 'dm')
-      api
-        .monsters(session.code)
+      loadMonsters(session.code)
         .then(setMonsters)
         .catch(() => setMonsters([]));
   }, [role, session.code]);
