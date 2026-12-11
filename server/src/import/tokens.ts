@@ -131,3 +131,14 @@ export async function attachTokens(
   console.log(`  ${found} szörny kapott tokenképet${opts.download ? '' : ' (a gyorsítótárból; a hiányzók letöltése: --images)'}`);
   if (failed.length) console.log(`  ${failed.length} token nem jött le (újrapróbálható), pl.: ${failed.slice(0, 3).join('; ')}`);
 }
+
+/**
+ * The Warcraft 5E supplement has no pictures of its own: a creature gets the token of the 5e.tools WoW book under the same name, or else
+ * the one of the classic creature it is a Warcraft take on (Monster Manual 2014, then 2025: "Abominable Yeti", "Air Elemental").
+ */
+export const WC5E_TOKEN_BOOKS = ['WoW', 'MM', 'XMM'];
+
+/** attachTokens with the first of these books that has a token under the monster's name. */
+export async function attachTokensFromBooks(dataDir: string, monsters: MonsterDef[], books: string[], opts: { download: boolean; label: string }): Promise<void> {
+  for (const book of books) await attachTokens(dataDir, monsters, (m) => ({ source: book, name: m.name }), { ...opts, label: `${opts.label} (${book})` });
+}

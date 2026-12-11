@@ -1,10 +1,12 @@
 // Importer: the Warcraft 5E supplement's bestiary (github.com/orjanbp/wc5etools, MIT licence) -> DATA_DIR/catalog/wc5e.json
 //   docker compose exec server npm run import:wc5e -w server            (add --refresh to download again)
+//   ... -- --images                                                      (download the 5e.tools token pictures too, see tokens.ts)
 // The stat blocks are markdown files (about 180 files, ~260 KB in all) downloaded from raw.githubusercontent.com into
 // DATA_DIR/import-cache/wc5e. Nothing is copied into the repository.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { MonsterDef } from '@rpg/shared';
+import { WC5E_TOKEN_BOOKS, attachTokensFromBooks } from './tokens';
 import { WC5E_REPO, WC5E_SOURCE, parseWc5eStatblock } from './wc5e';
 
 const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
@@ -73,6 +75,7 @@ const skipped = monsters.length - fresh.length;
 monsters.length = 0;
 monsters.push(...fresh);
 monsters.sort((a, b) => a.name.localeCompare(b.name));
+await attachTokensFromBooks(dataDir, monsters, WC5E_TOKEN_BOOKS, { download: process.argv.includes('--images'), label: 'wc5e' });
 
 writeFileSync(
   path.join(outDir, 'wc5e.json'),
