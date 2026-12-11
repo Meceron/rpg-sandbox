@@ -3,7 +3,7 @@
 // in the wordings the catalog holds: 2014 ("DC 21 Dexterity saving throw, taking 63 (18d6) fire damage on a failed save, or half as much"),
 // 2024 ("Dexterity Saving Throw: DC 21 ... Failure: ... Success: Half damage.") and the 5e.tools importer's Hungarian one ("DEX mentő DC 21").
 import type { Ability, Trait } from './character';
-import { monsterAttacks, parseDamageExpr, type DamagePart } from './attack';
+import { monsterAttacks, parseDamageExpr, parseMonsterAttack, type DamagePart } from './attack';
 import type { MonsterDef } from './monster';
 import type { SpellArea, SpellDef } from './spell';
 
@@ -239,6 +239,8 @@ export interface LegendaryOption {
   cost: number;
   /** The attack of the monster it makes ("The dragon makes a tail attack" -> "Tail"), when it makes one. */
   attack?: string;
+  /** The option is an attack itself ("Tail Swipe. Melee Attack Roll: +12 ..."): made from its own text. */
+  ownAttack?: boolean;
   /** It asks for a saving throw (cast as a spell, see monsterAbilitySpell). */
   save: boolean;
 }
@@ -273,7 +275,14 @@ export function legendaryOf(m: MonsterDef): LegendaryInfo | null {
       ?.trim()
       .toLowerCase();
     const attack = said ? attacks.find((o) => o.name.toLowerCase() === said || o.name.toLowerCase().startsWith(said))?.name : undefined;
-    options.push({ index, name: abilityBaseName(t.name), cost, ...(attack ? { attack } : {}), save: !!monsterSaveEffect(t.text) });
+    const own = !!parseMonsterAttack(t, index);
+    options.push({
+      index,
+      name: abilityBaseName(t.name),
+      cost,
+      ...(own ? { ownAttack: true } : attack ? { attack } : {}),
+      save: !own && !!monsterSaveEffect(t.text),
+    });
   });
   return options.length ? { uses: Math.max(1, Math.min(9, uses)), options } : null;
 }

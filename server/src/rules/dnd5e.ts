@@ -57,9 +57,21 @@ import {
   describeDamage,
   describeToHit,
   monsterAttacks,
+  parseMonsterAttack,
   parseDamageExpr,
   parseDice,
   resolveAttack,
+  abilityBaseName,
+  abilityKey,
+  abilityLimit,
+  abilitySpent,
+  legendaryOf,
+  monsterAbilitySpell,
+  monsterSpellRef,
+  type AbilityLimit,
+  type AbilitySection,
+  type LegendaryInfo,
+  type LegendaryOption,
   type AttackOption,
   type AttackResult,
   type DamagePart,
@@ -132,6 +144,108 @@ export const setAttackRng = (f: () => number) => (attackRng = f);
 export function monsterOf(room: Room, t: Token): MonsterDef | undefined {
   const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
   return m && t.summon?.level !== undefined ? (scaleSpirit(m, t.summon.level, t.summon.attackBonus ?? 0, t.summon.variant) ?? m) : m;
+}
+
+// ---------- a monster's limited abilities and legendary actions ----------
+
+interface LimitedUse {
+  key: string;
+  limit: AbilityLimit;
+  name: string;
+}
+
+/** The limit on a monster token's entry (Recharge 5–6, X/Day, after a rest) and the key its uses are counted under; null when it has none. */
+function limitedUse(room: Room, t: Token, section: AbilitySection, index: number): LimitedUse | null {
+  if (!t.monsterId) return null;
+  const entry = monsterOf(room, t)?.[section]?.[index];
+  const limit = entry ? abilityLimit(entry.name) : null;
+  return entry && limit ? { key: abilityKey(section, index), limit, name: abilityBaseName(entry.name) } : null;
+}
+
+function checkUsable(t: Token, u: LimitedUse | null): void {
+  if (!u || !abilitySpent(u.limit, t.abilityUsed?.[u.key])) return;
+  const why = u.limit.kind === 'recharge' ? 'még nem töltődött újra' : u.limit.kind === 'rest' ? 'csak pihenő után jön vissza' : 'a mai használatai elfogytak';
+  throw new UserError(`${u.name}: ${why}.`);
+}
+
+/** Counts a use of a limited ability; says what is left of it (for the DM's log line). */
+function spendUse(t: Token, u: LimitedUse): string {
+  const used = (t.abilityUsed?.[u.key] ?? 0) + 1;
+  t.abilityUsed = { ...t.abilityUsed, [u.key]: used };
+  if (u.limit.kind === 'recharge') return `${u.name} elhasználva (újratöltés ${u.limit.min}–6 a köre elején)`;
+  if (u.limit.kind === 'rest') return `${u.name} elhasználva (pihenő után jön vissza)`;
+  return `${u.name}: ${Math.max(0, u.limit.per - used)}/${u.limit.per} maradt mára`;
+}
+
+/** The legendary option a monster takes now: there is one, it is not the monster's own turn, the pool has enough left. */
+function legendaryChoice(room: Room, t: Token, index: unknown): { info: LegendaryInfo; option: LegendaryOption } {
+  const m = monsterOf(room, t);
+  const info = m ? legendaryOf(m) : null;
+  const option = info?.options.find((o) => o.index === Number(index));
+  if (!info || !option) throw new UserError(`${t.name}: nincs ilyen legendás akciója.`);
+  if (room.battle.combat.active && room.battle.combat.turnTokenId === t.id) throw new UserError('Legendás akció más lény körének végén jár, nem a sajátjában.');
+  const left = info.uses - (t.legendaryUsed ?? 0);
+  if (option.cost > left) throw new UserError(`${t.name}: ${left} legendás akciója maradt ebben a körben, a(z) ${option.name} ${option.cost}-be kerül.`);
+  return { info, option };
+}
+
+function spendLegendary(t: Token, l: { info: LegendaryInfo; option: LegendaryOption }): string {
+  t.legendaryUsed = (t.legendaryUsed ?? 0) + l.option.cost;
+  return `legendás akció: ${l.option.name}${l.option.cost > 1 ? ` (${l.option.cost} akció)` : ''}, ${Math.max(0, l.info.uses - t.legendaryUsed)}/${l.info.uses} maradt`;
+}
+
+/** At the start of a monster's turn: its legendary actions come back, and each spent Recharge ability rolls its d6 (the DM sees the roll). */
+function rechargeAtTurnStart(room: Room, t: Token): void {
+  delete t.legendaryUsed;
+  if (!t.monsterId || !t.abilityUsed) return;
+  for (const key of Object.keys(t.abilityUsed)) {
+    const [section, index] = key.split(':');
+    const u = limitedUse(room, t, section as AbilitySection, Number(index));
+    if (u?.limit.kind !== 'recharge') continue;
+    const roll = 1 + Math.floor(attackRng() * 6);
+    const back = roll >= u.limit.min;
+    if (back) delete t.abilityUsed[key];
+    addLog(room, `🔋 ${t.name}: ${u.name} újratöltés d6 = ${roll} (${u.limit.min}–6 kell) → ${back ? 'újra használható' : 'még nem'}.`, true);
+  }
+  if (!Object.keys(t.abilityUsed).length) delete t.abilityUsed;
+}
+
+/** Rest or the end of a fight: drop the uses that come back with it (a long rest: everything; a short rest and a fight's end: recharges and per-rest uses). */
+function restoreUses(room: Room, t: Token, long: boolean): void {
+  delete t.legendaryUsed;
+  if (!t.abilityUsed) return;
+  if (long) delete t.abilityUsed;
+  else {
+    for (const key of Object.keys(t.abilityUsed)) {
+      const [section, index] = key.split(':');
+      if (limitedUse(room, t, section as AbilitySection, Number(index))?.limit.kind !== 'day') delete t.abilityUsed[key];
+    }
+    if (!Object.keys(t.abilityUsed).length) delete t.abilityUsed;
+  }
+}
+
+/** The DM sets a monster's uses by hand: an ability's count (0: ready again) or the legendary actions taken this round. */
+function doMonsterUses(room: Room, actor: Actor, payload: unknown): void {
+  if (actor.role !== 'dm') throw new UserError('Ezt csak a DM állíthatja.');
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (!t.monsterId) throw new UserError('Ez nem szörnytoken.');
+  if (p.legendaryUsed !== undefined) {
+    const n = clampInt(p.legendaryUsed, 0, 9, 0);
+    if (n) t.legendaryUsed = n;
+    else delete t.legendaryUsed;
+    return;
+  }
+  const ref = /^(actions|bonus|reactions|legendary):(\d{1,3})$/.exec(String(p.key ?? ''));
+  const u = ref ? limitedUse(room, t, ref[1] as AbilitySection, Number(ref[2])) : null;
+  if (!u) throw new UserError('Ennek a képességnek nincs korlátja.');
+  const n = clampInt(p.used, 0, 9, 0);
+  if (n) t.abilityUsed = { ...t.abilityUsed, [u.key]: n };
+  else if (t.abilityUsed) {
+    delete t.abilityUsed[u.key];
+    if (!Object.keys(t.abilityUsed).length) delete t.abilityUsed;
+  }
+  addLog(room, `🔋 ${t.name}: ${u.name} ${n ? 'elhasználtnak jelölve' : 'újra használható'} (DM).`, true);
 }
 
 /** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
@@ -211,7 +325,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const ownTurn = b.combat.active && b.combat.turnTokenId === att.id;
   // Pact of the Chain / the Legion: the familiar's reaction attack, one of its master's attacks given up for it
   const master = msg.forgo ? forgoMaster(room, att) : null;
-  const asReaction = b.combat.active && !ownTurn && (!!msg.reaction || !!master);
+  const asReaction = b.combat.active && !ownTurn && (!!msg.reaction || !!master) && (msg.legendary === undefined || msg.legendary === null);
   if (actor.role !== 'dm') {
     if (att.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
     if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction && !master)
@@ -231,6 +345,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 
   // the attack: one of the token's own, or a hand-typed one
   let opt: AttackOption;
+  let legend: ReturnType<typeof legendaryChoice> | null = null;
   if (msg.custom) {
     const c = msg.custom;
     const damage = parseDamageExpr(String(c.damage ?? ''), String(c.type ?? ''));
@@ -245,11 +360,22 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       range: null,
       source: 'custom',
     };
+  } else if (msg.legendary !== undefined && msg.legendary !== null) {
+    // a legendary action: its own attack ("Tail Swipe. Melee Attack Roll ..."), or the action's it names ("makes one Rend attack")
+    legend = legendaryChoice(room, att, msg.legendary);
+    const own = legend.option.ownAttack ? parseMonsterAttack(monsterOf(room, att)!.legendary[legend.option.index], legend.option.index) : null;
+    const named = legend.option.attack ? monsterAttacks(monsterOf(room, att)!.actions).find((o) => o.name === legend!.option.attack) : undefined;
+    const found = own ? { ...own, id: `L${legend.option.index}` } : named;
+    if (!found) throw new UserError(`A(z) ${legend.option.name} nem támadás: a szörnyképességek panelen használd.`);
+    opt = found;
   } else {
     const found = attackOptionsFor(room, att).find((o) => o.id === msg.attackId);
     if (!found) throw new UserError('Ennek a tokennek nincs ilyen támadása.');
     opt = found;
   }
+  // an action with a limit (Recharge, X/Day): it must be ready
+  const limited = !msg.custom && /^m\d+$/.test(opt.id) ? limitedUse(room, att, 'actions', Number(opt.id.slice(1))) : null;
+  checkUsable(att, limited);
 
   // reach: melee within the reach, else the ranged use (disadvantage beyond its normal range)
   const ft = distance({ q: att.q, r: att.r }, tgtAt) * feetPerHex(room);
@@ -337,7 +463,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
-  if (ownTurn) {
+  if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(att, legend)}.`, att.hidden);
+  else if (ownTurn) {
     if (fist) {
       att.flurry! -= 1;
       if (att.flurry! <= 0) delete att.flurry;
@@ -362,6 +489,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     }
     addLog(room, `🜏 ${publicName(master)} egy támadása helyett ${publicName(att)} támad (reakció).`, master.hidden || att.hidden);
   }
+  if (limited) addLog(room, `🔋 ${att.name}: ${spendUse(att, limited)}.`, true);
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
 
@@ -1151,9 +1279,19 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const b = room.battle;
   const cat = catalogOf(room.rulesetId, room.worldId);
   const caster = findToken(room, msg.casterId);
-  const spell = cat.spells.find((s) => s.id === msg.spellId);
-  if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
   const isDm = actor.role === 'dm';
+  // a monster's saving-throw ability (a breath, a Wing Attack) is cast as a spell made from its text; the DM's alone
+  const ability = monsterSpellRef(String(msg.spellId ?? ''));
+  const monster = ability ? monsterOf(room, caster) : undefined;
+  if (ability && !isDm) throw new UserError('Szörnyképességet csak a DM használhat.');
+  if (ability && !monster) throw new UserError('Ennek a tokennek nincs bestiary-bejegyzése.');
+  const abilitySpell = ability && monster ? monsterAbilitySpell(monster, ability.section, ability.index) : null;
+  if (ability && !abilitySpell) throw new UserError('Ebből a képességből nem olvasható ki mentő és hatás: dobd kézzel.');
+  const spell = abilitySpell ?? cat.spells.find((s) => s.id === msg.spellId);
+  if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
+  const limited = ability ? limitedUse(room, caster, ability.section, ability.index) : null;
+  checkUsable(caster, limited);
+  const legend = ability?.section === 'legendary' ? legendaryChoice(room, caster, ability.index) : null;
   const ruleset = getRuleset(room.rulesetId);
   const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
   if (!isDm) {
@@ -1162,6 +1300,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (stuck) throw new UserError(`${caster.name} most nem tud varázsolni (${condName(stuck)}).`);
   }
   let info = casterInfo(room, caster);
+  if (abilitySpell) info = { ...info, saveDc: abilitySpell.saveDc };
   // a feat's or the race's spell is cast with its own ability (with a slot too), and may be cast without a slot as the text says
   const featSpell = info.featSpells?.get(spell.id);
   if (featSpell && info.withAbility) info = { ...info, ...info.withAbility(featSpell.ability) };
@@ -1330,8 +1469,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     throw new UserError((e as Error).message);
   }
 
-  // from here on nothing fails: the economy and the slot are spent
-  if (combat) {
+  // from here on nothing fails: the economy and the slot are spent (a legendary action takes none of the turn's)
+  if (combat && !legend) {
     if (castingTime === 'reaction') caster.reactionUsed = true;
     else if (castingTime === 'bonus') caster.bonusUsed = true;
     else if (castingTime === 'action') {
@@ -1356,10 +1495,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         : '';
   addLog(
     room,
-    `✨ ${A} varázsol: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
+    `${abilitySpell ? `🐉 ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
+  if (legend) addLog(room, `   ↳ ${spendLegendary(caster, legend)}`, caster.hidden);
+  if (limited) addLog(room, `   ↳ ${spendUse(caster, limited)}`, true);
   // Careful Spell: the caster's own side (as many as the Charisma modifier) is spared the save
   const careful = new Set(
     mm === 'careful'
@@ -2133,6 +2274,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   delete t.riders;
   delete t.burning;
   delete t.smiteReady;
+  restoreUses(room, t, true);
   breakConcentration(room, t, 'pihenő');
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
@@ -2571,7 +2713,14 @@ function maxSlotsOf(t: Token): number[] | null {
 export const dnd5e: RulesEngine = {
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
-  actions: { feature: doFeature, shortRest: doShortRest, heroic: doHeroic, concentrationSave: doConcentrationSave, moveMark: doMoveMark },
+  actions: {
+    feature: doFeature,
+    monsterUses: doMonsterUses,
+    shortRest: doShortRest,
+    heroic: doHeroic,
+    concentrationSave: doConcentrationSave,
+    moveMark: doMoveMark,
+  },
   slowCells: slowCellsFor,
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
@@ -2593,6 +2742,7 @@ export const dnd5e: RulesEngine = {
     delete room.battle.zones;
     for (const t of room.battle.tokens) {
       resetEconomy(t);
+      restoreUses(room, t, false); // a fight's breath weapons and legendary actions are back by the next one
       // the effects of a fight end with it: a rage, a die of inspiration, the turn of the last Sneak Attack
       delete t.raging;
       delete t.inspiration;
@@ -2623,6 +2773,7 @@ export const dnd5e: RulesEngine = {
   },
   turnStarted(room, t) {
     resetEconomy(t);
+    rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
     zonesAtTurnStart(room, t);

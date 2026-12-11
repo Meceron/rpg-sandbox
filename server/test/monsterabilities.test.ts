@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeCatalogs, offsetToAxial, type MonsterDef } from '@rpg/shared';
+import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, addPlayer, type Actor } from '../src/rooms';
+
+const dm: Actor = { role: 'dm', playerId: null };
+
+// A made-up wyrm in the 2014 wording (not a book's creature).
+const WYRM: MonsterDef = {
+  id: 'ash-wyrm',
+  name: 'Ash Wyrm',
+  source: 'WoW',
+  size: 'H',
+  type: 'dragon',
+  cr: '14',
+  crNum: 14,
+  ac: 18,
+  hp: 200,
+  speed: 40,
+  speedText: '40 ft.',
+  abilities: { str: 24, dex: 10, con: 22, int: 14, wis: 12, cha: 16 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  actions: [
+    { name: 'Tail', text: 'Melee Weapon Attack: +12 to hit, reach 15 ft., one target. Hit: 16 (2d8 + 7) bludgeoning damage.' },
+    {
+      name: 'Ash Breath (Recharge 5–6)',
+      text: 'The wyrm exhales ash in a 30-foot cone. Each creature in that area must make a DC 19 Dexterity saving throw, taking 63 (18d6) fire damage on a failed save, or half as much damage on a successful one.',
+    },
+    { name: 'Roar (1/Day)', text: 'Each creature within 30 feet of the wyrm must succeed on a DC 15 Wisdom saving throw or become frightened for 1 minute.' },
+  ],
+  bonus: [],
+  reactions: [],
+  legendary: [
+    { name: 'Tail Attack', text: 'The wyrm makes a tail attack.' },
+    {
+      name: 'Wing Attack (Costs 2 Actions)',
+      text: 'Each creature within 10 feet of the wyrm must succeed on a DC 20 Dexterity saving throw or take 14 (2d6 + 7) bludgeoning damage and be knocked prone.',
+    },
+  ],
+};
+
+let seq = 0;
+/** The wyrm at (5,5), a hero next to it (east) and one further along the cone, 30 x 20 grid. */
+function setup() {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [WYRM] }));
+  setAttackRng(() => 0.5); // a d20 -> 11 (fails DC 19), a d6 -> 4 (no recharge on a 5-6)
+  const room = createRoom('MAB001', 'Teszt', 'dnd5e-wow', 'u-dm');
+  const p = addPlayer(room, 'Jaina', `u-jaina-${++seq}`);
+  const player: Actor = { role: 'player', playerId: p.id };
+  room.battle.cols = 30;
+  room.battle.rows = 20;
+  handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ash-wyrm' });
+  const wyrm = room.battle.tokens.find((t) => t.monsterId === 'ash-wyrm')!;
+  handleMessage(room, dm, { type: 'moveToken', id: wyrm.id, ...offsetToAxial(5, 5) });
+  const add = (name: string, col: number) =>
+    handleMessage(room, dm, { type: 'addToken', token: { name, kind: 'pc', ownerId: p.id, hp: 100, maxHp: 100, ac: 10, speed: 30, ...offsetToAxial(col, 5) } });
+  add('Jaina', 6);
+  add('Thrall', 8);
+  const [jaina, thrall] = ['Jaina', 'Thrall'].map((n) => room.battle.tokens.find((t) => t.name === n)!);
+  wyrm.initiative = 20;
+  jaina.initiative = 10;
+  thrall.initiative = 5;
+  const log = () => room.log.map((l) => l.text);
+  return { room, player, wyrm, jaina, thrall, log, done: () => (setCatalog(prev), setAttackRng(Math.random)) };
+}
+
+test('a breath weapon: aimed as a cone, everyone in it saves against its own DC; then it waits for a 5-6 at the start of the turn', () => {
+  const { room, wyrm, jaina, thrall, log, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(room.battle.combat.turnTokenId, wyrm.id);
+    handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:1', aim: offsetToAxial(8, 5) });
+    // 18d6 of 4s = 72 on a failed DC 19 save (d20 11, Dex +0)
+    assert.equal(jaina.hp, 100 - 72);
+    assert.equal(thrall.hp, 100 - 72);
+    assert.ok(log().some((l) => l.includes('Ash Wyrm használja: Ash Breath')));
+    assert.ok(log().some((l) => l.includes('DC 19')));
+    assert.deepEqual(wyrm.abilityUsed, { 'actions:1': 1 });
+    assert.equal(wyrm.actionUsed, true);
+    // spent: refused until it recharges
+    wyrm.actionUsed = false;
+    assert.throws(
+      () => handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:1', aim: offsetToAxial(8, 5) }),
+      /még nem töltődött újra/,
+    );
+    // a round: the d6 shows 4, not enough; then a 6 brings it back (the DM sees the roll, the players do not)
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, wyrm.id);
+    assert.deepEqual(wyrm.abilityUsed, { 'actions:1': 1 });
+    const rollLine = room.log.find((l) => l.text.includes('újratöltés d6 = 4'));
+    assert.equal(rollLine?.dmOnly, true);
+    setAttackRng(() => 0.99);
+    for (let i = 0; i < 3; i++) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(wyrm.abilityUsed, undefined);
+    assert.ok(log().some((l) => l.includes('d6 = 6') && l.includes('újra használható')));
+  } finally {
+    done();
+  }
+});
+
+test('a per-day ability: used once, gone until a long rest; the DM can mark it ready by hand; players never see the uses', () => {
+  const { room, wyrm, jaina, player, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:2' });
+    assert.ok(jaina.conditions.includes('frightened'), 'within 30 feet, a failed DC 15 save');
+    assert.throws(() => handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:2' }), /a mai használatai elfogytak/);
+    const seen = buildView(room, player, new Set()).battle.tokens.find((t) => t.id === wyrm.id)!;
+    assert.equal(seen.abilityUsed, undefined);
+    assert.deepEqual(buildView(room, dm, new Set()).battle.tokens.find((t) => t.id === wyrm.id)!.abilityUsed, { 'actions:2': 1 });
+    // a fight's end does not bring back a daily use; a long rest does
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.deepEqual(wyrm.abilityUsed, { 'actions:2': 1 });
+    handleMessage(room, dm, { type: 'longRest', id: wyrm.id });
+    assert.equal(wyrm.abilityUsed, undefined);
+    // the DM's own mark, and back
+    handleMessage(room, dm, { type: 'rule', action: 'monsterUses', payload: { id: wyrm.id, key: 'actions:2', used: 1 } });
+    assert.deepEqual(wyrm.abilityUsed, { 'actions:2': 1 });
+    handleMessage(room, dm, { type: 'rule', action: 'monsterUses', payload: { id: wyrm.id, key: 'actions:2', used: 0 } });
+    assert.equal(wyrm.abilityUsed, undefined);
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'monsterUses', payload: { id: wyrm.id, key: 'actions:2', used: 1 } }), /DM/);
+    assert.throws(() => handleMessage(room, player, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:1' }), /DM/);
+  } finally {
+    done();
+  }
+});
+
+test('legendary actions: off its turn, paid from the pool (an attack and a save), back at the start of its turn', () => {
+  const { room, wyrm, jaina, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'startCombat' });
+    // not on its own turn
+    assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 }), /más lény körének végén/);
+    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina's turn
+    const before = jaina.hp;
+    handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 });
+    assert.equal(wyrm.legendaryUsed, 1);
+    assert.equal(wyrm.reactionUsed, undefined, 'no reaction spent');
+    assert.ok(jaina.hp < before, 'the tail hits (d20 11 + 12 against AC 10)');
+    assert.ok(room.log.some((l) => l.text.includes('legendás akció: Tail Attack, 2/3 maradt')));
+    // Wing Attack costs 2: with one left it is refused
+    wyrm.legendaryUsed = 2;
+    assert.throws(() => handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:legendary:1' }), /1 legendás akciója maradt/);
+    wyrm.legendaryUsed = 0;
+    handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:legendary:1' });
+    assert.equal(wyrm.legendaryUsed, 2);
+    assert.ok(jaina.conditions.includes('prone'));
+    // its turn: the pool is full again
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, wyrm.id);
+    assert.equal(wyrm.legendaryUsed, undefined);
+  } finally {
+    done();
+  }
+});

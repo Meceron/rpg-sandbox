@@ -165,6 +165,10 @@ export interface Token {
   blessed?: { by: string; spell: string };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
+  /** A monster's limited abilities used (Recharge, after a rest, X/Day), by abilityKey ("actions:3"): how many times. DM-only. */
+  abilityUsed?: Record<string, number>;
+  /** Legendary actions taken since the monster's last turn began. */
+  legendaryUsed?: number;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */
   hitDiceUsed?: number;
   /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
@@ -531,6 +535,7 @@ export type ClientMsg =
   | {
       type: 'cast';
       casterId: string;
+      /** A catalog spell, or a monster's saving-throw ability ("monster:actions:4", see monsterSpellId; a legendary one spends the legendary pool). */
       spellId: string;
       slot?: number;
       targetIds?: string[];
@@ -589,6 +594,8 @@ export type ClientMsg =
       smiteSlot?: number;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */
       forgo?: boolean;
+      /** A legendary action (the place of the option in the monster's legendary list): the attack it makes, paid from the legendary pool. */
+      legendary?: number;
     }
   /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
