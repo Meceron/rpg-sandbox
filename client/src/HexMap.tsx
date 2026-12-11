@@ -566,16 +566,7 @@ function TokenGlyph({
           <clipPath id={`face-${t.id}`}>
             <circle r={R - 1} />
           </clipPath>
-          <image
-            className="face"
-            href={face}
-            x={-R}
-            y={-R}
-            width={R * 2}
-            height={R * 2}
-            preserveAspectRatio="xMidYMid slice"
-            clipPath={`url(#face-${t.id})`}
-          />
+          <image className="face" href={face} x={-R} y={-R} width={R * 2} height={R * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#face-${t.id})`} />
           <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
         </>
       )}

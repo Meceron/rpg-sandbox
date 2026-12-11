@@ -101,7 +101,10 @@ export async function attachTokens(
   const imagesDir = catalogImagesDir(dataDir);
   let shrinkP: Promise<Shrink> | null = null;
   const shrink = () => (shrinkP ??= loadShrink());
-  const todo = monsters.filter((m) => !m.image).map((m) => ({ m, ref: refOf(m) })).filter((x): x is { m: MonsterDef; ref: TokenRef } => !!x.ref);
+  const todo = monsters
+    .filter((m) => !m.image)
+    .map((m) => ({ m, ref: refOf(m) }))
+    .filter((x): x is { m: MonsterDef; ref: TokenRef } => !!x.ref);
   let done = 0;
   let found = 0;
   const failed: string[] = [];
@@ -139,6 +142,11 @@ export async function attachTokens(
 export const WC5E_TOKEN_BOOKS = ['WoW', 'MM', 'XMM'];
 
 /** attachTokens with the first of these books that has a token under the monster's name. */
-export async function attachTokensFromBooks(dataDir: string, monsters: MonsterDef[], books: string[], opts: { download: boolean; label: string }): Promise<void> {
+export async function attachTokensFromBooks(
+  dataDir: string,
+  monsters: MonsterDef[],
+  books: string[],
+  opts: { download: boolean; label: string },
+): Promise<void> {
   for (const book of books) await attachTokens(dataDir, monsters, (m) => ({ source: book, name: m.name }), { ...opts, label: `${opts.label} (${book})` });
 }

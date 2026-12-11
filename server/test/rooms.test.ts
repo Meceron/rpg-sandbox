@@ -332,7 +332,7 @@ test('bestiary: DM spawns numbered monster tokens with stats from the entry', ()
   }
 });
 
-test('bestiary: a monster token shows its entry\'s picture, also one added after it was placed', () => {
+test("bestiary: a monster token shows its entry's picture, also one added after it was placed", () => {
   const prev = getCatalog();
   setCatalog(mergeCatalogs(prev, { monsters: [GOBLIN] }));
   try {
