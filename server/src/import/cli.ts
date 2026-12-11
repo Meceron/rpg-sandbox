@@ -1,11 +1,13 @@
 // Importer: downloads 5etools data files from the public GitHub mirror and converts them into DATA_DIR/catalog/<name>.json
 //   docker compose exec server npm run import:5etools            (default source: WoW)
 //   npm run import:5etools -- --source WoW,XPHB --refresh
+//   ... -- --images                                         (download the monsters' 5e.tools token pictures too, see tokens.ts)
 // The downloaded files stay in DATA_DIR/import-cache (git-ignored). Nothing is copied into the repository.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { convertCatalog, convertClasses, convertInvocations, convertLanguages, convertMetamagic, convertRaces } from './convert';
 import { addSpellClasses, type SpellClassLookup } from './spells';
+import { attachTokens } from './tokens';
 
 const MIRROR = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -197,6 +199,7 @@ const metamagicFeats = await metamagic();
 if (invocationFeats.length || metamagicFeats.length) catalog.feats = [...invocationFeats, ...metamagicFeats];
 const languageDefs = await languages();
 if (languageDefs.length) catalog.languages = languageDefs;
+await attachTokens(dataDir, catalog.monsters, (m) => ({ source: m.source, name: m.name }), { download: args.includes('--images'), label: '5e.tools' });
 mkdirSync(outDir, { recursive: true });
 writeFileSync(
   outFile,

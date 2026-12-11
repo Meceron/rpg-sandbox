@@ -4,6 +4,7 @@
 //   docker compose exec server npm run import:bestiary -w server -- --from 5etools --books MM,XMM
 //   docker compose exec server npm run import:bestiary -w server -- --books ALL                 (every 5e.tools book and adventure)
 //   ... -- --refresh                                                                            (download everything again)
+//   ... -- --images                                                                             (download the 5e.tools token pictures too)
 // The three places, in order of trust (a creature that an earlier one already has under the same book is not added again):
 //   5etools  the public GitHub mirror of 5e.tools (structured data; the book codes of everything else come from its books.json)
 //   dd2024   dd2024.fr/monsters: the 330 monsters of the SRD 5.2.1 (CC BY 4.0), as a book of its own (SRD52)
@@ -15,6 +16,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import type { MonsterDef } from '@rpg/shared';
 import { convertMonsters, type ConvertOptions } from './convert';
 import { SRD52_SOURCE, dd2024Slugs, dndrollSlugs, parseDd2024Monster, parseDndrollCreature, slugOf } from './bestiary';
+import { attachTokens } from './tokens';
 import { get } from './wikidot-fetch';
 import { sourceCode } from './wikidot';
 
@@ -51,6 +53,8 @@ const opt = (name: string, fb: string): string => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fb;
 };
 const refresh = args.includes('--refresh');
+/** Download the missing token pictures (the ones already in the cache are attached anyway, see tokens.ts). */
+const images = args.includes('--images');
 const from = opt('from', '5etools,dd2024,dndroll')
   .split(',')
   .map((s) => s.trim().toLowerCase())
@@ -209,6 +213,7 @@ if (from.includes('5etools')) {
   const known = knownKeys(['bestiary-5etools.json', 'bestiary-dd2024.json', 'bestiary-dndroll.json']);
   const monsters = all.filter((m) => !known.has(keyOf(m.name, m.source)));
   if (all.length > monsters.length) console.log(`  ${all.length - monsters.length} kimaradt: egy másik katalógusfájl már tartalmazza (pl. a PHB-import)`);
+  await attachTokens(dataDir, monsters, (m) => ({ source: m.source, name: m.name }), { download: images, label: '5e.tools' });
   write('bestiary-5etools.json', '5etools-mirror-3/5etools-src', monsters, Object.fromEntries(wanted.map((c) => [c, infoOf(c)])));
   if (report.warnings.length) console.log(`  ${report.warnings.length} figyelmeztetés, pl.: ${[...new Set(report.warnings)].slice(0, 5).join('; ')}`);
 }
@@ -237,6 +242,8 @@ if (from.includes('dd2024')) {
     if (r.warning) warnings.push(r.warning);
     if (r.monster) monsters.push(r.monster);
   }
+  // the SRD 5.2.1 creatures are those of the 2025 Monster Manual: its tokens
+  await attachTokens(dataDir, monsters, (m) => ({ source: 'XMM', name: m.name }), { download: images, label: 'dd2024' });
   write('bestiary-dd2024.json', 'dd2024.fr', monsters, {
     [SRD52_SOURCE]: {
       name: 'System Reference Document 5.2.1',
@@ -295,6 +302,11 @@ if (from.includes('dndroll')) {
     monsters.push(r.monster);
   }
   if (skipped) console.log(`  ${skipped} kimaradt: az 5e.tools-import (vagy más katalógusfájl) már tartalmazza ugyanabból a könyvből`);
+  // a creature of a book 5e.tools knows (an adventure, mostly) may have a token there
+  await attachTokens(dataDir, monsters, (m) => (bookById.has(m.source.toLowerCase()) ? { source: m.source, name: m.name } : null), {
+    download: images,
+    label: 'dndroll',
+  });
   write('bestiary-dndroll.json', 'dndroll.wikidot.com', monsters, books);
   if (warnings.length) console.log(`  ${warnings.length} figyelmeztetés, pl.: ${warnings.slice(0, 6).join('; ')}`);
 }

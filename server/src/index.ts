@@ -103,7 +103,13 @@ const store = new Store(DATA_DIR);
 // The rules catalog = what the importer wrote + what world editors changed on top of it (see worldcatalog.ts).
 const worldCatalog = new WorldCatalog(DATA_DIR);
 /** The catalog pictures something still uses: the editors' own entries and the entries of the installed lexicon packs. */
-const usedCatalogPictures = (): Set<string> => new Set([...worldCatalog.usedImages(), ...packImages(DATA_DIR)]);
+// (the imported books' pictures too: the importers put the 5e.tools tokens into the same folder)
+const usedCatalogPictures = (): Set<string> =>
+  new Set([
+    ...worldCatalog.usedImages(),
+    ...packImages(DATA_DIR),
+    ...[...importedCatalog.monsters, ...importedCatalog.items].map((e) => e.image).filter((f): f is string => !!f),
+  ]);
 let importedCatalog = loadCatalog(DATA_DIR);
 const rebuildCatalog = () => setCatalog(worldCatalog.apply(importedCatalog));
 rebuildCatalog();
