@@ -1,6 +1,17 @@
 # Hexa RPG – DnD / WoW asztal
 
-Hobbi RPG platform baráti asztalhoz: hexa harctér, karakterlapok, bestiary, kalandok és világtérkép a böngészőben. A beszélgetés Discordon megy.
+> **Kísérleti projekt AI-fejlesztési benchmarkinghoz.** A cél annak a kipróbálása és mérése, meddig jut el egy AI kódoló asszisztens egy valódi, sokrétű alkalmazás folyamatos fejlesztésében. Nem kiadott termék, támogatás és stabilitási garancia nélkül.
+
+A tesztfeladat egy hobbi RPG platform baráti asztalhoz: hexa harctér, karakterlapok, bestiary, kalandok és világtérkép a böngészőben. A beszélgetés Discordon megy.
+
+## A kísérlet
+
+- **Fejlesztés:** AI-val, Claude Code-ban. A 2026-12-11-ig készült 309 commit mindegyike `Co-Authored-By: Claude Sonnet 5.5` jelölést visel.
+- **Állapot (2026-12-11):** két hét alatt (első commit: 2026-11-27) kb. 67 ezer sor TypeScript / JavaScript / CSS a tesztekkel együtt, 104 tesztfájl.
+- **Mérce:** a CI minden pushra és pull requestre típusellenőrzést, lintet, formázásellenőrzést, egység-, kliens-, végpontok közötti és böngészős teszteket, majd buildet futtat ([ci.yml](.github/workflows/ci.yml)).
+- **Napló:** a fejlesztés menete a git historyban követhető vissza; a hiányosságok a [LIMITATION.MD](LIMITATION.MD) fájlban vannak.
+
+A fenti számok pillanatképek, nem frissülnek maguktól.
 
 ## TL;DR
 
@@ -32,7 +43,7 @@ npm run dev
 
 ## Ellenőrzés
 
-`npm test` · `npm run test:client` · `npm run test:e2e` · `npm run test:browser` · `npm run typecheck` · `npm run lint`
+`npm test` · `npm run test:client` · `npm run test:e2e` · `npm run test:browser` · `npm run typecheck` · `npm run lint` · `npm run format:check`
 
 ## Dokumentáció
 
@@ -46,6 +57,7 @@ npm run dev
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Felépítés, modulok, végpontok közötti teszt |
 | [docs/MODULES.md](docs/MODULES.md) | Új szabályrendszer, világ vagy lexikon írása |
 | [docs/PACKS.md](docs/PACKS.md) | A zip csomagok formátuma |
+| [docs/MAPGEN.md](docs/MAPGEN.md) | Térképgenerátor: biomok, működés, új biom hozzáadása |
 | [LIMITATION.MD](LIMITATION.MD) | Ismert korlátok |
 
 ## Jogok
