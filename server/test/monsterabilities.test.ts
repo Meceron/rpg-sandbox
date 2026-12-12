@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, type MonsterDef } from '@rpg/shared';
+import { legendaryResistanceOf, mergeCatalogs, offsetToAxial, type MonsterDef } from '@rpg/shared';
 import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, addPlayer, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -28,7 +28,7 @@ const WYRM: MonsterDef = {
   immune: [],
   vulnerable: [],
   conditionImmune: [],
-  traits: [],
+  traits: [{ name: 'Legendary Resistance (2/Day, or 3/Day in Lair)', text: 'If the wyrm fails a saving throw, it can choose to succeed instead.' }],
   actions: [
     { name: 'Tail', text: 'Melee Weapon Attack: +12 to hit, reach 15 ft., one target. Hit: 16 (2d8 + 7) bludgeoning damage.' },
     {
@@ -162,6 +162,58 @@ test('legendary actions: off its turn, paid from the pool (an attack and a save)
     handleMessage(room, dm, { type: 'nextTurn' });
     assert.equal(room.battle.combat.turnTokenId, wyrm.id);
     assert.equal(wyrm.legendaryUsed, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Legendary Resistance: read from the trait; armed by the DM, the next failed save succeeds and a use of the day is spent', () => {
+  assert.deepEqual(legendaryResistanceOf(WYRM), { per: 2, lair: 3 });
+  assert.deepEqual(legendaryResistanceOf({ traits: [{ name: 'Legendary Resistance (4/Day)' }] }), { per: 4 });
+  assert.equal(legendaryResistanceOf({ traits: [{ name: 'Magic Resistance' }] }), null);
+  const { room, player, wyrm, jaina, log, done } = setup();
+  try {
+    // a second wyrm in the cone of the first: it saves against the breath like anyone
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ash-wyrm' });
+    const other = room.battle.tokens.find((t) => t.monsterId === 'ash-wyrm' && t.id !== wyrm.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: other.id, ...offsetToAxial(7, 5) });
+    const set = (payload: object) => handleMessage(room, dm, { type: 'rule', action: 'monsterUses', payload: { id: other.id, ...payload } });
+    const breathe = () => {
+      handleMessage(room, dm, { type: 'rule', action: 'monsterUses', payload: { id: wyrm.id, key: 'actions:1', used: 0 } });
+      other.hp = 200;
+      handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:1', aim: offsetToAxial(8, 5) });
+    };
+    // not armed: the failed save stands
+    breathe();
+    assert.equal(other.hp, 200 - 72);
+    assert.equal(other.resistUsed, undefined);
+    // armed: half the damage, one use gone, the arming ends; the hero's failed save is no business of it
+    set({ resistArmed: true });
+    jaina.hp = 100;
+    breathe();
+    assert.equal(other.hp, 200 - 36);
+    assert.equal(jaina.hp, 100 - 72);
+    assert.equal(other.resistUsed, 1);
+    assert.equal(other.resistArmed, undefined);
+    assert.ok(log().some((l) => l.includes('Legendary Resistance: a sikertelen DEX-mentő')));
+    assert.equal(room.log.find((l) => l.text.includes('1/2 Legendary Resistance maradt'))?.dmOnly, true);
+    // the players learn nothing of the pool
+    set({ resistArmed: true });
+    const seen = buildView(room, player, new Set()).battle.tokens.find((t) => t.id === other.id)!;
+    assert.deepEqual([seen.resistArmed, seen.resistUsed, seen.inLair], [undefined, undefined, undefined]);
+    // the day's uses run out; in its lair there is one more
+    breathe();
+    assert.equal(other.resistUsed, 2);
+    assert.throws(() => set({ resistArmed: true }), /elfogytak/);
+    set({ inLair: true });
+    set({ resistArmed: true });
+    breathe();
+    assert.equal(other.resistUsed, 3);
+    // a long rest gives them back
+    handleMessage(room, dm, { type: 'longRest', id: other.id });
+    assert.equal(other.resistUsed, undefined);
+    // only a monster that has the trait
+    assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'monsterUses', payload: { id: jaina.id, resistArmed: true } }), /nem szörnytoken/);
   } finally {
     done();
   }

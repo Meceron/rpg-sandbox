@@ -66,6 +66,9 @@ import {
   abilityLimit,
   abilitySpent,
   legendaryOf,
+  legendaryResistanceOf,
+  resistancePerDay,
+  type LegendaryResistance,
   monsterAbilitySpell,
   monsterSpellRef,
   type AbilityLimit,
@@ -213,6 +216,11 @@ function rechargeAtTurnStart(room: Room, t: Token): void {
 /** Rest or the end of a fight: drop the uses that come back with it (a long rest: everything; a short rest and a fight's end: recharges and per-rest uses). */
 function restoreUses(room: Room, t: Token, long: boolean): void {
   delete t.legendaryUsed;
+  // the Legendary Resistances are per day: a long rest only
+  if (long) {
+    delete t.resistUsed;
+    delete t.resistArmed;
+  }
   if (!t.abilityUsed) return;
   if (long) delete t.abilityUsed;
   else {
@@ -222,6 +230,29 @@ function restoreUses(room: Room, t: Token, long: boolean): void {
     }
     if (!Object.keys(t.abilityUsed).length) delete t.abilityUsed;
   }
+}
+
+/** The DM's Legendary Resistance controls: arm or put away, the count set by hand, in the lair or not. */
+function setResistance(room: Room, t: Token, p: Record<string, unknown>): void {
+  const info = resistanceOf(room, t);
+  if (!info) throw new UserError(`${t.name}: nincs Legendary Resistance-e.`);
+  if (p.inLair !== undefined) {
+    if (p.inLair && info.lair) t.inLair = true;
+    else delete t.inLair;
+  }
+  const per = resistancePerDay(info, t.inLair);
+  if (p.resistUsed !== undefined) {
+    const n = clampInt(p.resistUsed, 0, per, 0);
+    if (n) t.resistUsed = n;
+    else delete t.resistUsed;
+  }
+  if (p.resistArmed !== undefined) {
+    if (p.resistArmed && (t.resistUsed ?? 0) >= per) throw new UserError(`${t.name}: a mai Legendary Resistance-ei elfogytak.`);
+    if (p.resistArmed) t.resistArmed = true;
+    else delete t.resistArmed;
+  }
+  // nothing left: an arming would do nothing
+  if ((t.resistUsed ?? 0) >= per) delete t.resistArmed;
 }
 
 /** The DM sets a monster's uses by hand: an ability's count (0: ready again) or the legendary actions taken this round. */
@@ -234,6 +265,10 @@ function doMonsterUses(room: Room, actor: Actor, payload: unknown): void {
     const n = clampInt(p.legendaryUsed, 0, 9, 0);
     if (n) t.legendaryUsed = n;
     else delete t.legendaryUsed;
+    return;
+  }
+  if (p.resistArmed !== undefined || p.resistUsed !== undefined || p.inLair !== undefined) {
+    setResistance(room, t, p);
     return;
   }
   const ref = /^(actions|bonus|reactions|legendary):(\d{1,3})$/.exec(String(p.key ?? ''));
@@ -674,7 +709,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
     const dc = 8 + mod + (heroOf(room, att)?.d.proficiency ?? 2);
     const roll = 1 + Math.floor(attackRng() * 20);
     const blessed = blessDie(tgt);
-    const total = indomitable(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add);
+    const total = failedSave(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add);
     if (total < dc) addCondition(tgt, 'prone');
     say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
   } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
@@ -873,9 +908,9 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
     const blessed = blessDie(t);
     const bonus = saveBonusOf(room, t, z.save.ability) + blessed.add;
     const { d20, note: twice } = saveD20(t, z.save.ability);
-    const got = indomitable(room, t, z.save.ability, z.save.dc, d20 + bonus);
+    const got = failedSave(room, t, z.save.ability, z.save.dc, d20 + bonus);
     saved = got >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
     total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
   }
   if (total > 0) {
@@ -1082,6 +1117,37 @@ function saveBonusOf(room: Room, t: Token, ability: Ability): number {
 const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`);
 
 /**
+ * A saving throw that has just failed may still be saved: a monster's armed Legendary Resistance, or a hero's armed Indomitable.
+ * Every save of the engine goes through here; it gives back the total the save counts with.
+ */
+function failedSave(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  if (total >= dc) return total;
+  return t.resistArmed ? legendaryResist(room, t, ability, dc, total) : indomitable(room, t, ability, dc, total);
+}
+
+/** Legendary Resistance: the failed save is a success (it counts as the DC). One of the day's uses is spent and the arming ends. */
+function legendaryResist(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  const info = resistanceOf(room, t);
+  delete t.resistArmed;
+  const per = info ? resistancePerDay(info, t.inLair) : 0;
+  const used = t.resistUsed ?? 0;
+  if (used >= per) return total;
+  t.resistUsed = used + 1;
+  addLog(room, `🐲 ${publicName(t)} Legendary Resistance: a sikertelen ${ability.toUpperCase()}-mentő (${total} vs DC ${dc}) sikeres lesz.`, t.hidden);
+  addLog(room, `   ↳ ${t.name}: ${per - used - 1}/${per} Legendary Resistance maradt mára.`, true);
+  return dc;
+}
+
+function resistanceOf(room: Room, t: Token): LegendaryResistance | null {
+  const m = t.monsterId ? monsterOf(room, t) : undefined;
+  return m ? legendaryResistanceOf(m) : null;
+}
+
+/** What a save's log line adds when it was saved after all ('' when the roll stood). */
+const rescueNote = (t: Token, rolled: number, got: number): string =>
+  got === rolled ? '' : t.monsterId ? ' → Legendary Resistance' : ` → Indomitable: ${got}`;
+
+/**
  * Indomitable (a fighter): a failed saving throw of a hero who armed it is rolled again, and the new roll stands (2024: plus the fighter's
  * level). One use is spent and the arming ends. The roll is logged here; the caller goes on with the total it gets back.
  */
@@ -1130,8 +1196,8 @@ function concentrationCheck(room: Room, t: Token, damage: number): void {
 function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;
-  const got = indomitable(room, t, 'con', dc, d20 + bonus);
-  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${dc}`;
+  const got = failedSave(room, t, 'con', dc, d20 + bonus);
+  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc}`;
   const ok = got >= dc;
   if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
   else breakConcentration(room, t, text);
@@ -1658,10 +1724,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
       const { d20, note: twice } = saveD20(t, spell.save.ability, heightened);
-      const got = indomitable(room, t, spell.save.ability, dc, d20 + bonus);
+      const got = failedSave(room, t, spell.save.ability, dc, d20 + bonus);
       const ok = got >= dc;
       const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
-      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${got !== d20 + bonus ? ` → Indomitable: ${got}` : ''} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
       if (total > 0) {
         const h = inflictOn(t, total, false);
         addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
@@ -1750,7 +1816,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         if (h.kind === caster.kind) return true;
         const blessed = blessDie(h);
         const { d20, note } = saveD20(h, save.ability);
-        const total = indomitable(room, h, save.ability, info.saveDc, d20 + saveBonusOf(room, h, save.ability) + blessed.add);
+        const total = failedSave(room, h, save.ability, info.saveDc, d20 + saveBonusOf(room, h, save.ability) + blessed.add);
         const ok = total >= info.saveDc;
         addLog(
           room,
@@ -2003,7 +2069,7 @@ function burnAtTurnStart(room: Room, t: Token): void {
   const save = () => {
     const blessed = blessDie(t);
     const { d20, note } = saveD20(t, f.ability);
-    const total = indomitable(room, t, f.ability, f.dc, d20 + saveBonusOf(room, t, f.ability) + blessed.add);
+    const total = failedSave(room, t, f.ability, f.dc, d20 + saveBonusOf(room, t, f.ability) + blessed.add);
     const ok = total >= f.dc;
     addLog(room, `   ↳ ${T} ${f.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${f.dc}) – ${ok ? 'a láng kialszik' : 'tovább ég'}.`, t.hidden);
     if (ok) delete t.burning;
@@ -2087,7 +2153,7 @@ function smiteLands(
   if (push && spell.save && !tgt.dead && tgt.hp > 0) {
     const blessed = blessDie(tgt);
     const { d20, note } = saveD20(tgt, spell.save.ability);
-    const total = indomitable(room, tgt, spell.save.ability, info.saveDc, d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
+    const total = failedSave(room, tgt, spell.save.ability, info.saveDc, d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
     const failed = total < info.saveDc;
     addLog(
       room,
@@ -2109,7 +2175,7 @@ function smiteLands(
   }
   const { d20: roll } = saveD20(tgt, spell.save.ability);
   const blessed = blessDie(tgt);
-  const total = indomitable(room, tgt, spell.save.ability, info.saveDc, roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
+  const total = failedSave(room, tgt, spell.save.ability, info.saveDc, roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
   const failed = total < info.saveDc;
   if (failed) {
     for (const c of conditions) {
@@ -2497,7 +2563,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       for (const o of undead) {
         const blessed = blessDie(o);
         const { d20, note } = saveD20(o, 'wis');
-        const total = indomitable(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add);
+        const total = failedSave(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add);
         const failed = total < dc;
         if (failed)
           for (const c of ['frightened', 'incapacitated']) {
@@ -2532,7 +2598,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + wis;
       const blessed = blessDie(who);
       const { d20, note } = saveD20(who, 'con');
-      const total = indomitable(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add);
+      const total = failedSave(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add);
       const ok = total >= dc;
       const dealt = ok ? Math.floor(sum / 2) : sum;
       const h = hurt(who, dealt);

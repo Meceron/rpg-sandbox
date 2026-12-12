@@ -6,8 +6,10 @@ import {
   abilityLimitLabel as limitLabel,
   abilitySpent,
   legendaryOf,
+  legendaryResistanceOf,
   monsterAbilitySpell,
   parseMonsterAttack,
+  resistancePerDay,
   type ClientMsg,
   type RoomView,
   type TokenView,
@@ -31,7 +33,12 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
     }),
   );
   const legend = legendaryOf(monster);
-  if (!limited.length && !legend) return null;
+  const resist = legendaryResistanceOf(monster);
+  if (!limited.length && !legend && !resist) return null;
+  const resistPer = resist ? resistancePerDay(resist, token.inLair) : 0;
+  const resistLeft = Math.max(0, resistPer - (token.resistUsed ?? 0));
+  const setResist = (change: { resistArmed?: boolean; resistUsed?: number; inLair?: boolean }) =>
+    send({ type: 'rule', action: 'monsterUses', payload: { id: token.id, ...change } });
 
   const combat = view.battle.combat;
   const ownTurn = combat.active && combat.turnTokenId === token.id;
@@ -81,6 +88,38 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
             );
           })}
         </ul>
+      )}
+      {resist && (
+        <div className="monster-resist">
+          <div className="slot-row" title="A sikertelen mentő sikeressé tehető; hosszú pihenővel jön vissza">
+            <span className="slot-lvl">
+              <b>🐲 Legendary Resistance</b>
+              {Array.from({ length: resistPer }, (_, k) => (
+                <span key={k} className={`slot-pip ${k < resistLeft ? '' : 'used'}`} />
+              ))}
+            </span>
+            <span className="small">
+              {resistLeft}/{resistPer}
+            </span>
+            {(token.resistUsed ?? 0) > 0 && (
+              <button className="small" title="Mind visszaállít" onClick={() => setResist({ resistUsed: 0 })}>
+                ↺
+              </button>
+            )}
+          </div>
+          <div className="btn-row">
+            <button disabled={!token.resistArmed && resistLeft <= 0} onClick={() => setResist({ resistArmed: !token.resistArmed })}>
+              {token.resistArmed ? 'Leveszem' : '🛡 Élesítem'}
+            </button>
+            {resist.lair !== undefined && (
+              <label className="inline small">
+                <input type="checkbox" checked={!!token.inLair} onChange={(e) => setResist({ inLair: e.target.checked })} /> az odújában ({resist.lair}
+                /nap)
+              </label>
+            )}
+          </div>
+          <p className="small muted">{token.resistArmed ? 'Élesítve: a következő sikertelen mentője sikeres lesz.' : 'Élesítsd a mentő előtt.'}</p>
+        </div>
       )}
       {legend && (
         <>

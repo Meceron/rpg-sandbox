@@ -234,6 +234,27 @@ export function monsterAbilitySpells(m: MonsterDef): (SpellDef & { saveDc: numbe
   return ABILITY_SECTIONS.flatMap((s) => (m[s] ?? []).map((_, i) => monsterAbilitySpell(m, s, i)).filter((x): x is SpellDef & { saveDc: number } => !!x));
 }
 
+// ---------- Legendary Resistance ----------
+
+export interface LegendaryResistance {
+  /** Failed saves a day the monster may turn into successes. */
+  per: number;
+  /** As many in its lair ("3/Day, or 4/Day in Lair"). */
+  lair?: number;
+}
+
+/** The monster's Legendary Resistance trait; null for a monster without it. A name with no count means three a day. */
+export function legendaryResistanceOf(m: Pick<MonsterDef, 'traits'>): LegendaryResistance | null {
+  const name = (m.traits ?? []).find((t) => /^\s*legendary resistance\b/i.test(t.name))?.name;
+  if (!name) return null;
+  const per = Number(/(\d+)\s*\/\s*day/i.exec(name)?.[1] ?? 3);
+  const lair = /(\d+)\s*\/\s*day in (?:its )?lair/i.exec(name)?.[1];
+  return { per: Math.max(1, Math.min(9, per)), ...(lair ? { lair: Math.max(1, Math.min(9, Number(lair))) } : {}) };
+}
+
+/** How many a day this one has: the lair's number while it is in its lair. */
+export const resistancePerDay = (r: LegendaryResistance, inLair: boolean | undefined): number => (inLair && r.lair ? r.lair : r.per);
+
 // ---------- legendary actions ----------
 
 export interface LegendaryOption {

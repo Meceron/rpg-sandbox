@@ -169,6 +169,12 @@ export interface Token {
   abilityUsed?: Record<string, number>;
   /** Legendary actions taken since the monster's last turn began. */
   legendaryUsed?: number;
+  /** Legendary Resistance (a monster): armed by the DM, the next failed saving throw succeeds instead. DM-only, like the two below. */
+  resistArmed?: boolean;
+  /** Legendary Resistances used today (a long rest gives them back). */
+  resistUsed?: number;
+  /** The monster fights in its lair: the Legendary Resistance trait may give one more a day there. */
+  inLair?: boolean;
   /** Hit dice spent since the last long rest (a hero has as many as its level). */
   hitDiceUsed?: number;
   /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
