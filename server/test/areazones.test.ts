@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, type SpellDef } from '@rpg/shared';
+import { fogRows, mergeCatalogs, offsetToAxial, type SpellDef } from '@rpg/shared';
 import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+
+import { fxForView } from '../src/fx';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -61,10 +63,23 @@ const SLOW_GUARDIANS: SpellDef = {
   text: 'Your speed is halved... An affected creature’s Speed is halved in the Emanation.',
 };
 
+/** Gone at once; a successful save takes all of it. */
+const BURST: SpellDef = {
+  ...MOONBEAM,
+  id: 'burst',
+  name: 'Burst',
+  concentration: false,
+  persistent: false,
+  duration: 'Azonnali',
+  save: { ability: 'dex', half: false },
+  damage: [{ dice: '2d6', flat: 0, type: 'Fire' }],
+  area: { shape: 'sphere', size: 10, origin: 'point' },
+};
+
 /** A caster (a plain token the DM casts for), two heroes (one next to the caster, one far away), 30 x 20 grid, combat not started. */
 function setup() {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS, MOONBEAM, DIRGE, SLOW_GUARDIANS] }));
+  setCatalog(mergeCatalogs(prev, { spells: [GUARDIANS, MOONBEAM, DIRGE, SLOW_GUARDIANS, BURST] }));
   setAttackRng(() => 0.5); // a d20 -> 11 (fails a DC 13 save), a d8 -> 5, a d10 -> 6
   const room: Room = createRoom('ZON001', 'Teszt', 'dnd5e-wow', 'u-dm');
   room.battle.cols = 30;
@@ -406,6 +421,74 @@ test('a slowing area: a step in it costs double for the creatures it affects, no
     room.battle.zones![0].difficult = false;
     handleMessage(room, player, { type: 'moveToken', id: near.id, ...offsetToAxial(8, 5) });
     assert.equal(near.movementUsed, 3);
+  } finally {
+    done();
+  }
+});
+
+test('fx: an area spell goes off over its cells; who saves against all of it only gets a ring', () => {
+  const { room, caster, near, far, done } = setup();
+  try {
+    const aim = offsetToAxial(15, 5);
+    setAttackRng(() => 0.99); // the save succeeds
+    const fx = handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'burst', slot: 2, aim, free: true }).map((e) => e.fx);
+    const area = fx.find((e) => e.type === 'area');
+    assert.ok(area?.type === 'area');
+    assert.equal(area.id, caster.id);
+    assert.equal(area.damageType, 'fire');
+    assert.deepEqual(area.origin, aim);
+    assert.deepEqual(area.from, { q: caster.q, r: caster.r }, 'a bolt flies there first');
+    assert.ok(area.cells.some((c) => c.q === far.q && c.r === far.r));
+    assert.deepEqual(
+      fx.filter((e) => e.type !== 'area'),
+      [{ type: 'pulse', id: far.id, result: 'saved', damageType: 'fire' }],
+    );
+    assert.equal(near.hp, 100, 'out of the area');
+  } finally {
+    done();
+  }
+});
+
+test('fx: a zone strikes with a ring; an aura is drawn in its colour and follows its caster', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    const cast = handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'guardians', slot: 3, free: true }).map((e) => e.fx);
+    const area = cast.find((e) => e.type === 'area');
+    assert.ok(area?.type === 'area' && !area.from, 'it starts at the caster: nothing flies');
+    const [zone] = buildView(room, dm, new Set()).battle.zones;
+    assert.equal(zone.damageType, 'radiant');
+    assert.equal(zone.follows, caster.id);
+    handleMessage(room, dm, { type: 'startCombat' });
+    const turn = handleMessage(room, dm, { type: 'nextTurn' }).map((e) => e.fx);
+    assert.deepEqual(turn, [
+      { type: 'pulse', id: near.id, result: 'hit', damageType: 'radiant' },
+      { type: 'damage', id: near.id, amount: 15 },
+    ]);
+  } finally {
+    done();
+  }
+});
+
+test('fx: a player sees a burst only on the cells in sight, and nothing of where an unseen caster stands', () => {
+  const { room, caster, near, done } = setup();
+  try {
+    const p = addPlayer(room, 'Lyra', 'u-zone');
+    const player: Actor = { role: 'player', playerId: p.id };
+    near.ownerId = p.id;
+    const cast = (spellId: string) => handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId, slot: 3, aim: offsetToAxial(10, 5), free: true });
+    const areaFor = (fx: ReturnType<typeof cast>) => fxForView(fx, buildView(room, player, new Set()), player).find((e) => e.type === 'area');
+    caster.hidden = true;
+    const burst = areaFor(cast('burst'));
+    assert.ok(burst?.type === 'area' && burst.cells.length);
+    assert.equal(burst.id, '');
+    assert.equal(burst.from, undefined);
+    assert.equal(areaFor(cast('guardians')), undefined, 'an aura would give the caster away');
+    caster.hidden = false;
+    // in the fog: the party sees 10 ft, the burst aimed far away is not seen at all
+    near.hidden = false;
+    room.battle.fog = { enabled: true, visionFt: 10, explored: fogRows(30, 20, new Set(), new Set()) };
+    const far = handleMessage(room, dm, { type: 'cast', casterId: caster.id, spellId: 'burst', slot: 2, aim: offsetToAxial(25, 5), free: true });
+    assert.equal(areaFor(far), undefined);
   } finally {
     done();
   }

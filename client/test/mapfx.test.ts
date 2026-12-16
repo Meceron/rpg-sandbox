@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { offsetToAxial } from '@rpg/shared';
-import { batchTimeline, moveDuration, moveFrames, type MoveFx } from '../src/mapfx';
+import { batchTimeline, followFrames, moveDuration, moveFrames, type MoveFx } from '../src/mapfx';
 
 const walk = (steps: number): MoveFx => ({ type: 'move', id: 'a', kind: 'walk', path: Array.from({ length: steps + 1 }, (_, i) => offsetToAxial(i, 0)) });
 
@@ -41,4 +41,47 @@ test('a miss says so, a critical hit is marked, and a push waits for the blow', 
   const { moves, hits } = batchTimeline({ n: 2, list: [crit, { ...push, path: [...push.path] }, { type: 'damage', id: 'a', amount: 9 }] });
   expect(moves.get('a')?.delay).toBe(320);
   expect(hits.map((h) => [h.crit, h.delay])).toEqual([[true, 580]]);
+});
+
+test('an area spreads from where it is aimed, after the bolt; its numbers wait for the wave', () => {
+  const area = {
+    type: 'area',
+    id: 'c',
+    from: offsetToAxial(0, 0),
+    origin: offsetToAxial(6, 0),
+    cells: [offsetToAxial(6, 0), offsetToAxial(7, 0), offsetToAxial(8, 0)],
+    damageType: 'fire',
+  } as const;
+  const stands = () => offsetToAxial(8, 0);
+  const { bursts, hits, pulses } = batchTimeline(
+    {
+      n: 1,
+      list: [
+        { ...area, cells: [...area.cells] },
+        { type: 'damage', id: 'a', amount: 7 },
+        { type: 'pulse', id: 'b', result: 'saved' },
+      ],
+    },
+    stands,
+  );
+  expect(bursts[0].flight).toEqual({ from: area.from, to: area.origin });
+  expect(bursts[0].cells.map((c) => c.delay)).toEqual([320, 390, 460]);
+  expect(hits.map((h) => [h.id, h.kind, h.delay])).toEqual([
+    ['a', 'damage', 460],
+    ['b', 'saved', 460],
+  ]);
+  expect(pulses.map((p) => p.delay)).toEqual([460]);
+});
+
+test('a cone has no bolt, and a creature walking into a zone is struck when it arrives', () => {
+  const cone = { type: 'area', id: 'c', origin: offsetToAxial(0, 0), cells: [offsetToAxial(1, 0)] } as const;
+  expect(batchTimeline({ n: 1, list: [{ ...cone, cells: [...cone.cells] }] }).bursts[0].flight).toBeUndefined();
+  const { pulses } = batchTimeline({ n: 2, list: [walk(3), { type: 'pulse', id: 'a', result: 'hit' }] });
+  expect(pulses[0].delay).toBe(420);
+});
+
+test('an aura follows its caster without hopping', () => {
+  const frames = followFrames(walk(2), 32);
+  expect(frames).toHaveLength(3);
+  expect(frames[2].transform).toBe('translate(0px, 0px)');
 });

@@ -122,7 +122,7 @@ import {
 import { registerEngine, type RulesEngine } from './engine';
 import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft, type Hero } from './features5e';
 import { castsInForm, formOf, formSave, isMoon, isWildRule, shedForm, syncUnderForm, takeForm, wildChoices } from './wildshape5e';
-import { fxDamage, fxMove, fxStrike } from '../fx';
+import { fxArea, fxDamage, fxMove, fxPulse, fxStrike } from '../fx';
 import {
   UserError,
   addLog,
@@ -950,6 +950,7 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
     addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
     afterHurt(room, t, h, total, false);
   } else addLog(room, line, secret);
+  fxPulse(t, total > 0 ? 'hit' : 'saved', z.parts[0]?.type);
   // the area's conditions land on a failed save (an area with no save: always); one already on stays, its rounds start over
   if (!saved && !t.dead) zoneConditionsOn(room, z, t, secret);
 }
@@ -1633,6 +1634,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   }
   const summary: string[] = [];
   let dealt = 0;
+  if (areaHexes) {
+    const self = area!.origin !== 'point';
+    fxArea(caster, areaHexes, aim!, self, spell.heal ? 'healing' : parts[0]?.type);
+  }
 
   const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
     const h = hurt(t, total);
@@ -1753,7 +1758,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (careful.has(t.id)) {
         // Careful Spell: an automatic success; the 2024 one takes no damage either (the 2014 one the half)
         const total = spell.save.half && meta!.o.old ? Math.floor(rolled.total / 2) : 0;
-        if (!area) fxStrike(caster, t, 'magic', total > 0 ? 'hit' : 'saved', parts[0]?.type);
+        if (!areaHexes) fxStrike(caster, t, 'magic', total > 0 ? 'hit' : 'saved', parts[0]?.type);
+        else if (!total) fxPulse(t, 'saved', parts[0]?.type);
         if (total > 0) {
           const h = inflictOn(t, total, false);
           addLog(room, `✨ ${publicName(t)}: Careful Spell – sikeres mentő, ${total} sebzés (a fele)`, secretOf(t));
@@ -1771,7 +1777,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const got = failedSave(room, t, spell.save.ability, dc, d20 + bonus);
       const ok = got >= dc;
       const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
-      if (!area) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
+      if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
+      else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
       const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
       if (total > 0) {
         const h = inflictOn(t, total, false);
@@ -1788,7 +1795,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const before = t.hp;
       t.hp = Math.min(t.maxHp, t.hp + rolled.total);
       if (before === 0 && t.hp > 0) wakeUp(room, t);
-      if (!area) fxStrike(caster, t, 'magic', 'hit', 'healing');
+      if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', 'healing');
       addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
       summary.push(`${publicName(t)}: +${t.hp - before} HP`);
       dealt += t.hp - before;
@@ -1822,7 +1829,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
       const empowered = mm === 'empowered' && t === targets[0] ? empowerDamage(rolled, meta!.n, attackRng) : '';
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, secretOf(t));
-      if (!area) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
+      if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
       const h = inflictOn(t, rolled.total, false);
       addLog(room, `✨ ${publicName(t)}: ${rolled.total} sebzés (${describeParts(rolled.damage)})`, secretOf(t));
       addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);

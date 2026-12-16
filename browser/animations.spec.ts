@@ -89,3 +89,31 @@ test('an arrow flies and says when it missed; a melee blow jumps at its target a
   ]);
   await expect(page.locator('text.fx-num.damage.crit')).toBeAttached();
 });
+
+test('an area goes off over its cells, and the zone it leaves stays until it is ended', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  // aimed two cells from the hero, so it is on the map whatever the scene looks like
+  const aim = await page.evaluate(async () => {
+    const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
+    const code = location.hash.slice(1);
+    const res = await fetch(`/api/rooms/${code}/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const { ticket } = (await res.json()) as { ticket: string };
+    const ws = new WebSocket(`ws://${location.host}/ws?code=${code}&ticket=${ticket}`);
+    const tokens = await new Promise<{ name: string; q: number; r: number }[]>(
+      (ok) => (ws.onmessage = (e) => ok(JSON.parse(e.data as string).view.battle.tokens)),
+    );
+    ws.close();
+    const hero = tokens.find((t) => t.name === 'Lyra Napfény')!;
+    return { q: hero.q + 2, r: hero.r };
+  });
+  await tell(page, (ids) => [{ type: 'cast', casterId: ids['Lyra Napfény'], spellId: 'wow-moonbeam', slot: 2, aim, free: true }]);
+  await expect(page.locator('.fx-burst polygon').first()).toBeAttached();
+  await expect(page.locator('.zone-group polygon.hex.zone').first()).toBeAttached();
+  await expect(page.locator('.fx-burst')).toHaveCount(0); // the burst is over, the zone stays
+  await expect(page.locator('.zone-group')).toHaveCount(1);
+
+  await tell(page, (ids) => [{ type: 'updateToken', id: ids['Lyra Napfény'], patch: { conditions: [] } }]);
+  await expect(page.locator('.zone-group.leaving')).toBeAttached();
+  await expect(page.locator('.zone-group')).toHaveCount(0);
+});

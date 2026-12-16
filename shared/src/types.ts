@@ -325,6 +325,10 @@ export interface ZoneView {
   id: string;
   name: string;
   cells: { q: number; r: number }[];
+  /** The kind of its damage: the colour it is drawn in. */
+  damageType?: string;
+  /** The area moves with this token (an aura around its caster). */
+  follows?: string;
   /** Difficult terrain for everybody but `spares`: the movement preview counts a step in it double. */
   difficult?: boolean;
   /** Tokens the area does not slow (the caster of a self aura, the creatures it spared). */
@@ -688,7 +692,21 @@ export type BattleFx =
       result: 'hit' | 'crit' | 'miss' | 'saved';
       /** The kind of the damage (fire, cold ...) or "healing": the colour of what flies. */
       damageType?: string;
-    };
+    }
+  /**
+   * An area spell goes off over `cells`, spreading out from `origin`; `from`: where the caster stands, when something flies from
+   * there to the origin first. `id` is the caster's (empty for a player who does not see them).
+   */
+  | {
+      type: 'area';
+      id: string;
+      cells: { q: number; r: number }[];
+      origin?: { q: number; r: number };
+      from?: { q: number; r: number };
+      damageType?: string;
+    }
+  /** A creature an area reached with no attack of its own: a zone struck it (`hit`), or it saved against everything (`saved`). */
+  | { type: 'pulse'; id: string; result: 'hit' | 'saved'; damageType?: string };
 
 export type ServerMsg = { type: 'state'; view: RoomView; fx?: BattleFx[] } | { type: 'error'; message: string };
 

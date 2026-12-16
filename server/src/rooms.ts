@@ -1779,7 +1779,17 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       const cells = areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows));
       // the spared creatures of a slowing area are told (the movement preview), the caster of an aura is never slowed by it
       const spares = z.difficult ? [...z.exclude, ...(z.area.origin === 'point' ? [] : [z.casterId])].filter((id) => tokens.some((x) => x.id === id)) : [];
-      return [{ id: z.id, name: z.name, cells, ...(z.difficult ? { difficult: true, spares } : {}) }];
+      const damageType = z.parts[0]?.type.toLowerCase();
+      return [
+        {
+          id: z.id,
+          name: z.name,
+          cells,
+          ...(damageType ? { damageType } : {}),
+          ...(z.aim ? {} : { follows: z.casterId }),
+          ...(z.difficult ? { difficult: true, spares } : {}),
+        },
+      ];
     }),
     tokens,
     combat: {

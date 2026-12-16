@@ -8,16 +8,19 @@ import {
   type Hit,
   LUNGE_MS,
   type MoveFx,
+  type Burst,
+  type Pulse,
   SHAKE,
   type Timeline,
   batchTimeline,
+  FLIGHT_MS,
   lungeFrames,
   moveDuration,
   moveEasing,
   moveFrames,
   useAnimations,
 } from './mapfx';
-import { Flying, type Placed, Rising, type Shot } from './MapFxLayer';
+import { Bursting, Flying, type Placed, Pulsing, Rising, type Shot, ZoneShape } from './MapFxLayer';
 import {
   type BattleView,
   type Hex,
@@ -26,6 +29,7 @@ import {
   SQRT3,
   TERRAINS,
   zoneStepCost,
+  type ZoneView,
   isDoor,
   areaCells,
   areaBounds,
@@ -51,7 +55,7 @@ import {
 } from '@rpg/shared';
 
 const SIZE = 32;
-const NOTHING: Timeline = { strikes: [], moves: new Map(), hits: [] };
+const NOTHING: Timeline = { bursts: [], pulses: [], strikes: [], moves: new Map(), hits: [] };
 
 interface Props {
   battle: BattleView;
@@ -167,7 +171,12 @@ export function HexMap({
   // what happened before this map was opened (or the animations were switched on) is not played
   const [since, setSince] = useState(fx?.n ?? 0);
   const live = animate && fx && fx.n > since ? fx : null;
-  const timeline = useMemo(() => (live ? batchTimeline(live) : NOTHING), [live]);
+  const timeline = useMemo(
+    () => (live ? batchTimeline(live, (id) => tokens.find((t) => t.id === id) ?? null) : NOTHING),
+    // where they stood when the batch arrived
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [live],
+  );
   // tokens that show up later fade in, the ones that leave fade out
   const [opened, setOpened] = useState(false);
   useEffect(() => setOpened(true), []);
@@ -175,6 +184,17 @@ export function HexMap({
   // the numbers rising from the tokens; they stay until their own animation ends
   const [floats, setFloats] = useState<Placed[]>([]);
   const [shots, setShots] = useState<Shot[]>([]);
+  const [bursts, setBursts] = useState<Burst[]>([]);
+  const [pulses, setPulses] = useState<(Pulse & { x: number; y: number })[]>([]);
+  // the areas that ended: they fade out before they go
+  const [oldZones, setOldZones] = useState<ZoneView[]>([]);
+  const lastZones = useRef(battle.zones);
+  useLayoutEffect(() => {
+    const before = lastZones.current ?? [];
+    lastZones.current = battle.zones;
+    const gone = animate ? before.filter((p) => !(battle.zones ?? []).some((z) => z.id === p.id)) : [];
+    if (gone.length) setOldZones((list) => [...list.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
+  }, [battle.zones, animate]);
   const lastTokens = useRef(tokens);
   const shown = useRef(0);
   useLayoutEffect(() => {
@@ -198,7 +218,31 @@ export function HexMap({
       const to = where(s.targetId);
       return s.style !== 'melee' && from && to ? [{ ...s, from, to, nth }] : [];
     });
+    // an area aimed at a point: one bolt flies there before it goes off
+    for (const [nth, b] of timeline.bursts.entries()) {
+      if (!b.flight) continue;
+      flying.push({
+        type: 'strike',
+        id: '',
+        targetId: '',
+        style: 'magic',
+        result: 'hit',
+        ...(b.damageType ? { damageType: b.damageType } : {}),
+        key: `${b.key}-f${nth}`,
+        delay: 0,
+        land: FLIGHT_MS,
+        from: hexToPixel(b.flight.from.q, b.flight.from.r, SIZE),
+        to: hexToPixel(b.flight.to.q, b.flight.to.r, SIZE),
+        nth: 1, // straight, not bent aside
+      });
+    }
     if (flying.length) setShots((list) => [...list, ...flying]);
+    if (timeline.bursts.length) setBursts((list) => [...list, ...timeline.bursts]);
+    const rings = timeline.pulses.flatMap((p) => {
+      const at = where(p.id);
+      return at ? [{ ...p, ...at }] : [];
+    });
+    if (rings.length) setPulses((list) => [...list, ...rings]);
   }, [tokens, animate, live, timeline]);
   /** The jump of a token that just attacked in melee. */
   const lungeOf = (t: TokenView) => {
@@ -214,6 +258,7 @@ export function HexMap({
   const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
   const pic = gridBox(cols, rows); // the picture is stretched over the grid's bounding box
   const { cells, box } = useCells(cols, rows);
+  const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const [view, setView] = useState({ tx: 0, ty: 0, k: 1 });
@@ -466,14 +511,34 @@ export function HexMap({
               .filter((c) => reach.has(c.key) && !occupied.has(c.key))
               .map((c) => <polygon key={c.key} points={c.points} className="hex reach" pointerEvents="none" />)}
 
-          {(battle.zones ?? []).length > 0 && (
-            <g pointerEvents="none" className="zones">
-              {battle.zones.map((z) => {
-                const keys = new Set(z.cells.map((c) => hexKey(c.q, c.r)));
-                return cells
-                  .filter((c) => keys.has(c.key))
-                  .map((c) => <polygon key={`${z.id}-${c.key}`} points={c.points} className={`hex zone${z.difficult ? ' zone-slow' : ''}`} />);
-              })}
+          <g pointerEvents="none" className="zones">
+            {(battle.zones ?? []).map((z) => (
+              <ZoneShape
+                key={z.id}
+                zone={z}
+                points={points}
+                size={SIZE}
+                motion={live && z.follows && timeline.moves.has(z.follows) ? { n: live.n, ...timeline.moves.get(z.follows)! } : undefined}
+              />
+            ))}
+            {animate &&
+              oldZones
+                .filter((o) => !(battle.zones ?? []).some((z) => z.id === o.id))
+                .map((o) => (
+                  <ZoneShape
+                    key={`gone-${o.id}`}
+                    zone={o}
+                    points={points}
+                    size={SIZE}
+                    onGone={() => setOldZones((list) => list.filter((x) => x.id !== o.id))}
+                  />
+                ))}
+          </g>
+          {animate && (
+            <g pointerEvents="none">
+              {bursts.map((b) => (
+                <Bursting key={b.key} burst={b} points={points} onDone={() => setBursts((list) => list.filter((x) => x.key !== b.key))} />
+              ))}
             </g>
           )}
 
@@ -569,6 +634,9 @@ export function HexMap({
 
           {animate && (
             <g pointerEvents="none">
+              {pulses.map((p) => (
+                <Pulsing key={p.key} pulse={p} x={p.x} y={p.y} size={SIZE} onDone={() => setPulses((list) => list.filter((x) => x.key !== p.key))} />
+              ))}
               {shots.map((shot) => (
                 <Flying key={shot.key} shot={shot} size={SIZE} onDone={() => setShots((list) => list.filter((x) => x.key !== shot.key))} />
               ))}
