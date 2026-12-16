@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+# Docker Hub refused the pulls of the hosted runners (429, then 401): the images come from Google's mirror of it.
+env:
+  NODE_IMAGE: mirror.gcr.io/library/node:22-slim
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -39,7 +42,7 @@ jobs:
     needs: check
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t hexa-rpg .
+      - run: docker build --build-arg NODE_IMAGE="$NODE_IMAGE" -t hexa-rpg .
   # Publishes the production image to GHCR on every green push to main:
   #   docker run -d --restart unless-stopped -p 3001:3001 -v rpg-data:/data ghcr.io/meceron/rpg-sandbox:latest
   publish:
@@ -52,6 +55,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -73,6 +78,7 @@ jobs:
           push: true
           # the commit and the time of the build: the footer of the pages shows them (/api/version)
           build-args: |
+            NODE_IMAGE=${{ env.NODE_IMAGE }}
             GIT_SHA=${{ github.sha }}
             BUILD_TIME=${{ steps.stamp.outputs.time }}
             GIT_REPO=${{ github.repository }}

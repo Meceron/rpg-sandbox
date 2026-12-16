@@ -1,7 +1,9 @@
 # Production image: builds the client, runs the server (which also serves the static client).
 # The server and the rule modules are TypeScript run by tsx at start (a runtime dependency of the server), so a module can
 # ship its engine.ts without a build step. The process runs as the unprivileged "node" user.
-FROM node:22-slim AS build
+# The base image; the CI takes it from a Docker Hub mirror (--build-arg NODE_IMAGE=...), Docker Hub refused its runners.
+ARG NODE_IMAGE=node:22-slim
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY shared/package.json shared/
@@ -14,7 +16,7 @@ COPY client client
 COPY modules modules
 RUN npm run build
 
-FROM node:22-slim
+FROM ${NODE_IMAGE}
 WORKDIR /app
 # HEXA_PROFILE=framework: the bare framework (no WoW descriptors); the admin installs the game system from zip packs. "full" loads every module of the repo.
 ENV NODE_ENV=production PORT=3001 DATA_DIR=/data HEXA_PROFILE=framework
