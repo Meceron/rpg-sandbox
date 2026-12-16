@@ -64,6 +64,8 @@ export interface TokenRider {
   castMod?: number;
   /** Shillelagh 2024: a Force damage choice beside the weapon's own type. */
   force?: boolean;
+  /** A spell the game counts nothing for (Shield of Faith, Haste, Mage Armor ...): what its text says, shown on the creature. */
+  note?: string;
 }
 
 /**

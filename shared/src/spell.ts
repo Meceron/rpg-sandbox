@@ -272,9 +272,30 @@ export function spellTargetCount(spell: Pick<SpellDef, 'text' | 'higher' | 'leve
     if (!Number.isFinite(n) || n < 1) return null;
     return Math.min(20, n + more);
   }
-  return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text)
+  // "a creature within range", and the other way round: "you touch a willing creature" (Mage Armor, Guidance, Fly)
+  return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text) ||
+    /\btouch(?:es)? (?:a|one) (?:willing |living )?(?:creature|humanoid|beast|ally)\b/i.test(text)
     ? Math.min(20, 1 + more)
     : null;
+}
+
+/** The words with which a spell makes somebody roll a saving throw. */
+const ASKS_SAVE =
+  /\b(?:must (?:first )?(?:succeed|make)|makes? an? (?:\w+ )?(?:\w+ )?saving throw|succeeds? on an? \w+ saving|fails? (?:an? |the )?(?:\w+ )?saving|on a failed (?:save|saving)|saving throw or|unwilling)/i;
+
+/**
+ * The spell as it is cast. The import takes any "... saving throw" in the text for a save the targets roll, so a buff that only gives
+ * Advantage on one (Haste, Beacon of Hope) would make its own targets save: a spell with no damage that asks nobody to roll has none.
+ */
+export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'>>(spell: T): T {
+  return spell.save && !spell.damage && !ASKS_SAVE.test(spell.text ?? '') ? { ...spell, save: undefined } : spell;
+}
+
+/** How a lasting spell's effect is told on the creature it is on: the start of its text. */
+export function effectNote(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= 160) return flat;
+  return `${flat.slice(0, 160).replace(/\s+\S*$/, '')} …`;
 }
 
 /**

@@ -10,6 +10,7 @@ export interface Effect {
 }
 
 const riderWhat = (r: TokenRider): string => {
+  if (r.note) return r.note;
   if (r.weaponDie) return `a bunkó / furkósbot kockája ${r.weaponDie}, a varázslóképességgel${r.force ? ', force sebzés is választható' : ''}`;
   const parts = [
     r.strSave === 'adv' ? 'megnagyobbodott: Erő-mentő előnnyel' : r.strSave === 'dis' ? 'összezsugorodott: Erő-mentő hátránnyal' : '',

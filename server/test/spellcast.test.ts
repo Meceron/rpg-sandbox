@@ -92,6 +92,41 @@ const DARTS = spell({
 });
 const HEALING_WORD = spell({ id: 'healing-word', name: 'Healing Word', castingTime: 'bonus', heal: { dice: '1d4', addMod: true } });
 
+const FAITH = spell({
+  id: 'faith',
+  name: 'Shield of Faith',
+  castingTime: 'bonus',
+  concentration: true,
+  duration: 'Koncentráció, 10 perc',
+  text: 'A shimmering field surrounds a creature of your choice within range, granting it a +2 bonus to AC for the duration.',
+});
+const ARMOR = spell({
+  id: 'armor',
+  name: 'Mage Armor',
+  range: 'Érintés',
+  duration: '8 óra',
+  text: 'You touch a willing creature who isn’t wearing armor. Until the spell ends, the target’s base AC becomes 13 plus its Dexterity modifier.',
+});
+// the import reads the Advantage on Dexterity saving throws as a save of the target
+const HASTE = spell({
+  id: 'haste',
+  name: 'Haste',
+  level: 3,
+  concentration: true,
+  range: '30 láb',
+  duration: 'Koncentráció, 1 perc',
+  save: { ability: 'dex', half: false },
+  text: 'Choose a willing creature that you can see within range. Until the spell ends, the target’s Speed is doubled, it gains a +2 bonus to Armor Class, it has Advantage on Dexterity saving throws.',
+});
+const BLUR = spell({
+  id: 'blur',
+  name: 'Blur',
+  level: 2,
+  concentration: true,
+  range: 'Önmaga',
+  duration: 'Koncentráció, 1 perc',
+  text: 'Your body becomes blurred.',
+});
 const MAGE_HAND = spell({ id: 'mage-hand', name: 'Mage Hand', level: 0, range: '30 láb' });
 const MARK = spell({
   id: 'hunters-mark',
@@ -242,6 +277,10 @@ function setup(
         HEROISM,
         HEROISM_2024,
         SCARE,
+        FAITH,
+        ARMOR,
+        HASTE,
+        BLUR,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -947,6 +986,37 @@ test('Heroism outside combat gives its points at once; the 2024 one leaves them 
     handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: [] } });
     assert.equal(me.heroism, undefined);
     assert.equal(me.tempHp, 3);
+  } finally {
+    done();
+  }
+});
+
+test('a spell the game counts nothing for shows on whoever it is on, until it ends', () => {
+  const { room, player, me, friend, done } = setup(['faith', 'armor', 'haste', 'blur']);
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: me.q + 1, r: me.r });
+    const on = (t: typeof me) => (t.riders ?? []).map((r) => r.spell);
+
+    handleMessage(room, player, cast(me.id, 'armor', { targetIds: [friend.id] }));
+    assert.deepEqual(on(friend), ['Mage Armor']);
+    assert.match(friend.riders![0].note!, /base AC becomes 13/);
+    handleMessage(room, player, cast(me.id, 'armor', { targetIds: [me.id] })); // the other one keeps theirs
+    assert.deepEqual(on(friend), ['Mage Armor']);
+
+    handleMessage(room, player, cast(me.id, 'faith', { targetIds: [friend.id] }));
+    assert.deepEqual(on(friend), ['Mage Armor', 'Shield of Faith']);
+
+    // Haste: nobody saves; the new concentration ends the old buff
+    handleMessage(room, player, cast(me.id, 'haste', { targetIds: [friend.id] }));
+    assert.deepEqual(on(friend), ['Mage Armor', 'Haste']);
+    assert.ok(!log(room).some((l) => /DEX mentő/.test(l)));
+
+    handleMessage(room, player, cast(me.id, 'blur'));
+    assert.deepEqual(on(friend), ['Mage Armor']);
+    assert.deepEqual(on(me), ['Mage Armor', 'Blur']);
+
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(me.riders, undefined);
   } finally {
     done();
   }

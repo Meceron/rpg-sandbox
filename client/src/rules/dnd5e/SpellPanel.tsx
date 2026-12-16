@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
   spellTargetCount,
+  asCast,
   deriveStats,
   featSpellKey,
   featSpellsOf,
@@ -93,7 +94,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const allowed = !!token && (isDm || token.ownerId === view.you.playerId);
 
   // the spell of the list chosen; slots: the lowest free one at least the spell's level
-  const spell: SpellDef | null = abilitySpells.find((s) => s.id === sel) ?? (spells ?? []).find((s) => s.id === sel) ?? null;
+  const listed = (spells ?? []).find((s) => s.id === sel);
+  const spell: SpellDef | null = abilitySpells.find((s) => s.id === sel) ?? (listed ? asCast(listed) : null);
   const max = token?.slotsMax ?? null;
   const used = token?.slotsUsed ?? [];
   const freeSlots = (l: number) => (max ? (max[l - 1] ?? 0) - (used[l - 1] ?? 0) : 0);

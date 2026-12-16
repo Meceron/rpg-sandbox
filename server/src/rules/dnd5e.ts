@@ -34,6 +34,8 @@ import {
   smiteWaits,
   spellRider,
   durationRounds,
+  asCast,
+  effectNote,
   dieAtLevel,
   spellTargetCount,
   splitDarts,
@@ -1415,7 +1417,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   if (ability && !monster) throw new UserError('Ennek a tokennek nincs bestiary-bejegyzése.');
   const abilitySpell = ability && monster ? monsterAbilitySpell(monster, ability.section, ability.index) : null;
   if (ability && !abilitySpell) throw new UserError('Ebből a képességből nem olvasható ki mentő és hatás: dobd kézzel.');
-  const spell = abilitySpell ?? cat.spells.find((s) => s.id === msg.spellId);
+  const known = cat.spells.find((s) => s.id === msg.spellId);
+  const spell = abilitySpell ?? (known ? asCast(known) : undefined);
   if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
   const limited = ability ? limitedUse(room, caster, ability.section, ability.index) : null;
   checkUsable(caster, limited);
@@ -1969,6 +1972,30 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     summary.push('erősítés');
   }
   const summoned = summonOf(spell);
+  // a lasting spell the game counts nothing for still shows on whoever it is on: the creatures picked, or the caster of a spell on itself
+  const counts = spell.attack || spell.save || spell.heal || spell.damage || isBlessSpell(spell) || heroism || mark || rider || summoned || newZone;
+  if (!counts && spell.duration !== 'Azonnali') {
+    const onSelf = reachFt === 0 || spell.area?.origin === 'self';
+    const holders = !areaHexes && targets.length ? targets : onSelf ? [caster] : [];
+    if (holders.length) {
+      // "1 kör" (Shield) ends with a turn of the caster; a spell of minutes counts them down; a longer one waits for the long rest
+      const rounds = spell.concentration ? null : /^\s*1\s*(?:kör|round)/i.test(spell.duration) ? (ownTurn ? 2 : 1) : durationRounds(spell.duration);
+      for (const h of holders) {
+        dropRiders(h, (r) => r.by === caster.id && r.spell === spell.name); // cast again on the same creature: it starts over
+        (h.riders ??= []).push({
+          spell: spell.name,
+          by: caster.id,
+          dice: '',
+          type: '',
+          note: effectNote(spell.text),
+          ...(spell.concentration ? { concentration: true } : {}),
+          ...(rounds ? { rounds } : {}),
+        });
+      }
+      const until = spell.concentration ? `, amíg ${A} koncentrál` : ` (${spell.duration})`;
+      addLog(room, `   ✨ ${holders.map(publicName).join(', ')}: ${spell.name}${until}.`, caster.hidden);
+    }
+  }
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
 
