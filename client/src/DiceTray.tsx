@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DICE_ROLL_LIMITS, PHYSICAL_SIDES, summarizeDiceRoll, type ClientMsg, type DiceRollEntry, type RoomView } from '@rpg/shared';
+import { DICE_ROLL_LIMITS, PHYSICAL_SIDES, fmtMod, summarizeDiceRoll, type ClientMsg, type DiceRollEntry, type RoomView } from '@rpg/shared';
+import type { Session } from './api';
+import { rulesUiFor, type DiceCheck } from './rules';
 import {
   BAR_HEIGHT,
   TABLE_SIZE,
@@ -18,20 +20,32 @@ import {
 
 type Send = (m: ClientMsg) => void;
 
-/** What a throw is usually for: a quick pick for the "purpose" field (anything can be typed). */
-const PURPOSES = ['Támadás', 'Sebzés', 'Mentődobás', 'Képességpróba', 'Észlelés', 'Lopakodás', 'Meggyőzés', 'Atlétika', 'Kezdeményezés', 'Gyógyítás'];
+/** What a throw is usually for in any system: quick picks after the rules' own (anything can be typed). */
+const PURPOSES = ['Támadás', 'Sebzés', 'Mentődobás', 'Képességpróba', 'Kezdeményezés', 'Gyógyítás'];
+const useNoChecks = (): DiceCheck[] => [];
+const clampMod = (n: number) => Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_ROLL_LIMITS.mod, n));
 
 /**
  * Bottom-left corner of the room: the floor the dice fall on, and a small tray to pick them. The dice are real physics (the
  * roller's browser decides what they land on) and the result is reported to the server: it checks the numbers, writes the log
  * line and tells the DM (see DiceToasts).
  */
-export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
+export function DiceTray({ view, send, session, selectedHeroId }: { view: RoomView; send: Send; session: Session; selectedHeroId?: string }) {
   const isDm = view.you.role === 'dm';
+  // whose sheet the bonuses come from: the one picked here, else the selected token's, else the player's own first hero
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [selectedHeroId]);
+  const heroId = picked ?? view.characters.find((c) => c.id === selectedHeroId)?.id ?? (isDm ? '' : view.characters[0]?.id);
+  const hero = view.characters.find((c) => c.id === heroId) ?? null;
+  const useChecks = rulesUiFor(view.rulesetId).useDiceChecks ?? useNoChecks;
+  const checks = useChecks(view, session, hero);
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [mod, setMod] = useState(0);
   const [purpose, setPurpose] = useState('');
   const [secret, setSecret] = useState(false);
+  const wanted = purpose.trim().toLowerCase();
+  const fromSheet = checks.find((c) => c.label.toLowerCase() === wanted)?.mod;
+  const totalMod = clampMod((fromSheet ?? 0) + mod);
   const [rolling, setRolling] = useState(false);
   const [note, setNote] = useState('');
   const table = useDiceTable();
@@ -80,8 +94,8 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
     try {
       const { groups, fallback } = await throwDiceOnTable(spec);
       if (fallback) setNote('A 3D kocka nem indult el, sima dobás.');
-      const s = summarizeDiceRoll(groups, mod, keep);
-      send({ type: 'diceRoll', purpose: purpose.trim(), dice: groups, mod, ...(keep ? { keep } : {}), ...(secret ? { secret: true } : {}) });
+      const s = summarizeDiceRoll(groups, totalMod, keep);
+      send({ type: 'diceRoll', purpose: purpose.trim(), dice: groups, mod: totalMod, ...(keep ? { keep } : {}), ...(secret ? { secret: true } : {}) });
       showBubble(`${purpose.trim() || 'Dobás'}${secret ? ' (titkos)' : ''}`, s.text);
     } catch (e) {
       setNote((e as Error).message);
@@ -133,33 +147,55 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
                 </div>
               ))}
             </div>
+            {view.characters.length > 0 && (
+              <label className="dice-hero">
+                Kinek a lapjáról?
+                <select value={hero?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
+                  <option value="">– egyik sem –</option>
+                  {view.characters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="dice-fields">
               <label>
                 Mire dobsz?
                 <input
                   list="dice-purposes"
-                  placeholder="pl. Lopakodás, Támadás…"
+                  placeholder="pl. Észlelés, Támadás…"
                   maxLength={DICE_ROLL_LIMITS.purpose}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                 />
                 <datalist id="dice-purposes">
-                  {PURPOSES.map((p) => (
+                  {checks.map((c) => (
+                    <option key={c.label} value={c.label.slice(0, DICE_ROLL_LIMITS.purpose)} label={c.mod === undefined ? undefined : fmtMod(c.mod)} />
+                  ))}
+                  {PURPOSES.filter((p) => !checks.some((c) => c.label === p)).map((p) => (
                     <option key={p} value={p} />
                   ))}
                 </datalist>
               </label>
               <label>
-                Módosító
+                {fromSheet === undefined ? 'Módosító' : 'Extra mód.'}
                 <input
                   type="number"
                   min={-DICE_ROLL_LIMITS.mod}
                   max={DICE_ROLL_LIMITS.mod}
                   value={mod}
-                  onChange={(e) => setMod(Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_ROLL_LIMITS.mod, Math.round(Number(e.target.value) || 0))))}
+                  onChange={(e) => setMod(clampMod(Math.round(Number(e.target.value) || 0)))}
                 />
               </label>
             </div>
+            {fromSheet !== undefined && (
+              <p className="small dice-sheet-mod">
+                A karakterlapról: <b>{fmtMod(fromSheet)}</b>
+                {mod !== 0 && ` · összesen ${fmtMod(totalMod)}`}
+              </p>
+            )}
             <label className="inline">
               <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> {isDm ? 'Csak én látom' : 'Csak a DM látja'}
             </label>

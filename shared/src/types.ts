@@ -627,7 +627,7 @@ export type ClientMsg =
       /** A legendary action (the place of the option in the monster's legendary list): the attack it makes, paid from the legendary pool. */
       legendary?: number;
     }
-  /** A throw of the 3D dice: what each die showed, what it was for ("Lopakodás"), and whether only the DM may see it. */
+  /** A throw of the 3D dice: what each die showed, what it was for ("Észlelés"), and whether only the DM may see it. */
   | { type: 'diceRoll'; purpose: string; dice: { sides: number; values: number[] }[]; mod: number; keep?: 'kh' | 'kl'; secret?: boolean }
   /** Edit a character that is part of this adventure (the owner, or the DM). New characters are made in the account. */
   /** `base` is the copy the edits started from: what happened to the sheet since then is kept. */

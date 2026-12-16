@@ -1866,6 +1866,13 @@ svg.map.has-bg .hex.t-difficult {
   gap: 8px;
   margin-top: 8px;
 }
+.dice-hero {
+  display: block;
+  margin-top: 8px;
+}
+.dice-sheet-mod {
+  margin: 4px 0 0;
+}
 .dice-bubble {
   position: absolute;
   left: 0;

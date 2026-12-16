@@ -328,7 +328,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       )}
       {shopOpen && (isDm || view.shop) && <ShopModal view={view} items={items} send={send} onClose={() => setShopOpen(false)} />}
       {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
-      <DiceTray view={view} send={send} />
+      <DiceTray view={view} send={send} session={session} selectedHeroId={selected?.characterId ?? undefined} />
       <DiceToasts view={view} />
       {error && <div className="toast">{error}</div>}
     </div>

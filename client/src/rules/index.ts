@@ -59,6 +59,12 @@ export interface WizardProps {
   onCancel: () => void;
 }
 
+/** What a throw of the dice tray may be for; `mod` is what the chosen hero's sheet adds to it (absent: nothing to add). */
+export interface DiceCheck {
+  label: string;
+  mod?: number;
+}
+
 export interface RulesUi {
   /** The engine id of the rules module (modules/<folder>/module.json "engine"). */
   engine: string;
@@ -71,6 +77,8 @@ export interface RulesUi {
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;
+  /** A hook: the system's rolls in the dice tray, with the bonuses of the chosen hero. */
+  useDiceChecks?: (view: RoomView, session: Session, hero: Character | null) => DiceCheck[];
 }
 
 const NONE: RulesUi = { engine: 'none', sidebar: [], tokenExtras: [] };

@@ -12,6 +12,7 @@ import { RestPanel } from './RestPanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
+import { useDiceChecks } from './diceChecks';
 
 const Attack = ({ view, send, session, token, targeting }: RulesPanelProps) => (
   <AttackPanel
@@ -51,4 +52,5 @@ registerRulesUi({
   TokenEffects: EffectList,
   CharacterSheet,
   CharacterWizard,
+  useDiceChecks,
 });
