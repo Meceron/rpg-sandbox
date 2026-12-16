@@ -24,7 +24,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'investigation', name: 'Nyomozás', ability: 'int' },
   { id: 'medicine', name: 'Gyógyítás', ability: 'wis' },
   { id: 'nature', name: 'Természet', ability: 'int' },
-  { id: 'perception', name: 'Érzékelés', ability: 'wis' },
+  { id: 'perception', name: 'Észlelés', ability: 'wis' },
   { id: 'performance', name: 'Előadás', ability: 'cha' },
   { id: 'persuasion', name: 'Meggyőzés', ability: 'cha' },
   { id: 'religion', name: 'Vallás', ability: 'int' },
