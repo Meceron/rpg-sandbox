@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { distance, slotPointCost, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 
-import { featureBlock } from './featureBlock';
+import { featureBlock, type FeatureState } from './featureBlock';
+import { WildShapeControls } from './WildShape';
 
 type Send = (m: ClientMsg) => void;
 
@@ -34,8 +35,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const near = view.battle.tokens.filter((t) => !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet <= 30);
   const touch = view.battle.tokens.filter((t) => t.kind === 'pc' && !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) <= 1);
 
-  const block = (f: FeatureView): string =>
-    featureBlock(f, { isDm, stuck, combatActive: combat.active, ownTurn, bonusUsed: !!token.bonusUsed, actionUsed: !!token.actionUsed });
+  const state: FeatureState = { isDm, stuck, combatActive: combat.active, ownTurn, bonusUsed: !!token.bonusUsed, actionUsed: !!token.actionUsed };
+  const block = (f: FeatureView): string => featureBlock(f, state);
   const run = (key: string, extra: Record<string, unknown> = {}) => send({ type: 'rule', action: 'feature', payload: { id: token.id, key, ...extra } });
   const heroic = (kind: 'heroic' | 'resourceful', op: 'use' | 'give' | 'grant', targetId?: string) =>
     send({ type: 'rule', action: 'heroic', payload: { id: token.id, kind, op, ...(targetId ? { targetId } : {}) } });
@@ -111,7 +112,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
       {features
         .filter((f) => !f.auto)
         .map((f) => {
-          const why = block(f);
+          const wild = f.key.startsWith('wild-shape');
+          const why = wild ? '' : block(f);
           const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : f.target === 'creature' ? near : [];
           const summonId = f.target === 'summon' ? (picks.some((t) => t.id === target) ? target : (picks[0]?.id ?? '')) : '';
           const diceLeft = hitDice?.left ?? 0;
@@ -127,126 +129,129 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                 </span>
               </summary>
               <p className="muted small">{f.summary}</p>
-              <div className="btn-row">
-                {f.target === 'ally' && (
-                  <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                    <option value="">Kit?</option>
-                    {picks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} · {distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet} láb
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {f.target === 'creature' && (
-                  <>
-                    <select value={target} aria-label="Kire?" onChange={(e) => setTarget(e.target.value)}>
-                      <option value="">Kire?</option>
+              {wild && <WildShapeControls view={view} send={send} token={token} feature={f} state={state} />}
+              {!wild && (
+                <div className="btn-row">
+                  {f.target === 'ally' && (
+                    <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                      <option value="">Kit?</option>
                       {picks.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name} · {distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet} láb
                         </option>
                       ))}
                     </select>
-                    {f.key === 'divine-spark' && (
-                      <select value={spark} aria-label="Gyógyít vagy sebez?" onChange={(e) => setSpark(e.target.value)}>
-                        <option value="heal">gyógyít</option>
-                        <option value="radiant">radiant sebzés</option>
-                        <option value="necrotic">necrotic sebzés</option>
-                      </select>
-                    )}
-                  </>
-                )}
-                {f.key === 'font-of-magic' && (
-                  <>
-                    <select value={fontMode} aria-label="Merre alakítasz?" onChange={(e) => setFontMode(e.target.value as 'toPoints' | 'toSlot')}>
-                      <option value="toPoints">varázshely → pontok</option>
-                      <option value="toSlot">pontok → varázshely</option>
-                    </select>
-                    <select value={fontLevel} aria-label="A hely szintje" onChange={(e) => setFontSlot(Number(e.target.value))}>
-                      {!fontLevels.length && <option value={0}>{fontMode === 'toPoints' ? 'Nincs szabad helyed' : 'Nincs elhasznált helyed'}</option>}
-                      {fontLevels.map((lv) => (
-                        <option key={lv} value={lv}>
-                          {lv}. szint{fontMode === 'toSlot' ? ` (${slotPointCost(lv)} pont)` : ` (+${lv} pont)`}
-                        </option>
-                      ))}
-                    </select>
-                  </>
-                )}
-                {f.target === 'summon' && (
-                  <>
-                    <select value={summonId} aria-label="Melyik idézett lény?" onChange={(e) => setTarget(e.target.value)}>
-                      {!picks.length && <option value="">Nincs idézett lényed</option>}
-                      {picks.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                          {t.tempHp ? ` (+${t.tempHp} ideiglenes)` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="feature-amount"
-                      type="number"
-                      min={1}
-                      max={diceLeft}
-                      aria-label="Életerő-kockák"
-                      placeholder={`kocka (${diceLeft})`}
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
-                  </>
-                )}
-                {f.target === 'touch' && (
-                  <>
-                    <select value={touchId} onChange={(e) => setTouchId(e.target.value)}>
-                      <option value="">Magamat</option>
-                      {picks
-                        .filter((t) => t.id !== token.id)
-                        .map((t) => (
+                  )}
+                  {f.target === 'creature' && (
+                    <>
+                      <select value={target} aria-label="Kire?" onChange={(e) => setTarget(e.target.value)}>
+                        <option value="">Kire?</option>
+                        {picks.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.name}
-                            {t.maxHp ? ` (${t.hp}/${t.maxHp})` : ''}
+                            {t.name} · {distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet} láb
                           </option>
                         ))}
-                    </select>
-                    <input
-                      className="feature-amount"
-                      type="number"
-                      min={1}
-                      placeholder={`pont (${Math.min(f.left ?? 0, missing)})`}
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
-                  </>
-                )}
-                <button
-                  disabled={
-                    !!why ||
-                    (f.key === 'font-of-magic' && (!fontLevel || (fontMode === 'toSlot' && (f.left ?? 0) < slotPointCost(fontLevel)))) ||
-                    ((f.target === 'ally' || f.target === 'creature') && !target) ||
-                    (f.target === 'summon' && (!summonId || diceLeft <= 0))
-                  }
-                  title={why || f.summary}
-                  onClick={() =>
-                    run(
-                      f.key,
-                      f.key === 'font-of-magic'
-                        ? { mode: fontMode, slot: fontLevel }
-                        : f.target === 'ally'
-                          ? { targetId: target }
-                          : f.target === 'creature'
-                            ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
-                            : f.target === 'summon'
-                              ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
-                              : f.target === 'touch'
-                                ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
-                                : {},
-                    )
-                  }
-                >
-                  {f.key.startsWith('indomitable') ? (f.active ? 'Leveszem' : '🛡 Élesítem') : f.active ? '😮‍💨 Vége' : 'Használom'}
-                </button>
-              </div>
+                      </select>
+                      {f.key === 'divine-spark' && (
+                        <select value={spark} aria-label="Gyógyít vagy sebez?" onChange={(e) => setSpark(e.target.value)}>
+                          <option value="heal">gyógyít</option>
+                          <option value="radiant">radiant sebzés</option>
+                          <option value="necrotic">necrotic sebzés</option>
+                        </select>
+                      )}
+                    </>
+                  )}
+                  {f.key === 'font-of-magic' && (
+                    <>
+                      <select value={fontMode} aria-label="Merre alakítasz?" onChange={(e) => setFontMode(e.target.value as 'toPoints' | 'toSlot')}>
+                        <option value="toPoints">varázshely → pontok</option>
+                        <option value="toSlot">pontok → varázshely</option>
+                      </select>
+                      <select value={fontLevel} aria-label="A hely szintje" onChange={(e) => setFontSlot(Number(e.target.value))}>
+                        {!fontLevels.length && <option value={0}>{fontMode === 'toPoints' ? 'Nincs szabad helyed' : 'Nincs elhasznált helyed'}</option>}
+                        {fontLevels.map((lv) => (
+                          <option key={lv} value={lv}>
+                            {lv}. szint{fontMode === 'toSlot' ? ` (${slotPointCost(lv)} pont)` : ` (+${lv} pont)`}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                  {f.target === 'summon' && (
+                    <>
+                      <select value={summonId} aria-label="Melyik idézett lény?" onChange={(e) => setTarget(e.target.value)}>
+                        {!picks.length && <option value="">Nincs idézett lényed</option>}
+                        {picks.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                            {t.tempHp ? ` (+${t.tempHp} ideiglenes)` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="feature-amount"
+                        type="number"
+                        min={1}
+                        max={diceLeft}
+                        aria-label="Életerő-kockák"
+                        placeholder={`kocka (${diceLeft})`}
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                      />
+                    </>
+                  )}
+                  {f.target === 'touch' && (
+                    <>
+                      <select value={touchId} onChange={(e) => setTouchId(e.target.value)}>
+                        <option value="">Magamat</option>
+                        {picks
+                          .filter((t) => t.id !== token.id)
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                              {t.maxHp ? ` (${t.hp}/${t.maxHp})` : ''}
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        className="feature-amount"
+                        type="number"
+                        min={1}
+                        placeholder={`pont (${Math.min(f.left ?? 0, missing)})`}
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                      />
+                    </>
+                  )}
+                  <button
+                    disabled={
+                      !!why ||
+                      (f.key === 'font-of-magic' && (!fontLevel || (fontMode === 'toSlot' && (f.left ?? 0) < slotPointCost(fontLevel)))) ||
+                      ((f.target === 'ally' || f.target === 'creature') && !target) ||
+                      (f.target === 'summon' && (!summonId || diceLeft <= 0))
+                    }
+                    title={why || f.summary}
+                    onClick={() =>
+                      run(
+                        f.key,
+                        f.key === 'font-of-magic'
+                          ? { mode: fontMode, slot: fontLevel }
+                          : f.target === 'ally'
+                            ? { targetId: target }
+                            : f.target === 'creature'
+                              ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
+                              : f.target === 'summon'
+                                ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
+                                : f.target === 'touch'
+                                  ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
+                                  : {},
+                      )
+                    }
+                  >
+                    {f.key.startsWith('indomitable') ? (f.active ? 'Leveszem' : '🛡 Élesítem') : f.active ? '😮‍💨 Vége' : 'Használom'}
+                  </button>
+                </div>
+              )}
               {why && <p className="muted small">{why}</p>}
             </details>
           );

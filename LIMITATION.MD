@@ -57,6 +57,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - Az **Arkánus helyreállítás** automatikusan a legmagasabb szintű helyeket adja vissza (nem lehet választani), és a „naponta egyszer” a hosszú pihenőig tart.
 - A **rövid pihenő** a DM és a játékos saját harcon kívüli döntése (nincs 1 órás időmérés, nem kötelező a társaságnak együtt pihenni); a **hosszú pihenő** az életerő-kockák felét (legalább egyet) adja vissza. A mágus a rövid pihenőn nem kap helyet, a paktum-mágia (boszorkánymester) minden helyét visszakapja.
 - A képesség **használatait a token tárolja**, nem a karakterlap: egy másik kalandba átvitt hős friss tokent kap teljes használatokkal, és egy újra létrehozott token is. A használat a hosszú pihenővel, nem a kaland-váltással tér vissza.
+- **Wild Shape:** bármelyik, a korlátnak megfelelő vadállat választható: a 2024-es „ismert formák” listája (4/6/8 lény, pihenőnként egy csere) és a 2014-es „már láttad” feltétel a DM-re marad. Az időtartam (órák) nincs mérve. A térképen nincs külön repülés és úszás: a sebesség a lény járósebessége. Nincs gépesítve a Wild Companion, a Wild Resurgence, az Archdruid 2024-es visszatöltése, a Land’s Aid és a Starry Form (ezek is Wild Shape-használatot költenek), a Moonlight Step és a Lunar Form. A lény jellemzői (Pack Tactics és társai) a statblokkban olvashatók, a DM alkalmazza őket.
 
 ## Tiszta telepítés és az admin
 

@@ -35,6 +35,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
   const nameOf = (id: string) => (id === t.id ? 'te' : (tokens.find((x) => x.id === id)?.name ?? 'a kasztoló'));
   const whileConc = (by: string) => (by === t.id ? 'amíg koncentrálsz' : `amíg ${nameOf(by)} koncentrál`);
   const out: Effect[] = [];
+  if (t.wild)
+    out.push({
+      key: 'wild',
+      icon: '🐾',
+      name: `Wild Shape: ${t.wild.name}`,
+      what: t.wild.edition === '2014' ? 'a lény HP-ja, VÉ-je, sebessége és támadásai' : 'a lény VÉ-je, sebessége és támadásai, ideiglenes HP',
+      until: 'visszaalakulásig (bónusz cselekvés) vagy hosszú pihenőig',
+    });
   if (t.concentration) out.push({ key: 'conc', icon: '🧠', name: t.concentration, what: 'koncentrál rá', until: 'amíg meg nem szakad (sérüléskor mentő)' });
   for (const r of t.riders ?? [])
     out.push({

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, mapToken, openAdventure, otherPerson, party } from './helpers';
+import { ADVENTURE, DEMO_DM, env, login, mapToken, openAdventure, otherPerson, party, tell } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -58,27 +58,6 @@ test('a move is walked, a hit raises its number for everyone, and the ✨ button
     await jaina.context().close();
   }
 });
-
-/** Send messages of the table over a connection of the page's own; the builder gets the ids of the tokens by their names. */
-async function tell(page: Page, build: (ids: Record<string, string>) => object[]): Promise<void> {
-  const tokens = await page.evaluate(async () => {
-    const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
-    const code = location.hash.slice(1);
-    const res = await fetch(`/api/rooms/${code}/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
-    const { ticket } = (await res.json()) as { ticket: string };
-    const ws = new WebSocket(`ws://${location.host}/ws?code=${code}&ticket=${ticket}`);
-    (window as unknown as { table: WebSocket }).table = ws;
-    return new Promise<{ id: string; name: string }[]>((ok) => (ws.onmessage = (e) => ok(JSON.parse(e.data as string).view.battle.tokens)));
-  });
-  await page.evaluate(
-    (messages) => {
-      const ws = (window as unknown as { table: WebSocket }).table;
-      for (const m of messages) ws.send(JSON.stringify(m));
-      setTimeout(() => ws.close(), 500);
-    },
-    build(Object.fromEntries(tokens.map((t) => [t.name, t.id]))),
-  );
-}
 
 test('an arrow flies and says when it missed; a melee blow jumps at its target and a critical one is marked', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);

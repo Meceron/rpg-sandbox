@@ -76,6 +76,8 @@ import {
   setMapImage,
   usedMapFiles,
   familiarFormsOf,
+  formOf,
+  wildFormList,
 } from './rooms';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
@@ -328,14 +330,25 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
     })),
   );
 });
+// Wild Shape: the beasts a druid's token may turn into (for its owner and the DM).
+app.get('/api/rooms/:code/tokens/:id/forms', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? authenticate(room, bearerToken(req)) : null;
+  const t = room?.battle.tokens.find((x) => x.id === req.params.id);
+  if (!room || !actor || !t || (actor.role !== 'dm' && t.ownerId !== actor.playerId)) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  res.json(wildFormList(room, t));
+});
 // The stat block of a summoned creature: for the DM and the summon's owner (a bestiary entry stays a spoiler for everything else).
 app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? authenticate(room, bearerToken(req)) : null;
   if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
   const t = room.battle.tokens.find((x) => x.id === req.params.id);
-  if (!t?.monsterId || (actor.role !== 'dm' && !(t.summon && t.ownerId === actor.playerId))) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  const m = monsterOf(room, t);
+  // the beast a druid is in is theirs to read too (and the DM's)
+  const own = !!t && t.ownerId === actor.playerId;
+  const may = t?.wild ? actor.role === 'dm' || own : !!t?.monsterId && (actor.role === 'dm' || (!!t.summon && own));
+  if (!t || !may) return res.status(403).json({ error: 'Nincs jogosultságod.' });
+  const m = t.wild ? formOf(room, t) : monsterOf(room, t);
   if (!m) return res.status(404).json({ error: 'A szörny nincs a katalógusban.' });
   res.json(m);
 });

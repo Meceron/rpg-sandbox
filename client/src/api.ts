@@ -1,5 +1,6 @@
 import { mergeBase } from '@rpg/shared';
 import type {
+  WildForm,
   AtlasMapPatch,
   AtlasMapView,
   AtlasPin,
@@ -189,6 +190,8 @@ export const api = {
     call<{ id: string; name: string; cr: string; size: string; type: string; hp: number; ac: number; scales: boolean; maxCount: number; variants: string[] }[]>(
       `/api/rooms/${enc(code)}/summon-options?spell=${enc(spellId)}${casterId ? `&caster=${enc(casterId)}` : ''}`,
     ),
+  // Wild Shape: the beasts a druid may turn into now
+  wildForms: (code: string, tokenId: string) => call<WildForm[]>(`/api/rooms/${enc(code)}/tokens/${enc(tokenId)}/forms`),
   tokenStatblock: (code: string, tokenId: string) => call<MonsterDef>(`/api/rooms/${enc(code)}/tokens/${enc(tokenId)}/statblock`),
 
   // world editors: the atlas of the world being edited (see setEditorWorld) and the shared items / bestiary

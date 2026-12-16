@@ -21,6 +21,10 @@ export interface RulesEngine {
   moveBudget(room: Room, t: Token): number;
   /** Cells that cost the token more to walk now (an area that is difficult terrain for it): the hex keys; absent / empty = none. */
   slowCells?(room: Room, t: Token): Set<string>;
+  /** After every message: what the rules end by themselves now (a shape that cannot be held). */
+  settle?(room: Room): void;
+  /** The sheet is writing its numbers on the token (`sync`): a system that lays other numbers over them keeps its own on top. */
+  syncSheet?(room: Room, t: Token, sync: () => void): void;
   /** The token moved (from where): opportunity attacks, reactions ... */
   afterMove(room: Room, t: Token, from: Hex): void;
 

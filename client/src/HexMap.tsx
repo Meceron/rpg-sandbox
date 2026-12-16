@@ -726,6 +726,7 @@ function TokenGlyph({
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
   const states = [
+    t.wild && { id: 'wild', icon: '🐾' },
     t.dodging && { id: 'dodging', icon: '🌀' },
     t.disengaged && { id: 'disengaged', icon: '🛡' },
     t.helpedBy && { id: 'helped', icon: '🤝' },

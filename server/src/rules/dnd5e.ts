@@ -117,9 +117,11 @@ import {
   rageDamage,
   sneakDice,
   usageKey,
+  type FeatureRule,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
-import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
+import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft, type Hero } from './features5e';
+import { castsInForm, formOf, formSave, isMoon, isWildRule, shedForm, syncUnderForm, takeForm, wildChoices } from './wildshape5e';
 import { fxDamage, fxMove, fxStrike } from '../fx';
 import {
   UserError,
@@ -287,10 +289,11 @@ function doMonsterUses(room: Room, actor: Actor, payload: unknown): void {
 /** What a token can attack with: a bestiary entry's attack actions, a character's weapons; nothing for a plain token (use a hand-typed attack). */
 export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
   const cat = catalogOf(room.rulesetId, room.worldId);
-  if (t.monsterId) {
-    const m = monsterOf(room, t);
+  if (t.monsterId || t.wild) {
+    // a druid in a beast's shape attacks as the beast does
+    const m = t.wild ? formOf(room, t) : monsterOf(room, t);
     if (m) {
-      const singles = monsterAttacks(m.actions);
+      const singles = radiantToo(room, t, monsterAttacks(m.actions));
       const plan = multiattackPlan(m.actions, singles);
       if (plan.length < 2) return singles;
       // the whole Multiattack as the first choice: one click runs every attack of the action
@@ -321,6 +324,20 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     }
   }
   return [];
+}
+
+/** The 2024 Circle of the Moon from level 6 (Lunar Radiance): every attack of the form also as Radiant damage. */
+function radiantToo(room: Room, t: Token, options: AttackOption[]): AttackOption[] {
+  if (!t.wild?.moon || t.wild.edition !== '2024' || (heroOf(room, t)?.ctx.level ?? 0) < 6) return options;
+  return options.flatMap((o) => [
+    o,
+    {
+      ...o,
+      id: `${o.id}r`,
+      name: `${o.name} (radiant)`.slice(0, ATTACK_LIMITS.name),
+      damage: o.damage.map((p, i) => (i === 0 ? { ...p, type: 'radiant' } : p)),
+    },
+  ]);
 }
 
 /**
@@ -725,16 +742,24 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 // ---------- damage in general: HP, the dying state, concentration ----------
 
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
-function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean } {
+function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
   fxDamage(t, total);
-  const before = t.hp;
+  let before = t.hp;
   // temporary hit points take the damage first
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
   if (soak) {
     t.tempHp! -= soak;
     if (!t.tempHp) delete t.tempHp;
   }
-  t.hp = Math.max(0, before - (total - soak));
+  const through = total - soak;
+  // a 2014 Wild Shape: the beast's hit points run out, the hero is back and takes what is left over
+  if (t.wild?.own.maxHp !== undefined && through >= before && before > 0) {
+    const shed = shedForm(t)!;
+    before += t.hp;
+    t.hp = Math.max(0, before - through);
+    return { before, dropped: t.hp === 0, downHit: false, shed };
+  }
+  t.hp = Math.max(0, before - through);
   return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
 }
 
@@ -745,7 +770,8 @@ function resistedTotal(t: Token, res: AttackResult): number {
 }
 
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
-function afterHurt(room: Room, t: Token, h: { before: number; dropped: boolean; downHit: boolean }, total: number, crit: boolean): void {
+function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean): void {
+  if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
   if (h.dropped) {
     fallToZero(room, t, total - h.before);
     breakConcentration(room, t, 'elesett');
@@ -1001,6 +1027,7 @@ function zonesOnEntering(room: Room, t: Token, from: { q: number; r: number }): 
 function sizeOf(room: Room, t: Token): string {
   const cat = catalogOf(room.rulesetId, room.worldId);
   if (t.monsterId) return cat.monsters.find((m) => m.id === t.monsterId)?.size ?? 'M';
+  if (t.wild) return formOf(room, t)?.size ?? 'M';
   const c = t.characterId ? getCharacterBook().get(t.characterId) : undefined;
   return cat.races.find((r) => r.id === c?.raceId)?.size ?? 'M';
 }
@@ -1106,6 +1133,11 @@ function blessDie(t: Token): { add: number; note: string } {
 
 function saveBonusOf(room: Room, t: Token, ability: Ability): number {
   const cat = catalogOf(room.rulesetId, room.worldId);
+  const form = formOf(room, t);
+  if (form) {
+    const hero = heroOf(room, t);
+    if (hero) return formSave(t, form, hero, ability);
+  }
   if (t.characterId) {
     const c = getCharacterBook().get(t.characterId);
     if (c) return deriveStats(c, cat).saves[ability].total;
@@ -1383,6 +1415,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  if (!isDm && caster.wild) {
+    const hero = heroOf(room, caster);
+    if (hero && !castsInForm(caster, hero, spell.name)) throw new UserError(`Állatalakban nem tudod elmondani: ${spell.name}. Előbb alakulj vissza.`);
+  }
   if (!isDm && !info.known?.has(spell.id))
     throw new UserError(
       info.sheet?.has(spell.id)
@@ -1931,6 +1967,8 @@ function resetEconomy(t: Token): void {
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
 function attacksPerAction(room: Room, t: Token): number {
   const cat = catalogOf(room.rulesetId, room.worldId);
+  const form = formOf(room, t);
+  if (form) return multiattackCount(form.actions);
   if (t.monsterId) {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
     if (m) return multiattackCount(m.actions);
@@ -2349,6 +2387,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   const t = findToken(room, msg.id);
   if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
   if (b.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
+  shedForm(t);
   delete t.slotsUsed;
   delete t.tempHp;
   delete t.riders;
@@ -2452,6 +2491,7 @@ function doShortRest(room: Room, actor: Actor, payload: unknown): void {
   const { t, hero, p } = heroForUse(room, actor, payload);
   if (room.battle.combat.active && actor.role !== 'dm') throw new UserError('Harc közben nem lehet pihenni.');
   if (t.dead || t.hp <= 0) throw new UserError(`${t.name} most nem pihenhet (eszméletlen vagy halott).`);
+  if (t.wild?.own.maxHp !== undefined) throw new UserError('Előbb alakulj vissza: a pihenő a saját életerődre megy.');
   const dice = hitDiceOf(t, hero);
   const want = clampInt(p.dice, 0, dice.max, 0);
   if (want > dice.left) throw new UserError(`Csak ${dice.left} életerő-kockád maradt.`);
@@ -2509,12 +2549,14 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   const level = hero.ctx.level;
   const feet = feetPerHex(room);
   const inCombat = b.combat.active;
+  // Wild Shape: leaving the form and the Moon's healing spend no use of it
+  if (isWildRule(rule.key) && (p.mode === 'revert' || p.mode === 'heal')) return doInForm(room, actor, t, p);
   const ending = rule.key === 'rage' && !!t.raging; // ending a rage costs nothing
   if (rule.restOnly && inCombat) throw new UserError('Ez csak harcon kívül, pihenőben használható.');
   if (inCombat && strict && !ending && rule.cost !== 'none') {
     if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
-    if (rule.cost === 'bonus' && t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
-    if (rule.cost === 'action' && t.actionUsed) throw new UserError('Az akciódat már elhasználtad ebben a körben.');
+    if (costOf(rule, hero) === 'bonus' && t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    if (costOf(rule, hero) === 'action' && t.actionUsed) throw new UserError('Az akciódat már elhasználtad ebben a körben.');
   }
   const left = usesLeft(t, rule, hero.ctx);
   // Font of Magic with no points left can still turn a slot into points
@@ -2523,8 +2565,8 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   // what the use costs in the turn (only once it is certain to happen)
   const settle = (spent: number): void => {
     if (inCombat && !ending) {
-      if (rule.cost === 'bonus') t.bonusUsed = true;
-      else if (rule.cost === 'action') {
+      if (costOf(rule, hero) === 'bonus') t.bonusUsed = true;
+      else if (costOf(rule, hero) === 'action') {
         t.actionUsed = true;
         delete t.attacksLeft;
       }
@@ -2622,6 +2664,17 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         t.hidden || who.hidden,
       );
       afterHurt(room, who, h, dealt, false);
+      return;
+    }
+    case 'wild-shape':
+    case 'wild-shape-2014': {
+      if (t.hp <= 0) throw new UserError(`${t.name} eszméletlen.`);
+      const form = wildChoices(room, hero).find((f) => f.monster.id === p.formId);
+      if (!form) throw new UserError('Ezt az alakot most nem veheted fel.');
+      if (left !== null && left < form.cost) throw new UserError(`A(z) ${form.monster.name} ${form.cost} használatba kerül, neked ${left} maradt.`);
+      settle(form.cost);
+      const stats = takeForm(t, form.monster, hero);
+      addLog(room, `🐾 ${name} ${form.monster.name} alakot vesz fel: ${stats}.`, t.hidden);
       return;
     }
     case 'second-wind': {
@@ -2779,6 +2832,57 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   }
 }
 
+/** What a use costs in the turn: the 2014 Circle of the Moon shapes with a bonus action (Combat Wild Shape). */
+const costOf = (rule: FeatureRule, hero: Hero): FeatureRule['cost'] => (rule.key === 'wild-shape-2014' && isMoon(hero) ? 'bonus' : rule.cost);
+
+/**
+ * What a shaped druid does with a bonus action: turn back, or (2014 Circle of the Moon) spend a spell slot to heal the form by 1d8 a
+ * slot level.
+ */
+function doInForm(room: Room, actor: Actor, t: Token, p: Record<string, unknown>): void {
+  if (!t.wild) throw new UserError('Nem vagy állatalakban.');
+  const b = room.battle;
+  const bonus = (): void => {
+    if (!b.combat.active) return;
+    if (actor.role !== 'dm') {
+      if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+      if (t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    }
+    t.bonusUsed = true;
+  };
+  if (p.mode === 'revert') {
+    bonus();
+    const was = shedForm(t)!;
+    addLog(room, `🐾 ${publicName(t)} visszaalakul (${was}).`, t.hidden);
+    return;
+  }
+  if (!t.wild.moon || t.wild.edition !== '2014') throw new UserError('Ez a Circle of the Moon (2014) képessége.');
+  const lv = clampInt(p.slot, 1, 9, 1);
+  if ((casterInfo(room, t).slots[lv - 1] ?? 0) - (t.slotsUsed?.[lv - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${lv}. szintű varázshelyed.`);
+  if (t.hp >= t.maxHp) throw new UserError('Az alakod életereje tele van.');
+  bonus();
+  t.slotsUsed ??= Array(9).fill(0);
+  t.slotsUsed[lv - 1] += 1;
+  const rolls = Array.from({ length: lv }, () => 1 + Math.floor(attackRng() * 8));
+  const healed = healToken(
+    room,
+    t,
+    rolls.reduce((s, r) => s + r, 0),
+  );
+  addLog(room, `🐾 ${publicName(t)} (${t.wild.name}): ${lv}. szintű varázshely → ${lv}d8 [${rolls.join(', ')}] → +${healed} HP`, t.hidden);
+}
+
+/** A druid who cannot go on in the form leaves it: dead, or incapacitated (2024), or unconscious (2014). */
+function shedWhereForced(room: Room): void {
+  for (const t of room.battle.tokens) {
+    if (!t.wild) continue;
+    const enders = t.wild.edition === '2024' ? CANNOT_ACT : ['unconscious'];
+    if (!t.dead && !t.conditions.some((c) => enders.includes(c))) continue;
+    const was = shedForm(t)!;
+    addLog(room, `🐾 ${publicName(t)} alakja megszűnik (${was}).`, t.hidden);
+  }
+}
+
 // ---------- the engine ----------
 
 /** The spell slots of a caster hero (null for everything else): the maximum by spell level. */
@@ -2802,6 +2906,8 @@ export const dnd5e: RulesEngine = {
     moveMark: doMoveMark,
   },
   slowCells: slowCellsFor,
+  settle: shedWhereForced,
+  syncSheet: syncUnderForm,
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
@@ -2868,6 +2974,12 @@ export const dnd5e: RulesEngine = {
     }
   },
   hpChanged(room, t, before) {
+    // a 2014 form set to 0 by hand: the hero is back with the hit points they had
+    if (t.hp === 0 && t.wild?.own.maxHp !== undefined) {
+      const was = shedForm(t);
+      addLog(room, `🐾 ${publicName(t)}: a(z) ${was} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
+      return;
+    }
     if (before > 0 && t.hp === 0) fallToZero(room, t, 0, false);
     else if (before === 0 && t.hp > 0) wakeUp(room, t);
   },
@@ -2884,6 +2996,12 @@ export const dnd5e: RulesEngine = {
     if (hero) {
       if (hero.rules.length) out.features = featureViews(t, hero);
       out.hitDice = hitDiceOf(t, hero);
+    }
+    // the beast's picture instead of the hero's portrait
+    const form = formOf(room, t);
+    if (form?.image) {
+      out.portrait = undefined;
+      out.monsterImage = form.image;
     }
     return out;
   },

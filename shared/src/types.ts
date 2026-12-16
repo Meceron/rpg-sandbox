@@ -82,6 +82,19 @@ export interface TokenBurn {
   rounds?: number;
 }
 
+/**
+ * Wild Shape: the beast a druid is in. While it lasts the beast's AC, speed and initiative bonus are on the token; `own` keeps the
+ * hero's. 2024: the hero's hit points stay (the form gives temporary ones). 2014: the token has the beast's, the hero's wait in `own`.
+ */
+export interface TokenWild {
+  monsterId: string;
+  name: string;
+  edition: '2014' | '2024';
+  /** Circle of the Moon. */
+  moon?: boolean;
+  own: { ac: number; speed: number; initBonus: number; hp?: number; maxHp?: number };
+}
+
 /** Server-side token (full information). */
 export interface Token {
   id: string;
@@ -179,6 +192,8 @@ export interface Token {
   hitDiceUsed?: number;
   /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
   tempHp?: number;
+  /** A druid in a beast's shape. */
+  wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
   raging?: boolean;
   /** Indomitable is armed (a fighter): the next failed saving throw is rolled again, which spends a use. */

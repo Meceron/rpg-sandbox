@@ -108,6 +108,7 @@ export const FIXTURE = {
     cls('priest', 'Pap', 8, 'wis'),
     cls('rogue', 'Zsivány', 8, undefined, undefined, ['Sneak Attack', 'Cunning Action']),
     cls('warrior', 'Harcos', 10, undefined, undefined, ['Second Wind', 'Action Surge (one use)']),
+    cls('druid', 'Druida', 8, 'wis', undefined, ['Wild Shape']),
   ],
   monsters: [
     monster("Foreman Rhahk'Zor", '2', 76, 15, 'Greatclub', 'Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) bludgeoning damage.'),
@@ -118,6 +119,11 @@ export const FIXTURE = {
     monster('Captain Greenskin', '3', 65, 15, 'Cutlass', 'Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 8 (1d8 + 4) slashing damage.'),
     monster('Edwin VanCleef', '4', 80, 16, 'Dagger', 'Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 8 (1d4 + 5) piercing damage.'),
     monster('Voidwalker', '3', 55, 14, 'Void Claws', 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) necrotic damage.'),
+    // the one beast: a druid's Wild Shape
+    {
+      ...monster('Dire Rat', '1/4', 11, 13, 'Bite', 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage.'),
+      type: 'beast',
+    },
   ],
   items: [
     item('Quarterstaff', { category: 'weapon', damage: '1d6 bludgeoning' }),

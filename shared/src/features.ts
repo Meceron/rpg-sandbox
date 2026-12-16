@@ -204,6 +204,31 @@ export const FEATURE_RULES: FeatureRule[] = [
     summary:
       'Varázslópontok (annyi, amennyi a szinted) a Metamágiához. Egy varázshelyet pontokká alakíthatsz (a hely szintjét kapod; 2014-ben bónusz cselekvés, 2024-ben ingyen), vagy pontokból egy elhasznált helyet töltesz vissza, bónusz cselekvéssel (1.: 2, 2.: 3, 3.: 5, 4.: 6, 5.: 7 pont).',
   },
+  // Wild Shape (a druid, from level 2). 2024: a bonus action, two uses (three from level 6, four from 17), one back with a short rest
+  {
+    key: 'wild-shape',
+    pool: 'wild-shape',
+    names: ['wild shape'],
+    text: /\bKnown Forms\b/i,
+    cost: 'bonus',
+    uses: (c) => (c.level >= 17 ? 4 : c.level >= 6 ? 3 : 2),
+    recharge: 'long',
+    shortRegain: 1,
+    summary:
+      'Bónusz cselekvés: egy vadállat alakját veszed fel. A HP-d marad, a szinteddel egyenlő ideiglenes HP-t kapsz; a VÉ, a sebesség és a támadások a lényéi, az Int, Bölcs, Kar a tiéd. Varázsolni nem tudsz. Visszaalakulás: bónusz cselekvés.',
+  },
+  // 2014: an action (Circle of the Moon: a bonus action), two uses back with a short rest, no limit at level 20
+  {
+    key: 'wild-shape-2014',
+    pool: 'wild-shape',
+    names: ['wild shape'],
+    text: /^(?![\s\S]*\bKnown Forms\b)/i,
+    cost: 'action',
+    uses: (c) => (c.level >= 20 ? 99 : 2),
+    recharge: 'short',
+    summary:
+      'Akció (Circle of the Moon: bónusz cselekvés): egy vadállat alakját veszed fel, az ő HP-jával. Ha az elfogy, visszaalakulsz, és a maradék sebzés a sajátodat éri. Varázsolni nem tudsz. Visszaalakulás: bónusz cselekvés.',
+  },
   {
     key: 'arcane-recovery',
     names: ['arcane recovery', 'arkánus helyreállítás'],

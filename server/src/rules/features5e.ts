@@ -66,14 +66,17 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       key: rule.key,
       name: shown,
       summary: rule.summary,
-      cost: rule.cost,
+      // the 2014 Circle of the Moon shapes with a bonus action
+      cost: rule.key === 'wild-shape-2014' && hero.d.features.some((f) => normalizeFeatureName(f.name) === 'circle forms') ? 'bonus' : rule.cost,
       ...(rule.target ? { target: rule.target } : {}),
       recharge: featureRecharge(rule, hero.ctx),
       max: featureMax(rule, hero.ctx),
       left: usesLeft(t, rule, hero.ctx),
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
-      ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) ? { active: true } : {}),
+      ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) || (rule.key.startsWith('wild-shape') && t.wild)
+        ? { active: true }
+        : {}),
     };
   });
 }

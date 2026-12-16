@@ -19,7 +19,7 @@ import { rulesUiFor } from './rules';
 
 type Send = (m: ClientMsg) => void;
 
-/** The stat block of a summoned creature, for its owner (nothing when the summon is a plain placeholder). */
+/** The stat block of a summoned creature or of a druid's beast form (nothing when the summon is a plain placeholder). */
 function SummonStatBlock({ code, tokenId }: { code: string; tokenId: string }) {
   const [m, setM] = useState<MonsterDef | null>(null);
   useEffect(() => {
@@ -305,6 +305,7 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
 
       {/* the stat block of a creature the player summoned (Find Familiar, Conjure Animals ...): only the summon's owner sees it; the bestiary stays the DM's */}
       {!isDm && isOwner && token.summon && <SummonStatBlock code={view.code} tokenId={token.id} />}
+      {(isDm || isOwner) && token.wild && <SummonStatBlock key={token.wild.monsterId} code={view.code} tokenId={token.id} />}
 
       {isDm && token.monsterId && monsters && (
         <details className="dm-edit" open>

@@ -389,6 +389,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   return (
     <section className="panel spell-panel">
       <h3>✨ Varázslatok</h3>
+      {token.wild && <p className="muted small">🐾 Állatalakban nem tudsz varázsolni (kivétel: Beast Spells, és a Circle of the Moon saját listája).</p>}
       {max && (
         <div className="slot-row">
           {max.map((n, i) => {

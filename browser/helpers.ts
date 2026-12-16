@@ -54,3 +54,24 @@ export async function openAdventure(page: Page, name: string): Promise<void> {
   await page.locator('li.init-row', { hasText: name }).first().click();
   await expect(page.locator('svg.map')).toBeVisible();
 }
+
+/** Send messages of the table over a connection of the page's own; the builder gets the ids of the tokens by their names. */
+export async function tell(page: Page, build: (ids: Record<string, string>) => object[]): Promise<void> {
+  const tokens = await page.evaluate(async () => {
+    const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
+    const code = location.hash.slice(1);
+    const res = await fetch(`/api/rooms/${code}/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const { ticket } = (await res.json()) as { ticket: string };
+    const ws = new WebSocket(`ws://${location.host}/ws?code=${code}&ticket=${ticket}`);
+    (window as unknown as { table: WebSocket }).table = ws;
+    return new Promise<{ id: string; name: string }[]>((ok) => (ws.onmessage = (e) => ok(JSON.parse(e.data as string).view.battle.tokens)));
+  });
+  await page.evaluate(
+    (messages) => {
+      const ws = (window as unknown as { table: WebSocket }).table;
+      for (const m of messages) ws.send(JSON.stringify(m));
+      setTimeout(() => ws.close(), 500);
+    },
+    build(Object.fromEntries(tokens.map((t) => [t.name, t.id]))),
+  );
+}

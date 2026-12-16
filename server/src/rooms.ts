@@ -509,7 +509,12 @@ function recordingHistory(room: Room, actor: Actor, apply: () => void): void {
 
 /** Handles one message of a client; returns what happened on the map (see fx.ts). */
 export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[] {
-  const fx = collectFx(room, () => recordingHistory(room, actor, () => applyMessage(room, actor, msg)));
+  const fx = collectFx(room, () =>
+    recordingHistory(room, actor, () => {
+      applyMessage(room, actor, msg);
+      engineFor(room).settle?.(room);
+    }),
+  );
   discover(room, heroCells(room)); // whatever changed (a step, a spawn, new terrain), the heroes now see something new
   return fx;
 }
@@ -1346,6 +1351,12 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
 
 /** Copy the combat-relevant derived stats of a sheet onto its token (current HP is kept, only clamped). */
 function syncTokenFromCharacter(room: Room, t: Token, c: Character): void {
+  const engine = engineFor(room);
+  if (engine.syncSheet) engine.syncSheet(room, t, () => writeSheetStats(room, t, c));
+  else writeSheetStats(room, t, c);
+}
+
+function writeSheetStats(room: Room, t: Token, c: Character): void {
   const d = engineFor(room).characterStats(c, room);
   t.name = c.name;
   if (c.portrait) t.portrait = c.portrait;
@@ -1819,3 +1830,4 @@ export function attackOptionsForActor(room: Room, actor: Actor, tokenId: string)
 
 /** Tests (and nothing else) swap the random source of the D&D 5e attack and spell dice. */
 export { setAttackRng, monsterOf, familiarFormsOf } from './rules/dnd5e';
+export { formOf, wildFormList } from './rules/wildshape5e';
