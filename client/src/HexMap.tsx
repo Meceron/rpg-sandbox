@@ -231,6 +231,10 @@ export function HexMap({
     setPending(new Map());
   }, [terrain]);
 
+  // The view is measured in "the whole map fits", so a big map has to be allowed much further in: up to where about five columns
+  // or three and a half rows fill it, the same closeness on every map (a small one still zooms four times).
+  const maxZoom = Math.max(4, cols / 5, rows / 3.5);
+
   // Wheel zoom (needs a non-passive listener to prevent page scroll).
   useEffect(() => {
     const svg = svgRef.current;
@@ -241,13 +245,14 @@ export function HexMap({
       if (!m) return;
       const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
       setView((v) => {
-        const k = Math.min(4, Math.max(0.35, v.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+        const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
+        const k = Math.min(maxZoom, Math.max(0.35, v.k * (e.deltaY < 0 ? step : 1 / step)));
         return { k, tx: p.x - ((p.x - v.tx) * k) / v.k, ty: p.y - ((p.y - v.ty) * k) / v.k };
       });
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [maxZoom]);
 
   const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
     const m = gRef.current?.getScreenCTM();
