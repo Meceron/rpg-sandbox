@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DICE_ROLL_LIMITS, PHYSICAL_SIDES, summarizeDiceRoll, type ClientMsg, type DiceRollEntry, type RoomView } from '@rpg/shared';
-import { closeTable, showBubble, throwDiceOnTable, useDiceTable } from './diceTable';
+import { closeTable, dropTable, holdTable, moveTable, resetTablePlace, showBubble, throwDiceOnTable, useDiceTable } from './diceTable';
 
 type Send = (m: ClientMsg) => void;
 
@@ -22,6 +22,12 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
   const [rolling, setRolling] = useState(false);
   const [note, setNote] = useState('');
   const table = useDiceTable();
+  const grip = useRef<{ dx: number; dy: number } | null>(null); // where the table was taken hold of
+  const letGo = () => {
+    if (!grip.current) return;
+    grip.current = null;
+    dropTable();
+  };
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const setCount = (sides: number, delta: number) =>
@@ -56,6 +62,23 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
       {/* the felt table over the map: the dice fall inside it (the canvas is its floor) */}
       <div className={`dice-table ${table.open ? 'open' : ''}`} style={{ left: table.left, top: table.top, width: table.width, height: table.height }}>
         <div id="dice-stage" className="dice-stage" aria-hidden />
+        <button
+          className="dice-table-grip"
+          title="Húzd arrébb az asztalt (dupla kattintás: vissza a sarokba)"
+          aria-label="Kockaasztal áthelyezése"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            grip.current = { dx: e.clientX - table.left, dy: e.clientY - table.top };
+            holdTable();
+          }}
+          onPointerMove={(e) => grip.current && moveTable({ left: e.clientX - grip.current.dx, top: e.clientY - grip.current.dy })}
+          onPointerUp={letGo}
+          onPointerCancel={letGo}
+          onDoubleClick={resetTablePlace}
+        >
+          ✥
+        </button>
         <button className="dice-table-close" onClick={closeTable} title="Asztal bezárása">
           ✕
         </button>

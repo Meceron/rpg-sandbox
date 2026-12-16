@@ -98,14 +98,81 @@ const clearTimers = () => {
   window.clearTimeout(closeTimer);
 };
 
-/** The felt table opens over the middle of the map (the centre column of the room). */
+// ---------- where the table is ----------
+
+export interface Place {
+  left: number;
+  top: number;
+}
+type Viewport = { width: number; height: number };
+
+const PLACE_KEY = 'rpg:diceTable';
+const EDGE = 14; // the corner the dice button sits in
+const GAP = 16; // room for the grip that sticks out of the rim
+const HEADER = 60;
+
+/** A place that keeps the whole table on the screen (and below the header). */
+export function clampPlace({ left, top }: Place, view: Viewport): Place {
+  const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
+  return { left: clamp(left, 8, view.width - TABLE_SIZE.width - 8), top: clamp(top, HEADER, view.height - TABLE_SIZE.height - 8) };
+}
+
+/** Where the table opens unless it was moved: the bottom left corner, above the dice controls; beside them when the screen is too low. */
+export function defaultPlace(controls: { top: number; right: number } | null, view: Viewport): Place {
+  const above = (controls ? controls.top - GAP : view.height - EDGE) - TABLE_SIZE.height;
+  if (above >= HEADER) return clampPlace({ left: EDGE, top: above }, view);
+  return clampPlace({ left: controls ? controls.right + GAP : EDGE, top: view.height - TABLE_SIZE.height - EDGE }, view);
+}
+
+const viewport = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
+const homePlace = (): Place => defaultPlace(document.querySelector('.dice-dock')?.getBoundingClientRect() ?? null, viewport());
+
+/** Where the user put the table (this browser remembers it), or null. */
+function savedPlace(): Place | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null') as Place | null;
+    return p && Number.isFinite(p.left) && Number.isFinite(p.top) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 function openTable(): void {
-  const r = document.querySelector('.center-col')?.getBoundingClientRect();
-  // a fixed size: the physics walls are measured once, when the engine starts
-  const { width, height } = TABLE_SIZE;
-  const left = Math.max(8, (r ? r.left + r.width / 2 : window.innerWidth / 2) - width / 2);
-  const top = Math.max(60, (r ? r.top + r.height * 0.5 : window.innerHeight / 2) - height / 2);
-  set({ open: true, left, top, width, height });
+  const saved = savedPlace();
+  set({ open: true, ...(saved ? clampPlace(saved, viewport()) : homePlace()) });
+}
+
+let held = false;
+
+/** The table is picked up: it does not fold away in the hand. */
+export function holdTable(): void {
+  held = true;
+  clearTimers();
+}
+
+export function moveTable(place: Place): void {
+  set(clampPlace(place, viewport()));
+}
+
+/** Put down where it is now; it stays there the next time too. */
+export function dropTable(): void {
+  held = false;
+  try {
+    localStorage.setItem(PLACE_KEY, JSON.stringify({ left: state.left, top: state.top }));
+  } catch {
+    /* no storage: for this visit only */
+  }
+  if (state.bubble) armTimers(5000);
+}
+
+/** Back to the corner. */
+export function resetTablePlace(): void {
+  try {
+    localStorage.removeItem(PLACE_KEY);
+  } catch {
+    /* nothing was saved */
+  }
+  set(homePlace());
 }
 
 export function closeTable(): void {
@@ -116,12 +183,18 @@ export function closeTable(): void {
     .catch(() => {});
 }
 
+/** The label goes after `ms`, the table two seconds later. */
+function armTimers(ms: number): void {
+  clearTimers();
+  bubbleTimer = window.setTimeout(() => set({ bubble: null }), ms);
+  closeTimer = window.setTimeout(closeTable, ms + 2000);
+}
+
 /** A label over the table (the purpose and the result); the table folds away by itself a little later. */
 export function showBubble(title: string, text: string, ms = 7000): void {
   clearTimers();
   set({ bubble: { title, text } });
-  bubbleTimer = window.setTimeout(() => set({ bubble: null }), ms);
-  closeTimer = window.setTimeout(closeTable, ms + 2000);
+  if (!held) armTimers(ms);
 }
 
 /**
