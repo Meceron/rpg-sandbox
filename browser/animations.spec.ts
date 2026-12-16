@@ -1,0 +1,60 @@
+import { expect, test, type Page } from '@playwright/test';
+import { ADVENTURE, DEMO_DM, env, login, mapToken, openAdventure, otherPerson, party } from './helpers';
+
+test.use({ baseURL: process.env.HEXA_BASE });
+
+const HERO = 'Lyra Napfény';
+
+/** How many animations run on the inner group of the hero's token. */
+const running = (page: Page) =>
+  mapToken(page, HERO)
+    .locator(':scope > g')
+    .evaluate((g) => g.getAnimations().length);
+
+/** Click the reachable cell farthest from the hero, so the walk takes several steps. */
+async function walkFar(page: Page): Promise<void> {
+  const from = (await mapToken(page, HERO).locator('circle.body').boundingBox())!;
+  const cells = await page.locator('polygon.hex.reach').evaluateAll((list) =>
+    list.map((p) => {
+      const b = p.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    }),
+  );
+  const far = (c: { x: number; y: number }) => Math.hypot(c.x - from.x - from.width / 2, c.y - from.y - from.height / 2);
+  const to = cells.sort((a, b) => far(b) - far(a))[0];
+  await page.mouse.click(to.x, to.y);
+}
+
+test('a move is walked, a hit raises its number for everyone, and the ✨ button switches both off', async ({ browser }) => {
+  const dm = await otherPerson(browser);
+  const jaina = await otherPerson(browser);
+  try {
+    await login(dm, DEMO_DM, env().demoPassword);
+    await openAdventure(dm, ADVENTURE);
+    await login(jaina, 'Jaina_P', env().demoPassword);
+    await openAdventure(jaina, ADVENTURE);
+    await party(dm, HERO).click();
+    await expect(dm.locator('polygon.hex.reach').first()).toBeAttached();
+
+    await walkFar(dm);
+    await expect.poll(() => running(dm), { intervals: [30] }).toBeGreaterThan(0);
+    await expect.poll(() => running(jaina), { intervals: [30] }).toBeGreaterThan(0);
+    await expect.poll(() => running(dm)).toBe(0);
+
+    await dm.locator('.hp-row + .btn-row button.dmg', { hasText: '-5' }).click();
+    // both pages at once: the number is gone again in a second and a half
+    await Promise.all([dm, jaina].map((page) => expect(page.locator('text.fx-num.damage')).toHaveText('−5')));
+    await expect(dm.locator('text.fx-num')).toHaveCount(0);
+
+    await dm.locator('.anim-toggle').click();
+    await expect(dm.locator('.anim-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await walkFar(dm);
+    await dm.locator('.hp-row + .btn-row button.heal', { hasText: '+5' }).click();
+    await expect(jaina.locator('text.fx-num.heal')).toHaveText('+5');
+    await expect(dm.locator('text.fx-num')).toHaveCount(0);
+    expect(await running(dm)).toBe(0);
+  } finally {
+    await dm.context().close();
+    await jaina.context().close();
+  }
+});
