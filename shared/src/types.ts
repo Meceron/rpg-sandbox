@@ -1,3 +1,4 @@
+import type { HandItem } from './hands';
 import type { Coins } from './money';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
@@ -238,6 +239,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   warMagic?: number;
   /** The War Caster feat: a spell may answer an opportunity attack. */
   warCaster?: boolean;
+  /** The weapons and shields of the character's sheet and which of them are in hand; for the owner and the DM. */
+  handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
   features?: FeatureView[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */

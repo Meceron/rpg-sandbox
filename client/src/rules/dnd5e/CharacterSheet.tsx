@@ -18,6 +18,8 @@ import {
   deriveStats,
   getRuleset,
   equipmentFromItem,
+  handItems,
+  takeInHand,
   fmtMod,
   canLevelUp,
   MENTAL,
@@ -108,6 +110,9 @@ export function CharacterSheet({
   view?: RoomView;
 }) {
   const onMap = view?.battle.tokens.find((t) => t.characterId === draft.id);
+  const hands = handItems(draft.equipment, items ?? []);
+  // in a fight a player changes what is in hand with the weapon switch (an action); the server keeps it that way too
+  const handsLocked = !dm && !!onMap && !!view?.battle.combat.active;
   const [pickerOpen, setPickerOpen] = useState(false);
   // the features are folded; "all open / all closed" sets them together (a new key makes each entry start again from it)
   const [featuresOpen, setFeaturesOpen] = useState({ open: false, gen: 0 });
@@ -454,9 +459,18 @@ export function CharacterSheet({
                 <option value="0">Ügy: nincs</option>
               </select>
             )}
-            {(e.kind !== 'item' || magicEffect(e.name)) && (
-              <label className="inline">
-                <input type="checkbox" checked={e.equipped} onChange={(ev) => setEquip(e.id, { equipped: ev.target.checked })} /> viselve
+            {(e.kind !== 'item' || magicEffect(e.name) || hands.some((h) => h.id === e.id)) && (
+              <label
+                className="inline"
+                title={handsLocked && hands.some((h) => h.id === e.id) ? 'Harcban a Cselekvések panelen cserélhetsz fegyvert' : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={e.equipped}
+                  disabled={handsLocked && hands.some((h) => h.id === e.id)}
+                  onChange={(ev) => patch({ equipment: takeInHand(draft.equipment, e.id, ev.target.checked, items ?? []) })}
+                />{' '}
+                {hands.some((h) => h.id === e.id && !h.shield) ? 'kézben' : 'viselve'}
               </label>
             )}
             {magicEffect(e.name)?.attune && (

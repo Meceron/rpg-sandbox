@@ -22,6 +22,8 @@ import {
   findGearItem,
   gearName,
   equipmentFromItem,
+  handItems,
+  takeInHand,
   fmtMod,
   pointBuyCost,
   pointBuySpent,
@@ -522,14 +524,10 @@ export function CharacterWizard({
                     {e.name}
                     {e.kind === 'armor' ? ` (AC ${e.ac})` : e.kind === 'shield' ? ` (+${e.ac} AC)` : ''}
                   </span>
-                  {(e.kind === 'armor' || e.kind === 'shield') && (
-                    <label className="inline small" title="Az AC csak a felvett páncélt és pajzsot számolja">
-                      <input
-                        type="checkbox"
-                        checked={e.equipped}
-                        onChange={(ev) => setEquipment((l) => l.map((x) => (x.id === e.id ? { ...x, equipped: ev.target.checked } : x)))}
-                      />{' '}
-                      felvéve
+                  {(e.kind === 'armor' || handItems([e], items ?? []).length > 0) && (
+                    <label className="inline small" title="Az AC csak a felvett páncélt és pajzsot számolja; harcban a kézben lévő fegyverrel támadsz">
+                      <input type="checkbox" checked={e.equipped} onChange={(ev) => setEquipment((l) => takeInHand(l, e.id, ev.target.checked, items ?? []))} />{' '}
+                      {e.kind === 'item' ? 'kézben' : 'felvéve'}
                     </label>
                   )}
                   <button className="danger" onClick={() => setEquipment((l) => l.filter((x) => x.id !== e.id))}>

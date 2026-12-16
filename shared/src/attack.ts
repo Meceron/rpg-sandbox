@@ -133,8 +133,11 @@ export const monsterAttacks = (actions: Trait[]): AttackOption[] =>
 
 const modOf = (d: Derived, a: Ability): number => d.mods[a];
 
-/** Everything a character can hit with: the weapons in the equipment (catalog items with a damage die) and a bare fist. */
-export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): AttackOption[] {
+/**
+ * Everything a character can hit with: the weapons in the equipment (catalog items with a damage die) and a bare fist, the weapons in hand
+ * first. `heldOnly` (in a fight): the carried ones are left out, unless the hero holds no weapon at all (a sheet that never marked one).
+ */
+export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { heldOnly = false } = {}): AttackOption[] {
   const out: AttackOption[] = [];
   const str = modOf(d, 'str');
   const dex = modOf(d, 'dex');
@@ -150,7 +153,8 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[]): At
   const itemOf = (e: Character['equipment'][number]) => (e.itemId ? items.find((i) => i.id === e.itemId) : undefined);
   const wielded = c.equipment.filter((e) => e.equipped && !!itemOf(e)?.damage);
   const shielded = c.equipment.some((e) => e.equipped && e.kind === 'shield');
-  for (const e of c.equipment) {
+  const weapons = heldOnly && wielded.length ? wielded : [...c.equipment].sort((a, b) => Number(b.equipped) - Number(a.equipped));
+  for (const e of weapons) {
     const item = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
     const m = item?.damage ? /^(\d+d\d+)\s*(\w+)?/i.exec(item.damage) : null;
     if (!item || !m || seen.has(item.id)) continue;

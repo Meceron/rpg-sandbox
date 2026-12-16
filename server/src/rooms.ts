@@ -75,6 +75,7 @@ import {
   isDoor,
   mergeSheet,
   lockProgress,
+  keepHands,
   raceLabel,
 } from '@rpg/shared';
 
@@ -91,6 +92,7 @@ import {
   findToken,
   getCatalog,
   getCharacterBook,
+  setSheetRefresh,
   heroCells,
   openCells,
   sightFrom,
@@ -146,6 +148,7 @@ export function refreshCharacterTokens(room: Room, c: Character): void {
     t.ownerId = c.ownerId;
   }
 }
+setSheetRefresh(refreshCharacterTokens);
 
 /**
  * A player leaves an adventure: their characters are taken out, their tokens leave the map, they are no member any more (the invite
@@ -1347,6 +1350,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         dm: actor.role === 'dm',
       });
       const saved = actor.role === 'dm' ? typed : lockProgress(c, typed, catalogOf(c.rulesetId, c.worldId));
+      if (actor.role !== 'dm' && b.combat.active && b.tokens.some((t) => t.characterId === c.id))
+        saved.equipment = keepHands(c.equipment, saved.equipment, catalogOf(c.rulesetId, c.worldId).items);
       // a purse rewritten on the sheet shows in the log, so the table can follow the money
       if (coinValue(saved.coins) !== coinValue(c.coins)) addLog(room, `💰 ${saved.name} erszénye: ${coinText(c.coins)} → ${coinText(saved.coins)}`);
       getCharacterBook().put(saved);
@@ -1882,7 +1887,9 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     if (!dm && v.follows && !shown.some((x) => x.id === v.follows)) delete v.follows; // nothing about a token they do not see
     const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
     if (picture) v.monsterImage = picture;
-    return { ...v, ...engineFor(room).viewToken(room, t) };
+    const own = { ...v, ...engineFor(room).viewToken(room, t) };
+    if (!dm && t.ownerId !== actor.playerId) delete own.handItems; // what somebody else carries is on their sheet
+    return own;
   });
   let known = b.terrain;
   if (hideFromPlayers) {

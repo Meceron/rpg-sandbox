@@ -71,6 +71,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
 
   // Shillelagh changes a club's option: the list is asked for again when it starts or ends
   const shillelagh = token?.riders?.find((r) => r.weaponDie)?.weaponDie ?? '';
+  // in a fight only the weapons in hand are offered: the list changes with them and with the fight starting or ending
+  const hands = `${view.battle.combat.active}:${token?.handItems?.filter((h) => h.held).map((h) => h.id)}`;
   // the token's own attacks (a bestiary entry's, a character's weapons)
   useEffect(() => {
     setOptions([]);
@@ -90,7 +92,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     return () => {
       live = false;
     };
-  }, [token?.id, token?.name, shillelagh, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [token?.id, token?.name, shillelagh, hands, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targets = view.battle.tokens.filter((t) => t.id !== token?.id);
   const target = targets.find((t) => t.id === targetId) ?? null;

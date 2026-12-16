@@ -2299,6 +2299,19 @@ svg.map.has-bg .hex.t-opendoor {
   flex: 1 1 100%;
 }
 
+/* the weapon set in hand, among the turn's actions */
+.weapon-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 6px 0;
+}
+.weapon-switch p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* what needs an answer now, above the map: an opportunity attack */
 .opportunity-alerts {
   display: flex;

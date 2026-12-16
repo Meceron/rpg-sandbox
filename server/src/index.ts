@@ -1507,6 +1507,11 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
       // characters are shared between adventures: keep the other tables in sync
       if (msg.type === 'saveCharacter') propagateCharacter(msg.character.id, room);
       if (msg.type === 'awardLoot') propagateCharacter(msg.characterId, room);
+      if (msg.type === 'rule' && msg.action === 'switchWeapons') {
+        const id = (msg.payload as { id?: unknown }).id;
+        const characterId = room.battle.tokens.find((t) => t.id === id)?.characterId;
+        if (characterId) propagateCharacter(characterId, room);
+      }
       store.touch(room);
       broadcast(room, fx);
     } catch (e) {

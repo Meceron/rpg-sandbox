@@ -46,6 +46,8 @@ import {
   type Ability,
   TURN_STATES,
   heroAttacksPerAction,
+  handItems,
+  fitHands,
   featKey,
   warMagicCost,
   warMagicUpTo,
@@ -138,6 +140,7 @@ import {
   feetPerHex,
   findToken,
   getCharacterBook,
+  sheetChanged,
   heroCells,
   openCells,
   publicName,
@@ -314,7 +317,8 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     const c = getCharacterBook().get(t.characterId);
     if (c) {
       const d = deriveStats(c, cat);
-      const singles = shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items));
+      // in a fight: with what is in hand
+      const singles = shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items, { heldOnly: room.battle.combat.active }));
       const n = heroAttacksPerAction(d.features, c.classId, c.level);
       if (n < 2) return singles;
       // Extra Attack: each weapon also as a whole action
@@ -2142,6 +2146,39 @@ const TURN_ACTION_TEXT: Record<string, string> = {
   action: '✋ akciót használ',
 };
 
+/**
+ * The weapons and the shield in hand are changed to the given set (the entries of the sheet; what is left out is put away). In a fight it
+ * is the action of the turn; a set needs a weapon, so nobody gets every carried one back by holding none.
+ */
+function doSwitchWeapons(room: Room, actor: Actor, payload: unknown): void {
+  const p = (payload ?? {}) as { id?: unknown; held?: unknown };
+  const t = findToken(room, String(p.id));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  const c = t.characterId ? getCharacterBook().get(t.characterId) : undefined;
+  if (!c) throw new UserError('Ehhez karakterlap kell.');
+  if (t.wild) throw new UserError('Állat alakban nincs mit a kezedbe venni.');
+  const all = handItems(c.equipment, catalogOf(c.rulesetId, c.worldId).items);
+  const ids = new Set((Array.isArray(p.held) ? p.held : []).map(String));
+  const held = all.filter((h) => ids.has(h.id));
+  if (!held.some((h) => !h.shield)) throw new UserError('Válassz legalább egy fegyvert.');
+  if (!fitHands(held) || held.filter((h) => h.shield).length > 1)
+    throw new UserError('Ennyi nem fér a kezedbe: egy kétkezes fegyver, egy egykezes és pajzs, vagy két egykezes.');
+  if (all.every((h) => h.held === ids.has(h.id))) throw new UserError('Pont ez van a kezedben.');
+  if (room.battle.combat.active) {
+    const strict = actor.role !== 'dm';
+    if (strict && room.battle.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+    if (strict && t.conditions.some((x) => CANNOT_ACT.includes(x))) throw new UserError(`${t.name} most nem cselekedhet.`);
+    if (strict && t.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+    t.actionUsed = true;
+    delete t.attacksLeft; // a started Attack action is over
+  }
+  const hand = new Set(all.map((h) => h.id));
+  c.equipment = c.equipment.map((e) => (hand.has(e.id) ? { ...e, equipped: ids.has(e.id) } : e));
+  getCharacterBook().put(c);
+  sheetChanged(room, c); // the shield is part of the AC
+  addLog(room, `🔁 ${publicName(t)} fegyvert vált: ${held.map((h) => h.name).join(' + ')}.`, t.hidden);
+}
+
 function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'turnAction' }>): void {
   const b = room.battle;
   const t = findToken(room, msg.id);
@@ -3035,6 +3072,7 @@ export const dnd5e: RulesEngine = {
     concentrationSave: doConcentrationSave,
     moveMark: doMoveMark,
     passOpportunity: doPassOpportunity,
+    switchWeapons: doSwitchWeapons,
   },
   slowCells: slowCellsFor,
   settle: shedWhereForced,
@@ -3132,6 +3170,8 @@ export const dnd5e: RulesEngine = {
       const upTo = warMagicUpTo(hero.d.features);
       if (upTo !== null) out.warMagic = upTo;
       if (hasWarCaster(room, t)) out.warCaster = true;
+      const hands = handItems(hero.c.equipment, catalogOf(hero.c.rulesetId, hero.c.worldId).items);
+      if (hands.length) out.handItems = hands;
     }
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);

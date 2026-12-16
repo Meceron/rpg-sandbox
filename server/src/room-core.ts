@@ -24,6 +24,7 @@ import {
   blocksSight,
   cleanArc,
   type VisionArc,
+  type Character,
 } from '@rpg/shared';
 import { type CharacterBook, MemoryBook } from './characters';
 
@@ -87,6 +88,11 @@ export const catalogOf = (rulesetId: string, worldId?: string | null): Catalog =
 let book: CharacterBook = new MemoryBook();
 export const setCharacterBook = (b: CharacterBook) => (book = b);
 export const getCharacterBook = () => book;
+
+// A rule changed a sheet: the room writes the new numbers on its tokens (rooms.ts does that and registers itself here).
+let sheetRefresh: (room: Room, c: Character) => void = () => {};
+export const setSheetRefresh = (f: typeof sheetRefresh) => (sheetRefresh = f);
+export const sheetChanged = (room: Room, c: Character) => sheetRefresh(room, c);
 
 export function addLog(room: Room, text: string, dmOnly = false): void {
   room.log.push({ t: Date.now(), text, ...(dmOnly ? { dmOnly: true } : {}) });

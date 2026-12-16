@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ClientMsg, RoomView, TokenView, TurnActionKind } from '@rpg/shared';
+import { WeaponSwitch } from './WeaponSwitch';
 
 type Send = (m: ClientMsg) => void;
 
@@ -94,6 +95,14 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
           🤝 Segítség
         </button>
       </div>
+      {token.handItems && !token.wild && (
+        <WeaponSwitch
+          key={`${token.id}:${token.handItems.map((h) => `${h.id}${h.held ? '+' : ''}`).join()}`}
+          items={token.handItems}
+          block={actionBlock}
+          onSwitch={(held) => send({ type: 'rule', action: 'switchWeapons', payload: { id: token.id, held } })}
+        />
+      )}
       <div className="btn-row">
         <button disabled={!isDm && (!ownTurn || !!token.bonusUsed || stuck)} onClick={() => act('bonus')}>
           ➕ Bónusz cselekvés
