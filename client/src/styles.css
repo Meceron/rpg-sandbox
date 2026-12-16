@@ -492,6 +492,66 @@ label.inline {
   stroke: #fff;
   stroke-opacity: 0.5;
 }
+/* the animations of the map: the numbers of a hit or a heal, the flash under them (see mapfx.ts for the rest) */
+.fx-num {
+  font-size: 19px;
+  font-weight: 800;
+  stroke: #000;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  animation: fx-rise 1.4s ease-out both;
+}
+.fx-num.damage {
+  fill: #ff6b5e;
+}
+.fx-num.heal {
+  fill: #7ee07e;
+}
+.fx-flash {
+  animation: fx-flash 0.5s ease-out both;
+}
+.fx-flash.damage {
+  fill: #ff2a1a;
+}
+.fx-flash.heal {
+  fill: #4fd25a;
+}
+@keyframes fx-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-8px);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-26px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+@keyframes fx-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+svg.map.anim .hp-fill {
+  transition: width 0.4s ease;
+}
+.map-hud .anim-toggle.off {
+  opacity: 0.45;
+}
 .token .body {
   stroke: #000a;
   stroke-width: 2;

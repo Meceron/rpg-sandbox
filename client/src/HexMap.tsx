@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { ChestShape } from './ChestIcon';
-import { type FxBatch, type MoveFx, moveDuration, moveEasing, moveFrames, useAnimations } from './mapfx';
+import { type FxBatch, type Hit, type MoveFx, SHAKE, batchHits, moveDuration, moveEasing, moveFrames, useAnimations } from './mapfx';
 import {
   type BattleView,
   type Hex,
@@ -146,22 +146,33 @@ export function HexMap({
   fx,
 }: Props) {
   const { cols, rows, tokens, combat } = battle;
-  const [animate] = useAnimations();
-  // what happened before this map was opened is not played again
-  const [openedAt] = useState(fx?.n ?? 0);
-  const live = animate && fx && fx.n > openedAt ? fx : null;
+  const [animate, toggleAnimate] = useAnimations();
+  // what happened before this map was opened (or the animations were switched on) is not played
+  const [since, setSince] = useState(fx?.n ?? 0);
+  const live = animate && fx && fx.n > since ? fx : null;
+  const hits = useMemo(() => (live ? batchHits(live) : []), [live]);
   const moves = useMemo(() => new Map((live?.list ?? []).flatMap((e) => (e.type === 'move' ? [[e.id, { n: live!.n, move: e }] as const] : []))), [live]);
   // tokens that show up later fade in, the ones that leave fade out
   const [opened, setOpened] = useState(false);
   useEffect(() => setOpened(true), []);
   const [ghosts, setGhosts] = useState<TokenView[]>([]);
+  // the numbers rising from the tokens; they stay until their own animation ends
+  const [floats, setFloats] = useState<(Hit & { x: number; y: number })[]>([]);
   const lastTokens = useRef(tokens);
+  const shown = useRef(0);
   useLayoutEffect(() => {
     const before = lastTokens.current;
     lastTokens.current = tokens;
     const gone = animate ? before.filter((p) => !tokens.some((t) => t.id === p.id)) : [];
     if (gone.length) setGhosts((g) => [...g.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
-  }, [tokens, animate]);
+    if (!live || live.n === shown.current) return;
+    shown.current = live.n;
+    const placed = hits.flatMap((h) => {
+      const t = tokens.find((x) => x.id === h.id) ?? before.find((x) => x.id === h.id);
+      return t ? [{ ...h, ...hexToPixel(t.q, t.r, SIZE) }] : [];
+    });
+    if (placed.length) setFloats((list) => [...list, ...placed]);
+  }, [tokens, animate, live, hits]);
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -366,7 +377,7 @@ export function HexMap({
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${animate ? 'anim' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -484,6 +495,7 @@ export function HexMap({
               conditions={ruleset.conditions}
               facing={showFacing && t.kind === 'pc' ? (t.facing ?? 0) : null}
               motion={moves.get(t.id)}
+              hit={hits.find((h) => h.id === t.id && h.kind === 'damage')}
               enter={animate && opened}
             />
           ))}
@@ -514,6 +526,25 @@ export function HexMap({
                 const p = hexToPixel(t.q, t.r, SIZE);
                 return <circle key={t.id} cx={p.x} cy={p.y} r={SIZE * 0.88} className="area-hit" pointerEvents="none" />;
               })}
+
+          {animate && (
+            <g pointerEvents="none">
+              {floats.map((f) => (
+                <g key={f.key} transform={`translate(${f.x} ${f.y})`}>
+                  <circle r={SIZE * 0.68} className={`fx-flash ${f.kind}`} style={{ animationDelay: `${f.delay}ms` }} />
+                  <text
+                    className={`fx-num ${f.kind}`}
+                    textAnchor="middle"
+                    style={{ animationDelay: `${f.delay}ms` }}
+                    onAnimationEnd={() => setFloats((list) => list.filter((x) => x.key !== f.key))}
+                  >
+                    {f.kind === 'damage' ? '−' : '+'}
+                    {f.amount}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
         </g>
       </svg>
 
@@ -531,6 +562,19 @@ export function HexMap({
         )}
         <button className="chip btn-mini" onClick={() => setView({ tx: 0, ty: 0, k: 1 })} title="Nézet visszaállítása">
           ⌖
+        </button>
+        <button
+          className={`chip btn-mini anim-toggle ${animate ? '' : 'off'}`}
+          aria-pressed={animate}
+          onClick={() => {
+            setSince(fx?.n ?? 0);
+            setFloats([]);
+            setGhosts([]);
+            toggleAnimate();
+          }}
+          title={animate ? 'Animációk kikapcsolása' : 'Animációk bekapcsolása'}
+        >
+          ✨
         </button>
       </div>
     </div>
@@ -559,6 +603,7 @@ function TokenGlyph({
   conditions,
   facing,
   motion,
+  hit,
   enter,
   onGone,
 }: {
@@ -573,6 +618,8 @@ function TokenGlyph({
   facing: number | null;
   /** The way the token just came; `n` tells one move from the next. */
   motion?: { n: number; move: MoveFx };
+  /** It was just struck: it shakes. */
+  hit?: Hit;
   /** It fades in when it shows up. */
   enter?: boolean;
   /** It has left the map: it fades out, then this is called. */
@@ -610,6 +657,10 @@ function TokenGlyph({
     moving.current = anim.current?.animate(moveFrames(motion.move, SIZE), { duration: moveDuration(motion.move), easing: moveEasing(motion.move) }) ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motion?.n]);
+  useLayoutEffect(() => {
+    if (hit) anim.current?.animate(SHAKE, { duration: 320, delay: hit.delay });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hit?.key]);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
   const states = [
@@ -686,7 +737,7 @@ function TokenGlyph({
         {hpPct !== null && (
           <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
             <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
-            <rect width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
+            <rect className="hp-fill" width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
           </g>
         )}
         {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}

@@ -50,6 +50,34 @@ export function moveFrames(move: MoveFx, size: number): Keyframe[] {
   return frames;
 }
 
+const NEXT_HIT_MS = 250; // the hits of one token follow each other (the darts of a Magic Missile)
+
+/** A hit or a heal to show over a token, `delay` ms after the message arrived. */
+export interface Hit {
+  key: string;
+  id: string;
+  kind: 'damage' | 'heal';
+  amount: number;
+  delay: number;
+}
+
+/** The hits and heals of a batch; each waits until its token has arrived. */
+export function batchHits(batch: FxBatch): Hit[] {
+  const arrives = new Map(batch.list.flatMap((e) => (e.type === 'move' ? [[e.id, moveDuration(e)] as const] : [])));
+  const earlier = new Map<string, number>();
+  const out: Hit[] = [];
+  for (const e of batch.list) {
+    if (e.type === 'move') continue;
+    const nth = earlier.get(e.id) ?? 0;
+    earlier.set(e.id, nth + 1);
+    out.push({ key: `${batch.n}-${e.id}-${nth}`, id: e.id, kind: e.type, amount: e.amount, delay: (arrives.get(e.id) ?? 0) + nth * NEXT_HIT_MS });
+  }
+  return out;
+}
+
+/** A struck token shakes. */
+export const SHAKE: Keyframe[] = [0, -5, 5, -3, 3, 0].map((dx) => ({ transform: `translate(${dx}px, 0px)` }));
+
 const KEY = 'rpg:anim';
 
 /** On unless the browser's owner turned it off here, or asks their system for less motion. */
