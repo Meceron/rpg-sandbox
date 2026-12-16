@@ -22,6 +22,7 @@ import {
   withHistory,
   mergeSheet,
   lockProgress,
+  keepChoices,
   lockSpells,
   summonChoices,
   isSpirit,
@@ -430,7 +431,8 @@ app.put('/api/characters/:id', (req, res) => {
   if (!user) return;
   const existing = characterBook.get(req.params.id);
   if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const typed = engineFor(existing).sanitizeCharacter(mergeSheet(req.body?.base, req.body?.character ?? {}, existing), {
+  const catalog = catalogOf(existing.rulesetId, existing.worldId);
+  const typed = engineFor(existing).sanitizeCharacter(keepChoices(existing, mergeSheet(req.body?.base, req.body?.character ?? {}, existing), catalog), {
     id: existing.id,
     ownerId: user.id,
     rulesetId: existing.rulesetId,
@@ -438,7 +440,7 @@ app.put('/api/characters/:id', (req, res) => {
     portrait: existing.portrait,
     previousFeats: existing.feats,
   });
-  const saved = lockProgress(existing, typed, catalogOf(existing.rulesetId, existing.worldId));
+  const saved = lockProgress(existing, typed, catalog);
   const kept = withHistory(existing, saved, { name: user.username });
   characterBook.put(kept);
   propagateCharacter(kept.id);

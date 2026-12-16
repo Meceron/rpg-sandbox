@@ -39,6 +39,8 @@ export interface SheetProps {
   /** Edited by the DM. */
   dm?: boolean;
   draft: Character;
+  /** The sheet as it is stored: what a player chose for good there is locked in the draft. */
+  saved?: Character;
   catalog: Catalog;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;

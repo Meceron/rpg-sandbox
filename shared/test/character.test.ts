@@ -4,6 +4,7 @@ import {
   BUILTIN_CATALOG,
   deriveStats,
   emptyCharacter,
+  keepChoices,
   equipmentFromItem,
   levelForXp,
   mergeCatalogs,
@@ -599,4 +600,33 @@ test('feat prerequisites: level, an epic boon at 19, ability scores, spellcastin
   assert.deepEqual(allowedFeats({ ...wiz, feats: ['grappler', 'warcaster', 'archery'] }, [], catalog, []), []);
   assert.deepEqual(allowedFeats({ ...wiz, level: 4, feats: ['grappler', 'warcaster', 'archery'] }, [], catalog, []), ['grappler', 'warcaster']);
   assert.deepEqual(allowedFeats({ ...wiz, feats: ['boon'] }, ['boon'], catalog, []), ['boon']);
+});
+
+test('a lineage and the picks of a Skilled feat are chosen once: a player save brings them back', () => {
+  const race = { id: 'elf-l', name: 'Elf', source: 'builtin', speed: 30, abilityBonus: {}, traits: [], subraces: [{ id: 'drow', name: 'Drow' }] };
+  const feat = { id: 'skilled-l', name: 'Skilled', source: 'builtin', text: '' };
+  const background = { id: 'sage-l', name: 'Sage', source: 'builtin', abilities: [], skills: [], feat: 'Skilled' };
+  const catalog = mergeCatalogs(BUILTIN_CATALOG, { races: [race], feats: [feat], backgrounds: [background] } as never);
+  const saved = {
+    ...emptyCharacter('c1', 'u1', 'dnd5e'),
+    raceId: 'elf-l',
+    subraceId: 'drow',
+    feats: ['skilled-l'],
+    featChoices: { 'skilled-l': { skills: ['stealth', 'arcana'] } },
+  };
+  const out = keepChoices(saved, { raceId: 'human', feats: [], featChoices: { 'skilled-l': { skills: ['history', 'stealth'] } } }, catalog);
+  assert.equal(out.raceId, 'elf-l');
+  assert.equal(out.subraceId, 'drow');
+  assert.deepEqual(out.feats, ['skilled-l'], 'the feat stays');
+  assert.deepEqual(out.featChoices?.['skilled-l'].skills, ['stealth', 'arcana', 'history'], 'the saved picks stay, a third one may be added');
+
+  // nothing picked yet: the lineage and the feat are still open
+  const open = { ...saved, subraceId: undefined, featChoices: undefined };
+  const free = keepChoices(open, { raceId: 'human', feats: [] }, catalog);
+  assert.equal(free.raceId, 'human');
+  assert.deepEqual(free.feats, []);
+
+  // given by the background: the background stays with it
+  const given = { ...saved, feats: undefined, backgroundId: 'sage-l' };
+  assert.equal(keepChoices(given, { backgroundId: 'other' }, catalog).backgroundId, 'sage-l');
 });

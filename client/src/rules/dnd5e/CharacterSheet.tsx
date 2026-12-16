@@ -19,6 +19,7 @@ import {
   getRuleset,
   equipmentFromItem,
   handItems,
+  keptChoices,
   takeInHand,
   fmtMod,
   canLevelUp,
@@ -90,6 +91,7 @@ export function Num({
 /** The editable character sheet (shared by the account's character library and the in-adventure sheet). */
 export function CharacterSheet({
   draft,
+  saved,
   catalog,
   items,
   onChange,
@@ -99,6 +101,7 @@ export function CharacterSheet({
   view,
 }: {
   draft: Character;
+  saved?: Character;
   catalog: Catalog;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;
@@ -110,6 +113,8 @@ export function CharacterSheet({
   view?: RoomView;
 }) {
   const onMap = view?.battle.tokens.find((t) => t.characterId === draft.id);
+  // what was chosen for good (the lineage, the picks of a Skilled feat): the DM may still change it
+  const kept = !dm && saved?.id === draft.id ? keptChoices(saved, catalog) : null;
   const hands = handItems(draft.equipment, items ?? []);
   // in a fight a player changes what is in hand with the weapon switch (an action); the server keeps it that way too
   const handsLocked = !dm && !!onMap && !!view?.battle.combat.active;
@@ -149,7 +154,12 @@ export function CharacterSheet({
         </label>
         <label>
           Faj
-          <select value={draft.raceId} onChange={(e) => patch({ raceId: e.target.value, subraceId: undefined })}>
+          <select
+            value={draft.raceId}
+            disabled={kept?.lineage}
+            title={kept?.lineage ? 'A faj az alfajjal együtt eldőlt; a DM módosíthatja' : undefined}
+            onChange={(e) => patch({ raceId: e.target.value, subraceId: undefined })}
+          >
             <option value="">–</option>
             {offered(catalog.races, draft.raceId).map((r) => (
               <option key={r.id} value={r.id}>
@@ -161,8 +171,9 @@ export function CharacterSheet({
           {!!catalog.races.find((r) => r.id === draft.raceId)?.subraces?.length && (
             <select
               value={draft.subraceId ?? ''}
+              disabled={kept?.lineage}
               aria-label="Alfaj / leszármazási ág"
-              title="Alfaj / leszármazási ág"
+              title={kept?.lineage ? 'Az alfaj egyszer választható; a DM módosíthatja' : 'Alfaj / leszármazási ág'}
               onChange={(e) => patch({ subraceId: e.target.value || undefined })}
             >
               <option value="">alfaj / ág…</option>
@@ -240,7 +251,7 @@ export function CharacterSheet({
         />
       )}
 
-      <BackgroundField catalog={catalog} draft={draft} onChange={patch} />
+      <BackgroundField catalog={catalog} draft={draft} onChange={patch} fixed={kept?.background} />
       <LanguageField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
 
       <h4>Képességek</h4>
@@ -421,7 +432,7 @@ export function CharacterSheet({
         Pipa: jártas. ☆ a jártas képzettségnél: szakértő (dupla jártasság). <span className="skill-option">●</span>: az osztályod ezek közül választhat.
       </p>
 
-      <FeatField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
+      <FeatField catalog={catalog} draft={draft} onChange={patch} dm={dm} kept={kept?.skills} />
       <SpellBook draft={draft} onChange={patch} catalog={catalog} dm={dm} />
 
       <Purse coins={draft.coins} onChange={(coins) => patch({ coins })} />

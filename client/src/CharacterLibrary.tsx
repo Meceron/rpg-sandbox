@@ -191,6 +191,7 @@ export function CharacterLibraryModal({
                     void save(next);
                   }}
                   draft={draft}
+                  saved={list.find((c) => c.id === draft.id)}
                   catalog={catalog}
                   items={items}
                   onChange={(p) => {

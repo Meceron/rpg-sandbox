@@ -171,6 +171,7 @@ export function CharactersModal({
                   view={view}
                   onCommit={commit}
                   draft={draft}
+                  saved={view.characters.find((c) => c.id === draft.id)}
                   catalog={catalog}
                   items={items}
                   onChange={(p) => {

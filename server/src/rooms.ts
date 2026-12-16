@@ -75,6 +75,7 @@ import {
   isDoor,
   mergeSheet,
   lockProgress,
+  keepChoices,
   keepHands,
   raceLabel,
 } from '@rpg/shared';
@@ -1340,7 +1341,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (!attachedIds(room).has(c.id)) throw new UserError('Ez a karakter nincs a kalandban.');
       if (actor.role !== 'dm' && c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
       // Ownership and rulebook never change here; the sheet is shared with the owner's other adventures.
-      const typed = engineFor(c).sanitizeCharacter(mergeSheet(msg.base, input, c), {
+      const catalog = catalogOf(c.rulesetId, c.worldId);
+      const merged = mergeSheet(msg.base, input, c);
+      const typed = engineFor(c).sanitizeCharacter(actor.role === 'dm' ? merged : keepChoices(c, merged, catalog), {
         id: c.id,
         ownerId: c.ownerId,
         rulesetId: c.rulesetId,
@@ -1349,9 +1352,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         previousFeats: c.feats,
         dm: actor.role === 'dm',
       });
-      const saved = actor.role === 'dm' ? typed : lockProgress(c, typed, catalogOf(c.rulesetId, c.worldId));
+      const saved = actor.role === 'dm' ? typed : lockProgress(c, typed, catalog);
       if (actor.role !== 'dm' && b.combat.active && b.tokens.some((t) => t.characterId === c.id))
-        saved.equipment = keepHands(c.equipment, saved.equipment, catalogOf(c.rulesetId, c.worldId).items);
+        saved.equipment = keepHands(c.equipment, saved.equipment, catalog.items);
       // a purse rewritten on the sheet shows in the log, so the table can follow the money
       if (coinValue(saved.coins) !== coinValue(c.coins)) addLog(room, `💰 ${saved.name} erszénye: ${coinText(c.coins)} → ${coinText(saved.coins)}`);
       getCharacterBook().put(saved);

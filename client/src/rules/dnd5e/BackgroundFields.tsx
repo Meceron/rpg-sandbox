@@ -159,7 +159,18 @@ export function BackgroundPicker({ catalog, draft, onChange }: { catalog: Catalo
 
 /** The background on the sheet (and what it gives); nothing when the rulebooks of the table have no backgrounds. It was chosen when the
  * hero was made, so it is locked and opened only on purpose. */
-export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog; draft: Character; onChange: Patch }) {
+export function BackgroundField({
+  catalog,
+  draft,
+  onChange,
+  fixed,
+}: {
+  catalog: Catalog;
+  draft: Character;
+  onChange: Patch;
+  /** It gave a feat whose picks are made: it cannot be swapped for another. */
+  fixed?: boolean;
+}) {
   const [unlocked, setUnlocked] = useState<string | null>(null); // for one character: another one starts locked again
   const list = offered(catalog.backgrounds ?? [], draft.backgroundId).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
@@ -170,7 +181,8 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
       <label>
         Háttér
         <select
-          disabled={locked}
+          disabled={locked || fixed}
+          title={fixed ? 'A háttér feat-jének választásai megvannak; a DM módosíthatja' : undefined}
           value={background?.id ?? ''}
           onChange={(e) => onChange({ backgroundId: e.target.value, backgroundBonus: {}, backgroundTool: '' })}
         >
@@ -214,7 +226,22 @@ export function BackgroundField({ catalog, draft, onChange }: { catalog: Catalog
  * What a feat asks the player to pick: the ability it raises (when there are several) and skills. `copy`: which copy of a repeatable
  * invocation this row is (0: the first); a further copy only picks its own cantrip.
  */
-export function FeatPicks({ feat, draft, catalog, onChange, copy = 0 }: { feat: FeatDef; draft: Character; catalog: Catalog; onChange: Patch; copy?: number }) {
+export function FeatPicks({
+  feat,
+  draft,
+  catalog,
+  onChange,
+  copy = 0,
+  kept = [],
+}: {
+  feat: FeatDef;
+  draft: Character;
+  catalog: Catalog;
+  onChange: Patch;
+  copy?: number;
+  /** The saved picks of skills and tools: they stay. */
+  kept?: string[];
+}) {
   const options = featAbilityOptions(feat);
   const count = featSkillCount(feat);
   const choice = draft.featChoices?.[feat.id] ?? {};
@@ -295,6 +322,8 @@ export function FeatPicks({ feat, draft, catalog, onChange, copy = 0 }: { feat: 
         <select
           key={i}
           value={choice.skills?.[i] ?? ''}
+          disabled={!!choice.skills?.[i] && kept.includes(choice.skills[i])}
+          title={choice.skills?.[i] && kept.includes(choice.skills[i]) ? 'Egyszer választható; a DM módosíthatja' : undefined}
           onChange={(e) => {
             const next = [...(choice.skills ?? [])];
             next[i] = e.target.value;
@@ -340,7 +369,9 @@ function FeatList({
   draft,
   onChange,
   blocked,
+  kept,
 }: {
+  kept?: Record<string, string[]>;
   catalog: Catalog;
   title: string;
   add: string;
@@ -361,10 +392,12 @@ function FeatList({
         return (
           <div key={`${id}-${i}`} className="equip-row">
             <b className="grow">{feat?.name ?? id}</b>
-            {feat && <FeatPicks feat={feat} draft={draft} catalog={catalog} onChange={onChange} copy={copy} />}
+            {feat && <FeatPicks feat={feat} draft={draft} catalog={catalog} onChange={onChange} copy={copy} kept={kept?.[id]} />}
             <span className="muted small">{feat?.prerequisite}</span>
             <button
               className="danger"
+              disabled={!!kept?.[id]}
+              title={kept?.[id] ? 'A választásai megvannak, a feat marad; a DM veheti le' : undefined}
               onClick={() => {
                 // the last copy goes, and with it the last copy's cantrip
                 const feats = taken.filter((_, at) => at !== taken.lastIndexOf(id));
@@ -400,7 +433,20 @@ function FeatList({
 }
 
 /** The feats taken besides the background's own, and the invocations; their text shows among the features. */
-export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; draft: Character; onChange: Patch; dm?: boolean }) {
+export function FeatField({
+  catalog,
+  draft,
+  onChange,
+  dm,
+  kept,
+}: {
+  catalog: Catalog;
+  draft: Character;
+  onChange: Patch;
+  dm?: boolean;
+  /** The saved picks of the Skilled feat, by feat id: they and the feat stay. */
+  kept?: Record<string, string[]>;
+}) {
   const spells = useSpells(draft.rulesetId, draft.worldId);
   const list = offered(catalog.feats ?? [], draft.feats ?? []).sort((a, b) => a.name.localeCompare(b.name));
   if (!list.length) return null;
@@ -429,7 +475,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
       {given && (
         <div className="equip-row">
           <b className="grow">{given}</b>
-          {givenDef && <FeatPicks feat={givenDef} draft={draft} catalog={catalog} onChange={onChange} />}
+          {givenDef && <FeatPicks feat={givenDef} draft={draft} catalog={catalog} onChange={onChange} kept={kept?.[givenDef.id]} />}
           <span className="muted small">a háttérből ({background?.name})</span>
         </div>
       )}
@@ -440,6 +486,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
         entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id) && !idsIn(metamagic).includes(id))}
         offer={others}
         blocked={missing}
+        kept={kept}
         draft={draft}
         onChange={onChange}
       />
@@ -450,6 +497,7 @@ export function FeatField({ catalog, draft, onChange, dm }: { catalog: Catalog; 
           add={dm || originLeft > 0 ? '+ Eredet-feat választása…' : ''}
           entries={idsIn(origins)}
           offer={origins}
+          kept={kept}
           draft={draft}
           onChange={onChange}
         />
