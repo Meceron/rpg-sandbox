@@ -28,6 +28,7 @@ import {
   spiritVariants,
   summonMaxCount,
 } from '@rpg/shared';
+import { fxForView, type MapFx } from './fx';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
@@ -1462,11 +1463,14 @@ function onlinePlayers(code: string): Set<string> {
   return s;
 }
 
-function broadcast(room: Room): void {
+function broadcast(room: Room, fx: MapFx[] = []): void {
   const set = conns.get(room.code);
   if (!set) return;
   const online = onlinePlayers(room.code);
-  for (const c of set) send(c.ws, { type: 'state', view: buildView(room, c.actor, online) });
+  for (const c of set) {
+    const view = buildView(room, c.actor, online);
+    send(c.ws, { type: 'state', view, ...(fx.length ? { fx: fxForView(fx, view, c.actor) } : {}) });
+  }
 }
 
 function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
@@ -1485,13 +1489,13 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
       return send(ws, { type: 'error', message: 'Érvénytelen üzenet.' });
     }
     try {
-      handleMessage(room, actor, msg);
+      const fx = handleMessage(room, actor, msg);
       if (msg.type === 'deleteMap') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
       // characters are shared between adventures: keep the other tables in sync
       if (msg.type === 'saveCharacter') propagateCharacter(msg.character.id, room);
       if (msg.type === 'awardLoot') propagateCharacter(msg.characterId, room);
       store.touch(room);
-      broadcast(room);
+      broadcast(room, fx);
     } catch (e) {
       if (e instanceof UserError) send(ws, { type: 'error', message: e.message });
       else {

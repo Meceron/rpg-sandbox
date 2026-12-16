@@ -100,6 +100,7 @@ import {
   type Room,
 } from './room-core';
 export * from './room-core';
+import { collectFx, fxMove, type MapFx } from './fx';
 import { openLock, setDoorLock, tidyLocks } from './locks';
 import { chestMessage, giveItem } from './chests';
 import { shopMessage, shopView } from './shop';
@@ -506,10 +507,15 @@ function recordingHistory(room: Room, actor: Actor, apply: () => void): void {
   }
 }
 
-export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): void {
-  recordingHistory(room, actor, () => applyMessage(room, actor, msg));
+/** Handles one message of a client; returns what happened on the map (see fx.ts). */
+export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[] {
+  const fx = collectFx(room, () => recordingHistory(room, actor, () => applyMessage(room, actor, msg)));
   discover(room, heroCells(room)); // whatever changed (a step, a spawn, new terrain), the heroes now see something new
+  return fx;
 }
+
+/** The longest way (in movement cost) the DM's drag is still shown as a walk; a farther one is a jump. */
+const DM_WALK_LIMIT = 40;
 
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
   const b = room.battle;
@@ -534,6 +540,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         t.q = msg.q;
         t.r = msg.r;
         t.facing = facingToward(from, msg);
+        // the DM goes where they like: it is shown as a walk when there is a way there on foot, else as a jump
+        const way = findPath(from, { q: msg.q, r: msg.r }, DM_WALK_LIMIT, {
+          inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
+          cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
+        });
+        if (way) fxMove(t, 'walk', [from, ...way.path]);
         engineFor(room).afterMove(room, t, from);
         return;
       }
@@ -570,6 +582,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
       t.facing = along[along.length - 1]?.facing ?? t.facing;
       t.q = msg.q;
       t.r = msg.r;
+      fxMove(t, 'walk', [from, ...walk.path]);
       if (b.combat.active) t.movementUsed += walk.cost;
       engineFor(room).afterMove(room, t, from);
       return;

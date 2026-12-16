@@ -120,6 +120,7 @@ import {
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
 import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
+import { fxDamage, fxMove } from '../fx';
 import {
   UserError,
   addLog,
@@ -722,6 +723,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean } {
+  fxDamage(t, total);
   const before = t.hp;
   // temporary hit points take the damage first
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
@@ -1021,6 +1023,7 @@ function repel(room: Room, caster: Token, t: Token, boost: { pushFt: number; pus
   });
   const why = res.stop === 'wall' ? 'falnak ütközik' : res.stop === 'creature' ? 'valaki útban van' : res.stop === 'edge' ? 'a pálya széléig' : '';
   if (!res.steps) return say(`${T} nem mozdul (${why}).`);
+  fxMove(t, 'push', [{ q: t.q, r: t.r }, res.to]);
   t.q = res.to.q;
   t.r = res.to.r;
   say(`${T} ${res.steps * ft} lábbal hátrébb kerül${why ? ` (${why})` : ''}.`);

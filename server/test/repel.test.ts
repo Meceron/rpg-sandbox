@@ -77,7 +77,11 @@ test('Repelling Blast in play: a hit pushes 10 feet away; a wall, a creature or 
   const { room, enemy, blast, done } = setup();
   try {
     const open = enemy('Open', 6);
-    blast(open.id);
+    const fx = blast(open.id);
+    assert.ok(
+      fx.some((e) => e.fx.type === 'move' && e.fx.id === open.id && e.fx.kind === 'push'),
+      'the client is told it was a push',
+    );
     assert.deepEqual([open.q, open.r], [offsetToAxial(8, 5).q, offsetToAxial(8, 5).r], 'two cells east');
     assert.ok(room.log.some((l) => /Repelling Blast: Open 10 lábbal hátrébb kerül/.test(l.text)));
 

@@ -656,7 +656,12 @@ export type ClientMsg =
   /** Create (or re-sync) the battle token of a character. */
   | { type: 'spawnCharacter'; id: string };
 
-export type ServerMsg = { type: 'state'; view: RoomView } | { type: 'error'; message: string };
+/** What just happened on the battle map, for the client to animate. It comes with the state it led to; it is never stored. */
+export type BattleFx =
+  /** `path`: where the token stood first, where it stands now last (a walk: every cell in between). */
+  { type: 'move'; id: string; kind: 'walk' | 'push' | 'teleport'; path: { q: number; r: number }[] } | { type: 'damage' | 'heal'; id: string; amount: number };
+
+export type ServerMsg = { type: 'state'; view: RoomView; fx?: BattleFx[] } | { type: 'error'; message: string };
 
 /** Initiative order: highest first; ties broken by bonus, then name. Only tokens with an initiative value take part. */
 export function initiativeOrder<T extends { id: string; name: string; initiative: number | null; initBonus: number }>(tokens: T[]): T[] {
