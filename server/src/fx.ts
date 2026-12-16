@@ -13,7 +13,10 @@ export interface MapFx {
 
 type MoveKind = Extract<BattleFx, { type: 'move' }>['kind'];
 
+type Strike = Extract<BattleFx, { type: 'strike' }>;
+
 interface Collector {
+  strikes: Strike[];
   moves: Map<string, { kind: MoveKind; path: Hex[] }>;
   hits: { id: string; amount: number }[];
 }
@@ -27,6 +30,12 @@ export function fxMove(t: Token, kind: MoveKind, path: Hex[]): void {
   current?.moves.set(t.id, { kind, path: path.map(cell) });
 }
 
+/** One attack roll, ray or dart of `by` at `at` (nothing to show when somebody targets themselves). */
+export function fxStrike(by: Token, at: Token, style: Strike['style'], result: Strike['result'], damageType?: string): void {
+  if (by.id === at.id) return;
+  current?.strikes.push({ type: 'strike', id: by.id, targetId: at.id, style, result, ...(damageType ? { damageType: damageType.toLowerCase() } : {}) });
+}
+
 /** A token was struck for `amount`: the whole hit, also the part temporary hit points soaked or that went past 0. */
 export function fxDamage(t: Token, amount: number): void {
   if (amount > 0) current?.hits.push({ id: t.id, amount });
@@ -35,14 +44,14 @@ export function fxDamage(t: Token, amount: number): void {
 /** Runs one message's handling and says what it did to the tokens. */
 export function collectFx(room: Room, apply: () => void): MapFx[] {
   const before = new Map(room.battle.tokens.map((t) => [t.id, { q: t.q, r: t.r, hp: t.hp, maxHp: t.maxHp, hidden: !!t.hidden, pc: t.kind === 'pc' }] as const));
-  const seen: Collector = { moves: new Map(), hits: [] };
+  const seen: Collector = { strikes: [], moves: new Map(), hits: [] };
   current = seen;
   try {
     apply();
   } finally {
     current = null;
   }
-  const out: MapFx[] = [];
+  const out: MapFx[] = seen.strikes.map((fx) => ({ fx }));
   for (const t of room.battle.tokens) {
     const was = before.get(t.id);
     if (!was) continue; // a new token: the client sees it appear by itself
@@ -87,6 +96,8 @@ export function fxForView(list: MapFx[], view: RoomView, actor: Actor): BattleFx
     }
     const t = tokens.find((x) => x.id === fx.id);
     if (!t) continue;
+    // an attack is shown only between two tokens the player sees (an arrow out of the dark would tell where the archer is)
+    if (fx.type === 'strike' && !tokens.some((x) => x.id === fx.targetId)) continue;
     if (fx.type === 'heal' && t.kind !== 'pc') continue;
     if (fx.type === 'move' && t.kind !== 'pc') {
       let from = fx.path.length;

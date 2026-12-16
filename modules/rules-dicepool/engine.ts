@@ -9,8 +9,10 @@
 // It exists to show what a module has to provide: this file (the engine), ui/index.tsx (the panel) and module.json.
 // Everything it needs from the room core comes through server/src/room-core.ts and rules/engine.ts.
 import type { Character, Token } from '@rpg/shared';
+import { distance } from '@rpg/shared';
 import { UserError, addLog, findToken, publicName, type Actor, type Room } from '../../server/src/room-core';
 import { NO_RULES, type RulesEngine } from '../../server/src/rules/engine';
+import { fxStrike } from '../../server/src/fx';
 
 /** Dice come from the roller's 3D dice; tests (and nothing else) swap the random source. */
 let rng: () => number = Math.random;
@@ -63,6 +65,7 @@ function strike(room: Room, actor: Actor, payload: unknown): void {
   const power = int(p.power, 0, 10, 1);
   const damage = net > 0 ? net + power : 0;
   const before = tgt.hp;
+  fxStrike(att, tgt, distance(att, tgt) <= 1 ? 'melee' : 'arrow', damage > 0 ? 'hit' : 'miss');
   tgt.hp = Math.max(0, before - damage);
   const A = publicName(att);
   const T = publicName(tgt);

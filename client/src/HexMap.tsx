@@ -1,7 +1,23 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { ChestShape } from './ChestIcon';
-import { type FxBatch, type Hit, type MoveFx, SHAKE, batchHits, moveDuration, moveEasing, moveFrames, useAnimations } from './mapfx';
+import {
+  CRIT_SHAKE,
+  FALL,
+  type FxBatch,
+  type Hit,
+  LUNGE_MS,
+  type MoveFx,
+  SHAKE,
+  type Timeline,
+  batchTimeline,
+  lungeFrames,
+  moveDuration,
+  moveEasing,
+  moveFrames,
+  useAnimations,
+} from './mapfx';
+import { Flying, type Placed, Rising, type Shot } from './MapFxLayer';
 import {
   type BattleView,
   type Hex,
@@ -35,6 +51,7 @@ import {
 } from '@rpg/shared';
 
 const SIZE = 32;
+const NOTHING: Timeline = { strikes: [], moves: new Map(), hits: [] };
 
 interface Props {
   battle: BattleView;
@@ -150,14 +167,14 @@ export function HexMap({
   // what happened before this map was opened (or the animations were switched on) is not played
   const [since, setSince] = useState(fx?.n ?? 0);
   const live = animate && fx && fx.n > since ? fx : null;
-  const hits = useMemo(() => (live ? batchHits(live) : []), [live]);
-  const moves = useMemo(() => new Map((live?.list ?? []).flatMap((e) => (e.type === 'move' ? [[e.id, { n: live!.n, move: e }] as const] : []))), [live]);
+  const timeline = useMemo(() => (live ? batchTimeline(live) : NOTHING), [live]);
   // tokens that show up later fade in, the ones that leave fade out
   const [opened, setOpened] = useState(false);
   useEffect(() => setOpened(true), []);
   const [ghosts, setGhosts] = useState<TokenView[]>([]);
   // the numbers rising from the tokens; they stay until their own animation ends
-  const [floats, setFloats] = useState<(Hit & { x: number; y: number })[]>([]);
+  const [floats, setFloats] = useState<Placed[]>([]);
+  const [shots, setShots] = useState<Shot[]>([]);
   const lastTokens = useRef(tokens);
   const shown = useRef(0);
   useLayoutEffect(() => {
@@ -167,12 +184,28 @@ export function HexMap({
     if (gone.length) setGhosts((g) => [...g.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
     if (!live || live.n === shown.current) return;
     shown.current = live.n;
-    const placed = hits.flatMap((h) => {
-      const t = tokens.find((x) => x.id === h.id) ?? before.find((x) => x.id === h.id);
-      return t ? [{ ...h, ...hexToPixel(t.q, t.r, SIZE) }] : [];
+    const where = (id: string) => {
+      const t = tokens.find((x) => x.id === id) ?? before.find((x) => x.id === id);
+      return t ? hexToPixel(t.q, t.r, SIZE) : null;
+    };
+    const placed = timeline.hits.flatMap((h) => {
+      const at = where(h.id);
+      return at ? [{ ...h, ...at }] : [];
     });
     if (placed.length) setFloats((list) => [...list, ...placed]);
-  }, [tokens, animate, live, hits]);
+    const flying = timeline.strikes.flatMap((s, nth) => {
+      const from = where(s.id);
+      const to = where(s.targetId);
+      return s.style !== 'melee' && from && to ? [{ ...s, from, to, nth }] : [];
+    });
+    if (flying.length) setShots((list) => [...list, ...flying]);
+  }, [tokens, animate, live, timeline]);
+  /** The jump of a token that just attacked in melee. */
+  const lungeOf = (t: TokenView) => {
+    const s = timeline.strikes.find((x) => x.id === t.id && x.style === 'melee');
+    const target = s && tokens.find((x) => x.id === s.targetId);
+    return s && target ? { key: s.key, delay: s.delay, from: hexToPixel(t.q, t.r, SIZE), to: hexToPixel(target.q, target.r, SIZE) } : undefined;
+  };
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -494,8 +527,10 @@ export function HexMap({
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
               facing={showFacing && t.kind === 'pc' ? (t.facing ?? 0) : null}
-              motion={moves.get(t.id)}
-              hit={hits.find((h) => h.id === t.id && h.kind === 'damage')}
+              motion={live && timeline.moves.has(t.id) ? { n: live.n, ...timeline.moves.get(t.id)! } : undefined}
+              hit={timeline.hits.find((h) => h.id === t.id && h.kind === 'damage')}
+              lunge={lungeOf(t)}
+              animate={animate}
               enter={animate && opened}
             />
           ))}
@@ -529,19 +564,11 @@ export function HexMap({
 
           {animate && (
             <g pointerEvents="none">
+              {shots.map((shot) => (
+                <Flying key={shot.key} shot={shot} size={SIZE} onDone={() => setShots((list) => list.filter((x) => x.key !== shot.key))} />
+              ))}
               {floats.map((f) => (
-                <g key={f.key} transform={`translate(${f.x} ${f.y})`}>
-                  <circle r={SIZE * 0.68} className={`fx-flash ${f.kind}`} style={{ animationDelay: `${f.delay}ms` }} />
-                  <text
-                    className={`fx-num ${f.kind}`}
-                    textAnchor="middle"
-                    style={{ animationDelay: `${f.delay}ms` }}
-                    onAnimationEnd={() => setFloats((list) => list.filter((x) => x.key !== f.key))}
-                  >
-                    {f.kind === 'damage' ? '−' : '+'}
-                    {f.amount}
-                  </text>
-                </g>
+                <Rising key={f.key} float={f} size={SIZE} onDone={() => setFloats((list) => list.filter((x) => x.key !== f.key))} />
               ))}
             </g>
           )}
@@ -569,6 +596,7 @@ export function HexMap({
           onClick={() => {
             setSince(fx?.n ?? 0);
             setFloats([]);
+            setShots([]);
             setGhosts([]);
             toggleAnimate();
           }}
@@ -582,11 +610,17 @@ export function HexMap({
 }
 
 /** One bloody claw scratch (three parallel slashes with a drip), the mark of a failed death save. */
-function Claw({ x, R }: { x: number; R: number }) {
+function Claw({ x, R, fresh, delay }: { x: number; R: number; fresh: boolean; delay: number }) {
   return (
-    <g transform={`translate(${x} 0) rotate(-22)`} className="claw">
+    <g transform={`translate(${x} 0) rotate(-22)`} className={`claw${fresh ? ' fresh' : ''}`}>
       {[-5, 0, 5].map((dx, i) => (
-        <path key={dx} d={`M${dx} ${-R * 0.95} Q${dx + 4} ${-R * 0.1} ${dx - 1} ${R * 0.95}`} strokeWidth={i === 1 ? 2.6 : 1.8} />
+        <path
+          key={dx}
+          d={`M${dx} ${-R * 0.95} Q${dx + 4} ${-R * 0.1} ${dx - 1} ${R * 0.95}`}
+          strokeWidth={i === 1 ? 2.6 : 1.8}
+          pathLength={1}
+          style={{ animationDelay: `${delay + i * 70}ms` }}
+        />
       ))}
       <circle cx="-6" cy={R * 0.95 + 3} r="1.6" className="drip" />
     </g>
@@ -604,6 +638,8 @@ function TokenGlyph({
   facing,
   motion,
   hit,
+  lunge,
+  animate,
   enter,
   onGone,
 }: {
@@ -617,9 +653,12 @@ function TokenGlyph({
   /** The way the token looks (a hex direction), null = no arrow (a full field of view, or not a hero). */
   facing: number | null;
   /** The way the token just came; `n` tells one move from the next. */
-  motion?: { n: number; move: MoveFx };
+  motion?: { n: number; move: MoveFx; delay: number };
   /** It was just struck: it shakes. */
   hit?: Hit;
+  /** It just attacked in melee: it jumps at its target. */
+  lunge?: { key: string; delay: number; from: { x: number; y: number }; to: { x: number; y: number } };
+  animate?: boolean;
   /** It fades in when it shows up. */
   enter?: boolean;
   /** It has left the map: it fades out, then this is called. */
@@ -654,13 +693,31 @@ function TokenGlyph({
   useLayoutEffect(() => {
     if (!motion || motion.move.path.length < 2) return;
     moving.current?.cancel();
-    moving.current = anim.current?.animate(moveFrames(motion.move, SIZE), { duration: moveDuration(motion.move), easing: moveEasing(motion.move) }) ?? null;
+    moving.current =
+      anim.current?.animate(moveFrames(motion.move, SIZE), {
+        duration: moveDuration(motion.move),
+        delay: motion.delay,
+        easing: moveEasing(motion.move),
+        fill: 'backwards', // it waits where it was (a push starts when the blow lands)
+      }) ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motion?.n]);
   useLayoutEffect(() => {
-    if (hit) anim.current?.animate(SHAKE, { duration: 320, delay: hit.delay });
+    if (lunge) anim.current?.animate(lungeFrames(lunge.from, lunge.to, SIZE), { duration: LUNGE_MS, delay: lunge.delay });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lunge?.key]);
+  useLayoutEffect(() => {
+    if (hit) anim.current?.animate(hit.crit ? CRIT_SHAKE : SHAKE, { duration: 320, delay: hit.delay });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hit?.key]);
+  // falling and dying, when the blow that does it lands (declared after the shake: it plays over it)
+  const fallen = t.dead ? 2 : t.down ? 1 : 0;
+  const stood = useRef(fallen);
+  useLayoutEffect(() => {
+    if (animate && fallen > stood.current) anim.current?.animate(FALL, { duration: 600, delay: hit?.delay ?? 0 });
+    stood.current = fallen;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fallen]);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
   const states = [
@@ -672,6 +729,7 @@ function TokenGlyph({
   const dying = t.kind === 'pc' && !t.dead && !!t.down;
   const fails = t.deathSaves?.failures ?? 0;
   const wins = t.deathSaves?.successes ?? 0;
+  const [clawsAtFirst] = useState(fails); // the marks made since the token is on screen are drawn stroke by stroke
   // the token's face: the hero's portrait, or the picture of the monster's bestiary entry
   const face = !imageKey ? null : t.portrait ? portraitUrl(t.portrait, imageKey) : t.monsterImage ? catalogImageUrl(t.monsterImage, imageKey) : null;
   return (
@@ -721,7 +779,9 @@ function TokenGlyph({
           </text>
         )}
         {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
-        {dying && !t.stable && Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} />)}
+        {dying &&
+          !t.stable &&
+          Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} fresh={k >= clawsAtFirst} delay={hit?.delay ?? 0} />)}
         {dying && !t.stable && (
           <g transform={`translate(0 ${R + 12})`}>
             {[0, 1, 2].map((k) => (

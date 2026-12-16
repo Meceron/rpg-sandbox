@@ -659,7 +659,21 @@ export type ClientMsg =
 /** What just happened on the battle map, for the client to animate. It comes with the state it led to; it is never stored. */
 export type BattleFx =
   /** `path`: where the token stood first, where it stands now last (a walk: every cell in between). */
-  { type: 'move'; id: string; kind: 'walk' | 'push' | 'teleport'; path: { q: number; r: number }[] } | { type: 'damage' | 'heal'; id: string; amount: number };
+  | { type: 'move'; id: string; kind: 'walk' | 'push' | 'teleport'; path: { q: number; r: number }[] }
+  | { type: 'damage' | 'heal'; id: string; amount: number }
+  /**
+   * `id` attacks (or casts at) `targetId`: a lunge in melee, else an arrow or a spell flies there. They come in the order they happen
+   * (three rays, the darts of a Magic Missile); `saved`: a saving throw took all of it.
+   */
+  | {
+      type: 'strike';
+      id: string;
+      targetId: string;
+      style: 'melee' | 'arrow' | 'magic';
+      result: 'hit' | 'crit' | 'miss' | 'saved';
+      /** The kind of the damage (fire, cold ...) or "healing": the colour of what flies. */
+      damageType?: string;
+    };
 
 export type ServerMsg = { type: 'state'; view: RoomView; fx?: BattleFx[] } | { type: 'error'; message: string };
 

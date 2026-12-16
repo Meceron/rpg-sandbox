@@ -120,7 +120,7 @@ import {
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
 import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
-import { fxDamage, fxMove } from '../fx';
+import { fxDamage, fxMove, fxStrike } from '../fx';
 import {
   UserError,
   addLog,
@@ -635,6 +635,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       dodged = true;
     }
   }
+  // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
+  const lunges = melee && ft <= Math.max(15, feetPerHex(room));
+  fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
   const h = res.hit ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
   const before = h.before;
 
@@ -1683,6 +1686,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const empowered = res.hit && mm === 'empowered' && i === 0 ? empowerDamage(res, meta!.n, attackRng) : '';
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
+      fxStrike(caster, t, spell.attack === 'melee' ? 'melee' : 'magic', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', parts[0]?.type);
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
@@ -1713,6 +1717,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (careful.has(t.id)) {
         // Careful Spell: an automatic success; the 2024 one takes no damage either (the 2014 one the half)
         const total = spell.save.half && meta!.o.old ? Math.floor(rolled.total / 2) : 0;
+        if (!area) fxStrike(caster, t, 'magic', total > 0 ? 'hit' : 'saved', parts[0]?.type);
         if (total > 0) {
           const h = inflictOn(t, total, false);
           addLog(room, `✨ ${publicName(t)}: Careful Spell – sikeres mentő, ${total} sebzés (a fele)`, secretOf(t));
@@ -1730,6 +1735,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const got = failedSave(room, t, spell.save.ability, dc, d20 + bonus);
       const ok = got >= dc;
       const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
+      if (!area) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
       const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
       if (total > 0) {
         const h = inflictOn(t, total, false);
@@ -1746,6 +1752,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const before = t.hp;
       t.hp = Math.min(t.maxHp, t.hp + rolled.total);
       if (before === 0 && t.hp > 0) wakeUp(room, t);
+      if (!area) fxStrike(caster, t, 'magic', 'hit', 'healing');
       addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
       summary.push(`${publicName(t)}: +${t.hp - before} HP`);
       dealt += t.hp - before;
@@ -1764,7 +1771,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const each = parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ');
       addLog(room, `✨ ${publicName(t)}: ${darts![i]} dart (${each} egyenként): ${rolls.join(' + ')} = ${total} sebzés`, secretOf(t));
       const before = t.hp;
-      for (const r of rolls) inflictOn(t, r, false);
+      for (const r of rolls) {
+        fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
+        inflictOn(t, r, false);
+      }
       addLog(room, `   ↳ ${publicName(t)}: ${before} → ${t.hp}/${t.maxHp} HP`, true);
       applyConditions(t);
       dealt += total;
@@ -1776,6 +1786,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
       const empowered = mm === 'empowered' && t === targets[0] ? empowerDamage(rolled, meta!.n, attackRng) : '';
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, secretOf(t));
+      if (!area) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
       const h = inflictOn(t, rolled.total, false);
       addLog(room, `✨ ${publicName(t)}: ${rolled.total} sebzés (${describeParts(rolled.damage)})`, secretOf(t));
       addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);

@@ -508,6 +508,39 @@ label.inline {
 .fx-num.heal {
   fill: #7ee07e;
 }
+.fx-num.miss,
+.fx-num.saved {
+  font-size: 15px;
+  fill: #d9dde6;
+}
+.fx-num.damage.crit {
+  font-size: 28px;
+  fill: #ffd34d;
+}
+.fx-arrow path {
+  fill: none;
+  stroke: #f0dfae;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 2px #000);
+}
+.fx-arrow .head {
+  fill: #e8edf5;
+  stroke: #333;
+  stroke-width: 1;
+}
+svg.map.anim .claw.fresh path {
+  stroke-dasharray: 1;
+  animation: claw-draw 0.3s ease-out both;
+}
+@keyframes claw-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
 .fx-flash {
   animation: fx-flash 0.5s ease-out both;
 }
@@ -516,6 +549,9 @@ label.inline {
 }
 .fx-flash.heal {
   fill: #4fd25a;
+}
+.fx-flash.damage.crit {
+  fill: #ffb020;
 }
 @keyframes fx-rise {
   0% {

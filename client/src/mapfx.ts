@@ -50,33 +50,146 @@ export function moveFrames(move: MoveFx, size: number): Keyframe[] {
   return frames;
 }
 
-const NEXT_HIT_MS = 250; // the hits of one token follow each other (the darts of a Magic Missile)
+const NEXT_HIT_MS = 250; // the hits of one token that have no attack of their own follow each other
+const STRIKE_GAP_MS = 200; // the rays, darts and arrows of one action leave one after the other
+export const FLIGHT_MS = 320;
+export const LUNGE_MS = 320;
+const IMPACT_MS = 150; // when a lunge reaches its target
 
-/** A hit or a heal to show over a token, `delay` ms after the message arrived. */
+export type StrikeFx = Extract<BattleFx, { type: 'strike' }>;
+
+/** An attack on the timeline: it starts after `delay` ms and lands at `land`. */
+export type Strike = StrikeFx & { key: string; delay: number; land: number };
+
+/** A word or a number to show over a token, `delay` ms after the message arrived. */
 export interface Hit {
   key: string;
   id: string;
-  kind: 'damage' | 'heal';
+  kind: 'damage' | 'heal' | 'miss' | 'saved';
   amount: number;
+  crit: boolean;
   delay: number;
 }
 
-/** The hits and heals of a batch; each waits until its token has arrived. */
-export function batchHits(batch: FxBatch): Hit[] {
-  const arrives = new Map(batch.list.flatMap((e) => (e.type === 'move' ? [[e.id, moveDuration(e)] as const] : [])));
-  const earlier = new Map<string, number>();
-  const out: Hit[] = [];
-  for (const e of batch.list) {
-    if (e.type === 'move') continue;
-    const nth = earlier.get(e.id) ?? 0;
-    earlier.set(e.id, nth + 1);
-    out.push({ key: `${batch.n}-${e.id}-${nth}`, id: e.id, kind: e.type, amount: e.amount, delay: (arrives.get(e.id) ?? 0) + nth * NEXT_HIT_MS });
-  }
-  return out;
+export interface Timeline {
+  strikes: Strike[];
+  moves: Map<string, { move: MoveFx; delay: number }>;
+  hits: Hit[];
 }
 
-/** A struck token shakes. */
-export const SHAKE: Keyframe[] = [0, -5, 5, -3, 3, 0].map((dx) => ({ transform: `translate(${dx}px, 0px)` }));
+const connects = (s: StrikeFx) => s.result === 'hit' || s.result === 'crit';
+
+/** When what of a batch happens: the attacks in their order, a push when its blow lands, the numbers when whatever causes them arrives. */
+export function batchTimeline(batch: FxBatch): Timeline {
+  const strikes = batch.list
+    .flatMap((e) => (e.type === 'strike' ? [e] : []))
+    .map((e, i) => {
+      const delay = i * STRIKE_GAP_MS;
+      return { ...e, key: `${batch.n}-s${i}`, delay, land: delay + (e.style === 'melee' ? IMPACT_MS : FLIGHT_MS) };
+    });
+  const at = (id: string) => strikes.filter((s) => s.targetId === id);
+  const moves = new Map(
+    batch.list.flatMap((e) =>
+      e.type === 'move'
+        ? [
+            [
+              e.id,
+              {
+                move: e,
+                delay:
+                  e.kind === 'push'
+                    ? Math.max(
+                        0,
+                        ...at(e.id)
+                          .filter(connects)
+                          .map((s) => s.land),
+                      )
+                    : 0,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+  const earlier = new Map<string, number>();
+  const hits: Hit[] = [];
+  for (const e of batch.list) {
+    if (e.type !== 'damage' && e.type !== 'heal') continue;
+    const nth = earlier.get(e.id) ?? 0;
+    earlier.set(e.id, nth + 1);
+    const moved = moves.get(e.id);
+    const arrives = moved ? moved.delay + moveDuration(moved.move) : 0;
+    const own = at(e.id).filter(connects);
+    const strike = own[nth];
+    // without an attack of its own (a burn, a graze on a miss) it follows what came before
+    const after = (own.at(-1) ?? at(e.id).at(-1))?.land ?? 0;
+    const delay = strike ? Math.max(strike.land, arrives) : Math.max(after, arrives) + (nth - Math.max(0, own.length - 1)) * NEXT_HIT_MS;
+    hits.push({ key: `${batch.n}-${e.id}-${nth}`, id: e.id, kind: e.type, amount: e.amount, crit: strike?.result === 'crit', delay });
+  }
+  for (const s of strikes) {
+    if (s.result === 'miss' || s.result === 'saved') hits.push({ key: `${s.key}-x`, id: s.targetId, kind: s.result, amount: 0, crit: false, delay: s.land });
+  }
+  return { strikes, moves, hits };
+}
+
+type Point = { x: number; y: number };
+const shift = (x: number, y: number) => `translate(${x}px, ${y}px)`;
+
+/** The attacker jumps towards the target (less than all the way) and back. */
+export function lungeFrames(from: Point, to: Point, size: number): Keyframe[] {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const far = Math.hypot(dx, dy) || 1;
+  const reach = Math.min(far * 0.45, size * 0.9) / far;
+  return [{ transform: shift(0, 0) }, { transform: shift(dx * reach, dy * reach), offset: 0.45 }, { transform: shift(0, 0) }];
+}
+
+/**
+ * The flight of an arrow or a spell, as offsets from where it starts. A miss goes past the target; `nth` bends the spells of one
+ * volley apart, so three darts are seen as three.
+ */
+export function shotFrames(from: Point, to: Point, style: StrikeFx['style'], miss: boolean, nth: number, size: number): Keyframe[] {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const far = Math.hypot(dx, dy) || 1;
+  const side = { x: -dy / far, y: dx / far };
+  const off = miss ? size * 0.9 : 0;
+  const end = { x: dx + side.x * off + (miss ? (dx / far) * size : 0), y: dy + side.y * off + (miss ? (dy / far) * size : 0) };
+  const bend = style === 'magic' ? ((nth % 3) - 1) * size * 0.8 : 0;
+  return [
+    { transform: shift(0, 0), opacity: 1 },
+    { transform: shift(end.x / 2 + side.x * bend, end.y / 2 + side.y * bend), opacity: 1 },
+    { transform: shift(end.x, end.y), opacity: miss ? 0 : 1 },
+  ];
+}
+
+const COLORS: Record<string, string> = {
+  fire: '#ff7a29',
+  cold: '#7fd6ff',
+  lightning: '#ffe14d',
+  thunder: '#a9c6ff',
+  acid: '#9be33b',
+  poison: '#5fbf5f',
+  necrotic: '#9a6bd6',
+  radiant: '#fff1a8',
+  force: '#ff6bd6',
+  psychic: '#ff9ad5',
+  healing: '#7ee07e',
+};
+export const shotColor = (damageType?: string): string => COLORS[damageType ?? ''] ?? '#b58cff';
+
+const shake = (far: number): Keyframe[] => [0, -1, 1, -0.6, 0.6, 0].map((k) => ({ transform: shift(k * far, 0) }));
+/** A struck token shakes; harder on a critical hit. */
+export const SHAKE = shake(5);
+export const CRIT_SHAKE = shake(10);
+
+/** A token going down: it reels and drops back into place. */
+export const FALL: Keyframe[] = [
+  { transform: 'rotate(0deg) scale(1)' },
+  { transform: 'rotate(-20deg) scale(1.15)', offset: 0.3 },
+  { transform: 'rotate(10deg) scale(.82)', offset: 0.65 },
+  { transform: 'rotate(0deg) scale(1)' },
+];
 
 const KEY = 'rpg:anim';
 

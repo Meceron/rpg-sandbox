@@ -84,7 +84,10 @@ test('fx: an attack reports the whole hit, also what temporary hit points soak',
   });
   assert.deepEqual(
     fx.map((e) => e.fx),
-    [{ type: 'damage', id: ogre.id, amount: 4 }],
+    [
+      { type: 'strike', id: hero.id, targetId: ogre.id, style: 'melee', result: 'hit' },
+      { type: 'damage', id: ogre.id, amount: 4 },
+    ],
   );
 });
 
@@ -110,4 +113,41 @@ test('fx: in the fog a player only gets the part of a walk the party can see', (
   assert.ok(seen.type === 'move');
   assert.deepEqual(seen.path[seen.path.length - 1], at(5));
   assert.equal(seen.path.length, 4, 'from column 8, the farthest one seen, to column 5');
+});
+
+test('fx: an attack is a strike of its own, with how it ended; a player only gets it between tokens they see', () => {
+  const { room, add, forPlayer } = setup('FX0007');
+  const hero = add('Hős', 'pc', 2);
+  const ogre = add('Ogre', 'npc', 3);
+  const attack = (by: string, at_: string, d20: number, rangeFt = 5) =>
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: by,
+      targetId: at_,
+      custom: { bonus: 5, damage: '1d6', type: 'fire', rangeFt },
+      d20: [d20],
+      dmg: [[4]],
+    });
+  const miss = attack(hero.id, ogre.id, 2);
+  assert.deepEqual(
+    miss.map((e) => e.fx),
+    [{ type: 'strike', id: hero.id, targetId: ogre.id, style: 'melee', result: 'miss', damageType: 'fire' }],
+  );
+  const [crit] = attack(hero.id, ogre.id, 20);
+  assert.ok(crit.fx.type === 'strike' && crit.fx.result === 'crit');
+  // the same hand-typed attack from across the room is a shot, whatever its reach says
+  const far = add('Far', 'npc', 12);
+  const [shotAt] = attack(hero.id, far.id, 2, 600);
+  assert.ok(shotAt.fx.type === 'strike' && shotAt.fx.style === 'arrow');
+  // a hidden archer: the player learns of the wound, not of where it came from
+  ogre.hidden = true;
+  const shot = attack(ogre.id, hero.id, 18, 80);
+  assert.deepEqual(
+    shot.map((e) => e.fx.type),
+    ['strike', 'damage'],
+  );
+  assert.deepEqual(
+    forPlayer(shot).map((e) => e.type),
+    ['damage'],
+  );
 });
