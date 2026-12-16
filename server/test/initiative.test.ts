@@ -154,6 +154,47 @@ test('starting the combat rolls for the found enemies left without initiative, n
   assert.equal(second.initiative, null);
 });
 
+test('a player rolls once: the value stays until the combat ends, and only the DM changes it', () => {
+  const { room, player, hero } = setup('INI010');
+  const roll = () => handleMessage(room, player, { type: 'rollInitiative' });
+  const set = (actor: Actor, initiative: number | null) => handleMessage(room, actor, { type: 'updateToken', id: hero.id, patch: { initiative } });
+
+  set(player, 25);
+  assert.equal(hero.initiative, null, 'a player cannot type a value');
+  roll();
+  const rolled = hero.initiative;
+  assert.notEqual(rolled, null);
+  assert.throws(roll, /csak a DM/);
+  set(player, 25);
+  set(player, null);
+  assert.equal(hero.initiative, rolled);
+
+  set(dm, 25);
+  assert.equal(hero.initiative, 25);
+  assert.throws(roll, /csak a DM/);
+  handleMessage(room, dm, { type: 'startCombat' });
+  assert.throws(roll, /csak a DM/);
+
+  handleMessage(room, dm, { type: 'endCombat' });
+  roll();
+  assert.notEqual(hero.initiative, null);
+});
+
+test('the DM roll reaches the heroes too; a later roll of the player changes only the one still missing', () => {
+  const { room, player, add, hero } = setup('INI011');
+  handleMessage(room, dm, { type: 'rollInitiative' });
+  const rolled = hero.initiative;
+  assert.notEqual(rolled, null);
+  assert.throws(() => handleMessage(room, player, { type: 'rollInitiative' }), /csak a DM/);
+  const second = add('Társ', 'pc', 7);
+  const imp = add('Imp', 'pc', 6);
+  imp.summon = { by: hero.id, spell: 'Summon' };
+  handleMessage(room, player, { type: 'rollInitiative' });
+  assert.notEqual(second.initiative, null);
+  assert.equal(imp.initiative, null, 'a summoned creature acts in the turn of its summoner');
+  assert.equal(hero.initiative, rolled);
+});
+
 test('a summoned enemy acts in the turn of a summoner that is in the order, otherwise it joins on its own', () => {
   const { room, add, hero, startWith } = setup('INI009');
   const master = add('Mester', 'npc', 10);

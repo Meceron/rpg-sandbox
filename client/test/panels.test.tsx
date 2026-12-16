@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
-import { InitiativeBar } from '../src/Panels';
+import { InitiativeBar, InitiativePanel } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
 import { RestPanel } from '../src/rules/dnd5e/RestPanel';
 import { EffectList, effectsOf } from '../src/rules/dnd5e/Effects';
@@ -234,6 +234,25 @@ test('InitiativeBar: nothing outside combat; in combat the order, the turn marke
   expect(on('a')).toContain('Kör befejezése');
   expect(on('a', 'player', 'p2')).not.toContain('Kör befejezése'); // somebody else's hero
   expect(on('a', 'dm')).not.toContain('Kör befejezése'); // the DM has their own controller
+});
+
+// ---------- InitiativePanel ----------
+
+test('InitiativePanel: a player has the roll button only until their hero has a value, and cannot edit it; the DM can', () => {
+  const panel = (role: 'dm' | 'player', initiative: number | null) =>
+    html(
+      createElement(InitiativePanel, {
+        view: view(role, [token({ id: 'a', name: 'Lyra', ownerId: 'p1', initiative })]),
+        send: noop,
+        selectedId: null,
+        onSelect: noop,
+      }),
+    );
+  expect(panel('player', null)).toContain('Kezdeményezés dobás');
+  const rolled = panel('player', 14);
+  expect(rolled).not.toContain('Kezdeményezés dobás');
+  expect(rolled).not.toContain('<input');
+  expect(panel('dm', 14)).toContain('<input');
 });
 
 // ---------- DoorDialog ----------

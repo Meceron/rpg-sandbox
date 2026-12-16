@@ -900,7 +900,10 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       } else {
         const own = b.tokens.filter((t) => t.ownerId === actor.playerId && (!msg.ids || msg.ids.includes(t.id)));
         if (!own.length) throw new UserError('Nincs karaktered.');
-        targets = own;
+        // one roll per fight: what is rolled (by the player or the DM) stays until the combat ends, only the DM changes it.
+        // A summoned creature acts in its summoner's turn, so the player's roll does not reach it.
+        targets = own.filter((t) => t.initiative === null && !(t.summon && b.tokens.some((m) => m.id === t.summon!.by)));
+        if (!targets.length) throw new UserError('Már megvan a kezdeményezésed: a harc végéig csak a DM módosíthatja.');
       }
       for (const t of targets) rollInitiativeFor(room, t, !playersSee(t, sight));
       return;
@@ -1434,8 +1437,8 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
   if (p.ac !== undefined) t.ac = clampInt(p.ac, 0, 50, t.ac);
   if (p.initBonus !== undefined) t.initBonus = clampInt(p.initBonus, -10, 30, t.initBonus);
+  if (!isDm) return; // players: only hp/maxHp/ac of their own token
   if (p.initiative !== undefined) t.initiative = p.initiative === null ? null : clampInt(p.initiative, -20, 60, 0);
-  if (!isDm) return; // players: only hp/maxHp/ac/initiative of their own token
   if (p.name !== undefined) t.name = cleanStr(p.name, 40, t.name);
   if (p.kind !== undefined) {
     t.kind = p.kind === 'pc' ? 'pc' : 'npc';

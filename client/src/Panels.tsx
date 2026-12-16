@@ -100,7 +100,8 @@ export function InitiativePanel({
   const order = initiativeOrder([...tokens]);
   const waiting = tokens.filter((t) => t.initiative === null);
   const mine = tokens.filter((t) => t.ownerId === view.you.playerId);
-  const canEdit = (t: TokenView) => isDm || t.ownerId === view.you.playerId;
+  // the player rolls once: the button is there only while one of their own (not summoned) tokens has no initiative
+  const canRoll = mine.some((t) => t.initiative === null && !(t.summon && tokens.some((m) => m.id === t.summon!.by)));
   const myTurn = combat.active && tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === view.you.playerId);
 
   const row = (t: TokenView) => (
@@ -110,7 +111,7 @@ export function InitiativePanel({
       onClick={() => onSelect(t.id)}
     >
       <span className="dot" style={{ background: t.color }} />
-      {canEdit(t) ? (
+      {isDm ? (
         <span onClick={(e) => e.stopPropagation()}>
           <NumInput width={46} value={t.initiative ?? 0} onCommit={(n) => send({ type: 'updateToken', id: t.id, patch: { initiative: n } })} />
         </span>
@@ -164,7 +165,7 @@ export function InitiativePanel({
           </>
         ) : (
           <>
-            {mine.length > 0 && <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Kezdeményezés dobás</button>}
+            {canRoll && <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Kezdeményezés dobás</button>}
             {myTurn && (
               <button className="primary" onClick={() => send({ type: 'nextTurn' })}>
                 ⏭ Kör befejezése
