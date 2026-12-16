@@ -342,7 +342,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       <label>
         Célpont
         <span className="row">
-          <select className="grow" value={targetId ?? ''} onChange={(e) => setTargetId(e.target.value || null)}>
+          <select
+            className="grow"
+            value={targetId ?? ''}
+            title="A térképen: jobb klikk a tokenre, vagy T, amíg fölötte az egér"
+            onChange={(e) => setTargetId(e.target.value || null)}
+          >
             <option value="">– válassz –</option>
             {targets.map((t) => {
               const d = distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet;

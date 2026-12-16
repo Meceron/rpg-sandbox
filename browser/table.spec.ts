@@ -77,3 +77,31 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await thrall.context().close();
   }
 });
+
+test('targeting on the map: a right click and T mark a target without selecting or moving, and the mark stays with its creature', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  await party(page, 'Grommak Vasököl').click();
+  const select = page.locator('section.attack-panel label', { hasText: 'Célpont' }).locator('select');
+  const chosen = select.locator('option:checked');
+  await expect(chosen).toHaveText('– válassz –');
+  const foe = (hero: string) => mapToken(page, hero).locator('circle').first();
+
+  await foe('Selene Hajnalfény').click({ button: 'right', force: true });
+  await expect(chosen).toContainText('Selene');
+  await expect(page.locator('.ring-target')).toHaveCount(1);
+  await expect(page.locator('section.attack-panel')).toContainText('Grommak'); // the selection is left alone
+
+  // the same again takes it back; T over a token does what the right click does
+  await foe('Selene Hajnalfény').click({ button: 'right', force: true });
+  await expect(chosen).toHaveText('– válassz –');
+  await foe('Lyra Napfény').hover({ force: true });
+  await page.keyboard.press('t');
+  await expect(chosen).toContainText('Lyra');
+
+  // another creature of the DM has its own (none yet), and the first one keeps its mark
+  await party(page, 'Vex Zsebes').click();
+  await expect(chosen).toHaveText('– válassz –');
+  await party(page, 'Grommak Vasököl').click();
+  await expect(chosen).toContainText('Lyra');
+});

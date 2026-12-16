@@ -103,7 +103,8 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const { view, fx, status, error, send } = useRoom(session);
   const imageKey = useImageKey(); // pictures are asked for with a signed, expiring key, never the session token
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [targetId, setTargetId] = useState<string | null>(null); // the target of an attack
+  // the targets of attacks and spells: a player has one, the DM one for every creature they play
+  const [targets, setTargets] = useState<Record<string, string | null>>({});
   const [picking, setPicking] = useState(false); // the next click on a token picks the target
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [brushShape, setBrushShape] = useState<BrushShape>('free');
@@ -155,10 +156,15 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
   const isDm = view.you.role === 'dm';
   const selected = view.battle.tokens.find((t) => t.id === selectedId) ?? null;
+  const targetKey = (actor: string | null): string => (isDm ? (actor ?? '') : 'me');
+  const targetId = targets[targetKey(selectedId)] ?? null;
+  const setTargetId = (id: string | null) => setTargets((t) => ({ ...t, [targetKey(selectedId)]: id }));
+  // the DM's target belongs to a creature: with none selected there is nothing to target for
+  const canTarget = !!targetKey(selectedId);
   const Alerts = rulesUiFor(view.rulesetId).Alerts;
   const answer = (tokenId: string, target: string) => {
     setSelectedId(tokenId);
-    setTargetId(target);
+    setTargets((t) => ({ ...t, [targetKey(tokenId)]: target }));
     window.setTimeout(() => document.querySelector('.attack-panel')?.scrollIntoView({ block: 'nearest' }), 100);
   };
   const link = `${location.origin}/#${view.code}`;
@@ -277,6 +283,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               playerId={view.you.playerId}
               selectedId={selectedId}
               targetId={targetId}
+              onTarget={(id) => {
+                if (!canTarget) return;
+                setTargetId(id === targetId ? null : id);
+                setPicking(false);
+              }}
+              onPickTarget={(how) => setPicking((p) => how === 'toggle' && canTarget && !p)}
+              pickingTarget={picking}
               imageKey={imageKey}
               fx={fx}
               onSelect={(id) => {

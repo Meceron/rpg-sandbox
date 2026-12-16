@@ -28,7 +28,7 @@ const Attack = ({ view, send, session, token, targeting }: RulesPanelProps) => (
   />
 );
 const Turn = ({ view, send, token }: RulesPanelProps) => <TurnPanel view={view} send={send} token={token} />;
-const Spells = ({ view, send, token }: RulesPanelProps) => <SpellPanel view={view} send={send} token={token} />;
+const Spells = ({ view, send, token, targeting }: RulesPanelProps) => <SpellPanel view={view} send={send} token={token} targetId={targeting.id} />;
 const Features = ({ view, send, token }: RulesPanelProps) => <FeaturePanel view={view} send={send} token={token} />;
 const Rests = ({ view, send, token }: RulesPanelProps) => <RestPanel view={view} send={send} token={token} />;
 /** The DM's monster: its Recharge / X/Day abilities and its legendary actions. */

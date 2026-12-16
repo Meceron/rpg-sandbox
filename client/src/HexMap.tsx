@@ -65,6 +65,11 @@ interface Props {
   selectedId: string | null;
   /** The target of an attack (drawn with a red ring). */
   targetId?: string | null;
+  /** A right click on a token, or T with the pointer over one: it becomes the target (the target again: no target). */
+  onTarget?: (id: string) => void;
+  /** T away from any token starts (or ends) "the next click picks the target"; Escape ends it. */
+  onPickTarget?: (how: 'toggle' | 'off') => void;
+  pickingTarget?: boolean;
   /** The login token: the pictures of the tokens are served to logged-in users (the token goes into the picture's URL). */
   imageKey?: string;
   onSelect: (id: string | null) => void;
@@ -153,6 +158,9 @@ export function HexMap({
   playerId,
   selectedId,
   targetId,
+  onTarget,
+  onPickTarget,
+  pickingTarget,
   imageKey,
   onSelect,
   onOpen,
@@ -333,6 +341,21 @@ export function HexMap({
     for (let i = 0; i < list.length; i += 6000) onPaint(list.slice(i, i + 6000)); // the server takes at most 8000 cells in one message
   };
 
+  // T targets what the pointer is over, wherever the focus is (but not while typing, nor behind a window)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
+      if (e.key === 'Escape') return onPickTarget?.('off');
+      if (e.key.toLowerCase() !== 't') return;
+      const tok = hover && tokens.find((t) => t.q === hover.q && t.r === hover.r);
+      if (tok) onTarget?.(tok.id);
+      else onPickTarget?.('toggle');
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [hover, tokens, onTarget, onPickTarget]);
+
   const onPointerDown = (e: React.PointerEvent) => {
     svgRef.current?.setPointerCapture(e.pointerId);
     const painting = paintBrush !== null && e.button === 0;
@@ -384,7 +407,8 @@ export function HexMap({
       }
       return;
     }
-    if (d.moved) return;
+    // only the left button selects, moves and aims: the right one targets (onContextMenu)
+    if (d.moved || e.button !== 0) return;
     const h = hexFromEvent(e);
     if (aim && aimCaster) {
       // aiming: the click chooses the point / direction (never selects or moves)
@@ -460,7 +484,7 @@ export function HexMap({
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${animate ? 'anim' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${animate ? 'anim' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -477,8 +501,13 @@ export function HexMap({
         onContextMenu={(e) => {
           e.preventDefault();
           if (aim?.locked) return lockAim(null); // a right click takes the template back
+          // a long touch ends with a lifted finger: that is no click any more
+          if (drag.current?.mode === 'pan') drag.current = null;
           const h = hexFromEvent(e);
-          if (!h || !isDoor(terrainAt(terrain, h.q, h.r))) return;
+          if (!h) return;
+          const tok = !aim && !paintBrush && !onPickCell && tokens.find((t) => t.q === h.q && t.r === h.r);
+          if (tok && onTarget) return onTarget(tok.id);
+          if (!isDoor(terrainAt(terrain, h.q, h.r))) return;
           const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];
           if (onDoorMenu && ((isDm && e.altKey) || (!isDm && lockedWithLock))) onDoorMenu(h.q, h.r);
           else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);

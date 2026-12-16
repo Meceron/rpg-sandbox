@@ -58,7 +58,18 @@ type Send = (m: ClientMsg) => void;
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 
 /** Cast spells with the selected token: the slots, the spell book, the targets; the 3D dice throw, the server settles the rest. */
-export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
+export function SpellPanel({
+  view,
+  send,
+  token,
+  targetId,
+}: {
+  view: RoomView;
+  send: Send;
+  token: TokenView | null;
+  /** The target marked on the map: the default of what is cast. */
+  targetId?: string | null;
+}) {
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const isDm = view.you.role === 'dm';
@@ -209,6 +220,17 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
 
   const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
+  // the target marked on the map is the default of the spell (one that only helps does not default to an enemy)
+  const marked = view.battle.tokens.find((t) => t.id === targetId && !t.dead);
+  const preset = useRef<string | null>(null);
+  useEffect(() => {
+    const was = preset.current;
+    preset.current = marked?.id ?? null;
+    if (!marked) return setTargets((t) => t.filter((id) => id !== was)); // the mark taken back
+    const helps = !!spell && !spellMark(spell) && (!!spell.heal || (!spell.attack && !spell.save && !spell.damage));
+    setTargets(helps && marked.kind !== token?.kind ? [] : [marked.id]);
+  }, [marked?.id, token?.id, spell?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
   useEffect(() => {
     if (!dartsN) return setDartSplit({});
@@ -258,10 +280,11 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   const buffTargets = !!spell && !needsTarget && !area && !summonOf(spell) && targetMax !== null && reachFeet !== 0;
   const pickTargets = needsTarget || buffTargets;
   const reach = reachFeet;
-  const hit = area && locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : targets;
+  // without a picker on screen nothing is targeted (a marked token is not sent along with a spell on the caster)
+  const hit = area ? (locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : []) : pickTargets ? targets : [];
   const aimedFar = !!(area && area.origin === 'point' && locked && reach !== null && distance({ q: token.q, r: token.r }, locked) * feet > reach);
   const farTarget =
-    !area && spell && reach !== null
+    !area && pickTargets && spell && reach !== null
       ? targets.map((id) => others.find((t) => t.id === id)).find((t) => t && distance({ q: token.q, r: token.r }, { q: t.q, r: t.r }) * feet > reach)
       : undefined;
 
