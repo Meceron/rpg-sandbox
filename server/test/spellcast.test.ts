@@ -68,6 +68,19 @@ const BLESS = spell({
   range: '30 láb',
   text: 'You bless up to three creatures within range. Whenever a target makes an attack roll or a saving throw before the spell ends, the target adds 1d4 to the attack roll or save.',
 });
+const HEROISM_TEXT =
+  'A willing creature you touch is imbued with bravery. Until the spell ends, the creature is immune to being frightened and gains temporary hit points equal to your spellcasting ability modifier at the start of each of its turns.';
+const HEROISM = spell({
+  id: 'heroism',
+  name: 'Heroism',
+  range: 'Érintés',
+  concentration: true,
+  text: HEROISM_TEXT + ' When the spell ends, the target loses any remaining temporary hit points from this spell.',
+  higher: 'you can target one additional creature for each slot level above 1st.',
+});
+/** The 2024 text: what is left of the temporary hit points stays. */
+const HEROISM_2024 = { ...HEROISM, id: 'heroism-2024', text: HEROISM_TEXT };
+const SCARE = spell({ id: 'scare', name: 'Scare', save: { ability: 'wis', half: false }, conditions: ['frightened'], conditionRounds: 10 });
 const SHIELD = spell({ id: 'shield', name: 'Shield', castingTime: 'reaction', range: 'Önmaga' });
 const MISSILE = spell({ id: 'magic-missile', name: 'Magic Missile', damage: [{ dice: '1d4', flat: 1, type: 'force' }] });
 const DARTS = spell({
@@ -226,6 +239,9 @@ function setup(
         FOUNT,
         ELEMENTAL,
         EBON,
+        HEROISM,
+        HEROISM_2024,
+        SCARE,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
     }),
@@ -888,6 +904,48 @@ test('concentration: a monster (no player) saves at once, nothing waits on it', 
     handleMessage(room, dm, { type: 'attack', attackerId: me.id, targetId: slow.id, custom: { name: 'Ütés', bonus: 20, damage: '4', rangeFt: 60 }, d20: [12] });
     assert.equal(slow.concentrationSaves, undefined);
     assert.ok(log(room).some((l) => l.includes('lumbering megtartja a koncentrációját') || l.includes('lumbering elvesztette a koncentrációját')));
+  } finally {
+    done();
+  }
+});
+
+test('Heroism: temporary hit points at the start of the turn and no fear, until the concentration ends', () => {
+  const { room, player, me, friend, slow, quick, done } = setup(['heroism']);
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: me.q + 1, r: me.r });
+    me.initiative = 20;
+    friend.initiative = 19; // right after the caster
+    slow.initiative = quick.initiative = 1; // fixed: no random roll comes between them
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'heroism', { targetIds: [me.id, friend.id] })), /Legfeljebb 1 célpontot/);
+    friend.conditions.push('frightened');
+    handleMessage(room, player, cast(me.id, 'heroism', { targetIds: [me.id, friend.id], slot: 2 })); // a higher slot: one more
+    assert.deepEqual(friend.heroism, { by: me.id, spell: 'Heroism', hp: 3, drop: true });
+    assert.ok(!friend.conditions.includes('frightened'), 'the fear is gone');
+    assert.equal(friend.tempHp, undefined, 'in combat the points come at the start of a turn');
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, friend.id);
+    assert.equal(friend.tempHp, 3);
+    handleMessage(room, dm, cast(me.id, 'scare', { targetIds: [friend.id], free: true }));
+    assert.ok(!friend.conditions.includes('frightened'), 'immune');
+    assert.equal(friend.conditionTurns?.frightened, undefined);
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: me.conditions.filter((c) => c !== 'concentrating') } });
+    assert.equal(friend.heroism, undefined);
+    assert.equal(friend.tempHp, undefined, '2014: the leftover points end with the spell');
+    assert.equal(slow.heroism, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('Heroism outside combat gives its points at once; the 2024 one leaves them when it ends', () => {
+  const { room, player, me, done } = setup(['heroism-2024']);
+  try {
+    handleMessage(room, player, cast(me.id, 'heroism-2024', { targetIds: [me.id] }));
+    assert.equal(me.tempHp, 3);
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: [] } });
+    assert.equal(me.heroism, undefined);
+    assert.equal(me.tempHp, 3);
   } finally {
     done();
   }

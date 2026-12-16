@@ -27,6 +27,7 @@ import {
   spellDarts,
   spellMark,
   isBlessSpell,
+  spellHeroism,
   isSmiteSpell,
   smiteAllowsRanged,
   smitePush,
@@ -794,6 +795,7 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite
   delete t.smiteReady; // a 2014 smite that never landed
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
+  for (const o of room.battle.tokens) if (o.heroism?.by === t.id) endHeroism(o);
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
   dropZones(room, t.id, true);
   dismissSummons(room, t.id, (s) => !!s.concentration);
@@ -960,7 +962,7 @@ function zoneConditionsOn(room: Room, z: Zone, t: Token, secret: boolean): void 
   const known = getRuleset(room.rulesetId).conditions;
   for (const c of z.conditions ?? []) {
     const def = known.find((x) => x.id === c);
-    if (!def) continue;
+    if (!def || immuneTo(t, c)) continue;
     const fresh = !t.conditions.includes(c);
     if (fresh) t.conditions.push(c);
     if (z.conditionRounds) (t.conditionTurns ??= {})[c] = z.conditionRounds;
@@ -1123,6 +1125,27 @@ function dropRiders(t: Token, which: (r: TokenRider) => boolean): void {
   if (!t.riders) return;
   t.riders = t.riders.filter((r) => !which(r));
   if (!t.riders.length) delete t.riders;
+}
+
+/** A condition a spell keeps off the creature (Heroism: frightened). The DM can still set it by hand. */
+function immuneTo(t: Token, condition: string): boolean {
+  return condition === 'frightened' && !!t.heroism;
+}
+
+/** Heroism at the start of the creature's turn: its temporary hit points (they do not add up, the bigger stays). */
+function heroismAtTurnStart(room: Room, t: Token): void {
+  const h = t.heroism;
+  if (!h || t.dead || (t.tempHp ?? 0) >= h.hp) return;
+  t.tempHp = h.hp;
+  h.gave = true;
+  addLog(room, `🦁 ${publicName(t)}: +${h.hp} ideiglenes HP (${h.spell}).`, t.hidden);
+}
+
+/** The spell is over: the 2014 one takes back what is left of its temporary hit points (not a bigger pile from elsewhere). */
+function endHeroism(t: Token): void {
+  const h = t.heroism;
+  if (h?.gave && h.drop && (t.tempHp ?? 0) <= h.hp) delete t.tempHp;
+  delete t.heroism;
 }
 
 /** Bless: the d4 a blessed creature adds to an attack roll or a saving throw (0: not blessed), and the note for the log. */
@@ -1646,7 +1669,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   };
   const applyConditions = (t: Token): void => {
     for (const c of spell.conditions ?? []) {
-      if (!ruleset.conditions.some((x) => x.id === c)) continue;
+      if (!ruleset.conditions.some((x) => x.id === c) || immuneTo(t, c)) continue;
       if (!t.conditions.includes(c)) t.conditions.push(c);
       if (spell.conditionRounds) (t.conditionTurns ??= {})[c] = spell.conditionRounds;
       addLog(room, `   ↳ ${publicName(t)}: ${condName(c)}${spell.conditionRounds ? ` (${spell.conditionRounds} kör)` : ''}`, secretOf(t));
@@ -1853,6 +1876,22 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   if (isBlessSpell(spell) && targets.length) {
     for (const t of targets) t.blessed = { by: caster.id, spell: spell.name };
     addLog(room, `   🙏 ${targets.map(publicName).join(', ')}: +1d4 a támadásokra és a mentőkre, amíg ${A} koncentrál.`, caster.hidden);
+  }
+  // Heroism: no fear, and temporary hit points at the start of each turn (outside combat there are no turns: at once)
+  const heroism = spellHeroism(spell);
+  if (heroism && targets.length) {
+    const hp = Math.max(0, info.mod);
+    for (const t of targets) {
+      t.heroism = { by: caster.id, spell: spell.name, hp, ...(heroism.drop ? { drop: true } : {}) };
+      t.conditions = t.conditions.filter((c) => c !== 'frightened');
+      delete t.conditionTurns?.frightened;
+    }
+    addLog(
+      room,
+      `   🦁 ${targets.map(publicName).join(', ')}: nem lehet megfélemlíteni, és körük elején ${hp} ideiglenes HP, amíg ${A} koncentrál.`,
+      caster.hidden,
+    );
+    if (!b.combat.active) for (const t of targets) heroismAtTurnStart(room, t);
   }
   if (markOn && mark) {
     caster.mark = { targetId: markOn.id, spell: spell.name, dice: mark.dice, type: mark.type, ...(mark.weaponOnly ? { weaponOnly: true } : {}) };
@@ -2238,6 +2277,7 @@ function smiteLands(
   const failed = total < info.saveDc;
   if (failed) {
     for (const c of conditions) {
+      if (immuneTo(tgt, c)) continue;
       addCondition(tgt, c);
       if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
     }
@@ -2397,6 +2437,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
   shedForm(t);
   delete t.slotsUsed;
   delete t.tempHp;
+  delete t.heroism;
   delete t.riders;
   delete t.burning;
   delete t.smiteReady;
@@ -2630,6 +2671,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         const failed = total < dc;
         if (failed)
           for (const c of ['frightened', 'incapacitated']) {
+            if (immuneTo(o, c)) continue;
             addCondition(o, c);
             (o.conditionTurns ??= {})[c] = 10;
           }
@@ -2969,6 +3011,7 @@ export const dnd5e: RulesEngine = {
     rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
+    heroismAtTurnStart(room, t); // before the fire and the zones: the temporary hit points take their damage
     zonesAtTurnStart(room, t);
     burnAtTurnStart(room, t);
   },

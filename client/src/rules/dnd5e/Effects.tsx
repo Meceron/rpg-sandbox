@@ -69,6 +69,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       until: t.burning.concentration ? whileConc(t.burning.by) : t.burning.rounds ? `legfeljebb még ${t.burning.rounds} kör` : 'amíg el nem oltják',
     });
   if (t.blessed) out.push({ key: 'bless', icon: '🙏', name: t.blessed.spell, what: '+1d4 a támadásra és a mentőkre', until: whileConc(t.blessed.by) });
+  if (t.heroism)
+    out.push({
+      key: 'heroism',
+      icon: '🦁',
+      name: t.heroism.spell,
+      what: `nem lehet megfélemlíteni, köre elején ${t.heroism.hp} ideiglenes HP`,
+      until: whileConc(t.heroism.by),
+    });
   if (t.mark) {
     const on = tokens.find((x) => x.id === t.mark!.targetId);
     out.push({

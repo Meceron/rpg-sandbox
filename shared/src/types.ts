@@ -176,6 +176,11 @@ export interface Token {
   smiteReady?: { spellId: string; spell: string; slot: number };
   /** Bless: a d4 is added to this creature's attack rolls and saving throws while its caster (`by`) concentrates. */
   blessed?: { by: string; spell: string };
+  /**
+   * Heroism: immune to being frightened, and `hp` temporary hit points at the start of each of its turns while its caster (`by`)
+   * concentrates. `gave`: the temporary hit points on it came from here; `drop` (2014): what is left of them ends with the spell.
+   */
+  heroism?: { by: string; spell: string; hp: number; gave?: boolean; drop?: boolean };
   /** Uses of the class features spent since the last rest, by feature key (see FEATURE_RULES); for Lay on Hands the points spent. */
   featureUsed?: Record<string, number>;
   /** A monster's limited abilities used (Recharge, after a rest, X/Day), by abilityKey ("actions:3"): how many times. DM-only. */

@@ -264,14 +264,17 @@ const NUMBER_WORDS: Record<string, number> = {
  */
 export function spellTargetCount(spell: Pick<SpellDef, 'text' | 'higher' | 'level'>, slot: number): number | null {
   const text = spell.text ?? '';
+  // "one additional creature for each slot level above": Bless's three, and Heroism's one, grow with a higher slot
+  const more = /\bone additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? text) ? Math.max(0, slot - spell.level) : 0;
   const up = /\bup to (\w+) (?:willing )?creatures?\b/i.exec(text);
   if (up) {
     const n = NUMBER_WORDS[up[1].toLowerCase()] ?? Number(up[1]);
     if (!Number.isFinite(n) || n < 1) return null;
-    const more = /\bone additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? text) ? Math.max(0, slot - spell.level) : 0;
     return Math.min(20, n + more);
   }
-  return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text) ? 1 : null;
+  return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text)
+    ? Math.min(20, 1 + more)
+    : null;
 }
 
 /**
@@ -438,6 +441,16 @@ export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'>): boolean => /\b
 /** Bless: the targets add a d4 to their attack rolls and saving throws ("adds 1d4 to the attack roll or save", 2014: "roll a d4 and add"). */
 export const isBlessSpell = (spell: Pick<SpellDef, 'text'>): boolean =>
   /\badds? 1d4 to the attack roll or sav|\broll a d4 and add the number rolled to the attack roll or saving throw/i.test(spell.text ?? '');
+
+/**
+ * Heroism: "immune to being frightened / the Frightened condition and gains temporary hit points equal to your spellcasting ability
+ * modifier at the start of each of its turns". `drop`: the 2014 text takes the leftover temporary hit points away when the spell ends.
+ */
+export function spellHeroism(spell: Pick<SpellDef, 'text'>): { drop: boolean } | null {
+  const text = spell.text ?? '';
+  if (!/\btemporary hit points equal to your spellcasting ability modifier at the start of each of (?:its|your) turns\b/i.test(text)) return null;
+  return { drop: /\bloses any remaining temporary hit points\b/i.test(text) };
+}
 
 export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
