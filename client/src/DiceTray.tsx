@@ -104,7 +104,7 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
         <div className="dice-bar" style={{ height: BAR_HEIGHT }} {...dragging} title="Húzd arrébb (dupla kattintás: vissza a sarokba)">
           <b>🎲 Kockaasztal</b>
           <button className="btn-mini dice-fold" aria-expanded={table.controls} onClick={toggleControls}>
-            {table.controls ? '▾ Dobáspanel' : '▴ Dobáspanel'}
+            {table.controls ? '▾ Dobás' : '▴ Dobás'}
           </button>
           <button className="btn-mini dice-table-close" onClick={closeTable} title="Bezárás">
             ✕
