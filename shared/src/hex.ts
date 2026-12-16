@@ -84,8 +84,8 @@ export function hexCorners(cx: number, cy: number, size: number): string {
 
 export interface ReachOptions {
   inBounds: (q: number, r: number) => boolean;
-  /** Cost of ENTERING the hex; null = impassable. */
-  cost: (q: number, r: number) => number | null;
+  /** Cost of ENTERING the hex (`from`: the hex it is entered from); null = impassable. */
+  cost: (q: number, r: number, from?: Hex) => number | null;
 }
 
 /** Binary min-heap on a numeric key (the open set of the path search: grids can have thousands of cells). */
@@ -141,7 +141,7 @@ function search(start: Hex, budget: number, opts: ReachOptions, goal?: Hex): { b
     if (hk === goalKey) break; // the goal's cost is final once it is popped
     for (const n of neighbors(h)) {
       if (!opts.inBounds(n.q, n.r)) continue;
-      const step = opts.cost(n.q, n.r);
+      const step = opts.cost(n.q, n.r, h);
       if (step === null) continue;
       const nc = c + step;
       if (nc > budget) continue;

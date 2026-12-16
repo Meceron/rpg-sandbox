@@ -236,6 +236,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   slotsMax?: number[];
   /** War Magic: the highest spell level that may take the place of attacks (see warMagicUpTo). */
   warMagic?: number;
+  /** The War Caster feat: a spell may answer an opportunity attack. */
+  warCaster?: boolean;
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
   features?: FeatureView[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */

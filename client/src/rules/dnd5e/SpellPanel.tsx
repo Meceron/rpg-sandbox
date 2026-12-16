@@ -248,6 +248,8 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   // War Magic: the spell may take the place of an attack that is still left of the Attack action
   const swapCost = spell && !token.warMagicUsed ? warMagicCost(token.warMagic, spell.level) : 0;
   const warSwap = swapCost > 0 && (token.attacksLeft ?? 0) >= swapCost;
+  // War Caster: a spell at the one that left the reach answers the opportunity attack (the server checks it)
+  const warCast = !ownTurn && !!token.warCaster && !token.reactionUsed && !!token.opportunity?.length && !spell?.area;
   const needsTarget = !!(spell && !rider && !arming && (spell.attack || spell.save || spell.damage || spell.heal));
   // a spell on creatures that does no damage (Bless, Shield of Faith, Enlarge ...): its targets are picked the same way, as many as its text says
   // a touched weapon's buff (Elemental Weapon, Magic Weapon): its wielder is the one target (none: the caster's own weapon)
@@ -288,7 +290,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
   else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
-  else if (!isDm && combat.active && castingTime === 'action' && (!ownTurn || (token.actionUsed && !warSwap)))
+  else if (!isDm && combat.active && castingTime === 'action' && !warCast && (!ownTurn || (token.actionUsed && !warSwap)))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
   else if (!isDm && combat.active && castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
     block = ownTurn ? 'A bónusz cselekvést már elhasználtad.' : 'Nem a te köröd.';

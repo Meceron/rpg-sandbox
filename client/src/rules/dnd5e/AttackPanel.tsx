@@ -67,7 +67,6 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       .sort((a, b) => a.level - b.level);
   }, [sheet, spells, catalog]);
   const [note, setNote] = useState('');
-  const [dismissed, setDismissed] = useState<string[]>([]); // opportunity offers the player turned down (key: mover, round, whose turn)
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
 
   // Shillelagh changes a club's option: the list is asked for again when it starts or ends
@@ -149,6 +148,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       showBubble(mine.purpose, mine.text, 9000);
     }
   }, [view.rolls, isDm, me]);
+
+  // the target is one that left the reach (picked from the alert above the map): the attack is the reaction
+  const offered = view.battle.combat.turnTokenId !== token?.id && !!token?.opportunity?.some((o) => o.id === targetId);
+  useEffect(() => {
+    if (offered) setReaction(true);
+  }, [offered, token?.id, targetId]);
 
   if (!token || !allowed) return null;
 
@@ -266,12 +271,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   };
 
   // opportunity attacks on offer: somebody left this token's reach and its reaction is free
-  const turnKey = `${view.battle.combat.round}:${view.battle.combat.turnTokenId}`;
   const offers =
     inCombat && !token.reactionUsed
       ? (token.opportunity ?? [])
           .map((o) => ({ o, mover: view.battle.tokens.find((x) => x.id === o.id) }))
-          .filter((x): x is { o: typeof x.o; mover: NonNullable<typeof x.mover> } => !!x.mover && !x.mover.dead && !dismissed.includes(`${x.o.id}:${turnKey}`))
+          .filter((x): x is { o: typeof x.o; mover: NonNullable<typeof x.mover> } => !!x.mover && !x.mover.dead)
       : [];
   const takeOffer = (moverId: string) => {
     setTargetId(moverId);
@@ -291,7 +295,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           <button className="primary" onClick={() => takeOffer(mover.id)} title="Beállítja a célpontot és a reakciót; a támadást ezután te indítod">
             ⚔ Támadok
           </button>
-          <button onClick={() => setDismissed((d) => [...d, `${o.id}:${turnKey}`])}>Nem élek vele</button>
+          <button onClick={() => send({ type: 'rule', action: 'passOpportunity', payload: { id: token.id, moverId: o.id } })}>Nem élek vele</button>
         </div>
       ))}
       <label>

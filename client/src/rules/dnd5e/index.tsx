@@ -8,6 +8,7 @@ import { EffectList } from './Effects';
 import { FeaturePanel } from './FeaturePanel';
 import { MarkPanel } from './MarkPanel';
 import { MonsterPanel } from './MonsterPanel';
+import { OpportunityAlerts } from './OpportunityAlerts';
 import { RestPanel } from './RestPanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
@@ -50,6 +51,7 @@ registerRulesUi({
   sidebar: [Attack, Turn, Monster, Features, Rests, Spells],
   tokenExtras: [Dying, Concentration, Effects, Mark],
   TokenEffects: EffectList,
+  Alerts: OpportunityAlerts,
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

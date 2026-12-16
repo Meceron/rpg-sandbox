@@ -155,6 +155,12 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
   const isDm = view.you.role === 'dm';
   const selected = view.battle.tokens.find((t) => t.id === selectedId) ?? null;
+  const Alerts = rulesUiFor(view.rulesetId).Alerts;
+  const answer = (tokenId: string, target: string) => {
+    setSelectedId(tokenId);
+    setTargetId(target);
+    window.setTimeout(() => document.querySelector('.attack-panel')?.scrollIntoView({ block: 'nearest' }), 100);
+  };
   const link = `${location.origin}/#${view.code}`;
 
   return (
@@ -259,6 +265,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       >
         <div className="center-col">
           <LocationBar view={view} send={send} />
+          {Alerts && <Alerts view={view} send={send} onAct={answer} />}
           {!isDm && view.atlas.location?.kind !== 'free' && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
           {view.atlas.location?.kind === 'free' ? (
             <FreeMap view={view} send={send} session={session} />

@@ -1047,3 +1047,26 @@ test('War Magic: a cantrip takes one attack of the action, not the whole action;
     done();
   }
 });
+
+test('War Caster: a spell at the one that left the reach is the reaction, the action stays', () => {
+  const { room, player, me, friend, slow, quick, sheet, done } = setup(['fire-bolt']);
+  try {
+    setCatalog(mergeCatalogs(getCatalog(), { feats: [{ id: 'war-caster', name: 'War Caster', source: 'builtin', text: '' }] as never }));
+    getCharacterBook().put({ ...sheet, feats: ['war-caster'] });
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(6, 5) }); // next to the wizard
+    slow.initiative = 20;
+    me.initiative = 10;
+    friend.initiative = quick.initiative = 1;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const bolt = () => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] }));
+    assert.throws(bolt, /Nem a te köröd/);
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, ...offsetToAxial(9, 5) });
+    assert.equal(me.opportunity?.length, 1);
+    bolt();
+    assert.equal(me.reactionUsed, true);
+    assert.equal(me.actionUsed, undefined);
+    assert.equal(me.opportunity, undefined, 'the offer is taken');
+  } finally {
+    done();
+  }
+});

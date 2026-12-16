@@ -46,6 +46,7 @@ import {
   type Ability,
   TURN_STATES,
   heroAttacksPerAction,
+  featKey,
   warMagicCost,
   warMagicUpTo,
   multiattackCount,
@@ -1480,12 +1481,16 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const castingTime = mm === 'quickened' ? 'bonus' : featFree && featSpell?.castAs ? featSpell.castAs : spell.castingTime;
   const combat = b.combat.active;
   const ownTurn = combat && b.combat.turnTokenId === caster.id;
+  // War Caster: a spell of one action at the one creature that left the reach, instead of the opportunity attack (the reaction)
+  const oneTarget = msg.targetIds?.length === 1 && !spell.area ? String(msg.targetIds[0]) : '';
+  const offer = combat && !ownTurn && castingTime === 'action' ? caster.opportunity?.find((o) => o.id === oneTarget) : undefined;
+  const warCast = !!offer && hasWarCaster(room, caster);
   // War Magic: the spell takes the place of attacks of the Attack action (a started one, or this very one), once an action
   const swap = ownTurn && castingTime === 'action' && !caster.warMagicUsed ? warMagicCost(warMagicOf(room, caster), spell.level) : 0;
   const swaps = swap > 0 && (!caster.actionUsed || (caster.attacksLeft ?? 0) >= swap);
   if (combat && !isDm) {
     if (castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
-    if (castingTime === 'reaction') {
+    if (castingTime === 'reaction' || warCast) {
       if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
     } else {
       if (!ownTurn) throw new UserError('Nem a te köröd.');
@@ -1535,7 +1540,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     for (const t of targets) {
       if (t.dead) throw new UserError(`${t.name} már halott.`);
       if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
-      const d = distance(from, { q: t.q, r: t.r }) * feet;
+      // (War Caster: the target is struck where it stood when it left the reach)
+      const d = distance(from, warCast && t.id === offer!.id ? offer! : { q: t.q, r: t.r }) * feet;
       if (reachFt === 0 && t.id !== caster.id) throw new UserError('Ez a varázslat csak magadra hat.');
       if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
     }
@@ -1611,7 +1617,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   // from here on nothing fails: the economy and the slot are spent (a legendary action takes none of the turn's)
   if (combat && !legend) {
-    if (castingTime === 'reaction') caster.reactionUsed = true;
+    if (warCast) {
+      caster.reactionUsed = true;
+      caster.opportunity = caster.opportunity!.filter((o) => o !== offer); // taken
+      if (!caster.opportunity.length) delete caster.opportunity;
+    } else if (castingTime === 'reaction') caster.reactionUsed = true;
     else if (castingTime === 'bonus') caster.bonusUsed = true;
     else if (castingTime === 'action') {
       const left = swaps ? (caster.actionUsed ? (caster.attacksLeft ?? 0) : attacksPerAction(room, caster)) - swap : 0;
@@ -2064,35 +2074,66 @@ function attacksPerAction(room: Room, t: Token): number {
   return hero ? heroAttacksPerAction(hero.d.features, hero.c.classId, hero.c.level) : 1;
 }
 
-/** A token leaves the reach of enemies (5 ft) without Disengage: the table is told who may take an opportunity attack (a reaction). */
-function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }): void {
-  const b = room.battle;
-  if (!b.combat.active || b.combat.turnTokenId !== t.id || t.disengaged) return;
+/** Whether a token's walk now can draw opportunity attacks: in a fight, in the turn it acts in, without Disengage. */
+const provokes = (room: Room, t: Token): boolean => {
+  const { combat } = room.battle;
+  // a summon moves in its caster's turn, and so does a follower with no turn of its own
+  const acting = combat.turnTokenId === t.id || combat.turnTokenId === t.summon?.by || (!!t.follows && t.initiative === null);
+  return combat.active && acting && !t.disengaged;
+};
+
+/** The enemies that could strike a token leaving their reach, with that reach in hexes. */
+function watchersOf(room: Room, t: Token): { e: Token; reach: number }[] {
   const ft = feetPerHex(room);
   // the reach of an enemy in hexes: its longest melee reach, at least the next hex (a hex may be 10 ft)
   const reachHexes = (e: Token): number => Math.max(1, Math.floor(Math.max(5, ...attackOptionsFor(room, e).map((o) => o.reach ?? 0)) / ft));
-  const who = b.tokens.filter(
-    (e) =>
-      e.kind !== t.kind &&
-      !e.dead &&
-      e.hp > 0 &&
-      !e.reactionUsed &&
-      !e.conditions.some((c) => CANNOT_ACT.includes(c)) &&
-      distance({ q: e.q, r: e.r }, from) <= reachHexes(e) &&
-      distance({ q: e.q, r: e.r }, { q: t.q, r: t.r }) > reachHexes(e),
-  );
-  if (!t.hidden) for (const e of who) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: from.q, r: from.r }]; // the offer lasts until the mover's turn ends
+  return room.battle.tokens
+    .filter((e) => e.kind !== t.kind && !e.dead && e.hp > 0 && !e.reactionUsed && !e.conditions.some((c) => CANNOT_ACT.includes(c)))
+    .map((e) => ({ e, reach: reachHexes(e) }));
+}
+
+/**
+ * A token leaves the reach of enemies without Disengage, anywhere along its way: they get the offer of an opportunity attack (a reaction),
+ * struck where it stood when it left.
+ */
+function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }, path: { q: number; r: number }[]): void {
+  if (!provokes(room, t)) return;
+  const steps = [from, ...path];
+  const who: Token[] = [];
+  for (const { e, reach } of watchersOf(room, t)) {
+    const i = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
+    if (i < 0) continue;
+    who.push(e);
+    if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: steps[i].q, r: steps[i].r }]; // the offer lasts until the turn ends
+  }
   if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
 }
 
-/** The offers made by (or to) a token's turn are over: a mover's offers when its turn ends, all of them when the combat starts or ends. */
-function clearOpportunities(room: Room, moverId?: string): void {
-  for (const e of room.battle.tokens) {
-    if (!e.opportunity) continue;
-    const rest = moverId ? e.opportunity.filter((o) => o.id !== moverId) : [];
-    if (rest.length) e.opportunity = rest;
-    else delete e.opportunity;
-  }
+/** Of two equally long ways the one that does not leave an enemy's reach is walked: a step out of it costs a hair more. */
+function reachPenalty(room: Room, t: Token): ((from: { q: number; r: number }, to: { q: number; r: number }) => number) | null {
+  if (!provokes(room, t)) return null;
+  const watchers = watchersOf(room, t);
+  if (!watchers.length) return null;
+  return (from, to) => (watchers.some(({ e, reach }) => distance(e, from) <= reach && distance(e, to) > reach) ? 0.001 : 0);
+}
+
+/** The offer is turned down: the owner of the creature it was made to (or the DM) lets the mover go. */
+function doPassOpportunity(room: Room, actor: Actor, payload: unknown): void {
+  const p = (payload ?? {}) as { id?: unknown; moverId?: unknown };
+  const t = findToken(room, String(p.id));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  t.opportunity = t.opportunity?.filter((o) => o.id !== p.moverId);
+  if (!t.opportunity?.length) delete t.opportunity;
+}
+
+const hasWarCaster = (room: Room, t: Token): boolean => {
+  const hero = heroOf(room, t);
+  return !!hero && heroFeats(hero.c, catalogOf(hero.c.rulesetId, hero.c.worldId)).some((f) => featKey(f.name) === 'warcaster');
+};
+
+/** The offers are over: at the end of the turn they were made in, and when the combat starts or ends. */
+function clearOpportunities(room: Room): void {
+  for (const e of room.battle.tokens) delete e.opportunity;
 }
 
 const TURN_ACTION_TEXT: Record<string, string> = {
@@ -2993,6 +3034,7 @@ export const dnd5e: RulesEngine = {
     heroic: doHeroic,
     concentrationSave: doConcentrationSave,
     moveMark: doMoveMark,
+    passOpportunity: doPassOpportunity,
   },
   slowCells: slowCellsFor,
   settle: shedWhereForced,
@@ -3004,8 +3046,9 @@ export const dnd5e: RulesEngine = {
   },
   // in combat the turn's remaining movement is the budget; each Dash adds the base speed again
   moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((t.speed * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
-  afterMove(room, t, from) {
-    warnOpportunity(room, t, from);
+  stepPenalty: reachPenalty,
+  afterMove(room, t, from, path) {
+    warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);
     zonesOnEntering(room, t, from);
   },
   combatStarted(room) {
@@ -3029,7 +3072,7 @@ export const dnd5e: RulesEngine = {
     }
   },
   turnEnded(room, t) {
-    clearOpportunities(room, t.id);
+    clearOpportunities(room); // the offers of this turn (its own moves, its summons') are over
     // a buff with a duration (the 2024 Divine Favor: 1 minute, Ebon Might: the caster's next turn) counts down its caster's turns
     for (const o of room.battle.tokens)
       for (const r of o.riders ?? [])
@@ -3088,6 +3131,7 @@ export const dnd5e: RulesEngine = {
       out.hitDice = hitDiceOf(t, hero);
       const upTo = warMagicUpTo(hero.d.features);
       if (upTo !== null) out.warMagic = upTo;
+      if (hasWarCaster(room, t)) out.warCaster = true;
     }
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);

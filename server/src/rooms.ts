@@ -537,18 +537,23 @@ function resetMovement(room: Room, id?: string): void {
 
 // ---------- walking and following ----------
 
+/** How far the step penalties may push a walk's price past the budget (they are rounded off it). */
+const PENALTY_ROOM = 0.5;
+
 /** What a walking token pays for the cells: walls, locked doors and the other side block, difficult ground and slowing zones cost double. */
 function walkOptions(room: Room, t: Token) {
   const b = room.battle;
   const slow = engineFor(room).slowCells?.(room, t);
+  const penalty = engineFor(room).stepPenalty?.(room, t);
   return {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
-    cost: (q: number, r: number) => {
+    cost: (q: number, r: number, from?: { q: number; r: number }) => {
       const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
       if (c === null) return null;
       const occ = tokenAt(room, q, r, t.id);
       if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
-      return zoneStepCost(c, !!slow?.has(hexKey(q, r)));
+      // the penalties are tiny: they only choose between ways of the same length, and are rounded off what the walk costs
+      return zoneStepCost(c, !!slow?.has(hexKey(q, r))) + (from && penalty ? penalty(from, { q, r }) : 0);
     },
   };
 }
@@ -591,6 +596,7 @@ function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<stri
     if (distance(t, leader) <= 1 || engine.moveBlock(room, t)) continue;
     if (b.combat.active && (t.summon ? t.summon.by !== leader.id : t.initiative !== null)) continue;
     const from = { q: t.q, r: t.r };
+    let walked: { q: number; r: number }[] | undefined;
     const opts = walkOptions(room, t);
     const budget = byDm ? Infinity : engine.moveBudget(room, t);
     // how far each cell is from the leader on foot (who stands where does not matter for this)
@@ -599,7 +605,7 @@ function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<stri
       cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
     });
     let best = { q: t.q, r: t.r, away: near.get(hexKey(t.q, t.r)) ?? Infinity, cost: 0 };
-    for (const [key, cost] of reachable(from, budget, opts)) {
+    for (const [key, cost] of reachable(from, budget + PENALTY_ROOM, opts)) {
       const away = near.get(key) ?? Infinity;
       if (away > best.away || (away === best.away && cost >= best.cost)) continue;
       const [q, r] = key.split(',').map(Number);
@@ -611,11 +617,12 @@ function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<stri
       t.q = spot.q;
       t.r = spot.r;
     } else {
-      const walk = best.cost ? findPath(from, best, budget, opts) : null;
+      const walk = best.cost ? findPath(from, best, budget + PENALTY_ROOM, opts) : null;
       if (!walk) continue;
       if (!byDm) {
         walkAlong(room, t, walk.path, passed);
-        if (b.combat.active) t.movementUsed += walk.cost;
+        walked = walk.path;
+        if (b.combat.active) t.movementUsed += Math.floor(walk.cost);
       } else {
         t.q = best.q;
         t.r = best.r;
@@ -623,7 +630,7 @@ function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<stri
         if (walk.cost <= DM_WALK_LIMIT) fxMove(t, 'walk', [from, ...walk.path]); // a farther one is a jump
       }
     }
-    engine.afterMove(room, t, from);
+    engine.afterMove(room, t, from, byDm ? undefined : walked);
     followLeader(room, t, byDm, passed, moved);
   }
 }
@@ -728,11 +735,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
       const budget = engineFor(room).moveBudget(room, t);
-      const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, walkOptions(room, t));
+      const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget + PENALTY_ROOM, walkOptions(room, t));
       if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
       walkAlong(room, t, walk.path, passed);
-      if (b.combat.active) t.movementUsed += walk.cost;
-      engineFor(room).afterMove(room, t, from);
+      if (b.combat.active) t.movementUsed += Math.floor(walk.cost);
+      engineFor(room).afterMove(room, t, from, walk.path);
       followLeader(room, t, false, passed);
       return;
     }

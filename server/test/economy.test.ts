@@ -333,3 +333,38 @@ test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), th
     h.done();
   }
 });
+
+test('opportunity attack: only passing through a reach draws it too; of two equally long ways the one that stays clear is walked; it can be turned down', () => {
+  const { room, player, mate, pc, ogre, done } = setup();
+  try {
+    room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
+    const put = (t: typeof pc, col: number, row: number) => handleMessage(room, dm, { type: 'moveToken', id: t.id, ...offsetToAxial(col, row) });
+    const walk = (col: number, row: number) => handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(col, row) });
+    put(pc, 3, 5);
+    put(ogre, 5, 5); // two hexes away: Arthas does not start in its reach
+    startOn(room, pc.id);
+    walk(8, 7); // six steps along the ogre's side, or six that stay away from it
+    assert.equal(ogre.opportunity, undefined);
+    assert.equal(pc.movementUsed, 6, 'the choice costs nothing');
+
+    handleMessage(room, dm, { type: 'endCombat' });
+    pc.initiative = 15;
+    ogre.initiative = 20;
+    for (const row of [4, 6]) for (let col = 0; col < 30; col++) room.battle.terrain[`${offsetToAxial(col, row).q},${offsetToAxial(col, row).r}`] = 'wall';
+    delete room.battle.terrain[`${offsetToAxial(5, 4).q},${offsetToAxial(5, 4).r}`]; // a niche beside the corridor
+    put(pc, 3, 5);
+    put(ogre, 5, 4);
+    startOn(room, pc.id);
+    walk(8, 5); // the only way goes past the niche
+    assert.equal(room.battle.tokens.find((t) => t.id === ogre.id)!.opportunity?.length, 1, 'neither the start nor the end is in its reach');
+    assert.throws(
+      () => handleMessage(room, mate, { type: 'rule', action: 'passOpportunity', payload: { id: ogre.id, moverId: pc.id } }),
+      /Ez nem a te karaktered/,
+    );
+    handleMessage(room, dm, { type: 'rule', action: 'passOpportunity', payload: { id: ogre.id, moverId: pc.id } });
+    assert.equal(ogre.opportunity, undefined);
+    assert.equal(ogre.reactionUsed, undefined, 'the reaction is kept');
+  } finally {
+    done();
+  }
+});

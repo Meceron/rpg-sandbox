@@ -2299,6 +2299,24 @@ svg.map.has-bg .hex.t-opendoor {
   flex: 1 1 100%;
 }
 
+/* what needs an answer now, above the map: an opportunity attack */
+.opportunity-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+}
+.opportunity-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid #d98a2b;
+  border-radius: 6px;
+  background: rgba(217, 138, 43, 0.14);
+}
+
 /* an area that stays on the map (Spirit Guardians, Moonbeam ...) */
 .hex.zone {
   fill: var(--zone, #b05cf0);

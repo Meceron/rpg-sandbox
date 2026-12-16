@@ -25,8 +25,10 @@ export interface RulesEngine {
   settle?(room: Room): void;
   /** The sheet is writing its numbers on the token (`sync`): a system that lays other numbers over them keeps its own on top. */
   syncSheet?(room: Room, t: Token, sync: () => void): void;
-  /** The token moved (from where): opportunity attacks, reactions ... */
-  afterMove(room: Room, t: Token, from: Hex): void;
+  /** The token moved (from where, and the cells it walked through): opportunity attacks, reactions ... */
+  afterMove(room: Room, t: Token, from: Hex, path?: Hex[]): void;
+  /** What a system adds to the price of entering a cell when it picks a player's way: it breaks ties between equally long ways. */
+  stepPenalty?(room: Room, t: Token): ((from: Hex, to: Hex) => number) | null;
 
   /** Combat starts / ends: reset the per-turn state of every token. */
   combatStarted(room: Room): void;

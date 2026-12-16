@@ -7,6 +7,7 @@ import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type To
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
 import { InitiativeBar, InitiativePanel, TokenPanel } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
+import { OpportunityAlerts } from '../src/rules/dnd5e/OpportunityAlerts';
 import { RestPanel } from '../src/rules/dnd5e/RestPanel';
 import { EffectList, effectsOf } from '../src/rules/dnd5e/Effects';
 import { featureBlock, type FeatureState } from '../src/rules/dnd5e/featureBlock';
@@ -273,6 +274,26 @@ test('TokenPanel: a player picks whom their token follows from the party, withou
   expect(own).not.toContain('Ogre');
   expect(panel('dm', me)).toContain('Ogre');
   expect(panel('player', friend)).toBe(''); // somebody else's hero
+});
+
+// ---------- OpportunityAlerts ----------
+
+test('OpportunityAlerts: the player is asked about their own creature, the DM about the monsters, only in a fight', () => {
+  const hero = token({ id: 'a', name: 'Lyra', ownerId: 'p1', opportunity: [{ id: 'b', q: 0, r: 0 }] });
+  const ogre = token({ id: 'b', name: 'Ogre', kind: 'npc', opportunity: [{ id: 'a', q: 0, r: 0 }] });
+  const alerts = (role: 'dm' | 'player', active = true) =>
+    html(
+      createElement(OpportunityAlerts, {
+        view: view(role, [hero, ogre], { combat: { active, round: 1, turnTokenId: 'x' } }),
+        send: noop,
+        onAct: noop,
+      }),
+    );
+  expect(alerts('player')).toContain('Ogre elhagyta Lyra hatókörét');
+  expect(alerts('player')).not.toContain('Lyra elhagyta');
+  expect(alerts('dm')).toContain('Lyra elhagyta Ogre hatókörét');
+  expect(alerts('dm')).not.toContain('Ogre elhagyta');
+  expect(alerts('player', false)).toBe('');
 });
 
 // ---------- DoorDialog ----------
