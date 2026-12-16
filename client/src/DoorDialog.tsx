@@ -42,7 +42,7 @@ export function DoorDialog({
               <p className="muted small">Ez az ajtó zárva van. A hősödnek az ajtó mellett kell állnia.</p>
               <div className="btn-row">
                 <button onClick={() => open('key')}>🔑 Kulcs használata</button>
-                <button onClick={() => open('pick')} title="Ügyesség (Zsebmetszés) próba a zár nehézsége ellen">
+                <button onClick={() => open('pick')} title="Ügyesség (Kézügyesség) próba a zár nehézsége ellen">
                   🗝 Zár feltörése
                 </button>
                 <button onClick={() => open('force')} title="Erő (Atlétika) próba, öt ponttal nehezebb; mindenki hallja">

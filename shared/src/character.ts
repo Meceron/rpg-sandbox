@@ -19,7 +19,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'athletics', name: 'Atlétika', ability: 'str' },
   { id: 'deception', name: 'Megtévesztés', ability: 'cha' },
   { id: 'history', name: 'Történelem', ability: 'int' },
-  { id: 'insight', name: 'Belátás', ability: 'wis' },
+  { id: 'insight', name: 'Megérzés', ability: 'wis' },
   { id: 'intimidation', name: 'Megfélemlítés', ability: 'cha' },
   { id: 'investigation', name: 'Nyomozás', ability: 'int' },
   { id: 'medicine', name: 'Gyógyítás', ability: 'wis' },
@@ -28,7 +28,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'performance', name: 'Előadás', ability: 'cha' },
   { id: 'persuasion', name: 'Meggyőzés', ability: 'cha' },
   { id: 'religion', name: 'Vallás', ability: 'int' },
-  { id: 'sleight-of-hand', name: 'Zsebmetszés', ability: 'dex' },
+  { id: 'sleight-of-hand', name: 'Kézügyesség', ability: 'dex' },
   { id: 'stealth', name: 'Settenkedés', ability: 'dex' },
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
