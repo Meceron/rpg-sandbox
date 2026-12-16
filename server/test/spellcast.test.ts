@@ -459,11 +459,12 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
 });
 
 test('the turn: a spell takes the action, a bonus action spell the bonus, a reaction spell the reaction', () => {
-  const { room, player, me, friend, slow, done } = setup();
+  const { room, player, me, friend, slow, quick, done } = setup();
   try {
     me.initiative = 18;
     friend.initiative = 10;
     slow.initiative = 5;
+    quick.initiative = 1; // a random roll must not put it before the caster
     handleMessage(room, dm, { type: 'startCombat' });
     assert.equal(room.battle.combat.turnTokenId, me.id);
     handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15], dmg: [[4, 6]] }));
