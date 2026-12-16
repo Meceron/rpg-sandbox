@@ -9,13 +9,12 @@ type Send = (m: ClientMsg) => void;
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 const COST = { action: 'akció', bonus: 'bónusz', free: 'szabad', none: '' } as const;
 
-/** The class features of the selected hero that do something (Second Wind, Rage, Lay on Hands ...), the short rest and its hit dice. */
+/** The class features of the selected hero that do something (Second Wind, Rage, Lay on Hands ...). The rests are in RestPanel. */
 export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
   const [target, setTarget] = useState(''); // the ally of a Bardic Inspiration
   const [touchId, setTouchId] = useState(''); // the one Lay on Hands touches ('' = the hero itself)
   const [amount, setAmount] = useState('');
   const [spark, setSpark] = useState('heal'); // Divine Spark: heal, or radiant / necrotic damage
-  const [dice, setDice] = useState(1);
   const [fontMode, setFontMode] = useState<'toPoints' | 'toSlot'>('toPoints'); // Font of Magic: a slot into points, or points into a slot
   const [fontSlot, setFontSlot] = useState(0);
   const combat = view.battle.combat;
@@ -78,7 +77,6 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
       </div>
     );
   };
-  const rest = () => send({ type: 'rule', action: 'shortRest', payload: { id: token.id, dice } });
   const cunning = (kind: 'dash' | 'disengage' | 'hide') => send({ type: 'turnAction', id: token.id, kind, bonus: true });
 
   const cost = (f: FeatureView) => (f.cost === 'none' ? '' : ` · ${COST[f.cost]}`);
@@ -289,34 +287,6 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
             </p>
           ))}
         </details>
-      )}
-      {hitDice && (
-        <div className="feature-row">
-          <div className="feature-head">
-            <b>Rövid pihenő</b>
-            <span className="muted small">
-              {' '}
-              · életerő-kockák: {hitDice.left}/{hitDice.max} (d{hitDice.die})
-            </span>
-          </div>
-          <div className="btn-row">
-            <input
-              className="feature-amount"
-              type="number"
-              min={0}
-              max={hitDice.left}
-              value={dice}
-              onChange={(e) => setDice(Math.max(0, Math.min(hitDice.left, Number(e.target.value) || 0)))}
-            />
-            <button
-              disabled={combat.active && !isDm}
-              title={combat.active && !isDm ? 'Harc közben nem lehet pihenni.' : 'Kockákat költesz gyógyulásra; a rövid pihenős képességek visszatérnek.'}
-              onClick={rest}
-            >
-              ☕ Pihenek
-            </button>
-          </div>
-        </div>
       )}
     </section>
   );

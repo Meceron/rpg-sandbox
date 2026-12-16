@@ -7,6 +7,7 @@ import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type To
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
 import { InitiativeBar } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
+import { RestPanel } from '../src/rules/dnd5e/RestPanel';
 import { EffectList, effectsOf } from '../src/rules/dnd5e/Effects';
 import { featureBlock, type FeatureState } from '../src/rules/dnd5e/featureBlock';
 
@@ -95,7 +96,6 @@ test("FeaturePanel: the owner and the DM see a hero's features; another player, 
   const mine = html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }));
   expect(mine).toContain('Képességek');
   expect(mine).toContain('Második szél');
-  expect(mine).toContain('3/5');
   expect(html(createElement(FeaturePanel, { view: view('dm', [hero]), send: noop, token: hero }))).toContain('Második szél');
   expect(html(createElement(FeaturePanel, { view: view('player', [hero], {}, 'p2'), send: noop, token: hero }))).toBe('');
   const monster = token({ id: 'm', name: 'Ogre', kind: 'npc', features: hero.features });
@@ -171,12 +171,40 @@ test('FeaturePanel: Heroic Inspiration can be handed to a companion without one;
   expect(two).toContain('Thrall');
 });
 
-test('FeaturePanel: the short rest is for the DM in combat only', () => {
+// ---------- RestPanel ----------
+
+const restHtml = (v: RoomView, t: TokenView | null) => html(createElement(RestPanel, { view: v, send: noop, token: t }));
+
+test('RestPanel: both rests sit in one box, and it is the owner’s and the DM’s', () => {
+  const hero = token({ id: 'h', name: 'Brom', ownerId: 'p1', hitDice: { die: 10, left: 3, max: 5 } });
+  const mine = restHtml(view('player', [hero]), hero);
+  expect(mine).toContain('Rövid pihenő');
+  expect(mine).toContain('3/5');
+  expect(mine).toContain('Hosszú pihenő');
+  expect(html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }))).not.toContain('pihenő');
+  expect(restHtml(view('player', [hero], {}, 'p2'), hero)).toBe('');
+  const monster = token({ id: 'm', name: 'Ogre', kind: 'npc' });
+  expect(restHtml(view('dm', [monster]), monster)).toBe('');
+  expect(restHtml(view('player', [hero]), null)).toBe('');
+});
+
+test('RestPanel: a token without hit dice, or a dead one, has the long rest only', () => {
+  const bare = token({ id: 'b', name: 'Bárd', ownerId: 'p1' });
+  const dead = token({ id: 'd', name: 'Vex', ownerId: 'p1', dead: true, hitDice: { die: 8, left: 2, max: 4 } });
+  for (const t of [bare, dead]) {
+    const out = restHtml(view('player', [t]), t);
+    expect(out).toContain('Hosszú pihenő');
+    expect(out).not.toContain('Rövid pihenő');
+  }
+});
+
+test('RestPanel: in combat only the DM may rest', () => {
   const hero = token({ id: 'h', name: 'Brom', ownerId: 'p1', hitDice: { die: 10, left: 2, max: 4 } });
   const fight = { combat: { active: true, round: 1, turnTokenId: 'h' } };
-  expect(html(createElement(FeaturePanel, { view: view('player', [hero], fight), send: noop, token: hero }))).toMatch(/<button[^>]*disabled[^>]*>☕/);
-  expect(html(createElement(FeaturePanel, { view: view('dm', [hero], fight), send: noop, token: hero }))).not.toMatch(/<button[^>]*disabled[^>]*>☕/);
-  expect(html(createElement(FeaturePanel, { view: view('player', [hero]), send: noop, token: hero }))).not.toMatch(/<button[^>]*disabled[^>]*>☕/);
+  const off = /<button[^>]*disabled[^>]*>(☕|🛏)/g;
+  expect(restHtml(view('player', [hero], fight), hero).match(off)).toHaveLength(2);
+  expect(restHtml(view('dm', [hero], fight), hero)).not.toMatch(off);
+  expect(restHtml(view('player', [hero]), hero)).not.toMatch(off);
 });
 
 // ---------- InitiativeBar ----------

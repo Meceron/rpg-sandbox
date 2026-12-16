@@ -18,9 +18,12 @@ test('the DM opens the demo adventure: the map, the party, the DM tools; selecti
   await expect(panel.getByText('Sneak Attack')).toBeHidden();
   await panel.getByText('Automatikus képességek').click();
   await expect(panel.getByText('Sneak Attack')).toBeVisible();
-  await expect(panel.getByRole('button', { name: /Pihenek/ })).toBeVisible();
+  // the two rests share a box of their own (the rogue casts nothing, the long rest is there too)
+  const rests = page.locator('section.rest-panel');
+  await expect(rests.getByRole('button', { name: /Hosszú pihenő/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Pihenek/ })).toHaveCount(0);
   // a short rest goes through to the server and into the log
-  await panel.getByRole('button', { name: /Pihenek/ }).click();
+  await rests.getByRole('button', { name: /Pihenek/ }).click();
   await expect(page.getByText(/Vex Zsebes rövid pihenőt tart/)).toBeVisible();
 });
 

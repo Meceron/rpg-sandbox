@@ -690,17 +690,6 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
         </button>
         {block && <span className="muted small">{block}</span>}
       </div>
-      {(isDm || !combat.active) && token.kind === 'pc' && (
-        <div className="btn-row">
-          <button
-            disabled={combat.active && !isDm}
-            title="A varázshelyek, az életerő és a koncentráció visszatér"
-            onClick={() => send({ type: 'longRest', id: token.id })}
-          >
-            🛏 Hosszú pihenő
-          </button>
-        </div>
-      )}
       {anyOpen && (
         <SpellPickerModal spells={spells} title="Bármely varázslat" onPick={(s) => (setSel(s.id), setAnyOpen(false))} onClose={() => setAnyOpen(false)} />
       )}

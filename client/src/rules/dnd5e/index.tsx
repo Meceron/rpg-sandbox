@@ -8,6 +8,7 @@ import { EffectList } from './Effects';
 import { FeaturePanel } from './FeaturePanel';
 import { MarkPanel } from './MarkPanel';
 import { MonsterPanel } from './MonsterPanel';
+import { RestPanel } from './RestPanel';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
@@ -27,6 +28,7 @@ const Attack = ({ view, send, session, token, targeting }: RulesPanelProps) => (
 const Turn = ({ view, send, token }: RulesPanelProps) => <TurnPanel view={view} send={send} token={token} />;
 const Spells = ({ view, send, token }: RulesPanelProps) => <SpellPanel view={view} send={send} token={token} />;
 const Features = ({ view, send, token }: RulesPanelProps) => <FeaturePanel view={view} send={send} token={token} />;
+const Rests = ({ view, send, token }: RulesPanelProps) => <RestPanel view={view} send={send} token={token} />;
 /** The DM's monster: its Recharge / X/Day abilities and its legendary actions. */
 const Monster = ({ view, send, token, targeting }: RulesPanelProps) => <MonsterPanel view={view} send={send} token={token} targetId={targeting.id} />;
 /** A hero at 0 HP rolls death saves; nothing for anybody else. */
@@ -44,7 +46,7 @@ const Effects = ({ view, token }: TokenExtraProps) => <EffectList view={view} to
 
 registerRulesUi({
   engine: '5e',
-  sidebar: [Attack, Turn, Monster, Features, Spells],
+  sidebar: [Attack, Turn, Monster, Features, Rests, Spells],
   tokenExtras: [Dying, Concentration, Effects, Mark],
   TokenEffects: EffectList,
   CharacterSheet,
