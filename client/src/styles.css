@@ -1668,17 +1668,51 @@ svg.map.has-bg .hex.t-difficult {
 }
 
 /* 3D dice: the floor in the bottom-left corner, the tray above it, the DM's notifications */
-.dice-table {
+.dice-window {
   position: fixed;
   z-index: 12;
-  box-sizing: border-box;
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  /* closed: unseen and out of the way, but laid out (the dice engine measures its floor) */
+  visibility: hidden;
   opacity: 0;
-  transform: translateY(14px) scale(0.92);
+  transform: translateY(14px) scale(0.96);
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0s 0.25s;
+}
+.dice-window.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
   transition:
     opacity 0.25s ease,
     transform 0.25s ease;
-  border-radius: 20px;
+}
+.dice-bar {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  background: #1a1410;
+  border: 1px solid #000;
+  border-radius: 10px 10px 0 0;
+  color: var(--gold);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dice-bar b {
+  flex: 1;
+}
+.dice-table {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  border-radius: 0 0 20px 20px;
   border: 11px solid transparent;
   /* a wooden rim around green felt */
   background:
@@ -1688,6 +1722,13 @@ svg.map.has-bg .hex.t-difficult {
     inset 0 0 34px rgba(0, 0, 0, 0.65),
     0 12px 38px rgba(0, 0, 0, 0.75),
     0 0 0 1px #000;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dice-bar:active,
+.dice-table:active {
+  cursor: grabbing;
 }
 .dice-table::before {
   content: '';
@@ -1697,10 +1738,6 @@ svg.map.has-bg .hex.t-difficult {
   pointer-events: none;
   background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.025) 0 2px, rgba(0, 0, 0, 0.03) 2px 4px);
 }
-.dice-table.open {
-  opacity: 1;
-  transform: none;
-}
 .dice-stage {
   position: absolute;
   inset: 0;
@@ -1709,33 +1746,6 @@ svg.map.has-bg .hex.t-difficult {
 .dice-stage canvas {
   width: 100%;
   height: 100%;
-}
-.dice-table-close,
-.dice-table-grip {
-  position: absolute;
-  top: -8px;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 50%;
-  line-height: 1;
-  pointer-events: none;
-}
-.dice-table-close {
-  right: -8px;
-}
-/* the table lets the clicks through to the map: it is moved by its grip */
-.dice-table-grip {
-  left: -8px;
-  cursor: grab;
-  touch-action: none;
-}
-.dice-table-grip:active {
-  cursor: grabbing;
-}
-.dice-table.open .dice-table-close,
-.dice-table.open .dice-table-grip {
-  pointer-events: auto;
 }
 .dice-dock {
   position: fixed;
@@ -1756,9 +1766,12 @@ svg.map.has-bg .hex.t-difficult {
   box-shadow: 0 2px 10px #000a;
 }
 .dice-panel {
-  width: 320px;
-  max-width: calc(100vw - 28px);
+  /* on a low screen the controls scroll, the felt keeps its size */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   margin: 0;
+  border-radius: 0;
 }
 .dice-picker {
   display: grid;
@@ -1799,7 +1812,7 @@ svg.map.has-bg .hex.t-difficult {
   right: 0;
   margin: 0 auto;
   width: fit-content;
-  bottom: calc(100% + 6px);
+  top: 6px;
   z-index: 2;
   max-width: 92%;
   display: flex;

@@ -20,7 +20,7 @@ import {
   type TokenView,
 } from '@rpg/shared';
 import type { Session } from '../../api';
-import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
+import { foldTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { useCatalog, useSpells } from '../../Spells';
 
 type Send = (m: ClientMsg) => void;
@@ -226,7 +226,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     }
     if (pending.current !== null) {
       pending.current = null;
-      closeTable();
+      foldTable();
     }
     return false;
   };

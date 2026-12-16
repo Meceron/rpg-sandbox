@@ -1,6 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DICE_ROLL_LIMITS, PHYSICAL_SIDES, summarizeDiceRoll, type ClientMsg, type DiceRollEntry, type RoomView } from '@rpg/shared';
-import { closeTable, dropTable, holdTable, moveTable, resetTablePlace, showBubble, throwDiceOnTable, useDiceTable } from './diceTable';
+import {
+  BAR_HEIGHT,
+  TABLE_SIZE,
+  closeTable,
+  dropTable,
+  fitTable,
+  holdTable,
+  moveTable,
+  resetTablePlace,
+  showBubble,
+  throwDiceOnTable,
+  toggleControls,
+  toggleDiceWindow,
+  useDiceTable,
+} from './diceTable';
 
 type Send = (m: ClientMsg) => void;
 
@@ -14,7 +28,6 @@ const PURPOSES = ['Támadás', 'Sebzés', 'Mentődobás', 'Képességpróba', '�
  */
 export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
   const isDm = view.you.role === 'dm';
-  const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [mod, setMod] = useState(0);
   const [purpose, setPurpose] = useState('');
@@ -22,12 +35,35 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
   const [rolling, setRolling] = useState(false);
   const [note, setNote] = useState('');
   const table = useDiceTable();
-  const grip = useRef<{ dx: number; dy: number } | null>(null); // where the table was taken hold of
+  const win = useRef<HTMLDivElement>(null);
+  const grip = useRef<{ x: number; y: number; left: number; bottom: number } | null>(null); // where the window was taken hold of
   const letGo = () => {
     if (!grip.current) return;
     grip.current = null;
     dropTable();
   };
+  /** The window is dragged by its bar and by the felt; what is on them (buttons, fields) still works as usual. */
+  const dragging = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0 || (e.target as Element).closest('button, input, label, select')) return;
+      e.preventDefault(); // no text selection on the way
+      e.currentTarget.setPointerCapture(e.pointerId);
+      grip.current = { x: e.clientX, y: e.clientY, left: table.left, bottom: table.bottom };
+      holdTable();
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const g = grip.current;
+      if (g) moveTable({ left: g.left + e.clientX - g.x, bottom: g.bottom - (e.clientY - g.y) }, win.current?.offsetHeight ?? 0);
+    },
+    onPointerUp: letGo,
+    onPointerCancel: letGo,
+    onDoubleClick: (e: React.MouseEvent) => {
+      if (!(e.target as Element).closest('button, input, label, select')) resetTablePlace();
+    },
+  };
+  useLayoutEffect(() => {
+    if (table.open && win.current) fitTable(win.current.offsetHeight);
+  }, [table.open, table.controls]);
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const setCount = (sides: number, delta: number) =>
@@ -59,40 +95,23 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
 
   return (
     <>
-      {/* the felt table over the map: the dice fall inside it (the canvas is its floor) */}
-      <div className={`dice-table ${table.open ? 'open' : ''}`} style={{ left: table.left, top: table.top, width: table.width, height: table.height }}>
-        <div id="dice-stage" className="dice-stage" aria-hidden />
-        <button
-          className="dice-table-grip"
-          title="Húzd arrébb az asztalt (dupla kattintás: vissza a sarokba)"
-          aria-label="Kockaasztal áthelyezése"
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            grip.current = { dx: e.clientX - table.left, dy: e.clientY - table.top };
-            holdTable();
-          }}
-          onPointerMove={(e) => grip.current && moveTable({ left: e.clientX - grip.current.dx, top: e.clientY - grip.current.dy })}
-          onPointerUp={letGo}
-          onPointerCancel={letGo}
-          onDoubleClick={resetTablePlace}
-        >
-          ✥
-        </button>
-        <button className="dice-table-close" onClick={closeTable} title="Asztal bezárása">
-          ✕
-        </button>
-        {table.bubble && (
-          <div className="dice-bubble">
-            <b>{table.bubble.title}</b>
-            <span>{table.bubble.text}</span>
-          </div>
-        )}
-      </div>
-      <div className="dice-dock">
-        {open && (
+      {/* one window: its bar, the dice picker (folds) and the felt the dice fall on (the canvas is its floor) */}
+      <div
+        ref={win}
+        className={`dice-window ${table.open ? 'open' : ''}`}
+        style={{ left: table.left, bottom: table.bottom, width: TABLE_SIZE.width, maxHeight: `calc(100vh - ${table.bottom + 60}px)` }}
+      >
+        <div className="dice-bar" style={{ height: BAR_HEIGHT }} {...dragging} title="Húzd arrébb (dupla kattintás: vissza a sarokba)">
+          <b>🎲 Kockaasztal</b>
+          <button className="btn-mini dice-fold" aria-expanded={table.controls} onClick={toggleControls}>
+            {table.controls ? '▾ Dobáspanel' : '▴ Dobáspanel'}
+          </button>
+          <button className="btn-mini dice-table-close" onClick={closeTable} title="Bezárás">
+            ✕
+          </button>
+        </div>
+        {table.controls && (
           <div className="dice-panel panel">
-            <h3>🎲 Kockák</h3>
             <div className="dice-picker">
               {PHYSICAL_SIDES.map((s) => (
                 <div key={s} className={`dice-pick ${counts[s] ? 'on' : ''}`}>
@@ -169,7 +188,18 @@ export function DiceTray({ view, send }: { view: RoomView; send: Send }) {
             </p>
           </div>
         )}
-        <button className={`dice-toggle ${open ? 'primary' : ''}`} onClick={() => setOpen((v) => !v)} title="Kockák (3D dobás)">
+        <div className="dice-table" style={{ height: TABLE_SIZE.height }} {...dragging}>
+          <div id="dice-stage" className="dice-stage" aria-hidden />
+          {table.bubble && (
+            <div className="dice-bubble">
+              <b>{table.bubble.title}</b>
+              <span>{table.bubble.text}</span>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="dice-dock">
+        <button className={`dice-toggle ${table.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
           🎲
         </button>
       </div>

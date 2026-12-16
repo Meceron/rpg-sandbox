@@ -1,45 +1,68 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ADVENTURE, DEMO_DM, env, login, openAdventure } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
-/** Where the table sits once it has finished popping up. */
-async function place(page: Page): Promise<{ x: number; y: number; bottom: number }> {
-  await expect(page.locator('.dice-table.open')).toBeVisible();
-  await page.waitForTimeout(400);
-  const b = (await page.locator('.dice-table').boundingBox())!;
+/** Where something sits once the window has finished popping up. */
+async function box(page: Page, what: Locator) {
+  await page.waitForFunction(() => !document.querySelector('.dice-window')!.getAnimations().length);
+  const b = (await what.boundingBox())!;
   return { x: Math.round(b.x), y: Math.round(b.y), bottom: Math.round(b.y + b.height) };
 }
 
-const throwOne = async (page: Page) => {
-  await page.locator('.dice-panel').getByRole('button', { name: 'd20', exact: true }).last().click();
-};
+/** Take hold of a point of `what` (from its top left corner) and carry it away. */
+async function drag(page: Page, what: Locator, at: { x: number; y: number }, by: { x: number; y: number }): Promise<void> {
+  const b = (await what.boundingBox())!;
+  await page.mouse.move(b.x + at.x, b.y + at.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + at.x + by.x, b.y + at.y + by.y, { steps: 5 });
+  await page.mouse.up();
+}
 
-test('the dice table opens in the corner above its controls, can be dragged away, stays there and goes back on a double click', async ({ page }) => {
+test('the dice window: opens in the corner with its controls, is dragged by its bar or felt without moving the map, folds, stays', async ({ page }) => {
   // the 3D engine never finishes a throw in a headless browser: without it a throw is a plain random one, on the same table
   await page.route(/\/assets\/dice-box\.es-[^/]*\.js$/, (route) => route.abort());
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
-  await page.locator('.dice-toggle').click();
-  // measured before the throw: the panel grows by the note of the plain throw afterwards
-  const controls = (await page.locator('.dice-dock').boundingBox())!;
-  await throwOne(page);
-  const home = await place(page);
-  expect(home.x).toBe(14);
-  expect(home.bottom).toBeLessThanOrEqual(controls.y);
+  const win = page.locator('.dice-window');
+  const felt = page.locator('.dice-table');
+  const map = page.locator('svg.map > g');
+  const view = await map.getAttribute('transform');
 
-  const grip = (await page.locator('.dice-table-grip').boundingBox())!;
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 + 400, grip.y + grip.height / 2 - 100, { steps: 5 });
-  await page.mouse.up();
-  const moved = await place(page);
-  expect([moved.x - home.x, moved.y - home.y]).toEqual([400, -100]);
+  await expect(win).toBeHidden();
+  await page.locator('.dice-toggle').click();
+  await expect(win.locator('.dice-panel')).toBeVisible();
+  const home = await box(page, win);
+  expect(home.x).toBe(14);
+  expect(home.bottom).toBe(900 - 66);
+  const feltHome = await box(page, felt);
+  expect(feltHome.y).toBeGreaterThan((await box(page, win.locator('.dice-panel'))).y); // the controls are over the felt
+
+  // by the bar, then by the felt: the window moves, the map does not
+  await drag(page, page.locator('.dice-bar'), { x: 60, y: 18 }, { x: 300, y: -20 });
+  await drag(page, felt, { x: 200, y: 150 }, { x: 100, y: -10 });
+  const moved = await box(page, win);
+  expect([moved.x - home.x, moved.y - home.y]).toEqual([400, -30]);
+  expect(await map.getAttribute('transform')).toBe(view);
+
+  // folding the controls leaves the felt where it is
+  const before = await box(page, felt);
+  await page.locator('.dice-fold').click();
+  await expect(win.locator('.dice-panel')).toHaveCount(0);
+  expect(await box(page, felt)).toEqual(before);
+  await page.locator('.dice-fold').click();
+
+  // a window the user opened does not fold away after a throw
+  await win.locator('.dice-panel').getByRole('button', { name: 'd20', exact: true }).last().click();
+  await expect(page.locator('.dice-bubble')).toBeVisible();
+  await page.waitForTimeout(9500);
+  await expect(win).toBeVisible();
 
   await page.locator('.dice-table-close').click();
-  await throwOne(page);
-  expect(await place(page)).toEqual(moved);
+  await expect(win).toBeHidden();
+  await page.locator('.dice-toggle').click();
+  expect((await box(page, win)).x).toBe(moved.x);
 
-  await page.locator('.dice-table-grip').dblclick();
-  expect((await place(page)).x).toBe(14);
+  await page.locator('.dice-bar').dblclick({ position: { x: 60, y: 18 } });
+  expect((await box(page, win)).x).toBe(14);
 });

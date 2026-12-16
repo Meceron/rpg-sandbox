@@ -46,7 +46,7 @@ import {
   type TokenView,
 } from '@rpg/shared';
 import { api } from '../../api';
-import { closeTable, showBubble, throwDiceOnTable } from '../../diceTable';
+import { foldTable, showBubble, throwDiceOnTable } from '../../diceTable';
 import { getAim, lockAim, setAim, useAim } from '../../aimStore';
 import { useMonster } from '../../monsterStore';
 import { SpellDetail, SpellPickerModal, castingShort, levelLabel, useCatalog, useSpells } from '../../Spells';
@@ -371,7 +371,7 @@ export function SpellPanel({ view, send, token }: { view: RoomView; send: Send; 
       window.setTimeout(() => {
         if (pending.current !== null) {
           pending.current = null;
-          closeTable();
+          foldTable();
         }
       }, 4000);
     } finally {
