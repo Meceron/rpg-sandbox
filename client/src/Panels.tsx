@@ -189,6 +189,29 @@ export function InitiativePanel({
 
 // ---------- Selected token ----------
 
+/** Pin the token to another one (it walks after it), or let it go. A player picks from the party; the DM from anybody. */
+function FollowSelect({ view, send, token }: { view: RoomView; send: Send; token: TokenView }) {
+  const { tokens } = view.battle;
+  const isDm = view.you.role === 'dm';
+  // not the ones that already come after this one: they would go round and round
+  const comesAfter = (t: TokenView | undefined): boolean => !!t && (t.id === token.id || comesAfter(tokens.find((x) => x.id === t.follows)));
+  const leaders = tokens.filter((t) => (isDm || t.kind === 'pc') && !comesAfter(t));
+  if (!leaders.length) return null;
+  return (
+    <label className="inline small">
+      🔗 Követi:
+      <select value={token.follows ?? ''} onChange={(e) => send({ type: 'updateToken', id: token.id, patch: { follows: e.target.value || null } })}>
+        <option value="">– senkit –</option>
+        {leaders.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function TokenPanel({ view, send, token, monsters }: { view: RoomView; send: Send; token: TokenView | null; monsters?: MonsterDef[] | null }) {
   const ruleset = getRuleset(view.rulesetId);
   const isDm = view.you.role === 'dm';
@@ -272,6 +295,8 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
           )}
         </div>
       )}
+
+      {canEdit && <FollowSelect view={view} send={send} token={token} />}
 
       <p className="muted small">
         Sebesség: {token.speed} láb

@@ -98,6 +98,8 @@ export interface TokenWild {
 /** Server-side token (full information). */
 export interface Token {
   id: string;
+  /** The token this one is pinned to: it walks after it when that one moves. */
+  follows?: string;
   name: string;
   kind: TokenKind;
   ownerId: string | null; // playerId
@@ -508,7 +510,7 @@ export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 
 
 export type TokenPatch = Partial<
   Pick<Token, 'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'>
->;
+> & { follows?: string | null };
 
 export type ClientMsg =
   | { type: 'moveToken'; id: string; q: number; r: number }

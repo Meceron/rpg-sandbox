@@ -55,6 +55,7 @@ import {
   type AtlasRoomView,
   cellsToRows,
   findPath,
+  reachable,
   fogEnabled,
   fogRows,
   rowsToCells,
@@ -529,7 +530,115 @@ function ensureDm(actor: Actor): void {
 }
 
 function resetMovement(room: Room, id?: string): void {
-  for (const t of room.battle.tokens) if (!id || t.id === id || t.summon?.by === id) t.movementUsed = 0; // a summon moves in its caster's turn
+  // a summon moves in its caster's turn, and so does a follower with no turn of its own
+  const along = (t: Token) => t.summon?.by === id || (!t.summon && t.follows === id && t.initiative === null);
+  for (const t of room.battle.tokens) if (!id || t.id === id || along(t)) t.movementUsed = 0;
+}
+
+// ---------- walking and following ----------
+
+/** What a walking token pays for the cells: walls, locked doors and the other side block, difficult ground and slowing zones cost double. */
+function walkOptions(room: Room, t: Token) {
+  const b = room.battle;
+  const slow = engineFor(room).slowCells?.(room, t);
+  return {
+    inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
+    cost: (q: number, r: number) => {
+      const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
+      if (c === null) return null;
+      const occ = tokenAt(room, q, r, t.id);
+      if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
+      return zoneStepCost(c, !!slow?.has(hexKey(q, r)));
+    },
+  };
+}
+
+/** A token walks a way on foot: it opens the doors it passes and sees what is along it. */
+function walkAlong(room: Room, t: Token, path: { q: number; r: number }[], passed: Set<string>): void {
+  const b = room.battle;
+  const from = { q: t.q, r: t.r };
+  const to = path[path.length - 1];
+  for (const c of path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
+  // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
+  let prev = from;
+  const along = path.map((c) => {
+    const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0) };
+    prev = c;
+    return here;
+  });
+  if (t.kind === 'pc') {
+    discover(room, along);
+    if (b.combat.active) for (const k of openCells(room, sightFrom(room, along))) passed.add(k);
+  }
+  t.facing = along[along.length - 1]?.facing ?? t.facing;
+  t.q = to.q;
+  t.r = to.r;
+  fxMove(t, 'walk', [from, ...path]);
+}
+
+/**
+ * The tokens pinned to `leader` come after it (and theirs after them), each to the free cell it can reach that is the closest to the leader
+ * on foot; one already next to it stays. In a fight only those come that act in the leader's turn (its own summon, or a token with no
+ * initiative), and they spend their own movement. `byDm`: the DM moved the leader, so like the DM's drag it costs nothing, and a follower
+ * with no way there jumps along.
+ */
+function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<string>, moved: Set<string> = new Set([leader.id])): void {
+  const b = room.battle;
+  const engine = engineFor(room);
+  for (const t of b.tokens.filter((x) => x.follows === leader.id)) {
+    if (moved.has(t.id)) continue;
+    moved.add(t.id);
+    if (distance(t, leader) <= 1 || engine.moveBlock(room, t)) continue;
+    if (b.combat.active && (t.summon ? t.summon.by !== leader.id : t.initiative !== null)) continue;
+    const from = { q: t.q, r: t.r };
+    const opts = walkOptions(room, t);
+    const budget = byDm ? Infinity : engine.moveBudget(room, t);
+    // how far each cell is from the leader on foot (who stands where does not matter for this)
+    const near = reachable(leader, Infinity, {
+      inBounds: opts.inBounds,
+      cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
+    });
+    let best = { q: t.q, r: t.r, away: near.get(hexKey(t.q, t.r)) ?? Infinity, cost: 0 };
+    for (const [key, cost] of reachable(from, budget, opts)) {
+      const away = near.get(key) ?? Infinity;
+      if (away > best.away || (away === best.away && cost >= best.cost)) continue;
+      const [q, r] = key.split(',').map(Number);
+      if (!tokenAt(room, q, r, t.id)) best = { q, r, away, cost };
+    }
+    if (best.away === Infinity) {
+      const spot = byDm ? nearestFree(room, leader.q, leader.r, 1, new Set([t.id]))[0] : undefined;
+      if (!spot) continue;
+      t.q = spot.q;
+      t.r = spot.r;
+    } else {
+      const walk = best.cost ? findPath(from, best, budget, opts) : null;
+      if (!walk) continue;
+      if (!byDm) {
+        walkAlong(room, t, walk.path, passed);
+        if (b.combat.active) t.movementUsed += walk.cost;
+      } else {
+        t.q = best.q;
+        t.r = best.r;
+        t.facing = facingToward(from, best, t.facing ?? 0);
+        if (walk.cost <= DM_WALK_LIMIT) fxMove(t, 'walk', [from, ...walk.path]); // a farther one is a jump
+      }
+    }
+    engine.afterMove(room, t, from);
+    followLeader(room, t, byDm, passed, moved);
+  }
+}
+
+/** Pin a token to another one, or let it go (null). A player pins to the party only: following an enemy would give away where it goes. */
+function setFollows(room: Room, t: Token, leaderId: unknown, isDm: boolean): void {
+  if (!leaderId) {
+    delete t.follows;
+    return;
+  }
+  const find = (id: unknown) => room.battle.tokens.find((x) => x.id === id);
+  const leader = find(leaderId);
+  if (!leader || (!isDm && (leader.kind !== 'pc' || leader.hidden))) throw new UserError('Ehhez a tokenhez nem köthető.');
+  for (let x: Token | undefined = leader; x; x = find(x.follows)) if (x.id === t.id) throw new UserError('Körbe nem követhetik egymást.');
+  t.follows = leader.id;
 }
 
 // ---------- message handling ----------
@@ -564,6 +673,9 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[]
           foundFoes(room, passed).filter((t) => !known.has(t.id)),
         );
       engineFor(room).settle?.(room);
+      // a follower whose leader left the map is free again
+      const there = new Set(room.battle.tokens.map((t) => t.id));
+      for (const t of room.battle.tokens) if (t.follows && !there.has(t.follows)) delete t.follows;
     }),
   );
   discover(room, heroCells(room)); // whatever changed (a step, a spawn, new terrain), the heroes now see something new
@@ -604,6 +716,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         });
         if (way) fxMove(t, 'walk', [from, ...way.path]);
         engineFor(room).afterMove(room, t, from);
+        followLeader(room, t, true, passed);
         return;
       }
       if (t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
@@ -615,34 +728,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
       const budget = engineFor(room).moveBudget(room, t);
-      const slow = engineFor(room).slowCells?.(room, t);
-      const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, {
-        inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
-        cost: (q, r) => {
-          const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
-          if (c === null) return null;
-          const occ = tokenAt(room, q, r, t.id);
-          if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
-          return zoneStepCost(c, !!slow?.has(hexKey(q, r)));
-        },
-      });
+      const walk = findPath({ q: t.q, r: t.r }, { q: msg.q, r: msg.r }, budget, walkOptions(room, t));
       if (!walk) throw new UserError(b.combat.active ? 'Nincs elég mozgásod ehhez.' : 'Oda nem vezet út.');
-      for (const c of walk.path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
-      // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
-      let prev: { q: number; r: number } = from;
-      const along = walk.path.map((c) => {
-        const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0) };
-        prev = c;
-        return here;
-      });
-      discover(room, along);
-      if (b.combat.active) for (const k of openCells(room, sightFrom(room, along))) passed.add(k);
-      t.facing = along[along.length - 1]?.facing ?? t.facing;
-      t.q = msg.q;
-      t.r = msg.r;
-      fxMove(t, 'walk', [from, ...walk.path]);
+      walkAlong(room, t, walk.path, passed);
       if (b.combat.active) t.movementUsed += walk.cost;
       engineFor(room).afterMove(room, t, from);
+      followLeader(room, t, false, passed);
       return;
     }
 
@@ -1437,7 +1528,8 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
   if (p.ac !== undefined) t.ac = clampInt(p.ac, 0, 50, t.ac);
   if (p.initBonus !== undefined) t.initBonus = clampInt(p.initBonus, -10, 30, t.initBonus);
-  if (!isDm) return; // players: only hp/maxHp/ac of their own token
+  if (p.follows !== undefined) setFollows(room, t, p.follows, isDm);
+  if (!isDm) return; // players: only hp/maxHp/ac and the pinning of their own token
   if (p.initiative !== undefined) t.initiative = p.initiative === null ? null : clampInt(p.initiative, -20, 60, 0);
   if (p.name !== undefined) t.name = cleanStr(p.name, 40, t.name);
   if (p.kind !== undefined) {
@@ -1776,16 +1868,15 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
   const explored = foggy ? rowsToCells(b.fog?.explored, b.cols, b.rows) : new Set<string>();
   for (const k of visible) explored.add(k);
   const hideFromPlayers = !dm && foggy;
-  const tokens = b.tokens
-    .filter((t) => dm || !t.hidden)
-    .filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)))
-    .map((t) => {
-      const v = tokenView(t, actor.role);
-      if (!dm && t.ownerId !== actor.playerId) delete v.opportunity; // the offers are for the owner's panel only
-      const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
-      if (picture) v.monsterImage = picture;
-      return { ...v, ...engineFor(room).viewToken(room, t) };
-    });
+  const shown = b.tokens.filter((t) => dm || !t.hidden).filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)));
+  const tokens = shown.map((t) => {
+    const v = tokenView(t, actor.role);
+    if (!dm && t.ownerId !== actor.playerId) delete v.opportunity; // the offers are for the owner's panel only
+    if (!dm && v.follows && !shown.some((x) => x.id === v.follows)) delete v.follows; // nothing about a token they do not see
+    const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
+    if (picture) v.monsterImage = picture;
+    return { ...v, ...engineFor(room).viewToken(room, t) };
+  });
   let known = b.terrain;
   if (hideFromPlayers) {
     // known cells and the rock right next to them (the walls that bound what the heroes have seen)

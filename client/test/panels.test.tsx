@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
-import { InitiativeBar, InitiativePanel } from '../src/Panels';
+import { InitiativeBar, InitiativePanel, TokenPanel } from '../src/Panels';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
 import { RestPanel } from '../src/rules/dnd5e/RestPanel';
 import { EffectList, effectsOf } from '../src/rules/dnd5e/Effects';
@@ -253,6 +253,26 @@ test('InitiativePanel: a player has the roll button only until their hero has a 
   expect(rolled).not.toContain('Kezdeményezés dobás');
   expect(rolled).not.toContain('<input');
   expect(panel('dm', 14)).toContain('<input');
+});
+
+// ---------- following ----------
+
+test('TokenPanel: a player picks whom their token follows from the party, without those already coming after it', () => {
+  const me = token({ id: 'a', name: 'Lyra', ownerId: 'p1' });
+  const pet = token({ id: 'b', name: 'Bagoly', ownerId: 'p1', follows: 'a' });
+  const friend = token({ id: 'c', name: 'Brom', ownerId: 'p2' });
+  const ogre = token({ id: 'd', name: 'Ogre', kind: 'npc' });
+  const panel = (role: 'dm' | 'player', selected: TokenView) => {
+    const v = view(role, [me, pet, friend, ogre]);
+    const out = html(createElement(TokenPanel, { view: { ...v, players: [] }, send: noop, token: selected }));
+    return /Követi:<select[^>]*>(.*?)<\/select>/.exec(out)?.[1] ?? '';
+  };
+  const own = panel('player', me);
+  expect(own).toContain('Brom');
+  expect(own).not.toContain('Bagoly'); // it follows Lyra: that would be a circle
+  expect(own).not.toContain('Ogre');
+  expect(panel('dm', me)).toContain('Ogre');
+  expect(panel('player', friend)).toBe(''); // somebody else's hero
 });
 
 // ---------- DoorDialog ----------
