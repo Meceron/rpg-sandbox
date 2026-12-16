@@ -296,6 +296,15 @@ test('OpportunityAlerts: the player is asked about their own creature, the DM ab
   expect(alerts('player', false)).toBe('');
 });
 
+test('TokenPanel: the DM takes a token off the map with a button in sight, a player has none', () => {
+  const ogre = token({ id: 'o', name: 'Ogre', kind: 'npc' });
+  const panel = (role: 'dm' | 'player') => html(createElement(TokenPanel, { view: view(role, [ogre]), send: noop, token: ogre }));
+  const dm = panel('dm');
+  expect(dm.indexOf('Levétel a pályáról')).toBeGreaterThan(-1);
+  expect(dm.indexOf('Levétel a pályáról')).toBeLessThan(dm.indexOf('Szerkesztés (DM)'));
+  expect(panel('player')).not.toContain('Levétel a pályáról');
+});
+
 // ---------- DoorDialog ----------
 
 const door = offsetToAxial(2, 1);

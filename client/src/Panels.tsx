@@ -298,6 +298,19 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
 
       {canEdit && <FollowSelect view={view} send={send} token={token} />}
 
+      {/* in sight, not among the folded settings: the DM takes creatures off the map all the time */}
+      {isDm && (
+        <div className="btn-row">
+          <button
+            className="danger"
+            title={token.characterId ? 'A token lekerül a pályáról, a karakterlap megmarad' : 'A token törlődik a pályáról'}
+            onClick={() => confirm(`Leveszed a pályáról: ${token.name}?`) && send({ type: 'removeToken', id: token.id })}
+          >
+            🗑 Levétel a pályáról
+          </button>
+        </div>
+      )}
+
       <p className="muted small">
         Sebesség: {token.speed} láb
         {view.battle.combat.active && ` · ebben a körben elhasznált: ${used} láb`}
@@ -403,9 +416,6 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
           <div className="btn-row">
             <button onClick={() => patch({ hidden: !token.hidden })}>{token.hidden ? '👁 Felfedés' : '🙈 Elrejtés'}</button>
             <button onClick={() => patch({ initiative: null })}>Kezd. törlése</button>
-            <button className="danger" onClick={() => confirm(`Törlöd: ${token.name}?`) && send({ type: 'removeToken', id: token.id })}>
-              Törlés
-            </button>
           </div>
         </details>
       )}
