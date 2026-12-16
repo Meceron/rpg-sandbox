@@ -481,6 +481,49 @@ function discover(room: Room, origins: { q: number; r: number }[]): void {
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: cellsToRows(explored, b.cols, b.rows) };
 }
 
+// ---------- who gets into the turn order ----------
+
+/** The cells the heroes see right now; null = no fog, everything is in sight. */
+const partySight = (room: Room): Set<string> | null => (fogEnabled(room.battle) ? openCells(room, sightFrom(room, heroCells(room))) : null);
+
+/** Do the players see this token now: not hidden, and (an enemy on a foggy map) standing on a cell in the heroes' sight. */
+const playersSee = (t: Token, sight: Set<string> | null): boolean => !t.hidden && (t.kind === 'pc' || !sight || sight.has(hexKey(t.q, t.r)));
+
+/** The enemies the party has found: the ones in sight, and the ones a walking hero saw on the way (`passed`). */
+const foundFoes = (room: Room, passed?: Set<string>): Token[] => {
+  const sight = partySight(room);
+  return room.battle.tokens.filter((t) => t.kind === 'npc' && (playersSee(t, sight) || (!t.hidden && !!passed?.has(hexKey(t.q, t.r)))));
+};
+
+/** A token's name as the log may tell it: an enemy the players do not see stays nameless. */
+const seenName = (t: Token, sight: Set<string> | null): string => (playersSee(t, sight) ? t.name : 'Valaki');
+
+/** One initiative roll, logged (`secret`: for the DM only, the players have not seen the token). */
+function rollInitiativeFor(room: Room, t: Token, secret: boolean): void {
+  const die = getRuleset(room.rulesetId).initiativeDie;
+  const own = engineFor(room).rollInitiative?.(room, t); // a system with its own initiative (a dice pool ...)
+  if (own) {
+    t.initiative = own.value;
+    addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${own.value} (${own.text})`, secret);
+    return;
+  }
+  const r = rollDice(`d${die}`);
+  t.initiative = r.total + t.initBonus;
+  addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${t.initiative} (d${die}: ${r.total}${t.initBonus >= 0 ? '+' : ''}${t.initBonus})`, secret);
+}
+
+/**
+ * The found enemies that are not in the turn order yet roll and join it (the dead do not). A summoned creature whose summoner is in
+ * the order acts in that turn, so it gets none of its own: the summoners go first.
+ */
+function joinFight(room: Room, found: Token[]): void {
+  for (const t of [...found].sort((a, b) => Number(!!a.summon) - Number(!!b.summon))) {
+    if (t.initiative !== null || t.dead) continue;
+    if (t.summon && room.battle.tokens.some((m) => m.id === t.summon!.by && m.initiative !== null)) continue;
+    rollInitiativeFor(room, t, false);
+  }
+}
+
 function ensureDm(actor: Actor): void {
   if (actor.role !== 'dm') throw new UserError('Ezt csak a DM teheti meg.');
 }
@@ -511,7 +554,15 @@ function recordingHistory(room: Room, actor: Actor, apply: () => void): void {
 export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[] {
   const fx = collectFx(room, () =>
     recordingHistory(room, actor, () => {
-      applyMessage(room, actor, msg);
+      // in a fight an enemy joins the turn order the moment the party finds it: what was already found is left as the DM set it
+      const known = room.battle.combat.active ? new Set(foundFoes(room).map((t) => t.id)) : null;
+      const passed = new Set<string>();
+      applyMessage(room, actor, msg, passed);
+      if (known && room.battle.combat.active)
+        joinFight(
+          room,
+          foundFoes(room, passed).filter((t) => !known.has(t.id)),
+        );
       engineFor(room).settle?.(room);
     }),
   );
@@ -522,7 +573,8 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[]
 /** The longest way (in movement cost) the DM's drag is still shown as a walk; a farther one is a jump. */
 const DM_WALK_LIMIT = 40;
 
-function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
+/** `passed` is filled with the cells a walking hero sees on the way (only in a fight, where it decides who joins). */
+function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<string>): void {
   const b = room.battle;
   if (chestMessage(room, actor, msg)) return;
   if (shopMessage(room, actor, msg)) return;
@@ -584,6 +636,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
         return here;
       });
       discover(room, along);
+      if (b.combat.active) for (const k of openCells(room, sightFrom(room, along))) passed.add(k);
       t.facing = along[along.length - 1]?.facing ?? t.facing;
       t.q = msg.q;
       t.r = msg.r;
@@ -800,13 +853,14 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
 
     case 'startCombat': {
       ensureDm(actor);
+      if (!initiativeOrder(b.tokens).length) throw new UserError('Előbb dobj kezdeményezést legalább egy tokennek.');
+      joinFight(room, foundFoes(room)); // an enemy found since the roll (or left out of it) is not left out of the fight
       const order = initiativeOrder(b.tokens);
-      if (!order.length) throw new UserError('Előbb dobj kezdeményezést legalább egy tokennek.');
       engineFor(room).combatStarted(room);
       const first = order.find((t) => !t.dead) ?? order[0];
       b.combat = { active: true, round: 1, turnTokenId: first.id };
       resetMovement(room);
-      addLog(room, `⚔ Harc kezdődik! 1. kör – ${publicName(first)} jön.`);
+      addLog(room, `⚔ Harc kezdődik! 1. kör – ${seenName(first, partySight(room))} jön.`);
       engineFor(room).turnStarted(room, first);
       return;
     }
@@ -836,26 +890,19 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg): void {
     }
 
     case 'rollInitiative': {
-      const die = getRuleset(room.rulesetId).initiativeDie;
+      const sight = partySight(room);
       let targets: Token[];
       if (actor.role === 'dm') {
-        targets = msg.ids?.length ? msg.ids.map((id) => findToken(room, id)) : b.tokens.filter((t) => t.initiative === null);
+        // the DM may name any token; the roll for everybody who has none reaches only the enemies the party has found
+        targets = msg.ids?.length
+          ? msg.ids.map((id) => findToken(room, id))
+          : b.tokens.filter((t) => t.initiative === null && (t.kind === 'pc' || playersSee(t, sight)));
       } else {
         const own = b.tokens.filter((t) => t.ownerId === actor.playerId && (!msg.ids || msg.ids.includes(t.id)));
         if (!own.length) throw new UserError('Nincs karaktered.');
         targets = own;
       }
-      for (const t of targets) {
-        const own = engineFor(room).rollInitiative?.(room, t); // a system with its own initiative (a dice pool ...)
-        if (own) {
-          t.initiative = own.value;
-          addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${own.value} (${own.text})`, t.hidden);
-          continue;
-        }
-        const r = rollDice(`d${die}`);
-        t.initiative = r.total + t.initBonus;
-        addLog(room, `🎲 Kezdeményezés – ${publicName(t)}: ${t.initiative} (d${die}: ${r.total}${t.initBonus >= 0 ? '+' : ''}${t.initBonus})`, t.hidden);
-      }
+      for (const t of targets) rollInitiativeFor(room, t, !playersSee(t, sight));
       return;
     }
 
@@ -1545,7 +1592,7 @@ function advanceTurn(room: Room, currentId: string | null): void {
   const t = order[next];
   b.combat.turnTokenId = t.id;
   resetMovement(room, t.id);
-  addLog(room, `▶ ${b.combat.round}. kör – ${publicName(t)} jön.`);
+  addLog(room, `▶ ${b.combat.round}. kör – ${seenName(t, partySight(room))} jön.`);
   engineFor(room).turnStarted(room, t);
 }
 

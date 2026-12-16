@@ -121,6 +121,19 @@ export function InitiativePanel({
         {t.hidden && '👁‍🗨 '}
         {t.name}
       </span>
+      {isDm && t.initiative === null && (
+        <button
+          className="small"
+          title="Felvétel a sorrendbe (kezdeményezés dobás)"
+          aria-label={`Kezdeményezés dobás: ${t.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            send({ type: 'rollInitiative', ids: [t.id] });
+          }}
+        >
+          🎲
+        </button>
+      )}
       <span className="muted small">
         {t.down ? 'földön' : t.hp !== undefined ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''}` : t.bloodied ? 'sebesült' : ''}
       </span>
@@ -164,7 +177,7 @@ export function InitiativePanel({
       <ul className="list">{order.map(row)}</ul>
       {waiting.length > 0 && isDm && (
         <>
-          <p className="muted small">Nincs kezdeményezés:</p>
+          <p className="muted small">Nincs kezdeményezés (a tömeges dobás a csapat által most nem látott ellenségeket kihagyja; a 🎲 bármelyiket felveszi):</p>
           <ul className="list">{waiting.map(row)}</ul>
         </>
       )}
