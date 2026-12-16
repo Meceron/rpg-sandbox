@@ -238,7 +238,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     try {
       // a whole action (Multiattack, Extra Attack): every attack of the plan in turn, against the same target
       const plan = (opt.steps ?? [opt.id]).map((id) => (id === opt.id ? opt : options.find((o) => o.id === id))).filter((o): o is AttackOption => !!o);
-      const steps = asReaction ? plan.slice(0, 1) : plan; // out of turn it is one attack, a reaction
+      // out of turn it is one attack, a reaction; in a started action only what is left of it
+      const steps = asReaction ? plan.slice(0, 1) : ownTurn && token.attacksLeft ? plan.slice(0, token.attacksLeft) : plan;
       for (let i = 0; i < steps.length; i++) {
         const tg = viewRef.current.battle.tokens.find((x) => x.id === target.id);
         if (!tg || tg.dead) {

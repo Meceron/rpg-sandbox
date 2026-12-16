@@ -254,7 +254,7 @@ test('checkAttackDice: the dice a roller reports must fit the attack', () => {
     assert.throws(() => checkAttackDice(bad), /Érvénytelen/, JSON.stringify(bad));
 });
 
-import { heroAttacksPerAction, multiattackCount, TURN_STATES } from '../src/index';
+import { heroAttacksPerAction, multiattackCount, TURN_STATES, warMagicCost, warMagicUpTo } from '../src/index';
 
 test('multiattackCount: how many attacks one Attack action of a monster gives', () => {
   const m = (text: string) => [{ name: 'Multiattack', text }];
@@ -268,16 +268,44 @@ test('multiattackCount: how many attacks one Attack action of a monster gives', 
   assert.equal(multiattackCount([{ name: 'Multiattack', text: undefined }]), 2);
 });
 
-test('heroAttacksPerAction: Extra Attack for the martial classes', () => {
+test('heroAttacksPerAction: read from the Extra Attack features of the sheet, both editions; they do not add up', () => {
+  const of = (...names: string[]) => heroAttacksPerAction(names.map((name) => ({ name })));
+  assert.equal(of('Rage', 'Unarmored Defense'), 1);
+  assert.equal(of('Extra Attack'), 2);
+  assert.equal(of('Extra Attack', 'Extra Attack'), 2);
+  assert.equal(of('Extra Attack', 'Extra Attack (2)'), 3);
+  assert.equal(of('Extra Attack', 'Two Extra Attacks', 'Three Extra Attacks'), 4);
+  // a 2024 or WoW class id is not on the old list: its features count
+  assert.equal(heroAttacksPerAction([{ name: 'Extra Attack' }], 'paladin-xphb', 5), 2);
+  // the built-in catalog names no features: the plain martial classes still get theirs
   assert.deepEqual(
-    [1, 4, 5, 10, 11, 19, 20].map((l) => heroAttacksPerAction('warrior', l)),
-    [1, 1, 2, 2, 3, 3, 4],
+    [4, 5, 11, 20].map((l) => heroAttacksPerAction([], 'fighter', l)),
+    [1, 2, 3, 4],
+  );
+  assert.equal(heroAttacksPerAction([], 'mage', 20), 1);
+});
+
+test('War Magic: the 2024 text lets a cantrip take one attack, the improved one a level 1-2 spell two', () => {
+  const war = {
+    name: 'War Magic',
+    text: 'you can replace one of the attacks with a casting of one of your Wizard cantrips that has a casting time of an action.',
+  };
+  const improved = { name: 'Improved War Magic', text: 'you can replace two of the attacks with a casting of one of your level 1 or level 2 Wizard spells.' };
+  assert.equal(
+    warMagicUpTo([{ name: 'War Magic', text: 'when you use your action to cast a cantrip, you can make one weapon attack as a bonus action.' }]),
+    null,
+  );
+  assert.equal(warMagicUpTo([war]), 0);
+  assert.equal(warMagicUpTo([war, improved]), 2);
+  assert.deepEqual(
+    [0, 1, 3].map((l) => warMagicCost(0, l)),
+    [1, 0, 0],
   );
   assert.deepEqual(
-    [4, 5, 20].map((l) => heroAttacksPerAction('paladin', l)),
-    [1, 2, 2],
+    [0, 2, 3].map((l) => warMagicCost(2, l)),
+    [1, 2, 0],
   );
-  assert.equal(heroAttacksPerAction('mage', 20), 1);
+  assert.equal(warMagicCost(null, 0), 0);
 });
 
 test('attackModifiers: the Dodge action gives the attacker disadvantage, Help gives advantage; they are named', () => {

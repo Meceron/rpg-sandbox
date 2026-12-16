@@ -1021,3 +1021,29 @@ test('a spell the game counts nothing for shows on whoever it is on, until it en
     done();
   }
 });
+test('War Magic: a cantrip takes one attack of the action, not the whole action; once an action', () => {
+  const { room, player, me, friend, slow, quick, done } = setup(['fire-bolt']);
+  try {
+    // the wizard of the tests, given the features of a level 7 Eldritch Knight
+    const wizard = getCatalog().classes.find((c) => c.id === 'wizard')!;
+    const features = [
+      ...wizard.features,
+      { level: 5, name: 'Extra Attack', text: 'You can attack twice.' },
+      { level: 5, name: 'War Magic', text: 'You can replace one of the attacks with a casting of one of your Wizard cantrips.' },
+    ];
+    setCatalog(mergeCatalogs(getCatalog(), { classes: [{ ...wizard, features }] }));
+    me.initiative = 20;
+    friend.initiative = 19;
+    slow.initiative = quick.initiative = 1;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const bolt = () => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] }));
+
+    bolt();
+    assert.equal(me.actionUsed, true);
+    assert.equal(me.attacksLeft, 1, 'the other attack is still there');
+    assert.throws(bolt, /Az akciódat már elhasználtad/);
+    assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!.warMagic, 0);
+  } finally {
+    done();
+  }
+});

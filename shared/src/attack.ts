@@ -284,13 +284,36 @@ export function multiattackPlan(actions: Trait[], options: AttackOption[]): stri
   return plan;
 }
 
-/** The Extra Attack of the martial classes: two attacks from level 5, three from level 11 for the warrior, four from 20. */
-export function heroAttacksPerAction(classId: string, level: number): number {
+/**
+ * The attacks one Attack action gives a hero, read from the features of the sheet (the class's and the subclass's, up to the hero's level):
+ * Extra Attack two, "Two Extra Attacks" / "Extra Attack (2)" three, "Three Extra Attacks" / "Extra Attack (3)" four. They do not add up.
+ * The plain martial class ids count too: the built-in catalog names no features for them.
+ */
+export function heroAttacksPerAction(features: readonly { name: string }[], classId = '', level = 0): number {
   const martial = ['warrior', 'fighter', 'paladin', 'hunter', 'ranger', 'barbarian', 'monk'];
-  if (!martial.includes(classId)) return 1;
-  if (['warrior', 'fighter'].includes(classId)) return level >= 20 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1;
-  return level >= 5 ? 2 : 1;
+  let n = !martial.includes(classId) || level < 5 ? 1 : !['warrior', 'fighter'].includes(classId) ? 2 : level >= 20 ? 4 : level >= 11 ? 3 : 2;
+  for (const f of features) {
+    const name = f.name.trim().toLowerCase();
+    if (name === 'three extra attacks' || name === 'extra attack (3)') n = Math.max(n, 4);
+    else if (name === 'two extra attacks' || name === 'extra attack (2)') n = Math.max(n, 3);
+    else if (name === 'extra attack') n = Math.max(n, 2);
+  }
+  return n;
 }
+
+/**
+ * War Magic (the 2024 Eldritch Knight): a spell may take the place of attacks of the Attack action. The highest spell level that may (0: the
+ * cantrips only; Improved War Magic: 2), null without the feature. The 2014 War Magic is a different thing (a bonus action attack).
+ */
+export function warMagicUpTo(features: readonly { name: string; text?: string }[]): number | null {
+  const says = (what: RegExp) => features.some((f) => what.test(f.text ?? ''));
+  if (says(/replace two of the attacks with a casting of one of your level 1 or (?:level )?2/i)) return 2;
+  return says(/replace one of the attacks with a casting of one of your [\w ]*cantrips/i) ? 0 : null;
+}
+
+/** How many attacks such a spell takes the place of: a cantrip one, a spell of level 1-2 two (Improved War Magic); 0: it cannot. */
+export const warMagicCost = (upTo: number | null | undefined, spellLevel: number): number =>
+  upTo === null || upTo === undefined || spellLevel > upTo ? 0 : spellLevel === 0 ? 1 : 2;
 
 // ---------- advantage and disadvantage from conditions ----------
 

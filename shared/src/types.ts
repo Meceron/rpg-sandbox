@@ -152,6 +152,8 @@ export interface Token {
   dashes?: number;
   /** Attacks left of the Attack action that was started (Multiattack / Extra Attack). */
   attacksLeft?: number;
+  /** War Magic: a spell has already taken the place of attacks in this action. */
+  warMagicUsed?: boolean;
   /** Took the Dodge action: attacks against it have disadvantage until its next turn. */
   dodging?: boolean;
   /** Weapon mastery: Vex gives advantage on the next attack against this token id; Sap gives disadvantage on the next attack made. */
@@ -232,6 +234,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   down?: boolean;
   /** A caster hero: the spell slots by spell level (the part used is `slotsUsed`). */
   slotsMax?: number[];
+  /** War Magic: the highest spell level that may take the place of attacks (see warMagicUpTo). */
+  warMagic?: number;
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
   features?: FeatureView[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */

@@ -46,6 +46,8 @@ import {
   type Ability,
   TURN_STATES,
   heroAttacksPerAction,
+  warMagicCost,
+  warMagicUpTo,
   multiattackCount,
   multiattackPlan,
   damageAtZero,
@@ -312,7 +314,7 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     if (c) {
       const d = deriveStats(c, cat);
       const singles = shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items));
-      const n = heroAttacksPerAction(c.classId, c.level);
+      const n = heroAttacksPerAction(d.features, c.classId, c.level);
       if (n < 2) return singles;
       // Extra Attack: each weapon also as a whole action
       return [
@@ -1478,13 +1480,16 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const castingTime = mm === 'quickened' ? 'bonus' : featFree && featSpell?.castAs ? featSpell.castAs : spell.castingTime;
   const combat = b.combat.active;
   const ownTurn = combat && b.combat.turnTokenId === caster.id;
+  // War Magic: the spell takes the place of attacks of the Attack action (a started one, or this very one), once an action
+  const swap = ownTurn && castingTime === 'action' && !caster.warMagicUsed ? warMagicCost(warMagicOf(room, caster), spell.level) : 0;
+  const swaps = swap > 0 && (!caster.actionUsed || (caster.attacksLeft ?? 0) >= swap);
   if (combat && !isDm) {
     if (castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
     if (castingTime === 'reaction') {
       if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
     } else {
       if (!ownTurn) throw new UserError('Nem a te köröd.');
-      if (castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed)
+      if (castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed && !swaps)
         throw new UserError(castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
     }
   }
@@ -1609,8 +1614,11 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (castingTime === 'reaction') caster.reactionUsed = true;
     else if (castingTime === 'bonus') caster.bonusUsed = true;
     else if (castingTime === 'action') {
+      const left = swaps ? (caster.actionUsed ? (caster.attacksLeft ?? 0) : attacksPerAction(room, caster)) - swap : 0;
       caster.actionUsed = true;
-      delete caster.attacksLeft;
+      if (swaps) caster.warMagicUsed = true;
+      if (left > 0) caster.attacksLeft = left;
+      else delete caster.attacksLeft;
     }
   }
   if (!free) {
@@ -2025,6 +2033,11 @@ function describeParts(parts: { part: DamagePart; values: number[]; extra: numbe
 // ---------- the economy of a turn: action, bonus action, reaction, movement ----------
 
 /** A new turn (or a new combat): the token's action, bonus action, reaction and the turn's states start over. */
+const warMagicOf = (room: Room, t: Token): number | null => {
+  const hero = heroOf(room, t);
+  return hero ? warMagicUpTo(hero.d.features) : null;
+};
+
 function resetEconomy(t: Token): void {
   delete t.flurry;
   delete t.actionUsed;
@@ -2032,6 +2045,7 @@ function resetEconomy(t: Token): void {
   delete t.reactionUsed;
   delete t.dashes;
   delete t.attacksLeft;
+  delete t.warMagicUsed;
   delete t.dodging;
   delete t.disengaged;
   delete t.opportunity;
@@ -2046,11 +2060,8 @@ function attacksPerAction(room: Room, t: Token): number {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
     if (m) return multiattackCount(m.actions);
   }
-  if (t.characterId) {
-    const c = getCharacterBook().get(t.characterId);
-    if (c) return heroAttacksPerAction(c.classId, c.level);
-  }
-  return 1;
+  const hero = heroOf(room, t);
+  return hero ? heroAttacksPerAction(hero.d.features, hero.c.classId, hero.c.level) : 1;
 }
 
 /** A token leaves the reach of enemies (5 ft) without Disengage: the table is told who may take an opportunity attack (a reaction). */
@@ -2107,6 +2118,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
     if (which === 'action') {
       delete t.actionUsed;
       delete t.attacksLeft;
+      delete t.warMagicUsed;
     } else if (which === 'bonus') delete t.bonusUsed;
     else delete t.reactionUsed;
     addLog(room, `↺ ${name}: a(z) ${which === 'action' ? 'akció' : which === 'bonus' ? 'bónusz cselekvés' : 'reakció'} visszaadva.`, t.hidden);
@@ -2767,6 +2779,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       settle(1);
       delete t.actionUsed;
       delete t.attacksLeft;
+      delete t.warMagicUsed;
       addLog(room, `⚡ ${name} Akciólöketet használ: még egy akciója van ebben a körben.`, t.hidden);
       return;
     case 'rage':
@@ -3073,6 +3086,8 @@ export const dnd5e: RulesEngine = {
     if (hero) {
       if (hero.rules.length) out.features = featureViews(t, hero);
       out.hitDice = hitDiceOf(t, hero);
+      const upTo = warMagicUpTo(hero.d.features);
+      if (upTo !== null) out.warMagic = upTo;
     }
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);
