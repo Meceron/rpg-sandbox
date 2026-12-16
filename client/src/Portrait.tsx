@@ -33,11 +33,10 @@ async function squarePortrait(file: File, size = 384): Promise<Blob> {
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
   bmp.close();
+  // a browser that cannot write WebP answers with a PNG; both keep the transparent parts (a JPEG would turn them black)
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.88));
-  if (blob && blob.type === 'image/webp') return blob;
-  const jpg = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.88));
-  if (!jpg) throw new Error('A képet nem sikerült feldolgozni.');
-  return jpg;
+  if (!blob) throw new Error('A képet nem sikerült feldolgozni.');
+  return blob;
 }
 
 /** The picture of the character on its sheet: upload or remove it; it is also the token's face and every adventurer sees it. */

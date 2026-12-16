@@ -683,8 +683,8 @@ svg.map.anim .hp-fill {
 }
 .ring-sel {
   fill: none;
-  stroke: #fff;
-  stroke-width: 2.5;
+  stroke: #ff1f1f;
+  stroke-width: 1.5;
 }
 .ring-turn {
   fill: none;
@@ -2105,14 +2105,6 @@ svg.map.has-bg .hex.t-difficult {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.face-ring {
-  stroke: #000a;
-  stroke-width: 2;
-}
-.face-ring.pc {
-  stroke: #fffc;
-  stroke-width: 2.5;
 }
 .token.down .face,
 .token.dead .face {

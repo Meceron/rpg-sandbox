@@ -13,7 +13,7 @@ const running = (page: Page) =>
 
 /** Click the reachable cell farthest from the hero, so the walk takes several steps. */
 async function walkFar(page: Page): Promise<void> {
-  const from = (await mapToken(page, HERO).locator('circle.body').boundingBox())!;
+  const from = (await mapToken(page, HERO).locator('image.face').boundingBox())!; // (the demo heroes have pictures: no disc of their own)
   const cells = await page.locator('polygon.hex.reach').evaluateAll((list) =>
     list.map((p) => {
       const b = p.getBoundingClientRect();

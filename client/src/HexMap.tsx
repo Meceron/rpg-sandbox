@@ -805,7 +805,10 @@ function TokenGlyph({
   const wins = t.deathSaves?.successes ?? 0;
   const [clawsAtFirst] = useState(fails); // the marks made since the token is on screen are drawn stroke by stroke
   // the token's face: the hero's portrait, or the picture of the monster's bestiary entry
-  const face = !imageKey ? null : t.portrait ? portraitUrl(t.portrait, imageKey) : t.monsterImage ? catalogImageUrl(t.monsterImage, imageKey) : null;
+  const picture = !imageKey ? null : t.portrait ? portraitUrl(t.portrait, imageKey) : t.monsterImage ? catalogImageUrl(t.monsterImage, imageKey) : null;
+  // a picture that does not load leaves the token as it is without one, not an empty cell
+  const [broken, setBroken] = useState<string | null>(null);
+  const face = picture === broken ? null : picture;
   return (
     <g
       transform={`translate(${x} ${y})`}
@@ -823,11 +826,12 @@ function TokenGlyph({
             <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
           </g>
         )}
-        <circle r={R} fill={t.color} className={`body ${t.kind}`} />
+        {/* a token with a picture has no disc and no rim of its own: the picture brings its frame, and the map shows through its clear parts */}
+        {face ? <circle r={R} fill="none" /> : <circle r={R} fill={t.color} className={`body ${t.kind}`} />}
         {face && (
           <>
             <clipPath id={`face-${t.id}`}>
-              <circle r={R - 1} />
+              <circle r={R} />
             </clipPath>
             <image
               className="face"
@@ -838,8 +842,8 @@ function TokenGlyph({
               height={R * 2}
               preserveAspectRatio="xMidYMid slice"
               clipPath={`url(#face-${t.id})`}
+              onError={() => setBroken(picture)}
             />
-            <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
           </>
         )}
         {!face && (
