@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClientMsg, RoomView, ServerMsg } from '@rpg/shared';
 import { api, type Session } from './api';
+import type { FxBatch } from './mapfx';
 
 export type Status = 'connecting' | 'open' | 'reconnecting' | 'denied';
 
 export function useRoom(session: Session) {
   const [view, setView] = useState<RoomView | null>(null);
+  const [fx, setFx] = useState<FxBatch>({ n: 0, list: [] });
+  const messages = useRef(0);
   const [status, setStatus] = useState<Status>('connecting');
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -41,8 +44,10 @@ export function useRoom(session: Session) {
       };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data) as ServerMsg;
-        if (msg.type === 'state') setView(msg.view);
-        else setError(msg.message);
+        if (msg.type === 'state') {
+          setView(msg.view);
+          setFx({ n: ++messages.current, list: msg.fx ?? [] });
+        } else setError(msg.message);
       };
       ws.onclose = retry;
     };
@@ -67,5 +72,5 @@ export function useRoom(session: Session) {
     else setError('Nincs kapcsolat a szerverrel.');
   }, []);
 
-  return { view, status, error, send };
+  return { view, fx, status, error, send };
 }

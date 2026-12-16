@@ -100,7 +100,7 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
 function RoomScreen({ session, username, onLeave, onLogout }: { session: Session; username: string; onLeave: () => void; onLogout: () => void }) {
   const [layout, setLayout] = useState<HTMLElement | null>(null); // the panels of this screen fold to their titles
   useCollapsiblePanels(layout);
-  const { view, status, error, send } = useRoom(session);
+  const { view, fx, status, error, send } = useRoom(session);
   const imageKey = useImageKey(); // pictures are asked for with a signed, expiring key, never the session token
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null); // the target of an attack
@@ -271,6 +271,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               selectedId={selectedId}
               targetId={targetId}
               imageKey={imageKey}
+              fx={fx}
               onSelect={(id) => {
                 if (picking && id) {
                   setTargetId(id);

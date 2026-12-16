@@ -1,6 +1,7 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { ChestShape } from './ChestIcon';
+import { type FxBatch, type MoveFx, moveDuration, moveEasing, moveFrames, useAnimations } from './mapfx';
 import {
   type BattleView,
   type Hex,
@@ -62,6 +63,8 @@ interface Props {
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
+  /** What just happened on the map, to animate. */
+  fx?: FxBatch;
 }
 
 interface Cell {
@@ -140,8 +143,25 @@ export function HexMap({
   onPickCell,
   onPaint,
   imageUrl,
+  fx,
 }: Props) {
   const { cols, rows, tokens, combat } = battle;
+  const [animate] = useAnimations();
+  // what happened before this map was opened is not played again
+  const [openedAt] = useState(fx?.n ?? 0);
+  const live = animate && fx && fx.n > openedAt ? fx : null;
+  const moves = useMemo(() => new Map((live?.list ?? []).flatMap((e) => (e.type === 'move' ? [[e.id, { n: live!.n, move: e }] as const] : []))), [live]);
+  // tokens that show up later fade in, the ones that leave fade out
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(true), []);
+  const [ghosts, setGhosts] = useState<TokenView[]>([]);
+  const lastTokens = useRef(tokens);
+  useLayoutEffect(() => {
+    const before = lastTokens.current;
+    lastTokens.current = tokens;
+    const gone = animate ? before.filter((p) => !tokens.some((t) => t.id === p.id)) : [];
+    if (gone.length) setGhosts((g) => [...g.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
+  }, [tokens, animate]);
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -463,8 +483,27 @@ export function HexMap({
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
               facing={showFacing && t.kind === 'pc' ? (t.facing ?? 0) : null}
+              motion={moves.get(t.id)}
+              enter={animate && opened}
             />
           ))}
+
+          {ghosts
+            .filter((g) => !tokens.some((t) => t.id === g.id))
+            .map((g) => (
+              <TokenGlyph
+                key={`gone-${g.id}`}
+                t={g}
+                selected={false}
+                target={false}
+                imageKey={imageKey}
+                combat={false}
+                turn={false}
+                conditions={ruleset.conditions}
+                facing={null}
+                onGone={() => setGhosts((list) => list.filter((x) => x.id !== g.id))}
+              />
+            ))}
 
           {aim &&
             aimCells &&
@@ -519,6 +558,9 @@ function TokenGlyph({
   combat,
   conditions,
   facing,
+  motion,
+  enter,
+  onGone,
 }: {
   t: TokenView;
   selected: boolean;
@@ -529,8 +571,45 @@ function TokenGlyph({
   conditions: { id: string; short: string; name: string; icon: string }[];
   /** The way the token looks (a hex direction), null = no arrow (a full field of view, or not a hero). */
   facing: number | null;
+  /** The way the token just came; `n` tells one move from the next. */
+  motion?: { n: number; move: MoveFx };
+  /** It fades in when it shows up. */
+  enter?: boolean;
+  /** It has left the map: it fades out, then this is called. */
+  onGone?: () => void;
 }) {
   const { x, y } = hexToPixel(t.q, t.r, SIZE);
+  // the animations play on an inner group: the outer one keeps the token on its cell
+  const anim = useRef<SVGGElement>(null);
+  const moving = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    if (onGone) {
+      const fade = anim.current?.animate(
+        [
+          { opacity: 1, transform: 'scale(1)' },
+          { opacity: 0, transform: 'scale(.5)' },
+        ],
+        { duration: 300, fill: 'forwards' },
+      );
+      if (fade) fade.onfinish = onGone;
+    } else if (enter && !motion) {
+      anim.current?.animate(
+        [
+          { opacity: 0, transform: 'scale(.4)' },
+          { opacity: 1, transform: 'scale(1)' },
+        ],
+        { duration: 320, easing: 'ease-out' },
+      );
+    }
+    // only when the token shows up (or its ghost does)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useLayoutEffect(() => {
+    if (!motion || motion.move.path.length < 2) return;
+    moving.current?.cancel();
+    moving.current = anim.current?.animate(moveFrames(motion.move, SIZE), { duration: moveDuration(motion.move), easing: moveEasing(motion.move) }) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [motion?.n]);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
   const states = [
@@ -550,90 +629,101 @@ function TokenGlyph({
       className={`token ${t.hidden ? 'hidden-token' : ''} ${t.down ? 'down' : ''} ${t.dead ? 'dead' : ''}`}
       pointerEvents="none"
     >
-      {turn && <circle r={R + 6} className="ring-turn" />}
-      {selected && <circle r={R + 3} className="ring-sel" />}
-      {target && <circle r={R + 8} className="ring-target" />}
-      {/* the way the hero looks: an arrowhead just outside the token, pointing where it faces */}
-      {facing !== null && (
-        <g transform={`rotate(${facingAngle(facing)})`} className="facing-arrow">
-          <title>Ebbe néz</title>
-          <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
-        </g>
-      )}
-      <circle r={R} fill={t.color} className={`body ${t.kind}`} />
-      {face && (
-        <>
-          <clipPath id={`face-${t.id}`}>
-            <circle r={R - 1} />
-          </clipPath>
-          <image className="face" href={face} x={-R} y={-R} width={R * 2} height={R * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#face-${t.id})`} />
-          <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
-        </>
-      )}
-      {!face && (
-        <text className="tok-initials" dy=".35em" textAnchor="middle">
-          {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
-        </text>
-      )}
-      {t.dead && (
-        <text className="tok-skull" dy=".36em" textAnchor="middle">
-          ☠
-        </text>
-      )}
-      {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
-      {dying && !t.stable && Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} />)}
-      {dying && !t.stable && (
-        <g transform={`translate(0 ${R + 12})`}>
-          {[0, 1, 2].map((k) => (
-            <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
-          ))}
-        </g>
-      )}
-      {dying && t.stable && (
-        <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
-          🩹
-        </text>
-      )}
-      {hpPct !== null && (
-        <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
-          <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
-          <rect width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
-        </g>
-      )}
-      {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
-      {face && (
-        <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
-          {t.name}
-        </text>
-      )}
-      {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
-      {combat && !t.dead && (turn || t.reactionUsed) && (
-        <g transform={`translate(${R + 6} ${-6})`}>
-          {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
-          {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
-          <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
-        </g>
-      )}
-      {/* conditions: a badge each in a row above the token, with the turns left when timed */}
-      {conds.map((c, i) => {
-        const left = t.conditionTurns?.[c.id];
-        return (
-          <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
-            <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
-            <text className="cond-icon" dy=".36em" textAnchor="middle">
-              {c.icon}
-            </text>
-            {left !== undefined && (
-              <g transform="translate(5.5 5.5)">
-                <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
-                <text className="cond-left" dy=".36em" textAnchor="middle">
-                  {left}
-                </text>
-              </g>
-            )}
+      <g ref={anim}>
+        {turn && <circle r={R + 6} className="ring-turn" />}
+        {selected && <circle r={R + 3} className="ring-sel" />}
+        {target && <circle r={R + 8} className="ring-target" />}
+        {/* the way the hero looks: an arrowhead just outside the token, pointing where it faces */}
+        {facing !== null && (
+          <g transform={`rotate(${facingAngle(facing)})`} className="facing-arrow">
+            <title>Ebbe néz</title>
+            <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
           </g>
-        );
-      })}
+        )}
+        <circle r={R} fill={t.color} className={`body ${t.kind}`} />
+        {face && (
+          <>
+            <clipPath id={`face-${t.id}`}>
+              <circle r={R - 1} />
+            </clipPath>
+            <image
+              className="face"
+              href={face}
+              x={-R}
+              y={-R}
+              width={R * 2}
+              height={R * 2}
+              preserveAspectRatio="xMidYMid slice"
+              clipPath={`url(#face-${t.id})`}
+            />
+            <circle r={R} fill="none" className={`face-ring ${t.kind}`} />
+          </>
+        )}
+        {!face && (
+          <text className="tok-initials" dy=".35em" textAnchor="middle">
+            {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
+          </text>
+        )}
+        {t.dead && (
+          <text className="tok-skull" dy=".36em" textAnchor="middle">
+            ☠
+          </text>
+        )}
+        {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
+        {dying && !t.stable && Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} />)}
+        {dying && !t.stable && (
+          <g transform={`translate(0 ${R + 12})`}>
+            {[0, 1, 2].map((k) => (
+              <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
+            ))}
+          </g>
+        )}
+        {dying && t.stable && (
+          <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
+            🩹
+          </text>
+        )}
+        {hpPct !== null && (
+          <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
+            <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
+            <rect width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
+          </g>
+        )}
+        {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
+        {face && (
+          <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
+            {t.name}
+          </text>
+        )}
+        {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
+        {combat && !t.dead && (turn || t.reactionUsed) && (
+          <g transform={`translate(${R + 6} ${-6})`}>
+            {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
+            {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
+            <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
+          </g>
+        )}
+        {/* conditions: a badge each in a row above the token, with the turns left when timed */}
+        {conds.map((c, i) => {
+          const left = t.conditionTurns?.[c.id];
+          return (
+            <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
+              <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
+              <text className="cond-icon" dy=".36em" textAnchor="middle">
+                {c.icon}
+              </text>
+              {left !== undefined && (
+                <g transform="translate(5.5 5.5)">
+                  <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
+                  <text className="cond-left" dy=".36em" textAnchor="middle">
+                    {left}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </g>
     </g>
   );
 }
