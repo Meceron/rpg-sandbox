@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import {
   castableSpells,
-  catalogImageUrl,
   isSmiteSpell,
   monsterAbilitySpells,
   smiteWaits,
@@ -17,8 +16,7 @@ import type { RulesPanelProps } from '..';
 import { dismissNotice, refuse, requestAction, showPanel, useNotice } from './actionRequest';
 import { arrangeBar, moveSlot, readLayout, writeLayout, type BarLayout } from './barLayout';
 import { featureBlock, type FeatureState } from './featureBlock';
-import { iconRefUrl } from '../../iconRef';
-import { attackIcon, featureIcon, iconUrl, spellIcon, TURN_ICONS } from './icons';
+import { attackIcon, featureIcon, slotPicture, spellIcon, TURN_ICONS } from './icons';
 import { useAttackOptions } from './useAttackOptions';
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
@@ -243,7 +241,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
             <span className="action-art">
               <span className="action-sign">{s.sign}</span>
               <img
-                src={s.image ? catalogImageUrl(s.image, imageKey) : s.iconRef ? iconRefUrl(s.iconRef) : iconUrl(s.icon)}
+                src={slotPicture(s, imageKey)}
                 alt=""
                 draggable={false}
                 onError={(e) => (e.currentTarget.style.display = 'none')}

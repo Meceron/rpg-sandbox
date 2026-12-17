@@ -1,7 +1,7 @@
 // The pictures of the action bar: World of Warcraft icons, loaded from Wowhead's image server (they are Blizzard's art, so none of them is
 // copied into the project). An action whose picture does not load shows a sign instead.
-import type { SpellDef } from '@rpg/shared';
-import { wowheadIconUrl } from '../../iconRef';
+import { catalogImageUrl, type SpellDef, type SpellIcon } from '@rpg/shared';
+import { iconRefUrl, wowheadIconUrl } from '../../iconRef';
 
 export const iconUrl = wowheadIconUrl;
 
@@ -142,3 +142,8 @@ export const TURN_ICONS = {
   help: 'spell_holy_sealofprotection',
   ready: 'inv_misc_pocketwatch_01',
 } as const;
+
+/** The picture of an action: an uploaded image, else the icon an editor chose, else the automatic Wowhead icon. */
+export function slotPicture(s: { image?: string; iconRef?: SpellIcon; icon: string }, imageKey: string): string {
+  return s.image ? catalogImageUrl(s.image, imageKey) : s.iconRef ? iconRefUrl(s.iconRef) : iconUrl(s.icon);
+}

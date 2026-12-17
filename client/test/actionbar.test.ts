@@ -43,3 +43,14 @@ test('iconRefUrl: a Wowhead icon is hotlinked, an icon pack file comes from this
   expect(iconRefUrl({ pack: 'wowhead', name: 'spell_fire_fireball02' })).toBe('https://wow.zamimg.com/images/wow/icons/large/spell_fire_fireball02.jpg');
   expect(iconRefUrl({ pack: 'game-icons', name: 'sword.png' })).toBe('/icon-packs/game-icons/images/sword.png');
 });
+
+test('slotPicture: an uploaded image comes first, then the chosen icon, then the automatic one', async () => {
+  const { slotPicture, iconUrl } = await import('../src/rules/dnd5e/icons');
+  const base = { icon: 'spell_fire_fireball02' };
+  const iconRef = { pack: 'game-icons', name: 'fire-bolt.png' };
+  expect(slotPicture(base, 'k')).toBe(iconUrl('spell_fire_fireball02'));
+  expect(slotPicture({ ...base, iconRef }, 'k')).toBe('/icon-packs/game-icons/images/fire-bolt.png');
+  expect(slotPicture({ ...base, iconRef: { pack: 'wowhead', name: 'inv_misc_questionmark' } }, 'k')).toBe(iconUrl('inv_misc_questionmark'));
+  expect(slotPicture({ ...base, iconRef, image: 'abc.png' }, 'key 1')).toBe('/api/catalog-images/abc.png?k=key%201');
+  expect(slotPicture({ ...base, image: 'abc.png' }, 'k')).toContain('/api/catalog-images/abc.png');
+});
