@@ -34,7 +34,16 @@ export function featListOptions(feat: Pick<FeatDef, 'name' | 'text'>): string[] 
 export function backgroundFeatList(c: Pick<Character, 'backgroundId'>, feat: Pick<FeatDef, 'name' | 'text'>, catalog: Catalog): string | undefined {
   const given = catalog.backgrounds?.find((b) => b.id === c.backgroundId)?.feat;
   if (!given || featKey(given) !== featKey(feat.name)) return undefined;
-  const named = /\(([^)]+)\)/.exec(given)?.[1]?.trim().toLowerCase();
+  // the bracketed class, read without a regular expression (the name is data from a book)
+  const open = given.indexOf('(');
+  const close = open < 0 ? -1 : given.indexOf(')', open + 1);
+  const named =
+    close > open + 1
+      ? given
+          .slice(open + 1, close)
+          .trim()
+          .toLowerCase()
+      : undefined;
   return featListOptions(feat).find((l) => l.toLowerCase() === named);
 }
 
