@@ -3,7 +3,7 @@
 // ("the ability increased by this feat", "Intelligence, Wisdom, or Charisma ... choose when you select this feat"). A race's spells the same way
 // (a Tiefling's Hellish Rebuke "as a 2nd-level spell ... you regain the ability to cast it when you finish a long rest", Charisma).
 import { deriveStats, type Ability, type Catalog, type Character, type RaceDef } from './character';
-import { MENTAL, heroFeats } from './featRules';
+import { MENTAL, featListOf, heroFeats } from './featRules';
 import { spellGrants } from './spellGrants';
 import { withSubclass } from './subclass';
 import { raceOf } from './race';
@@ -69,6 +69,9 @@ export function featCastAs(text: string): FeatSpell['castAs'] {
   return m ? (/bonus/i.test(m[1]) ? 'bonus' : 'action') : undefined;
 }
 
+/** The spellcasting ability of a class list a feat's spells come from (the 2014 Magic Initiate). */
+const LIST_ABILITY: Record<string, Ability> = { Bard: 'cha', Cleric: 'wis', Druid: 'wis', Sorcerer: 'cha', Warlock: 'cha', Wizard: 'int' };
+
 /** The key a once-per-long-rest free cast is counted under (Token.featureUsed). */
 export const featSpellKey = (spellId: string): string => `featspell:${spellId}`;
 
@@ -89,6 +92,7 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
     const ability =
       (/ability increased by this feat/i.test(feat.text) && choice?.ability && MENTAL.includes(choice.ability) ? choice.ability : undefined) ??
       (choice?.castWith && MENTAL.includes(choice.castWith) ? choice.castWith : undefined) ??
+      LIST_ABILITY[featListOf(c, feat, catalog) ?? ''] ?? // the 2014 Magic Initiate: the ability of the class picked
       (feat.category === 'invocation' ? 'cha' : undefined) ??
       classAbility ??
       best;

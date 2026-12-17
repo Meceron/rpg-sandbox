@@ -17,6 +17,41 @@ export interface FeatChoice {
   also?: string[];
   /** The spellcasting ability of the feat's spells, where the feat lets it be chosen (2024 Magic Initiate: Int, Wis or Cha). */
   castWith?: Ability;
+  /** The one class list the feat's spells come from, where the feat asks for it (Magic Initiate: "choose a class" / Cleric, Druid or Wizard). */
+  list?: string;
+}
+
+/**
+ * The class lists one of which the feat's spells all come from (empty: the feat asks no such choice). Magic Initiate: the 2024 feat names
+ * Cleric, Druid or Wizard, the 2014 one six classes.
+ */
+export function featListOptions(feat: Pick<FeatDef, 'name' | 'text'>): string[] {
+  if (featKey(feat.name) !== 'magicinitiate') return [];
+  return /cleric, druid, or wizard/i.test(feat.text) ? ['Cleric', 'Druid', 'Wizard'] : ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Warlock', 'Wizard'];
+}
+
+/** The class a background fixes for its feat ("Magic Initiate (Cleric)" of the 2024 Acolyte), if it is one the feat allows. */
+export function backgroundFeatList(c: Pick<Character, 'backgroundId'>, feat: Pick<FeatDef, 'name' | 'text'>, catalog: Catalog): string | undefined {
+  const given = catalog.backgrounds?.find((b) => b.id === c.backgroundId)?.feat;
+  if (!given || featKey(given) !== featKey(feat.name)) return undefined;
+  // the bracketed class, read without a regular expression (the name is data from a book)
+  const open = given.indexOf('(');
+  const close = open < 0 ? -1 : given.indexOf(')', open + 1);
+  const named =
+    close > open + 1
+      ? given
+          .slice(open + 1, close)
+          .trim()
+          .toLowerCase()
+      : undefined;
+  return featListOptions(feat).find((l) => l.toLowerCase() === named);
+}
+
+/** The class list the hero's feat draws its spells from: the background's, or the one picked; none while not picked. */
+export function featListOf(c: Pick<Character, 'backgroundId' | 'featChoices'>, feat: FeatDef, catalog: Catalog): string | undefined {
+  const options = featListOptions(feat);
+  if (!options.length) return undefined;
+  return backgroundFeatList(c, feat, catalog) ?? options.find((l) => l === c.featChoices?.[feat.id]?.list);
 }
 
 /** The abilities a feat's spells may be cast with. */
@@ -144,7 +179,7 @@ export function featEffects(c: Pick<Character, 'feats' | 'backgroundId' | 'featC
 export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>, input: unknown, catalog: Catalog): Record<string, FeatChoice> {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<
     string,
-    { ability?: unknown; skills?: unknown; spell?: unknown; also?: unknown; castWith?: unknown }
+    { ability?: unknown; skills?: unknown; spell?: unknown; also?: unknown; castWith?: unknown; list?: unknown }
   >;
   const out: Record<string, FeatChoice> = {};
   for (const feat of heroFeats(c, catalog)) {
@@ -153,6 +188,8 @@ export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>
     const skills = [...new Set(picked)].filter((s): s is string => typeof s === 'string' && isPick(s)).slice(0, featSkillCount(feat));
     const spell = invocationAsksCantrip(feat) && typeof raw[feat.id]?.spell === 'string' ? String(raw[feat.id].spell).slice(0, 80) : '';
     const castWith = featAsksCastAbility(feat) ? MENTAL.find((a) => a === raw[feat.id]?.castWith) : undefined;
+    // the class of Magic Initiate: not when the background already names it
+    const list = backgroundFeatList(c, feat, catalog) ? undefined : featListOptions(feat).find((l) => l === raw[feat.id]?.list);
     // the further copies of a repeatable invocation: one cantrip each, none twice (the first copy's included)
     const copies = (c.feats ?? []).filter((id) => id === feat.id).length;
     const rawAlso = Array.isArray(raw[feat.id]?.also) ? (raw[feat.id].also as unknown[]) : [];
@@ -162,13 +199,14 @@ export function sanitizeFeatChoices(c: Pick<Character, 'feats' | 'backgroundId'>
         const id = typeof x === 'string' ? x.slice(0, 80) : '';
         if (id !== spell && !also.includes(id)) also.push(id);
       }
-    if (ability || skills.length || spell || also.length || castWith)
+    if (ability || skills.length || spell || also.length || castWith || list)
       out[feat.id] = {
         ...(ability ? { ability } : {}),
         ...(skills.length ? { skills } : {}),
         ...(spell ? { spell } : {}),
         ...(also.length ? { also } : {}),
         ...(castWith ? { castWith } : {}),
+        ...(list ? { list } : {}),
       };
   }
   return out;

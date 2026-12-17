@@ -39,7 +39,8 @@ function setup() {
   room.battle.cols = 30;
   room.battle.rows = 20;
   const sheet = sanitizeCharacter(
-    { name: 'Lyra', classId: 'wizard', level: 5, abilities: { cha: 16 }, spells: ['eldritch-blast'] },
+    // level 4: one beam of Eldritch Blast, one push a cast (from level 5 every beam that hits pushes)
+    { name: 'Lyra', classId: 'wizard', level: 4, abilities: { cha: 16 }, spells: ['eldritch-blast'] },
     catalogOf('dnd5e-wow'),
     { id: 'rpl-hero', ownerId: p.id, rulesetId: 'dnd5e-wow' },
     () => 'e',

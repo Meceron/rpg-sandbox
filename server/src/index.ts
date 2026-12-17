@@ -316,7 +316,8 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
   const cat = catalogOf(room.rulesetId, room.worldId);
   const spell = cat.spells.find((s) => s.id === req.query.spell);
   const caster = typeof req.query.caster === 'string' ? room.battle.tokens.find((t) => t.id === req.query.caster) : undefined;
-  const choices = spell ? summonChoices(spell, cat.monsters, caster ? familiarFormsOf(room, caster) : []) : [];
+  const familiar = caster ? familiarFormsOf(room, caster) : { forms: [], only: false };
+  const choices = spell ? summonChoices(spell, cat.monsters, familiar.forms, familiar.only) : [];
   res.json(
     choices.map((m) => ({
       id: m.id,

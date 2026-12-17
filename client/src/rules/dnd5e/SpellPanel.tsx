@@ -27,6 +27,7 @@ import {
   parseDice,
   spellDamage,
   spellDarts,
+  spellBeams,
   spellMark,
   isSmiteSpell,
   smiteWaits,
@@ -221,6 +222,10 @@ export function SpellPanel({
 
   const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
+  // Eldritch Blast: the beams of the caster's level, split between the targets like the darts
+  const beamsN = spell?.attack && !area ? spellBeams(spell, sheet?.level ?? 5) : null;
+  const splitN = dartsN ?? beamsN;
+  const unit = dartsN ? 'dart' : 'sugár';
   // the target marked on the map is the default of the spell (one that only helps does not default to an enemy)
   const marked = view.battle.tokens.find((t) => t.id === targetId && !t.dead);
   const preset = useRef<string | null>(null);
@@ -259,10 +264,10 @@ export function SpellPanel({
 
   // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
   useEffect(() => {
-    if (!dartsN) return setDartSplit({});
-    const even = splitDarts(dartsN, targets.length);
+    if (!splitN) return setDartSplit({});
+    const even = splitDarts(splitN, targets.length);
     setDartSplit(Object.fromEntries(targets.slice(0, even.length).map((id, i) => [id, even[i]])));
-  }, [dartsN, targets.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [splitN, targets.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const known = useMemo(() => {
     const ids = new Set(sheet?.spells ?? []);
@@ -347,12 +352,12 @@ export function SpellPanel({
   else if (area && needsTarget && !locked) block = `Kattints a térképen (${describeArea(area)}).`;
   else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
   else if (!area && pickTargets && !targets.length) block = 'Válassz célpontot.';
-  else if (!area && pickTargets && !dartsN && targetMax !== null && targets.length > targetMax)
+  else if (!area && pickTargets && !splitN && targetMax !== null && targets.length > targetMax)
     block = `Legfeljebb ${targetMax} célpont${targetMax > 1 ? ` (${spell.name})` : ''}.`;
   else if (farTarget) block = `${farTarget.name} túl messze van (hatótáv ${reach} láb).`;
-  else if (dartsN && targets.length > dartsN) block = `Legfeljebb ${dartsN} célpont (${dartsN} dart).`;
-  else if (dartsN && targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0) !== dartsN)
-    block = `Oszd el mind a ${dartsN} dartot (most ${targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0)}).`;
+  else if (splitN && targets.length > splitN) block = `Legfeljebb ${splitN} célpont (${splitN} ${unit}).`;
+  else if (splitN && targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0) !== splitN)
+    block = `Oszd el mind a ${splitN} ${dartsN ? 'dartot' : 'sugarat'} (most ${targets.reduce((a, id) => a + (dartSplit[id] ?? 0), 0)}).`;
 
   const cast = async () => {
     if (!spell || block || busy) return;
@@ -419,6 +424,7 @@ export function SpellPanel({
           : {}),
         targetIds: hit,
         ...(dartsN ? { darts: hit.map((id) => dartSplit[id] ?? 0) } : {}),
+        ...(beamsN ? { beams: hit.map((id) => dartSplit[id] ?? 0) } : {}),
         ...(area && locked ? { aim: locked, exclude: excluded } : {}),
         ...(d20 ? { d20 } : {}),
         ...(dmg ? { dmg } : {}),
@@ -724,17 +730,17 @@ export function SpellPanel({
                   return (
                     <label key={t.id} className="inline small">
                       <input type="checkbox" checked={targets.includes(t.id)} onChange={() => toggleTarget(t.id)} /> {t.name} · {d} láb
-                      {dartsN && targets.includes(t.id) && (
+                      {splitN && targets.includes(t.id) && (
                         <select
                           className="dart-count"
-                          aria-label={`${t.name}: dartok`}
-                          title="Ennyi dart megy erre a célpontra"
+                          aria-label={`${t.name}: ${dartsN ? 'dartok' : 'sugarak'}`}
+                          title={`Ennyi ${unit} megy erre a célpontra`}
                           value={dartSplit[t.id] ?? 0}
                           onChange={(e) => setDartSplit((m) => ({ ...m, [t.id]: Number(e.target.value) }))}
                         >
-                          {Array.from({ length: dartsN }, (_, k) => k + 1).map((n) => (
+                          {Array.from({ length: splitN }, (_, k) => k + 1).map((n) => (
                             <option key={n} value={n}>
-                              {n} dart
+                              {n} {unit}
                             </option>
                           ))}
                         </select>
@@ -747,8 +753,8 @@ export function SpellPanel({
           <p className="muted small">
             {spell.attack ? `Varázstámadás (${spell.attack === 'melee' ? 'közel' : 'táv'}). ` : ''}
             {spell.save ? `${spell.save.ability.toUpperCase()} mentő${spell.save.half ? ', siker: fele' : ''}. ` : ''}
-            {dartsN
-              ? `${dartsN} dart, mindegyik ${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
+            {splitN
+              ? `${splitN} ${unit}, mindegyik ${beamsN ? 'külön támadás, ' : ''}${parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ')}; a célpontok között szétosztható.`
               : mark
                 ? `Megjelöli a célpontot: amíg tart, ${mark.weaponOnly ? 'a fegyveres' : 'minden'} találatod +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoz neki.`
                 : arming

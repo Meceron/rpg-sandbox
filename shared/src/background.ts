@@ -80,8 +80,4 @@ export function backgroundBonusFor(background: Pick<BackgroundDef, 'abilities'> 
 }
 
 /** "Magic Initiate (Cleric)" is the feat "Magic Initiate": names compared without the bracketed choice, case and punctuation. */
-export const featKey = (name: string): string =>
-  name
-    .toLowerCase()
-    .replace(/\s*\(.*$/, '')
-    .replace(/[^\p{L}\p{N}]+/gu, '');
+export const featKey = (name: string): string => (name.includes('(') ? name.slice(0, name.indexOf('(')) : name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

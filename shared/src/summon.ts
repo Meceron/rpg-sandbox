@@ -87,22 +87,35 @@ export function pactFamiliarForms(feats: readonly { text?: string }[]): string[]
   return [...new Set(out.map((n) => n.toLowerCase()))];
 }
 
+/** Does a pact fix the familiar to one form (the WoW Pact of the Legion: "you summon a Fel Imp familiar"), in place of the normal ones? */
+export const pactFixesFamiliar = (feats: readonly { text?: string }[]): boolean =>
+  feats.some((f) => /\byou summon an? [A-Z][\w' -]*? familiar\b/.test(f.text ?? ''));
+
 /**
  * The bestiary creatures this spell's caster may pick as the summon (empty when the spell has no stat block to give). One entry per name: the
- * first book wins. `forms`: the familiar forms of the caster's pact (Find Familiar only), by lower case name.
+ * first book wins. `forms`: the familiar forms of the caster's pact (Find Familiar only), by lower case name; `only`: the pact's forms are
+ * the only ones (the Legion's Fel Imp, when the hero has the spell from nothing else). The 2024 spell's "another Beast that has a Challenge
+ * Rating of 0" lets any such beast be the familiar.
  */
 export function summonChoices<M extends { name: string; type: string; crNum: number }>(
   spell: SummonSpell,
   monsters: readonly M[],
   forms: readonly string[] = [],
+  only = false,
 ): M[] {
   const rule = ruleOf(spell);
   if (!rule) return [];
-  const pact = /^find familiar$/i.test(plain(spell.name)) ? new Set(forms) : new Set<string>();
+  const familiar = /^find familiar$/i.test(plain(spell.name));
+  const pact = familiar ? new Set(forms) : new Set<string>();
+  const fixed = familiar && only && pact.size > 0;
+  const anyCr0Beast = familiar && /beast that has a challenge rating of 0/i.test(spell.text ?? '');
   const seen = new Set<string>();
   const out: M[] = [];
   for (const m of monsters) {
-    const fits = pact.has(m.name.toLowerCase()) || (rule.names ? rule.names.test(m.name) : !!rule.types?.includes(m.type) && m.crNum <= (rule.maxCr ?? 0));
+    const normal = rule.names
+      ? rule.names.test(m.name) || (anyCr0Beast && m.type.toLowerCase() === 'beast' && m.crNum === 0)
+      : !!rule.types?.includes(m.type) && m.crNum <= (rule.maxCr ?? 0);
+    const fits = pact.has(m.name.toLowerCase()) || (!fixed && normal);
     const key = m.name.toLowerCase();
     if (!fits || seen.has(key)) continue;
     seen.add(key);
