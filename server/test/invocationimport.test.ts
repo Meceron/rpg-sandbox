@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedFeats, metamagicMax, unmetPrerequisites, type Catalog } from '@rpg/shared';
+import { allowedFeats, fightingStyleMax, metamagicMax, unmetPrerequisites, type Catalog } from '@rpg/shared';
 import { convertInvocations, convertMetamagic, prerequisiteText } from '../src/import/convert';
 
 const warlock = (level: number) => ({ level: { level, class: { name: 'Warlock', source: 'XPHB' } } });
@@ -118,4 +118,44 @@ test('Metamagic import: the MM options as feats, under the catalog own source (W
   const next = { classId: 's24', level: 2, raceId: 'human', feats: ids };
   assert.equal(allowedFeats(next, [], catalog, []).length, 2);
   assert.equal(allowedFeats({ ...next, level: 10 }, [], catalog, []).length, 3);
+});
+
+test('Fighting Styles (#26): as many as the class features give, one more for an Additional Fighting Style', () => {
+  const style = (id: string) => ({ id, name: id, source: 'XPHB', category: 'fighting-style' as const, prerequisite: 'Fighting Style Feature', text: '' });
+  const catalog = {
+    races: [],
+    classes: [
+      {
+        id: 'warrior',
+        name: 'Warrior',
+        source: 'WoW',
+        hitDie: 10,
+        saves: [],
+        skillCount: 2,
+        skillOptions: [],
+        features: [{ level: 1, name: 'Fighting Style' }],
+        subclasses: [{ id: 'champ', name: 'Champion', source: 'WoW', features: [{ level: 7, name: 'Additional Fighting Style' }] }],
+      },
+      { id: 'rogue', name: 'Rogue', source: 'XPHB', hitDie: 8, saves: [], skillCount: 4, skillOptions: [], features: [] },
+    ],
+    monsters: [],
+    items: [],
+    spells: [],
+    feats: [style('archery'), style('defense'), style('dueling'), { id: 'tough', name: 'Tough', source: 'XPHB', category: 'general' as const, text: '' }],
+  } as unknown as Catalog;
+  const all = ['archery', 'defense', 'dueling', 'tough'];
+  assert.equal(fightingStyleMax({ classId: 'warrior', level: 1 }, catalog), 1);
+  assert.equal(fightingStyleMax({ classId: 'warrior', level: 7, subclassId: 'champ' }, catalog), 2);
+  assert.deepEqual(allowedFeats({ classId: 'warrior', level: 1, raceId: '', feats: all }, [], catalog, []), ['archery', 'tough']);
+  assert.deepEqual(allowedFeats({ classId: 'warrior', level: 7, subclassId: 'champ', raceId: '', feats: all }, [], catalog, []), [
+    'archery',
+    'defense',
+    'tough',
+  ]);
+  assert.deepEqual(allowedFeats({ classId: 'rogue', level: 4, raceId: '', feats: all }, [], catalog, []), ['tough'], 'no Fighting Style feature: none');
+  // what the sheet already held stays
+  assert.deepEqual(allowedFeats({ classId: 'warrior', level: 1, raceId: '', feats: ['archery', 'defense'] }, ['archery', 'defense'], catalog, []), [
+    'archery',
+    'defense',
+  ]);
 });
