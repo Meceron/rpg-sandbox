@@ -289,11 +289,32 @@ export function spellDamage(spell: SpellDef, slot: number, casterLevel: number):
 export const isBeamSpell = (spell: Pick<SpellDef, 'name' | 'level' | 'text'>): boolean =>
   spell.level === 0 && (/^eldritch blast\b/i.test(spell.name) || /\bseparate attack roll for each beam\b/i.test(spell.text ?? ''));
 
-/** How many beams a beam cantrip fires at the caster's level (as many as its grown dice: 2d10 is two beams); null for any other spell. */
-export function spellBeams(spell: SpellDef, casterLevel: number): number | null {
+/**
+ * How many beams a spell fires: a beam cantrip at the caster's level (as many as its grown dice: 2d10 is two beams); a leveled spell of rays
+ * with an attack roll for each (Scorching Ray: three, one more for each slot level above) by the slot; null for any other spell.
+ */
+export function spellBeams(spell: SpellDef, casterLevel: number, slot = spell.level): number | null {
+  if (spell.level > 0) {
+    const r = spell.attack ? readRays(spell.text ?? '', spell.higher ?? '') : null;
+    return r ? Math.min(20, r.base + r.perSlot * Math.max(0, slot - spell.level)) : null;
+  }
   if (!isBeamSpell(spell)) return null;
   const d = parseDice(scaledDamage(spell, 0, casterLevel)[0]?.dice ?? '');
   return d ? Math.max(1, Math.min(10, d.count)) : null;
+}
+
+/**
+ * The rays of a leveled spell as its description says, when each one is an attack roll of its own: "You create three rays of fire" (2014),
+ * "You hurl three fiery rays" (2024), "Make a ranged spell attack for each ray"; "one additional ray for each slot level above". Null if not so.
+ */
+export function readRays(text: string, higher: string): { base: number; perSlot: number } | null {
+  if (!/\battack (?:roll )?for each ray\b/i.test(text)) return null;
+  const m = /\b(?:create|creates|hurl|hurls|fire|fires|shoot|shoots)\s+(\w+)\s+(?:[\w-]+\s+){0,3}rays\b/i.exec(text);
+  const base = m ? (NUMBER_WORDS[m[1].toLowerCase()] ?? Number(m[1])) : NaN;
+  if (!Number.isInteger(base) || base < 1) return null;
+  const more = /\b(\w+)\s+(?:more|additional)\s+rays?\b/i.exec(`${higher} ${text}`);
+  const per = more ? (NUMBER_WORDS[more[1].toLowerCase()] ?? Number(more[1])) : 0;
+  return { base, perSlot: Number.isInteger(per) ? per : 0 };
 }
 
 /** The damage dice as the spell grows: a cantrip by the caster's level, a leveled spell by the slot. */

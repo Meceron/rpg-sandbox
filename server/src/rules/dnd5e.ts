@@ -1597,7 +1597,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   }
 
   // Eldritch Blast: as many beams as the caster's level gives; each one is an attack, at one target or several
-  const beamsN = spell.attack && !area ? spellBeams(spell, info.level) : null;
+  const beamsN = spell.attack && !area ? spellBeams(spell, info.level, slot) : null;
   let beamTargets: Token[] | null = null;
   if (beamsN) {
     if (targets.length > beamsN) throw new UserError(`Legfeljebb ${beamsN} célpontot választhatsz (${beamsN} sugár).`);
