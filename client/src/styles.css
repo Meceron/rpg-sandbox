@@ -1596,6 +1596,106 @@ svg.map.has-bg .hex.t-difficult {
 .center-col > .map-wrap {
   flex: 1;
 }
+/* the action bar under the map */
+.action-bar {
+  padding: 6px 8px;
+  background: var(--bg2);
+  border-top: 1px solid var(--line);
+}
+.action-slots,
+.action-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.action-slots {
+  max-height: 150px;
+  overflow-y: auto;
+}
+.action-hidden {
+  margin-top: 6px;
+}
+.action-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 58px;
+  padding: 3px 2px;
+  font-size: 11px;
+}
+.action-slot.dim {
+  opacity: 0.45;
+}
+.action-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.action-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+.action-sign {
+  font-size: 20px;
+}
+.action-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 11px;
+}
+.action-name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.action-notice {
+  margin: 0 0 6px;
+  color: var(--gold);
+  font-size: 13px;
+}
+
+/* the map's column and, under it, the strip the boxes can be dragged into */
+.dock-middle {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.dock-middle > .center-col {
+  flex: 1;
+}
+.footbar {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 56px;
+  max-height: 34vh;
+  padding: 8px;
+  overflow: auto;
+  background: var(--bg2);
+  border-top: 1px solid var(--line);
+}
+.footbar .panel {
+  flex: 0 0 320px;
+  max-height: calc(34vh - 18px);
+  overflow-y: auto;
+}
+.layout .footbar.dropping {
+  outline: 2px dashed var(--gold);
+  outline-offset: -4px;
+}
 .location-bar {
   display: flex;
   align-items: center;
@@ -1906,7 +2006,7 @@ svg.map.has-bg .hex.t-difficult {
 .dice-toasts {
   position: fixed;
   /* at the bottom: the header is one or two rows high, anything pinned under it ends up on top of its buttons */
-  bottom: 16px;
+  bottom: calc(var(--action-bar-top, 0px) + 16px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;

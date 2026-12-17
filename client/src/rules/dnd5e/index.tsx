@@ -1,4 +1,5 @@
 // The D&D 5e user interface: the attack panel, the turn actions, the spell panel, and the death saves in the token panel.
+import { ActionBar } from './ActionBar';
 import { AttackPanel } from './AttackPanel';
 import { CharacterSheet } from './CharacterSheet';
 import { CharacterWizard } from './CharacterWizard';
@@ -52,6 +53,7 @@ registerRulesUi({
   tokenExtras: [Dying, Concentration, Effects, Mark],
   TokenEffects: EffectList,
   Alerts: OpportunityAlerts,
+  Bar: ActionBar,
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

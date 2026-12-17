@@ -162,6 +162,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   // the DM's target belongs to a creature: with none selected there is nothing to target for
   const canTarget = !!targetKey(selectedId);
   const Alerts = rulesUiFor(view.rulesetId).Alerts;
+  const Bar = rulesUiFor(view.rulesetId).Bar;
   const answer = (tokenId: string, target: string) => {
     setSelectedId(tokenId);
     setTargets((t) => ({ ...t, [targetKey(tokenId)]: target }));
@@ -325,6 +326,9 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               onPaint={(cells) => send({ type: 'paint', cells })}
               imageUrl={battleImageUrl(session, view.battle)}
             />
+          )}
+          {Bar && view.atlas.location?.kind !== 'free' && (
+            <Bar view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />
           )}
         </div>
       </Dock>

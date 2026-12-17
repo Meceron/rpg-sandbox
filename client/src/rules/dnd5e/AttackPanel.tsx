@@ -1,3 +1,5 @@
+import { refuse, takeRequest, useActionRequest, type ActionRequest } from './actionRequest';
+import { useAttackOptions } from './useAttackOptions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ATTACK_LIMITS,
@@ -45,7 +47,6 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const isDm = view.you.role === 'dm';
   const me = view.you.playerId;
   const allowed = !!token && (isDm || token.ownerId === me);
-  const [options, setOptions] = useState<AttackOption[]>([]);
   const [attackId, setAttackId] = useState('custom');
   const [custom, setCustom] = useState({ name: 'Támadás', bonus: '5', damage: '1d8+3', type: '', rangeFt: '5' });
   const [manual, setManual] = useState<RollMode>('normal');
@@ -69,30 +70,28 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [note, setNote] = useState('');
   const pending = useRef<number | null>(null); // id of the newest throw before ours: the result is the first one after it
 
-  // Shillelagh changes a club's option: the list is asked for again when it starts or ends
-  const shillelagh = token?.riders?.find((r) => r.weaponDie)?.weaponDie ?? '';
-  // in a fight only the weapons in hand are offered: the list changes with them and with the fight starting or ending
-  const hands = `${view.battle.combat.active}:${token?.handItems?.filter((h) => h.held).map((h) => h.id)}`;
-  // the token's own attacks (a bestiary entry's, a character's weapons)
+  // the token's own attacks (a bestiary entry's, a character's weapons): the first one is chosen
+  const options = useAttackOptions(view, session, token, allowed);
+  useEffect(() => setAttackId(options[0]?.id ?? 'custom'), [options]);
+
+  // the action bar asks for an attack: it is chosen, then thrown as if the button was pressed
+  const wanted = useActionRequest('attack', token?.id);
+  const [armed, setArmed] = useState<ActionRequest | null>(null);
+  const runArmed = useRef<() => void>(() => {});
   useEffect(() => {
-    setOptions([]);
-    setAttackId('custom');
-    if (!token || !allowed) return;
-    let live = true;
-    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(token.id)}/attacks`, {
-      headers: { Authorization: `Bearer ${session.token}` },
-    })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((list: AttackOption[]) => {
-        if (!live) return;
-        setOptions(list);
-        if (list.length) setAttackId(list[0].id);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [token?.id, token?.name, shillelagh, hands, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!wanted) return;
+    takeRequest(wanted.n);
+    setAttackId(wanted.id);
+    setArmed(wanted);
+  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!armed || attackId !== armed.id) return;
+    const t = window.setTimeout(() => {
+      setArmed(null);
+      runArmed.current();
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [armed, attackId]);
 
   const targets = view.battle.tokens.filter((t) => t.id !== token?.id);
   const target = targets.find((t) => t.id === targetId) ?? null;
@@ -270,6 +269,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     } finally {
       setBusy(false);
     }
+  };
+
+  runArmed.current = () => {
+    if (block) return refuse(`${opt?.name ?? 'Támadás'}: ${block}`);
+    void attack();
   };
 
   // opportunity attacks on offer: somebody left this token's reach and its reaction is free

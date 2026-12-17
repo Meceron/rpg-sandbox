@@ -1,3 +1,4 @@
+import { refuse, showPanel, takeRequest, useActionRequest, type ActionRequest } from './actionRequest';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
@@ -223,13 +224,38 @@ export function SpellPanel({
   // the target marked on the map is the default of the spell (one that only helps does not default to an enemy)
   const marked = view.battle.tokens.find((t) => t.id === targetId && !t.dead);
   const preset = useRef<string | null>(null);
+  const markedTargets = (): string[] => {
+    const helps = !!spell && !spellMark(spell) && (!!spell.heal || (!spell.attack && !spell.save && !spell.damage));
+    return !marked || (helps && marked.kind !== token?.kind) ? [] : [marked.id];
+  };
   useEffect(() => {
     const was = preset.current;
     preset.current = marked?.id ?? null;
     if (!marked) return setTargets((t) => t.filter((id) => id !== was)); // the mark taken back
-    const helps = !!spell && !spellMark(spell) && (!!spell.heal || (!spell.attack && !spell.save && !spell.damage));
-    setTargets(helps && marked.kind !== token?.kind ? [] : [marked.id]);
+    setTargets(markedTargets());
   }, [marked?.id, token?.id, spell?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the action bar asks for a spell: it is chosen, then cast as if the button was pressed
+  const wanted = useActionRequest('spell', token?.id);
+  const [armed, setArmed] = useState<ActionRequest | null>(null);
+  const runArmed = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!wanted) return;
+    takeRequest(wanted.n);
+    setSel(wanted.id);
+    // the spell already chosen: what was picked by hand gives way to the target marked on the map
+    if (wanted.id === sel && marked) setTargets(markedTargets());
+    setArmed(wanted);
+  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!armed || sel !== armed.id) return;
+    // the slot, the targets and the dart split settle first
+    const t = window.setTimeout(() => {
+      setArmed(null);
+      runArmed.current();
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [armed, sel]);
 
   // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
   useEffect(() => {
@@ -416,6 +442,32 @@ export function SpellPanel({
   const levels = [...new Set(known.map((s) => s.level))];
   // a long list: the chips show one level at a time (null: all)
   const shownLevels = lvl !== null && levels.includes(lvl) ? [lvl] : levels;
+
+  runArmed.current = () => {
+    if (!spell) return;
+    const marked = view.battle.tokens.find((t) => t.id === targetId && !t.dead);
+    // a spell on the caster alone, while somebody else is marked
+    if (!area && reach === 0 && marked && marked.id !== token.id)
+      return refuse(`${spell.name} csak magadra mondható, a célpont viszont ${marked.name}. Jobb klikk rajta törli a jelölést.`);
+    // what has a choice to make is finished in the panel
+    const upcast =
+      spell.level > 0 && !!(spell.higher || spell.higherDice) && [...Array(9 - spell.level).keys()].some((k) => freeSlots(spell.level + k + 1) > 0);
+    const aimIt = !!area && !selfShape && !locked;
+    if (aimIt || upcast || summonOf(spell) || choices) {
+      showPanel('.spell-panel');
+      return refuse(
+        aimIt
+          ? `${spell.name}: kattints a térképen a területre, majd Kasztolás a Varázslatok panelen.`
+          : `${spell.name}: válaszd ki a részleteket a Varázslatok panelen, majd Kasztolás.`,
+      );
+    }
+    if (pickTargets && !targets.length && marked && marked.kind !== token.kind)
+      return refuse(`${spell.name} segítő varázslat, a célpont viszont ellenség (${marked.name}).`);
+    if (pickTargets && !targets.length && !marked)
+      return refuse(`${spell.name}: előbb jelölj célpontot (jobb klikk egy tokenen, vagy T; magadat is jelölheted).`);
+    if (block) return refuse(`${spell.name}: ${block}`);
+    void cast();
+  };
 
   return (
     <section className="panel spell-panel">

@@ -1,8 +1,9 @@
 import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 
-// The two columns of the adventure screen: the boxes can be dragged by their title lines, up and down and from one side to the other.
+// The two columns of the adventure screen and the strip under the map: the boxes can be dragged by their title lines, up and down, from one
+// side to the other and down to the strip.
 // The arrangement is the browser's (localStorage), one for every adventure.
-export type Side = 'left' | 'right';
+export type Side = 'left' | 'right' | 'bottom';
 export interface DockItem {
   id: string;
   /** Where it stands until somebody moves it. */
@@ -19,15 +20,16 @@ const TYPE = 'text/x-rpg-panel';
  * saved names of boxes that are not here (a DM tool at a player's screen) kept out of sight.
  */
 export function arrange(items: Pick<DockItem, 'id' | 'side'>[], saved: Partial<DockLayout>): DockLayout {
-  const out: DockLayout = { left: [...(saved.left ?? [])], right: [...(saved.right ?? [])] };
-  const known = new Set([...out.left, ...out.right]);
+  const out: DockLayout = { left: [...(saved.left ?? [])], right: [...(saved.right ?? [])], bottom: [...(saved.bottom ?? [])] };
+  const known = new Set([...out.left, ...out.right, ...out.bottom]);
   for (const item of items) if (!known.has(item.id)) out[item.side].push(item.id);
   return out;
 }
 
 /** The box `id` put into `side`, before `before` (at the end when there is none). */
 export function moveBox(layout: DockLayout, id: string, side: Side, before: string | null): DockLayout {
-  const out: DockLayout = { left: layout.left.filter((x) => x !== id), right: layout.right.filter((x) => x !== id) };
+  const without = (s: Side) => layout[s].filter((x) => x !== id);
+  const out: DockLayout = { left: without('left'), right: without('right'), bottom: without('bottom') };
   const at = before ? out[side].indexOf(before) : -1;
   out[side].splice(at < 0 ? out[side].length : at, 0, id);
   return out;
@@ -42,7 +44,8 @@ const read = (): Partial<DockLayout> => {
 };
 
 // The widths of the two columns in pixels, the browser's own like the arrangement.
-type Widths = Record<Side, number>;
+type Column = 'left' | 'right';
+type Widths = Record<Column, number>;
 const WKEY = 'rpg:dock-w';
 const DEFAULT_W: Widths = { left: 230, right: 360 };
 const MIN_W = 180;
@@ -64,7 +67,7 @@ const readWidths = (): Widths => {
   }
 };
 
-/** The columns around the middle of the screen. `children` is the middle (the map). */
+/** The columns around the middle of the screen. `children` is the middle (the map); the strip of boxes lies under it. */
 export function Dock({ items, children, onRef }: { items: DockItem[]; children: ReactNode; onRef: (el: HTMLElement | null) => void }) {
   const [saved, setSaved] = useState<Partial<DockLayout>>(read);
   const [dragging, setDragging] = useState(false);
@@ -83,7 +86,9 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
     let before: string | null = null;
     if (over && over !== id) {
       const shown = layout[side].filter((x) => byId.has(x));
-      before = box && e.clientY > box.top + box.height / 2 ? (shown[shown.indexOf(over) + 1] ?? null) : over;
+      // the strip's boxes stand side by side
+      const past = box && (side === 'bottom' ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2);
+      before = past ? (shown[shown.indexOf(over) + 1] ?? null) : over;
     } else if (over === id) return;
     const next = moveBox(layout, id, side, before);
     setSaved(next);
@@ -92,7 +97,8 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
 
   const column = (side: Side) => (
     <aside
-      className={`${side === 'left' ? 'partybar' : 'sidebar'} ${dragging ? 'dropping' : ''}`}
+      className={`${side === 'left' ? 'partybar' : side === 'right' ? 'sidebar' : 'footbar'} ${dragging ? 'dropping' : ''}`}
+      aria-label={side === 'bottom' ? 'A térkép alatti sáv' : undefined}
       onDragOver={(e) => e.dataTransfer.types.includes(TYPE) && e.preventDefault()}
       onDrop={(e) => drop(e, side)}
     >
@@ -123,7 +129,7 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
   const style = { '--dock-left': `${widths.left}px`, '--dock-right': `${widths.right}px` } as CSSProperties;
 
   /** The handle at the inner edge of a column: dragging it sets the column's width, the map takes the rest. */
-  const handle = (side: Side) => (
+  const handle = (side: Column) => (
     <div
       className={`dock-resizer ${side}`}
       role="separator"
@@ -174,7 +180,10 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
   return (
     <main ref={onRef} className={`layout ${left ? 'has-party' : ''}`} style={style}>
       {left && column('left')}
-      {children}
+      <div className="dock-middle">
+        {children}
+        {(dragging || layout.bottom.some((id) => byId.has(id))) && column('bottom')}
+      </div>
       {column('right')}
       {left && handle('left')}
       {handle('right')}

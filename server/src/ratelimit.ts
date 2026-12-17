@@ -71,7 +71,8 @@ export function securityHeaders(): express.RequestHandler {
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // the action bar's pictures come from Wowhead's image server (no Referer is sent with them)
+    "img-src 'self' data: blob: https://wow.zamimg.com",
     "font-src 'self' data:",
     "connect-src 'self' ws: wss: blob: data:",
     "worker-src 'self' blob:",

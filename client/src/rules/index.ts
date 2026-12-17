@@ -78,6 +78,8 @@ export interface RulesUi {
   TokenEffects?: ComponentType<{ view: RoomView; token: TokenView; compact?: boolean }>;
   /** What needs an answer now, above the map (an opportunity attack); `onAct` selects a token and its target. */
   Alerts?: ComponentType<{ view: RoomView; send: Send; onAct: (tokenId: string, targetId: string) => void }>;
+  /** The actions of the selected creature, under the map. */
+  Bar?: ComponentType<RulesPanelProps>;
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;

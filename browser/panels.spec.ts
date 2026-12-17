@@ -33,3 +33,21 @@ test('a box can be dragged to the other side and stays there after a reload', as
   await expect(page.locator('svg.map')).toBeVisible();
   await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
 });
+
+test('a box can be dropped into the strip under the map, which stays there after a reload', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  const strip = page.locator('aside.footbar');
+  // the strip is there only while a box is dragged, or when it holds one
+  await expect(strip).toHaveCount(0);
+  const data = await page.evaluateHandle(() => new DataTransfer());
+  await page.getByRole('heading', { name: 'Kezdeményezés' }).dispatchEvent('dragstart', { dataTransfer: data });
+  await expect(strip).toBeVisible();
+  await strip.dispatchEvent('dragover', { dataTransfer: data });
+  await strip.dispatchEvent('drop', { dataTransfer: data });
+  await expect(strip.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('svg.map')).toBeVisible();
+  await expect(strip.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
+});

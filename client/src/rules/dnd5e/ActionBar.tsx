@@ -1,0 +1,258 @@
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { castableSpells, isSmiteSpell, monsterAbilitySpells, smiteWaits, type FeatureView, type SpellDef, type TurnActionKind } from '@rpg/shared';
+import { useMonster } from '../../monsterStore';
+import { useCatalog, useSpells } from '../../Spells';
+import type { RulesPanelProps } from '..';
+import { dismissNotice, refuse, requestAction, showPanel, useNotice } from './actionRequest';
+import { arrangeBar, moveSlot, readLayout, writeLayout, type BarLayout } from './barLayout';
+import { featureBlock, type FeatureState } from './featureBlock';
+import { attackIcon, featureIcon, iconUrl, spellIcon, TURN_ICONS } from './icons';
+import { useAttackOptions } from './useAttackOptions';
+
+const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
+const DRAG = 'text/x-rpg-slot';
+
+const TURN: [TurnActionKind & keyof typeof TURN_ICONS, string, string][] = [
+  ['dash', 'Rohanás', 'Még egyszer a sebességed mozoghatsz'],
+  ['disengage', 'Kitérés', 'A mozgásod nem von lehetőségi támadást'],
+  ['dodge', 'Védekezés', 'A támadások ellened hátránnyal mennek'],
+  ['hide', 'Elbújás', 'Elbújsz'],
+  ['help', 'Segítség', 'A megjelölt szövetséges következő támadása előnnyel megy'],
+  ['ready', 'Várakozás', 'Akciót tartasz készenlétben'],
+];
+
+interface Slot {
+  key: string;
+  name: string;
+  title: string;
+  icon: string;
+  /** Shown instead of a picture that does not load. */
+  sign: string;
+  badge?: string;
+  dim?: boolean;
+  run: () => void;
+}
+
+/** The actions of the selected creature under the map: one click does it, on the target marked on the map. */
+export function ActionBar({ view, send, session, token, targeting }: RulesPanelProps) {
+  const isDm = view.you.role === 'dm';
+  const allowed = !!token && !token.dead && (isDm || token.ownerId === view.you.playerId);
+  const who = token ? (token.characterId ?? token.monsterId ?? token.id) : '';
+  const options = useAttackOptions(view, session, token, allowed);
+  const spells = useSpells(view.rulesetId, view.worldId);
+  const catalog = useCatalog(view.rulesetId, view.worldId);
+  const monster = useMonster(view.code, token?.monsterId, isDm);
+  const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
+  const known = useMemo((): SpellDef[] => {
+    if (monster) return monsterAbilitySpells(monster);
+    if (!sheet || !spells || !catalog) return [];
+    const castable = castableSpells(sheet, { ...catalog, spells });
+    return spells
+      .filter((s) => (castable ? castable.has(s.id) : sheet.spells?.includes(s.id)) && !(isSmiteSpell(s) && !smiteWaits(s)))
+      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  }, [monster, sheet, spells, catalog]);
+  const [layout, setLayout] = useState<BarLayout>(() => readLayout(who));
+  const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    setLayout(readLayout(who));
+    setAdding(false);
+  }, [who]);
+  const notice = useNotice();
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => dismissNotice(notice.n), 5000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  // the dice notices are pinned to the bottom of the window: they are lifted above the bar, or they would cover its buttons
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!bar) return;
+    const root = document.documentElement.style;
+    const lift = () => root.setProperty('--action-bar-top', `${window.innerHeight - bar.getBoundingClientRect().top}px`);
+    const watch = new ResizeObserver(lift);
+    // the column around it too: the strip appearing under the bar moves it without resizing it
+    watch.observe(bar);
+    watch.observe(bar.parentElement!);
+    lift();
+    return () => {
+      watch.disconnect();
+      root.removeProperty('--action-bar-top');
+    };
+  }, [bar]);
+
+  if (!token || !allowed) return null;
+
+  const combat = view.battle.combat;
+  const marked = view.battle.tokens.find((t) => t.id === targeting.id && !t.dead);
+  const state: FeatureState = {
+    isDm,
+    stuck: !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c)),
+    combatActive: combat.active,
+    ownTurn: combat.active && combat.turnTokenId === token.id,
+    bonusUsed: !!token.bonusUsed,
+    actionUsed: !!token.actionUsed,
+  };
+  const noTarget = (name: string) => refuse(`${name}: előbb jelölj célpontot (jobb klikk egy tokenen, vagy T).`);
+
+  const feature = (f: FeatureView) => {
+    const why = f.key.startsWith('wild-shape') ? '' : featureBlock(f, state);
+    if (why) return refuse(`${f.name}: ${why}`);
+    // what needs a choice of its own is made in its panel
+    if (!f.active && (f.key === 'font-of-magic' || f.key.startsWith('wild-shape') || f.target === 'summon')) {
+      showPanel('.feature-panel');
+      return refuse(`${f.name}: válaszd ki a részleteket a Képességek panelen.`);
+    }
+    let extra: Record<string, unknown> = {};
+    if (f.target === 'ally' || f.target === 'creature') {
+      if (!marked) return noTarget(f.name);
+      if (f.target === 'ally' && (marked.kind !== 'pc' || marked.id === token.id)) return refuse(`${f.name}: egy társadat jelöld meg.`);
+      extra = { targetId: marked.id, ...(f.key === 'divine-spark' ? { mode: marked.kind === token.kind ? 'heal' : 'radiant' } : {}) };
+    } else if (f.target === 'touch') {
+      // Lay on Hands: the marked one, or the hero; as many points as are missing
+      const to = marked ?? token;
+      if (to.kind !== 'pc') return refuse(`${f.name}: ellenségen nem használható, egy társadat vagy magadat jelöld.`);
+      const missing = Math.max(0, (to.maxHp ?? 0) - (to.hp ?? 0));
+      extra = { ...(to.id !== token.id ? { targetId: to.id } : {}), amount: Math.min(f.left ?? 1, missing) };
+    }
+    send({ type: 'rule', action: 'feature', payload: { id: token.id, key: f.key, ...extra } });
+  };
+
+  const slots: Slot[] = [
+    ...options.map((o): Slot => ({
+      // by name, so that the slot stays where it is when the weapons change (the Extra Attack of a weapon is an action of its own)
+      key: `a:${o.name}${o.id.endsWith('*') ? '*' : ''}`,
+      name: o.name,
+      title: `${o.name} (${o.bonus >= 0 ? '+' : ''}${o.bonus})`,
+      icon: attackIcon(o.name),
+      sign: o.range ? '🏹' : '⚔',
+      badge: o.steps ? `×${o.steps.length}` : undefined,
+      run: () => {
+        if (!marked) return noTarget(o.name);
+        if (marked.id === token.id) return refuse(`${o.name}: magadat nem támadhatod, jelölj más célpontot.`);
+        requestAction({ tokenId: token.id, kind: 'attack', id: o.id });
+      },
+    })),
+    ...known.map((s): Slot => ({
+      key: `s:${s.id}`,
+      name: s.name,
+      title: `${s.name}${s.level ? ` (${s.level}. szint)` : monster ? '' : ' (trükk)'}`,
+      icon: spellIcon(s),
+      sign: '✨',
+      badge: s.level ? String(s.level) : undefined,
+      run: () => requestAction({ tokenId: token.id, kind: 'spell', id: s.id }),
+    })),
+    ...(token.features ?? [])
+      .filter((f) => !f.auto)
+      .map((f): Slot => ({
+        key: `f:${f.key}`,
+        name: f.name,
+        title: `${f.name}: ${f.summary}`,
+        icon: featureIcon(f.key),
+        sign: '⭐',
+        badge: f.max === null ? undefined : String(f.left ?? 0),
+        dim: !f.key.startsWith('wild-shape') && !!featureBlock(f, state),
+        run: () => feature(f),
+      })),
+    ...(combat.active
+      ? TURN.map(([kind, name, title]): Slot => ({
+          key: `t:${kind}`,
+          name,
+          title: `${name}: ${title} (akció)`,
+          icon: TURN_ICONS[kind],
+          sign: '⏱',
+          dim: !isDm && (!state.ownTurn || state.actionUsed || state.stuck),
+          run: () => {
+            if (kind === 'help' && !marked) return noTarget(name);
+            if (kind === 'help' && (marked!.kind !== token.kind || marked!.id === token.id)) return refuse(`${name}: egy szövetségest jelölj meg.`);
+            send({ type: 'turnAction', id: token.id, kind, ...(kind === 'help' ? { targetId: marked!.id } : {}) });
+          },
+        }))
+      : []),
+  ];
+  if (!slots.length) return null;
+
+  // two of the same weapon are one action
+  const { shown, hidden } = arrangeBar(
+    slots.filter((s, i) => slots.findIndex((o) => o.key === s.key) === i),
+    layout,
+  );
+  const save = (next: BarLayout) => {
+    setLayout(next);
+    writeLayout(who, next);
+  };
+  /** Dropped before `before` (at the end when null). */
+  const drop = (e: DragEvent, before: string | null) => {
+    const key = e.dataTransfer.getData(DRAG);
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (key === before) return;
+    // the whole order is saved, so that what is not there now (a turn action out of combat) keeps its place
+    const order = [...layout.order, ...[...shown, ...hidden].map((s) => s.key).filter((k) => !layout.order.includes(k))];
+    save({ order: moveSlot(order, key, before), hidden: layout.hidden.filter((k) => k !== key) });
+  };
+  const over = (e: DragEvent) => e.dataTransfer.types.includes(DRAG) && e.preventDefault();
+
+  return (
+    <div className="action-bar" ref={setBar} aria-label={`${token.name} akciósávja`}>
+      {notice && (
+        <p className="action-notice" role="alert">
+          {notice.text}
+        </p>
+      )}
+      <div className="action-slots" onDragOver={over} onDrop={(e) => drop(e, null)}>
+        {shown.map((s) => (
+          <button
+            key={s.key}
+            className={`action-slot ${s.dim ? 'dim' : ''}`}
+            title={`${s.title}\nHúzással átrendezhető, jobb klikkel elrejthető.`}
+            aria-label={s.name}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(DRAG, s.key);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={over}
+            onDrop={(e) => drop(e, s.key)}
+            onClick={s.run}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              save({ ...layout, hidden: [...layout.hidden.filter((k) => k !== s.key), s.key] });
+            }}
+          >
+            <span className="action-art">
+              <span className="action-sign">{s.sign}</span>
+              <img
+                src={iconUrl(s.icon)}
+                alt=""
+                draggable={false}
+                onError={(e) => (e.currentTarget.style.display = 'none')}
+                onLoad={(e) => (e.currentTarget.style.display = '')}
+              />
+              {s.badge && <span className="action-badge">{s.badge}</span>}
+            </span>
+            <span className="action-name">{s.name}</span>
+          </button>
+        ))}
+        {hidden.length > 0 && (
+          <button className="action-slot" title="Elrejtett akciók visszatétele" onClick={() => setAdding((a) => !a)}>
+            <span className="action-art">
+              <span className="action-sign">＋</span>
+            </span>
+            <span className="action-name">{hidden.length} rejtett</span>
+          </button>
+        )}
+      </div>
+      {adding && hidden.length > 0 && (
+        <div className="action-hidden">
+          {hidden.map((s) => (
+            <button key={s.key} className="chip" onClick={() => save({ ...layout, hidden: layout.hidden.filter((k) => k !== s.key) })}>
+              ＋ {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

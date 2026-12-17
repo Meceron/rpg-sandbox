@@ -105,3 +105,37 @@ test('targeting on the map: a right click and T mark a target without selecting 
   await party(page, 'Grommak Vasököl').click();
   await expect(chosen).toContainText('Lyra');
 });
+
+test('the action bar: one click acts on the marked target, a missing or wrong target is refused with the reason, actions can be hidden and put back', async ({
+  page,
+}) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  await party(page, 'Grommak Vasököl').click();
+  const bar = page.locator('.action-bar');
+  const strike = bar.getByRole('button', { name: 'Ütés (fegyvertelen)' });
+  await expect(strike).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Rohanás' })).toHaveCount(0); // the turn's actions come with the fight
+
+  // no target: nothing is thrown, the bar says what to do
+  await strike.click();
+  await expect(bar.getByRole('alert')).toContainText('előbb jelölj célpontot');
+  // the creature itself is no target of its own attack
+  await mapToken(page, 'Grommak Vasököl').locator('circle').first().click({ button: 'right', force: true });
+  await strike.click();
+  await expect(bar.getByRole('alert')).toContainText('magadat nem támadhatod');
+
+  // marked: the attack is made at once
+  await mapToken(page, 'Vex Zsebes').locator('circle').first().click({ button: 'right', force: true });
+  await strike.click();
+  await expect(page.getByText(/Grommak Vasököl → Vex Zsebes \(Ütés/).first()).toBeVisible({ timeout: 30_000 });
+
+  // hidden with a right click, put back from the list; the order is kept in the browser
+  const first = bar.locator('button.action-slot').first();
+  const name = (await first.getAttribute('aria-label'))!;
+  await first.click({ button: 'right' });
+  await expect(bar.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await bar.getByRole('button', { name: /1 rejtett/ }).click();
+  await bar.getByRole('button', { name: `＋ ${name}` }).click();
+  await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
+});
