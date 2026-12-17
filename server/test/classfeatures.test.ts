@@ -1227,7 +1227,7 @@ test('a buff on the weapon (Magic Weapon, Elemental Weapon): its bonus goes on t
     assert.ok(log(room).some((l) => /✨ Elemental Weapon: \+1 a támadásra, \+1d4 fire sebzés/.test(l)));
     // the to-hit: the weapon's +6 (Str +3, proficiency +3) and the two +1s
     assert.ok(
-      log(room).some((l) => l.includes('⚔') && /\+8 = /.test(l)),
+      log(room).some((l) => l.includes('⚔') && l.includes('+ AB [6] + Magic Weapon [1] + Elemental Weapon [1] = 20')), // the parts by name (#20)
       log(room)
         .filter((l) => l.includes('⚔'))
         .join(' | '),

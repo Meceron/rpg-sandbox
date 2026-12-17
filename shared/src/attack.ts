@@ -455,9 +455,31 @@ export function resolveAttack(input: AttackInput): AttackResult {
 const sign = (n: number) => (n < 0 ? `-${-n}` : `+${n}`);
 
 /** "d20 [14] +5 = 19" / "2d20 [3, 17] → 17 +5 = 22" */
-export function describeToHit(r: AttackResult): string {
+export function describeToHit(r: AttackResult, terms?: ToHitTerm[]): string {
   const dice = r.d20.length > 1 ? `2d20 [${r.d20.join(', ')}] → ${r.kept}` : `d20 [${r.kept}]`;
+  // the dice first (as the d20 they are rolled with), then the numbers
+  const named = (terms ?? []).filter((t) => t.value !== 0 || !t.die).sort((a, b) => Number(!a.die) - Number(!b.die));
+  // the parts of the bonus by name when something besides the plain bonus went in (#20): "d20 [18] + 1d4 [2] + SAB [4] = 24"; whatever
+  // they do not explain is shown as a plain number. One part alone stays the short "d20 [18] +6 = 24".
+  if (named.length > 1) {
+    const rest = r.bonus - named.reduce((n, t) => n + t.value, 0);
+    const shown = [
+      ...named.map((t) => `${t.value < 0 ? '-' : '+'} ${t.die ?? t.name} [${Math.abs(t.value)}]`),
+      ...(rest ? [`${rest < 0 ? '-' : '+'} ${Math.abs(rest)}`] : []),
+    ];
+    return `${dice} ${shown.join(' ')} = ${r.toHit}`;
+  }
   return `${dice} ${sign(r.bonus)} = ${r.toHit}`;
+}
+
+/**
+ * A part of an attack roll's bonus, for the log: a die a buff adds (`die`: "1d4" of Bless, with what it rolled) or a named number ("AB": the
+ * attack bonus of a weapon, "SAB": the spell attack bonus; a buff's flat bonus by its spell's name).
+ */
+export interface ToHitTerm {
+  name: string;
+  value: number;
+  die?: string;
 }
 
 /** "8 (d8 [5] +3 slashing)" / "23 (crit: 2d8 [3, 6 + 4, 5] +3)" */
