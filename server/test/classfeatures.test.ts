@@ -762,22 +762,52 @@ test('Divine Smite: a slot on a melee weapon hit adds radiant dice and is spent 
   }
 });
 
-test('Uncanny Dodge: the reaction halves one hit; with no reaction left, or out of combat, it does nothing', () => {
+test('Uncanny Dodge: the player is asked first; yes: the reaction halves the hit; no reaction left, or out of combat: no question', () => {
   const w = setup('dodger');
-  const { room, me, ogre, done } = w;
+  const { room, player, mate, me, ogre, done } = w;
   try {
+    const answer = (who: Actor, use: boolean) =>
+      handleMessage(room, who, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use } });
     // out of combat: nothing happens
     const before = me.hp;
     handleMessage(room, dm, slash(ogre.id, me.id));
     assert.equal(before - me.hp, 10);
+    assert.equal(me.asks, undefined);
     me.hp = me.maxHp;
     startOn(room, ogre.id);
+    // the hit waits for the player's answer
     handleMessage(room, dm, slash(ogre.id, me.id));
-    assert.equal(me.maxHp - me.hp, 5, '10 -> 5');
+    assert.equal(me.hp, me.maxHp);
+    assert.deepEqual(
+      (me as Token).asks?.map((a) => [a.kind, a.text]),
+      [['dodge', `${ogre.name} találata: 10 sebzés`]],
+    );
+    assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!.asks?.length, 1, 'the player sees it');
+    assert.throws(() => answer(mate, true), /nem a te karaktered/);
+    // a second hit meanwhile: no second question, the full damage
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(me.maxHp - me.hp, 10);
+    answer(player, true);
+    assert.equal(me.maxHp - me.hp, 15, '10 -> 5');
     assert.equal(me.reactionUsed, true);
-    assert.ok(log(room).some((l) => l.includes('Rendkívüli kitérése')));
+    assert.equal(me.asks, undefined);
+    assert.ok(log(room).some((l) => l.includes('Rendkívüli kitérése (reakció): a sebzés fele (10 → 5)')));
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: 'x', use: true } }), /már nem kell/);
+    // no reaction left: no question, the full 10
     handleMessage(room, dm, slash(ogre.id, me.id));
-    assert.equal(me.maxHp - me.hp, 15, 'no reaction left: the full 10');
+    assert.equal(me.maxHp - me.hp, 25);
+    // the next round: asked again; no: the full damage, the reaction stays
+    delete me.reactionUsed;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    answer(player, false);
+    assert.equal(me.maxHp - me.hp, 35);
+    assert.equal(me.reactionUsed, undefined);
+    // the end of the combat answers no
+    me.hp = me.maxHp;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.equal(me.maxHp - me.hp, 10);
+    assert.equal(me.asks, undefined);
   } finally {
     done();
   }
@@ -1695,13 +1725,30 @@ test('Indomitable: armed ahead, it rolls the next failed save again (2024: plus 
       handleMessage(room, dm, slash(ogre.id, me.id));
       handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } });
     };
+    const answer = (use: boolean) => handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use } });
+    // not armed: the player is asked after the failed save; the spell waits for the answer; no: lost, the use stays
+    hitAndSave();
+    assert.ok(me.conditions.includes('concentrating'));
+    assert.deepEqual(
+      me.asks?.map((a) => a.kind),
+      ['indomitable'],
+    );
+    answer(false);
+    assert.ok(!me.conditions.includes('concentrating'));
+    assert.equal(me.featureUsed?.indomitable, undefined);
+    // asked, yes: rolled again, the same as armed
+    hitAndSave();
+    answer(true);
+    assert.ok(me.conditions.includes('concentrating'));
+    assert.equal(me.featureUsed?.indomitable, 1);
+    delete me.featureUsed;
     // armed: the failed save (1 + bonus < 10) is rolled again, 11 + bonus + 9 keeps the spell
     use(room, player, me, 'indomitable');
     assert.equal(view()?.active, true);
     hitAndSave();
     assert.ok(me.conditions.includes('concentrating'));
     assert.ok(log(room).some((l) => /Indomitable: a sikertelen CON-mentőt \(\d+\) újradobja: d20 \[11\] \+\d+ \+9 \(szint\)/.test(l)));
-    assert.equal(me.featureUsed?.indomitable, 1);
+    assert.equal((me as Token).featureUsed?.indomitable, 1);
     assert.equal(me.indomitable, undefined);
     // no use left: it cannot be armed, and the next failed save stands
     failsWith(() => use(room, player, me, 'indomitable'), /nincs több használat/);

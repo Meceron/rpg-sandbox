@@ -255,6 +255,11 @@ export interface Token {
   abilityUsed?: Record<string, number>;
   /** Legendary actions taken since the monster's last turn began. */
   legendaryUsed?: number;
+  /**
+   * Decisions waiting on the creature's player (the DM for a creature with no player): Uncanny Dodge before a hit's damage, Indomitable or
+   * Legendary Resistance after a failed save. The game goes on; what hangs on the answer happens when it comes (the end of the combat: no).
+   */
+  asks?: PendingAsk[];
   /** Legendary Resistance (a monster): armed by the DM, the next failed saving throw succeeds instead. DM-only, like the two below. */
   resistArmed?: boolean;
   /** Legendary Resistances used today (a long rest gives them back). */
@@ -290,6 +295,14 @@ export interface Token {
 }
 
 /** What a client may see. NPC stats are hidden from players. */
+/** A decision waiting on a creature's player (see Token.asks). */
+export interface PendingAsk {
+  id: string;
+  kind: 'dodge' | 'indomitable' | 'legendary';
+  /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
+  text: string;
+}
+
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   hp?: number;
   maxHp?: number;
