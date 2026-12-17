@@ -7,6 +7,7 @@ import {
   smiteWaits,
   type FeatureView,
   type SpellDef,
+  type SpellIcon,
   type TurnActionKind,
 } from '@rpg/shared';
 import { useImageKey } from '../../imageKey';
@@ -16,6 +17,7 @@ import type { RulesPanelProps } from '..';
 import { dismissNotice, refuse, requestAction, showPanel, useNotice } from './actionRequest';
 import { arrangeBar, moveSlot, readLayout, writeLayout, type BarLayout } from './barLayout';
 import { featureBlock, type FeatureState } from './featureBlock';
+import { iconRefUrl } from '../../iconRef';
 import { attackIcon, featureIcon, iconUrl, spellIcon, TURN_ICONS } from './icons';
 import { useAttackOptions } from './useAttackOptions';
 
@@ -38,6 +40,8 @@ interface Slot {
   icon: string;
   /** A picture an editor uploaded (a catalog image file): it comes before the icon. */
   image?: string;
+  /** An icon an editor chose (an icon pack's file or a Wowhead name): it comes after the uploaded image and before the automatic icon. */
+  iconRef?: SpellIcon;
   /** Shown instead of a picture that does not load. */
   sign: string;
   badge?: string;
@@ -152,6 +156,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
       title: `${s.name}${s.level ? ` (${s.level}. szint)` : monster ? '' : ' (trükk)'}`,
       icon: spellIcon(s),
       image: s.image,
+      iconRef: s.icon,
       sign: '✨',
       badge: s.level ? String(s.level) : undefined,
       run: () => requestAction({ tokenId: token.id, kind: 'spell', id: s.id }),
@@ -238,7 +243,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
             <span className="action-art">
               <span className="action-sign">{s.sign}</span>
               <img
-                src={s.image ? catalogImageUrl(s.image, imageKey) : iconUrl(s.icon)}
+                src={s.image ? catalogImageUrl(s.image, imageKey) : s.iconRef ? iconRefUrl(s.iconRef) : iconUrl(s.icon)}
                 alt=""
                 draggable={false}
                 onError={(e) => (e.currentTarget.style.display = 'none')}

@@ -88,6 +88,23 @@ A mezők ugyanazok, mint a bestiary és a tárgy-szerkesztőben (`MonsterDef`, `
 
 A telepített lexikont minden olyan preset felkínálja, amelynek szabályrendszeréhez a `rules` lista illik; külön preset nem kell hozzá.
 
+## Ikoncsomagok (`kind: icons`)
+
+A varázslatok ikonját kicserélhető ikonkészletek adják. Az **ikoncsomag** egy zip, amely a 🌍 Világszerkesztő 📦 Csomagok fülének **🖼 Ikonok** al-fülén telepíthető (vagy `POST /api/icon-packs`); a többi csomagnál könnyebb, mert csak képeket tartalmaz, nem kerül a modul-nyilvántartásba, és külön tárolódik (`DATA_DIR/icon-packs/<id>/`).
+
+```json
+{ "format": 1, "kind": "icons", "id": "game-icons", "name": "Game-icons", "license": "CC BY 3.0",
+  "author": "game-icons.net", "source": "https://game-icons.net", "description": "…" }
+```
+
+- Fájlok: `pack.json` és `images/<név>.png` (vagy `.jpg`, `.gif`, `.webp`); a név kisbetű, szám, `-` és `_` (legfeljebb 60 jel), almappa nincs. SVG nem lehet (a szerver nem tisztítja).
+- **`license` kötelező**: a csomag megnevezi, milyen feltétellel használható (a szerver nem ellenőrzi az igazságtartalmát: a csomag készítőjének felelőssége). A licencet, a szerzőt és a forrást az ikon-választó kiírja.
+- Korlátok: a zip 48 MB, legfeljebb 4000 ikon csomagonként, egy ikon legfeljebb 512 KB és 1024×1024 képpont, legfeljebb 30 ikoncsomag. Minden fájl a bájtjai alapján ellenőrzött kép.
+- Ugyanazzal az `id`-vel telepítve a régit **felülírja** (nem fésüli össze); hibás zipnél a régi csomag változatlan marad. Az `id` nem lehet `wowhead`.
+- Az ikonok nyilvánosan elérhetők: `/icon-packs/<id>/images/<fájl>` (a lista lekérése bejelentkezést kér, a kép nem, mint a téma-képeknél). Egy törölt csomag ikonjait használó varázslat az automatikus ikont kapja.
+- A varázslat az ikont a `icon: { pack, name }` mezőben tárolja: a `pack` az ikoncsomag azonosítója, a `name` a fájlnév kiterjesztéssel. A `pack: "wowhead"` a World of Warcraft ikonjait jelenti név szerint (pl. `spell_fire_fireball02`): azok a Wowhead szerveréről töltődnek be (Blizzard-grafika, ezért semmi nincs belőle a tárban, a csomagban vagy a Docker-képben).
+- Kép-sorrend egy varázslatnál: **feltöltött kép** › **választott ikon** › az akciósáv automatikus ikonja.
+
 ## Korlátok és ellenőrzés (telepítéskor)
 
 | mit | korlát |

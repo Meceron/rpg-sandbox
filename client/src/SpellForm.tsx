@@ -1,4 +1,5 @@
 import { modules, SPELL_SCHOOLS, type Ability, type RulesModule, type SpellDef } from '@rpg/shared';
+import { IconPicker } from './IconPicker';
 import { ListField, NumField } from './FormFields';
 import { rulesUiByEngine } from './rules';
 
@@ -31,6 +32,10 @@ export function SpellForm({ d, patch }: { d: SpellDef; patch: Patch }) {
   const setDamage = (i: number, p: Partial<(typeof damage)[number]>) => patch({ damage: damage.map((x, k) => (k === i ? { ...x, ...p } : x)) });
   return (
     <>
+      <div className="spell-icon-row">
+        <b>Ikon</b> <span className="muted small">(az akciósávon és a leírásban; a feltöltött kép megelőzi)</span>
+        <IconPicker value={d.icon} onChange={(icon) => patch({ icon })} />
+      </div>
       <div className="row">
         <label>
           Szint

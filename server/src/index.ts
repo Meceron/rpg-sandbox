@@ -85,6 +85,7 @@ import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
+import { ICON_LIMITS, IconPackError, iconPacksDir, installIconPack, listIconPacks, removeIconPack } from './iconpacks';
 import { THEME_ZIP_BYTES, ThemePackError, installThemePack, listThemePacks, removeThemePack, themeAssetsDir } from './themepacks';
 import { WorldBooksError, loadWorldBooks, saveWorldBooks, saveWorldSubclasses } from './worldbooks';
 import { backupData, backupDue } from './backup';
@@ -1403,6 +1404,39 @@ app.get('/api/catalog-images/:file', (req, res) => {
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.sendFile(path.join(catalogImagesDir(DATA_DIR), file), (err) => err && !res.headersSent && res.status(404).end());
 });
+
+// icon packs (the small pictures a spell can name): list, install (the same id replaces), remove
+const iconCall = (res: express.Response, fn: () => unknown) => {
+  try {
+    res.json(fn());
+  } catch (e) {
+    if (e instanceof IconPackError) return res.status(e.status).json({ error: e.message });
+    console.error('icon pack error', e);
+    res.status(500).json({ error: 'Szerverhiba.' });
+  }
+};
+app.get('/api/icon-packs', editorOnly, (_req, res) => iconCall(res, () => ({ packs: listIconPacks(DATA_DIR), limits: ICON_LIMITS })));
+app.post('/api/icon-packs', editorOnly, packLimit, express.raw({ type: () => true, limit: ICON_LIMITS.zipBytes }), (req, res) =>
+  iconCall(res, () => installIconPack(DATA_DIR, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))),
+);
+app.delete('/api/icon-packs/:id', editorOnly, (req, res) =>
+  iconCall(res, () => {
+    removeIconPack(DATA_DIR, req.params.id);
+    return { packs: listIconPacks(DATA_DIR), limits: ICON_LIMITS };
+  }),
+);
+// the icons themselves (public like the theme pictures: the list of packs needs a sign-in, a picture does not)
+app.use(
+  '/icon-packs',
+  express.static(iconPacksDir(DATA_DIR), {
+    index: false,
+    dotfiles: 'ignore',
+    redirect: false,
+    maxAge: '1d',
+    setHeaders: (r) => r.setHeader('X-Content-Type-Options', 'nosniff'),
+  }),
+);
+app.use('/icon-packs', (_req, res) => res.status(404).end()); // a missing icon is a 404, not the client's page
 
 // the pictures of the installed theme packs (public, as a stylesheet asks for them with no sign-in), before the client's own files
 app.use('/theme-assets', express.static(themeAssetsDir(DATA_DIR), { index: false, dotfiles: 'ignore', redirect: false }));

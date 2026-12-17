@@ -62,6 +62,8 @@ export interface SpellDef {
   classes?: string[];
   /** The picture of the spell: a file name in the catalog images (uploaded by a world editor). */
   image?: string;
+  /** The icon of the spell (an icon pack's file or a Wowhead icon name): used when there is no uploaded picture. */
+  icon?: SpellIcon;
   /**
    * The rules the description only tells, by rule system (the engine id: '5e'). Where a system's block is there, the engine reads it
    * and no longer the description's text, so rewording the description cannot change the rule. See docs/SPELL_EDITOR.md.
@@ -612,6 +614,24 @@ const sint = (v: unknown, min: number, max: number, fb: number): number => {
 const ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const AREA_SHAPES = ['sphere', 'cone', 'line', 'cube', 'cylinder', 'emanation'];
 
+/** Where a spell's icon comes from: the Wowhead icon names (hotlinked, never stored) or the file of an installed icon pack. */
+export const WOWHEAD_ICONS = 'wowhead';
+export interface SpellIcon {
+  /** `wowhead` or the id of an icon pack. */
+  pack: string;
+  /** Wowhead: the icon name (`spell_fire_fireball02`). A pack: the file name with its extension (`sword.png`). */
+  name: string;
+}
+
+/** An icon reference from outside cleaned; undefined when it is not a well-formed one. */
+export function sanitizeSpellIcon(input: unknown): SpellIcon | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const { pack, name } = input as Record<string, unknown>;
+  if (typeof pack !== 'string' || typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,29}$/.test(pack)) return undefined;
+  const ok = pack === WOWHEAD_ICONS ? /^[a-z0-9_]{1,80}$/.test(name) : /^[a-z0-9][a-z0-9_-]{0,60}\.(png|jpg|gif|webp)$/.test(name);
+  return ok ? { pack, name } : undefined;
+}
+
 const dice = (v: unknown): string | null => (typeof v === 'string' && parseDice(v) ? v.toLowerCase() : null);
 const typeName = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 24) : '');
 
@@ -750,6 +770,8 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
     out.persistent = true;
     out.zoneRounds = sint(i.zoneRounds, 1, 99, 10);
   }
+  const icon = sanitizeSpellIcon(i.icon);
+  if (icon) out.icon = icon;
   if (i.effects) {
     const fx = sanitizeSpellEffects(i.effects);
     if (fx) out.effects = fx;

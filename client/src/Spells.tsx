@@ -18,6 +18,7 @@ import {
   type SpellDef,
 } from '@rpg/shared';
 import { api } from './api';
+import { iconRefUrl } from './iconRef';
 
 // ---------- the spells of a ruleset (loaded once per ruleset) ----------
 
@@ -84,7 +85,11 @@ export const levelLabel = (l: number): string => (l === 0 ? 'Trükk' : `${l}. sz
 export function SpellDetail({ spell }: { spell: SpellDef }) {
   return (
     <div className="spell-detail">
-      {spell.image && <CatalogImage file={spell.image} size={64} className="big" />}
+      {spell.image ? (
+        <CatalogImage file={spell.image} size={64} className="big" />
+      ) : (
+        spell.icon && <img className="big" src={iconRefUrl(spell.icon)} alt="" width={64} height={64} />
+      )}
       <p className="muted small">
         {levelLabel(spell.level)} · {SPELL_SCHOOLS[spell.school] ?? spell.school}
         {spell.ritual ? ' · rituálé' : ''}

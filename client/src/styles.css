@@ -2908,3 +2908,26 @@ details[open] > summary.feature-head::before {
 .spell-effects .panel {
   margin: 6px 0;
 }
+
+.icon-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 12px;
+}
+.icon-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.icon-grid button {
+  padding: 2px;
+  line-height: 0;
+}
+.icon-current {
+  border-radius: 6px;
+  border: 1px solid var(--line, #444);
+  object-fit: cover;
+}

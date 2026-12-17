@@ -51,13 +51,14 @@ Következmény: a leírás átírása ma észrevétlenül a szabályt is megvál
 - A **törvénykönyvek közti eltérés** két szinten kezelhető: ugyanazon rendszeren belül (a 2014-es és a 2024-es könyv) a varázslat **külön bejegyzés** külön azonosítóval és forrással (ma is így van: más a Paladin lista és más a leírás), tehát mindegyiknek saját `effects`-e lehet; egy lexikon-csomag is hozhatja (a csomag-tisztítás is ezt a sanitizert használja). Rendszerek közt az `effects` kulcsa a motor azonosítója.
 - A `note` hatás a kapocs mindkét irányban: amit a modul még nem tud automatizálni, az leírva marad, és később típussá léphet elő.
 
-## C: ikonok és képcsomagok
+## C: ikonok és képcsomagok (kész)
 
-A varázslat képe három forrásból jöhet, ebben az elsőbbségben: **feltöltött kép** › **ikon-hivatkozás** (`icon`: `{ pack, name }`) › az akciósáv alapértelmezett ikonja.
+A varázslat képe három forrásból jön, ebben az elsőbbségben: **feltöltött kép** (`image`) › **választott ikon** (`icon: { pack, name }`) › az akciósáv automatikus ikonja (név / hatás / iskola szerint).
 
-- A szerkesztő **ikon-választót** kap: a Wowhead ikonjai név szerint (mint az akciósávon, hotlinkkel, nincs a tárban), és az **ikoncsomagok**.
-- **Ikoncsomag** = a meglévő tartalom-csomag formátum (zip, `pack.json` + `images/`), `kind: icons`-szal; a világszerkesztő Csomagok fülén telepíthető, mint a lexikon- és a téma-csomag. A csomag a saját licencét és eredetét a `pack.json`-ban nevezi meg; a Blizzard-grafika csak a felhasználó saját gépén/szerverén marad (a tárba és a Docker-képbe nem kerül).
-- Más ikonforrások (pl. game-icons.net, CC BY 3.0) ugyanígy csomagként tölthetők be; a licenc-megjelölés a csomag része.
+- A varázslat-űrlap tetején az **ikon-választó** áll (`client/src/IconPicker.tsx`): forrásként a **Wowhead ikonok** (név szerint beírva, a böngésző tölti be a Wowhead szerveréről, a program nem tárolja) vagy egy **telepített ikoncsomag** (kereshető rács, a csomag licencével és szerzőjével). Az ikon az akciósávon és a varázslat leírásában is megjelenik.
+- **Ikoncsomag**: zip, `pack.json` (`kind: icons`, kötelező `license`) és `images/`; a 📦 Csomagok fül 🖼 Ikonok al-fülén telepíthető. Részletek és korlátok: [PACKS.md](PACKS.md#ikoncsomagok-kind-icons). Nem a modul-keretbe kerül (csak képek), hanem külön tárba (`server/src/iconpacks.ts`), a téma-képekhez hasonlóan.
+- Blizzard-grafika sehol nem kerül a tárba, a csomagba vagy a Docker-képbe: a Wowhead ikonok hotlinkek, a csomagok a felhasználó saját gépén/szerverén élnek. Más forrás (pl. game-icons.net, CC BY 3.0) ugyanígy csomagként tölthető be; a licenc-megjelölés a csomag része.
+- Egy törölt csomag ikonjára hivatkozó varázslat nem romlik el: az ikon nem tölt be, és az akciósáv az automatikus ikont mutatja.
 
 ## Ellenőrzések
 

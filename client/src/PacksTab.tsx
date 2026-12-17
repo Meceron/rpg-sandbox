@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PACK_LIMITS, modules, registerModules, type PackInfo, type PackKind } from '@rpg/shared';
 import { api } from './api';
+import { IconPackPanel } from './IconPackPanel';
 import { ThemePackPanel } from './ThemePackPanel';
 
 const COUNT_LABEL: Record<string, string> = {
@@ -15,11 +16,12 @@ const COUNT_LABEL: Record<string, string> = {
   feats: 'feat',
 };
 
-type Section = PackKind | 'theme';
+type Section = PackKind | 'theme' | 'icons';
 const SECTIONS: [Section, string][] = [
   ['lexicon', '📚 Szabálykönyvek'],
   ['world', '🌍 Világok'],
   ['theme', '🎨 Témák'],
+  ['icons', '🖼 Ikonok'],
 ];
 const FILES: Record<PackKind, string> = {
   lexicon: 'pack.json és catalog.json (fajok, osztályok, szörnyek, tárgyak, varázslatok, hátterek, feat-ek)',
@@ -144,6 +146,8 @@ export function PacksTab({ onChanged }: { onChanged: () => void }) {
       </div>
       {section === 'theme' ? (
         <ThemePackPanel />
+      ) : section === 'icons' ? (
+        <IconPackPanel />
       ) : (
         <>
           <div className="panel" style={{ marginBottom: 12 }}>

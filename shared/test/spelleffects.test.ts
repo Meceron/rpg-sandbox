@@ -13,6 +13,7 @@ import {
   isSmiteSpell,
   releaseEffects,
   sanitizeSpellDef,
+  sanitizeSpellIcon,
   sanitizeSpellEffects,
   smiteAllowsRanged,
   smitePush,
@@ -231,4 +232,24 @@ test('describeEffects tells what the game does, from the same readers', () => {
   // the block decides: the same text, a changed block, a changed sentence
   const changed = { ...adoptEffects(SPELLS[0]), effects: { '5e': { mark: { dice: '3d8', type: 'fire', weaponOnly: false } } } };
   assert.match(text(changed), /\+3d8 fire/);
+});
+
+test('a spell icon is a Wowhead name or a file of an icon pack; anything else is dropped', () => {
+  assert.deepEqual(sanitizeSpellIcon({ pack: 'wowhead', name: 'spell_fire_fireball02' }), { pack: 'wowhead', name: 'spell_fire_fireball02' });
+  assert.deepEqual(sanitizeSpellIcon({ pack: 'game-icons', name: 'fire-bolt.png' }), { pack: 'game-icons', name: 'fire-bolt.png' });
+  for (const bad of [
+    null,
+    'x',
+    { pack: 'wowhead', name: 'a.png' },
+    { pack: 'wowhead', name: 'Has Space' },
+    { pack: 'game-icons', name: 'fire-bolt' },
+    { pack: 'game-icons', name: '../x.png' },
+    { pack: 'game-icons', name: 'a/b.png' },
+    { pack: '../x', name: 'a.png' },
+    { pack: 'game-icons', name: 'evil.svg' },
+  ])
+    assert.equal(sanitizeSpellIcon(bad), undefined, JSON.stringify(bad));
+  const s = sanitizeSpellDef({ name: 'X', icon: { pack: 'wowhead', name: 'inv_misc_questionmark' } }, 'x', 'WoW')!;
+  assert.deepEqual(s.icon, { pack: 'wowhead', name: 'inv_misc_questionmark' });
+  assert.equal(sanitizeSpellDef({ name: 'X', icon: { pack: 'wowhead', name: '!!' } }, 'x', 'WoW')!.icon, undefined);
 });

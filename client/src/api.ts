@@ -119,6 +119,16 @@ export interface ThemePack {
   theme: string;
   files: string[];
 }
+/** An installed icon pack: the file names a spell can name, and the licence the pack gives itself. */
+export interface IconPackInfo {
+  id: string;
+  name: string;
+  description: string;
+  license: string;
+  author?: string;
+  source?: string;
+  icons: string[];
+}
 const worldQ = (worldId?: string): string => (worldId ? `&world=${enc(worldId)}` : '');
 
 export interface RoomSummary {
@@ -262,6 +272,14 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as ThemePack;
   },
+  iconPacks: () => call<{ packs: IconPackInfo[] }>('/api/icon-packs'),
+  installIconPack: async (file: File): Promise<IconPackInfo> => {
+    const res = await fetch('/api/icon-packs', { method: 'POST', headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
+    return data as IconPackInfo;
+  },
+  removeIconPack: (id: string) => call<{ packs: IconPackInfo[] }>(`/api/icon-packs/${enc(id)}`, { method: 'DELETE' }),
   removeThemePack: (theme: string) => call<ThemePack[]>(`/api/theme-packs/${enc(theme)}`, { method: 'DELETE' }),
   /** Replace an installed pack with a newer version (the same kind and id). */
   updatePack: async (kind: PackKind, id: string, file: File): Promise<PackInfo> => {

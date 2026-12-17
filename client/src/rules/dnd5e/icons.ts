@@ -1,8 +1,9 @@
 // The pictures of the action bar: World of Warcraft icons, loaded from Wowhead's image server (they are Blizzard's art, so none of them is
 // copied into the project). An action whose picture does not load shows a sign instead.
 import type { SpellDef } from '@rpg/shared';
+import { wowheadIconUrl } from '../../iconRef';
 
-export const iconUrl = (name: string): string => `https://wow.zamimg.com/images/wow/icons/large/${name}.jpg`;
+export const iconUrl = wowheadIconUrl;
 
 export const UNKNOWN_ICON = 'inv_misc_questionmark';
 

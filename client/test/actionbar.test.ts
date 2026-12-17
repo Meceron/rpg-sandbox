@@ -37,3 +37,9 @@ test('icons: by name, and a spell not listed by what it does', () => {
   expect(spellIcon({ name: 'Unknown', school: 'X' as 'V' })).toBe(UNKNOWN_ICON);
   expect(featureIcon('wild-shape-2014')).toBe('ability_druid_catform');
 });
+
+test('iconRefUrl: a Wowhead icon is hotlinked, an icon pack file comes from this server', async () => {
+  const { iconRefUrl } = await import('../src/iconRef');
+  expect(iconRefUrl({ pack: 'wowhead', name: 'spell_fire_fireball02' })).toBe('https://wow.zamimg.com/images/wow/icons/large/spell_fire_fireball02.jpg');
+  expect(iconRefUrl({ pack: 'game-icons', name: 'sword.png' })).toBe('/icon-packs/game-icons/images/sword.png');
+});
