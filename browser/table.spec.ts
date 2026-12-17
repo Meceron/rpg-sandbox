@@ -61,6 +61,18 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await expect(jaina.getByRole('heading', { name: 'Pálya és háttér' })).toHaveCount(0);
     await expect(jaina.getByRole('button', { name: /Bestiary/ })).toHaveCount(0);
 
+    // #10: her hero is selected by itself, the action bar is hers and holds the dice button (no left column for it)
+    const bar = jaina.locator('.action-bar');
+    await expect(bar).toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
+    await expect(bar.locator('.dice-toggle')).toBeVisible();
+    await expect(jaina.locator('.dice-dock')).toHaveCount(0);
+    // its height: 50–75 px, set on its top edge (here by the keyboard)
+    const sizer = bar.getByRole('separator', { name: 'Az akciósáv magassága' });
+    await sizer.focus();
+    for (let i = 0; i < 4; i++) await jaina.keyboard.press('ArrowUp');
+    await expect(sizer).toHaveAttribute('aria-valuenow', '75');
+    expect(Math.round((await bar.locator('button.action-slot').first().boundingBox())!.height)).toBe(75);
+
     // her mage: Arcane Recovery is listed in her own panel
     await clickToken(jaina, 'Lyra Napfény');
     await expect(jaina.locator('section.feature-panel').getByText('Arcane Recovery')).toBeVisible();
@@ -72,6 +84,8 @@ test('a player sees the same table without the DM’s tools, and only their own 
     // (the click did select her: the token panel shows her, so the missing features panel means something)
     await expect(thrall.locator('section', { hasText: 'Sebesség:' }).first()).toContainText('Lyra Napfény');
     await expect(thrall.locator('section.feature-panel')).toHaveCount(0);
+    // the bar stays his own hero's, whatever he selected
+    await expect(thrall.locator('.action-bar')).not.toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
   } finally {
     await jaina.context().close();
     await thrall.context().close();

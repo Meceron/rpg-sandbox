@@ -30,7 +30,20 @@ const clampMod = (n: number) => Math.max(-DICE_ROLL_LIMITS.mod, Math.min(DICE_RO
  * roller's browser decides what they land on) and the result is reported to the server: it checks the numbers, writes the log
  * line and tells the DM (see DiceToasts).
  */
-export function DiceTray({ view, send, session, selectedHeroId }: { view: RoomView; send: Send; session: Session; selectedHeroId?: string }) {
+export function DiceTray({
+  view,
+  send,
+  session,
+  selectedHeroId,
+  docked = true,
+}: {
+  view: RoomView;
+  send: Send;
+  session: Session;
+  selectedHeroId?: string;
+  /** The 🎲 button in the corner; false when it stands in the action bar instead. */
+  docked?: boolean;
+}) {
   const isDm = view.you.role === 'dm';
   // whose sheet the bonuses come from: the one picked here, else the selected token's, else the player's own first hero
   const [picked, setPicked] = useState<string | null>(null);
@@ -236,11 +249,13 @@ export function DiceTray({ view, send, session, selectedHeroId }: { view: RoomVi
           )}
         </div>
       </div>
-      <div className="dice-dock">
-        <button className={`dice-toggle ${table.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
-          🎲
-        </button>
-      </div>
+      {docked && (
+        <div className="dice-dock">
+          <button className={`dice-toggle ${table.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
+            🎲
+          </button>
+        </div>
+      )}
     </>
   );
 }
