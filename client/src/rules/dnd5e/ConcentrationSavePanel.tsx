@@ -4,11 +4,38 @@ import { showBubble, throwDiceOnTable } from '../../diceTable';
 
 type Send = (m: ClientMsg) => void;
 
-/** A concentrating hero was hurt: the Constitution saves waiting for its player (one per damage), rolled on the 3D table one by one. */
+/** Ends the concentration on purpose (a free choice, at any time): the owner or the DM. */
+function DropConcentration({ send, token }: { send: Send; token: TokenView }) {
+  return (
+    <button
+      className="small"
+      title="A koncentráció szándékos elengedése (bármikor, cselekvés nélkül): a varázslat és minden, ami rajta múlik, véget ér"
+      onClick={() => {
+        if (window.confirm(`${token.name} elengedi a koncentrációt (${token.concentration ?? 'varázslat'})?`))
+          send({ type: 'rule', action: 'dropConcentration', payload: { id: token.id } });
+      }}
+    >
+      ✋ Koncentráció elengedése
+    </button>
+  );
+}
+
+/**
+ * A concentrating hero was hurt: the Constitution saves waiting for its player (one per damage), rolled on the 3D table one by one.
+ * Without a waiting save, its owner (or the DM) can still let the concentration go.
+ */
 export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; token: TokenView; canRoll: boolean }) {
   const [busy, setBusy] = useState(false);
   const waiting = token.concentrationSaves ?? [];
-  if (!waiting.length) return null;
+  if (!waiting.length)
+    return canRoll && token.concentration ? (
+      <div className="btn-row conc-drop">
+        <span className="small">
+          🧠 Koncentrál: <b>{token.concentration}</b>
+        </span>
+        <DropConcentration send={send} token={token} />
+      </div>
+    ) : null;
   const dc = waiting[0];
   const roll = async () => {
     setBusy(true);
@@ -40,6 +67,7 @@ export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; t
         ) : (
           <span className="muted small">A játékosa dobja.</span>
         )}
+        {canRoll && token.concentration && <DropConcentration send={send} token={token} />}
       </div>
     </div>
   );

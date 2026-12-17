@@ -1303,6 +1303,15 @@ function doMoveMark(room: Room, actor: Actor, payload: unknown): void {
   addLog(room, `🎯 ${publicName(t)} áthelyezi a jelet (${t.mark.spell}): ${publicName(to)}.`, t.hidden || to.hidden);
 }
 
+/** The caster lets the concentration go on purpose (free, any time, even out of its turn): the same as losing it. */
+function doDropConcentration(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  if (!t.conditions.includes('concentrating') && !t.concentration) throw new UserError(`${t.name} most nem koncentrál.`);
+  breakConcentration(room, t, 'elengedte');
+}
+
 function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const t = findToken(room, String(p.id ?? ''));
@@ -3096,6 +3105,7 @@ export const dnd5e: RulesEngine = {
     shortRest: doShortRest,
     heroic: doHeroic,
     concentrationSave: doConcentrationSave,
+    dropConcentration: doDropConcentration,
     moveMark: doMoveMark,
     passOpportunity: doPassOpportunity,
     switchWeapons: doSwitchWeapons,
