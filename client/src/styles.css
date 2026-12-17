@@ -2931,3 +2931,8 @@ details[open] > summary.feature-head::before {
   border: 1px solid var(--line, #444);
   object-fit: cover;
 }
+
+/* a DM's character on the party cards: a support / story NPC */
+.party-mini.npc {
+  border-style: dashed;
+}

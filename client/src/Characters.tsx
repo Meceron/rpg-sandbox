@@ -40,14 +40,13 @@ export function CharactersModal({
       .catch(() => setCatalog({ races: [], classes: [], monsters: [], items: [], spells: [] }));
   }, [view.rulesetId, view.worldId]);
 
-  // The player's own characters that could still be brought along.
+  // The account's own characters that could still be brought along (a DM's are support / story NPCs of the party).
   const loadLibrary = useCallback(() => {
-    if (!isDm)
-      api
-        .myCharacters()
-        .then(setLibrary)
-        .catch(() => setLibrary([]));
-  }, [isDm]);
+    api
+      .myCharacters()
+      .then(setLibrary)
+      .catch(() => setLibrary([]));
+  }, []);
   useEffect(loadLibrary, [loadLibrary, view.characters.length]);
 
   const pick = (id: string) => {
@@ -102,7 +101,8 @@ export function CharactersModal({
     send({ type: 'spawnCharacter', id: draft.id });
   };
 
-  const owner = (c: Character) => view.players.find((p) => p.id === c.ownerId)?.name;
+  const npcOf = (id: string) => !!view.party.find((m) => m.characterId === id)?.npc;
+  const owner = (c: Character) => (npcOf(c.id) ? 'DM-karakter' : view.players.find((p) => p.id === c.ownerId)?.name);
 
   const Sheet = sheetFor(draft?.rulesetId ?? view.rulesetId); // the sheet of the system the character was made for
   return (
@@ -131,7 +131,9 @@ export function CharactersModal({
               );
             })}
             {!view.characters.length && (
-              <p className="muted small">{isDm ? 'A játékosok még nem hoztak karaktert.' : 'Még nem hoztál karaktert a kalandba.'}</p>
+              <p className="muted small">
+                {isDm ? 'A játékosok még nem hoztak karaktert (te a saját karaktereidet hozhatod segéd-NPC-nek).' : 'Még nem hoztál karaktert a kalandba.'}
+              </p>
             )}
 
             {view.party.some((m) => !view.characters.some((c) => c.id === m.characterId)) && (
@@ -141,24 +143,25 @@ export function CharactersModal({
               </>
             )}
 
-            {!isDm && (
-              <>
-                <h4>Behozható karaktereid</h4>
-                {library === null && <p className="muted small">Betöltés…</p>}
-                {bringable.map((c) => (
-                  <button key={c.id} className="char-item" onClick={() => send({ type: 'attachCharacter', characterId: c.id })}>
-                    <b>+ {c.name}</b>
-                    <span className="muted small">{c.level}. szint · behozom a kalandba</span>
-                  </button>
-                ))}
-                {library !== null && !bringable.length && (
-                  <p className="muted small">
-                    {otherBook.length ? 'A többi karaktered másik szabálykönyvhöz készült. ' : ''}
-                    Új karaktert a főoldalon, a „Karaktereim” részen hozhatsz létre ehhez a kalandhoz illő szabálykönyvvel.
-                  </p>
-                )}
-              </>
-            )}
+            <>
+              <h4>{isDm ? 'Behozható karaktereid (segéd-NPC)' : 'Behozható karaktereid'}</h4>
+              {library === null && <p className="muted small">Betöltés…</p>}
+              {bringable.map((c) => (
+                <button key={c.id} className="char-item" onClick={() => send({ type: 'attachCharacter', characterId: c.id })}>
+                  <b>+ {c.name}</b>
+                  <span className="muted small">
+                    {c.level}. szint · {isDm ? 'DM-karakterként behozom a csapatba' : 'behozom a kalandba'}
+                  </span>
+                </button>
+              ))}
+              {library !== null && !bringable.length && (
+                <p className="muted small">
+                  {otherBook.length ? 'A többi karaktered másik szabálykönyvhöz készült. ' : ''}
+                  Új karaktert a főoldalon, a „Karaktereim” részen hozhatsz létre ehhez a kalandhoz illő szabálykönyvvel
+                  {isDm ? ' (a DM-karakter ugyanígy készül)' : ''}.
+                </p>
+              )}
+            </>
           </nav>
 
           <div className="char-editor">

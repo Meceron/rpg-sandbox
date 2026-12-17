@@ -127,14 +127,19 @@ export function PartyCards({ party, exceptId, onPick }: { party: PartyMember[]; 
   return (
     <div className="party-cards">
       {list.map((m) => (
-        <button key={m.characterId} className="party-mini" onClick={() => onPick?.(m)} title={`${m.name} – ${m.playerName}`}>
+        <button
+          key={m.characterId}
+          className={`party-mini${m.npc ? ' npc' : ''}`}
+          onClick={() => onPick?.(m)}
+          title={m.npc ? `${m.name} – DM-karakter (segéd-NPC)` : `${m.name} – ${m.playerName}`}
+        >
           <Avatar file={m.portrait} name={m.name} size={44} />
           <span className="party-mini-text">
             <b>{m.name}</b>
             <span className="muted small">
               {[m.race, m.className].filter(Boolean).join(' ') || 'karakterlap nélkül'} · {m.level}. szint
             </span>
-            <span className="muted small">{m.playerName}</span>
+            <span className="muted small">{m.npc ? '🎭 DM-karakter' : m.playerName}</span>
           </span>
         </button>
       ))}

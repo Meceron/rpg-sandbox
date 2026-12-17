@@ -93,6 +93,8 @@ import {
   findToken,
   getCatalog,
   getCharacterBook,
+  isDmCharacter,
+  tokenOwnerOf,
   setSheetRefresh,
   heroCells,
   openCells,
@@ -139,6 +141,9 @@ export function roomUsesAtlasMap(room: Room, mapId: string): boolean {
 export const atlasHasMap = (room: Room, id: string | null | undefined): boolean => !!atlasMapById(room, id);
 
 /** Ids of every character that is part of this adventure. */
+/** The most characters the DM can bring into an adventure as support / story NPCs. */
+export const MAX_DM_CHARACTERS = 6;
+
 export const attachedIds = (room: Room): Set<string> => new Set(Object.values(room.attached).flat());
 
 /** Re-derive the combat stats of a character's tokens in this room (after the sheet changed anywhere). */
@@ -146,7 +151,7 @@ export function refreshCharacterTokens(room: Room, c: Character): void {
   for (const t of room.battle.tokens) {
     if (t.characterId !== c.id) continue;
     syncTokenFromCharacter(room, t, c);
-    t.ownerId = c.ownerId;
+    t.ownerId = tokenOwnerOf(room, c);
   }
 }
 setSheetRefresh(refreshCharacterTokens);
@@ -1226,7 +1231,8 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (!scene || !loot) throw new UserError('Nincs ilyen zsákmány.');
       if (loot.awardedTo) throw new UserError('Ezt a zsákmányt már odaadtad.');
       if (loot.coins && msg.characterId === 'party') {
-        const heroes = [...attachedIds(room)].map((id) => getCharacterBook().get(id)).filter((x) => !!x);
+        // a DM character is not among them: its share is given by hand
+        const heroes = [...attachedIds(room)].map((id) => getCharacterBook().get(id)).filter((x): x is Character => !!x && !isDmCharacter(room, x));
         if (!heroes.length) throw new UserError('Nincs karakter a kalandban.');
         const { each, rest } = splitCoins(loot.coins, heroes.length);
         for (const hero of heroes) {
@@ -1313,16 +1319,19 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
     }
 
     case 'attachCharacter': {
-      if (actor.role !== 'player' || !actor.playerId) throw new UserError('Karaktert a játékosok hoznak a kalandba.');
+      // a player brings their own characters; the DM brings characters of their own account: support / story NPCs of the party
+      const who = actor.role === 'dm' ? room.ownerUserId : actor.playerId;
+      if (!who) throw new UserError('Karaktert a játékosok és a kaland gazdája hozhat a kalandba.');
       const c = getCharacterBook().get(String(msg.characterId));
-      if (!c || c.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      if (!c || c.ownerId !== who) throw new UserError('Ez nem a te karaktered.');
       if (!canJoinTable(c, room.rulesetId, worldOf(room)))
         throw new UserError(`Ez a karakter másik szabálykönyvhöz készült (${getRuleset(c.rulesetId).name}).`);
-      const list = (room.attached[actor.playerId] ??= []);
+      const list = (room.attached[who] ??= []);
       if (list.includes(c.id)) return;
-      if (list.length >= 3) throw new UserError('Egy kalandba legfeljebb 3 karaktert hozhatsz.');
+      const limit = actor.role === 'dm' ? MAX_DM_CHARACTERS : 3;
+      if (list.length >= limit) throw new UserError(`Egy kalandba legfeljebb ${limit} karaktert hozhatsz.`);
       list.push(c.id);
-      addLog(room, `📜 ${c.name} csatlakozott a kalandhoz.`);
+      addLog(room, actor.role === 'dm' ? `📜 ${c.name} (DM-karakter) csatlakozott a csapathoz.` : `📜 ${c.name} csatlakozott a kalandhoz.`);
       return;
     }
 
@@ -1382,7 +1391,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         makeToken(room, {
           name: c.name,
           kind: 'pc',
-          ownerId: c.ownerId,
+          ownerId: tokenOwnerOf(room, c),
           characterId: c.id,
           ...(c.portrait ? { portrait: c.portrait } : {}),
           q: spot.q,
@@ -1861,7 +1870,8 @@ function partyOf(room: Room): PartyMember[] {
       const token = room.battle.tokens.find((t) => t.characterId === c.id);
       out.push({
         characterId: c.id,
-        playerName: room.players[playerId]?.name ?? '',
+        playerName: room.players[playerId]?.name ?? (isDmCharacter(room, c) ? 'DM' : ''),
+        ...(isDmCharacter(room, c) ? { npc: true } : {}),
         name: c.name,
         ...(c.portrait ? { portrait: c.portrait } : {}),
         race: raceLabel(c, cat),

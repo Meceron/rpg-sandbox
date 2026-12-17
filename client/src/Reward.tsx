@@ -8,6 +8,9 @@ const EMPTY: Row = { xp: 0, coins: {} };
 export function RewardModal({ view, send, onClose }: { view: RoomView; send: (m: ClientMsg) => void; onClose: () => void }) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const heroes = view.characters;
+  // a DM character is not among the "everyone" row's: it gets what is typed in its own row
+  const npc = (id: string) => !!view.party.find((m) => m.characterId === id)?.npc;
+  const team = heroes.filter((c) => !npc(c.id));
   const row = (id: string) => rows[id] ?? EMPTY;
   const set = (ids: string[], change: (r: Row) => Row) =>
     setRows((all) => ({ ...all, ...Object.fromEntries(ids.map((id) => [id, change(all[id] ?? EMPTY)])) }));
@@ -34,8 +37,8 @@ export function RewardModal({ view, send, onClose }: { view: RoomView; send: (m:
     </>
   );
   // the "everyone" row shows a value only while all heroes have the same one
-  const same = (pick: (r: Row) => number) => (heroes.every((c) => pick(row(c.id)) === pick(row(heroes[0].id))) ? pick(row(heroes[0].id)) : 0);
-  const everyone: Row = heroes.length ? { xp: same((r) => r.xp), coins: Object.fromEntries(COINS.map((k) => [k, same((r) => r.coins[k] ?? 0)])) } : EMPTY;
+  const same = (pick: (r: Row) => number) => (team.every((c) => pick(row(c.id)) === pick(row(team[0].id))) ? pick(row(team[0].id)) : 0);
+  const everyone: Row = team.length ? { xp: same((r) => r.xp), coins: Object.fromEntries(COINS.map((k) => [k, same((r) => r.coins[k] ?? 0)])) } : EMPTY;
   const submit = () => {
     send({ type: 'reward', rewards });
     onClose();
@@ -67,7 +70,7 @@ export function RewardModal({ view, send, onClose }: { view: RoomView; send: (m:
                     <b>Mindenkinek</b>
                   </td>
                   {inputs(
-                    heroes.map((c) => c.id),
+                    team.map((c) => c.id),
                     everyone,
                     'Mindenkinek',
                   )}
@@ -76,6 +79,7 @@ export function RewardModal({ view, send, onClose }: { view: RoomView; send: (m:
                   <tr key={c.id}>
                     <td>
                       {c.name}
+                      {npc(c.id) && <span className="chip">DM-karakter</span>}
                       <div className="muted small">
                         {c.xp} xp · {coinText(c.coins)}
                       </div>

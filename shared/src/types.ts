@@ -477,6 +477,8 @@ export interface PartyMember {
   characterId: string;
   /** The player's name. */
   playerName: string;
+  /** A character of the DM's account: a support / story NPC of the party, played by the DM. */
+  npc?: boolean;
   name: string;
   portrait?: string;
   race: string;

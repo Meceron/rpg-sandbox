@@ -15,7 +15,7 @@ import {
   type LootItem,
   type LootRoll,
 } from '@rpg/shared';
-import { type Actor, type Room, UserError, addLog, getCharacterBook } from './room-core';
+import { type Actor, type Room, UserError, addLog, getCharacterBook, isDmCharacter } from './room-core';
 
 let rng = () => randomInt(1, 101);
 /** Tests only. */
@@ -23,8 +23,9 @@ export const setLootRng = (f: (() => number) | null) => (rng = f ?? (() => rando
 
 const newId = () => randomBytes(4).toString('hex');
 
+/** The party's heroes the coins and the loot rolls are shared among (a DM character is not one of them: the DM gives it its share by hand). */
 const heroesOf = (room: Room): Character[] =>
-  [...new Set(Object.values(room.attached).flat())].map((id) => getCharacterBook().get(id)).filter((c): c is Character => !!c);
+  [...new Set(Object.values(room.attached).flat())].map((id) => getCharacterBook().get(id)).filter((c): c is Character => !!c && !isDmCharacter(room, c));
 
 /** Put a found item on a hero's equipment (the same item stacks). False: the list is full. */
 export function giveItem(c: Character, item: LootItem): boolean {

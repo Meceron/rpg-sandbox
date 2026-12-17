@@ -89,6 +89,17 @@ let book: CharacterBook = new MemoryBook();
 export const setCharacterBook = (b: CharacterBook) => (book = b);
 export const getCharacterBook = () => book;
 
+/**
+ * A character of the DM's own account brought into the adventure: a support / story NPC of the party. The DM plays it (its token has no
+ * player owner), it is on the party cards, and it stays out of what is shared out by itself (XP, coins, the loot rolls): the DM gives it
+ * those by hand.
+ */
+export const isDmCharacter = (room: Pick<Room, 'ownerUserId'>, c: { ownerId: string | null }): boolean => !!room.ownerUserId && c.ownerId === room.ownerUserId;
+
+/** The player who controls a character's token in this adventure (none: the DM does, as for a DM character or a player who left). */
+export const tokenOwnerOf = (room: Pick<Room, 'ownerUserId' | 'players'>, c: { ownerId: string | null }): string | null =>
+  c.ownerId && !isDmCharacter(room, c) && room.players[c.ownerId] ? c.ownerId : null;
+
 // A rule changed a sheet: the room writes the new numbers on its tokens (rooms.ts does that and registers itself here).
 let sheetRefresh: (room: Room, c: Character) => void = () => {};
 export const setSheetRefresh = (f: typeof sheetRefresh) => (sheetRefresh = f);
