@@ -18,6 +18,7 @@
     "format:check": "prettier --check .",
     "test:client": "vitest run --root client",
     "test:browser": "npm run build && playwright test --config browser/playwright.config.ts",
+    "bench:map": "node scripts/bench-hexmap.mjs",
     "test:e2e": "tsx --test --test-timeout=600000 server/e2e/playthrough.e2e.ts server/e2e/install.e2e.ts server/e2e/accounts.e2e.ts",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p browser --noEmit",
     "import:5etools": "npm run import:5etools -w server --",

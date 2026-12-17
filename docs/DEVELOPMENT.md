@@ -37,3 +37,15 @@ A szerver a hiteles állapot; a kliens csak műveletet küld (`ClientMsg`), a sz
 `npm run test:e2e` (`server/e2e/`): **valódi szerverfolyamatot** indít üres adatmappával és szabad porton, lefuttatja rajta a **demó-seedet**, majd egy DM és két játékos (Jaina: Lyra és Mirel, Thrall: Grommak) játszik végig egy ülést a böngésző módján (HTTP + WebSocket, egyszer használatos jeggyel). Nem importál szerverkódot: ha itt működik, a játékosnak is. A lépései: az asztal (ki mit lát: az ellenfél életereje a DM titka, a kaland a DM-é), a jogosultságok, a belépési pont, egy **harc** körről körre (kezdeményezés, mozgás, támadás, varázslat, a játékos befejezi a saját körét), egy hős elesése és a **halálmentő**, majd a **gyógyítás**, **zárak** (kulcs, feltörés, betörés, retesz), zsákmány és útinapló, egy **jelenet** mentése és újraindítása, kilépés és **eltávolítás**, a kaland **kivitele és betöltése**, a szerver **újraindítása** a történet közepén (minden megvan-e), és **hibás, ellenséges üzenetek** (ezek nem dobhatnak kivételt, nem módosíthatják az asztalt), a képek kulcsa, a jegy egyszer használhatósága. A végén ellenőrzi, hogy a szerver **egyetlen hibát sem naplózott**. A rendszer-adatot (fajok, osztályok, szörnyek, varázslatok) egy kis saját katalógus adja (`server/e2e/fixtures.ts`), mert a valódi katalógust a 5etools-ból kell importálni, amit egy teszt nem tölthet le; a hivatalos Warcraft-térképképek sincsenek meg, ezért a Halottbánya-térkép helyett a seed barlang-arénája áll.
 
 Az `e2e` a `SIGNUP_BURST=50`-nel indítja a szervert: a demó-seed **hat fiókot** regisztrál egymás után egy friss szerveren, és az alap korlát (10 fiók / óra / IP) mellett egy újrafuttatás elakadhat. Éles szerveren hagyd az alapot; egy friss fejlesztői szerveren szükség esetén állíts be `SIGNUP_BURST=20`-at.
+
+## Teljesítménymérés: a harci térkép
+
+`npm run bench:map` a harci térképet (`HexMap`) méri egy mesterséges, nagy pályán: a `client/bench/hexmap.html` oldalt a kliens Vite-szervere szolgálja ki, a Playwright (Chromium) lassított CPU-val (alapból 4×) ráközelít, húzza a térképet (pan), görgővel zoomol és mozgatja felette az egeret, és közben a képkockák idejét méri.
+
+```powershell
+npm run bench:map -- --cols 150 --rows 150 --zoom 40 --cpu 4 --runs 3
+```
+
+- `--zoom`: hány görgő-lépéssel közelít az elején (40 = a legnagyobb nagyítás, 0 = az egész térkép látszik); `--fog 0`, `--bg 0`, `--sel 0` a ködöt, a háttérképet és a kijelölt token mozgási tartományát kapcsolja ki; `--json fájl` az eredményt menti.
+- A kimenet forgatókönyvenként (pan, zoom, hover) a teljes időt, az átlagos és a 95%-os képkocka-időt és az 50 ms-nál hosszabb képkockák számát adja. A számok gépfüggők: ugyanazon a gépen, előtte–utána összevetésre valók.
+- A böngészős tesztekhez hasonlóan a saját Chrome-odat használja; `PW_CHANNEL=msedge` más böngésző, `PW_EXECUTABLE` egy böngésző futtatható fájljának útvonala.
