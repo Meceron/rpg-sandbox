@@ -38,7 +38,7 @@ import { ROLES, Roles, setRole, type Role } from './roles';
 import { ensureAdmin } from './admin';
 import { generatePassword } from './passwords';
 import { buildInfo } from './buildinfo';
-import { CatalogError, WorldCatalog } from './worldcatalog';
+import { CatalogError, WorldCatalog, type EditableKind } from './worldcatalog';
 import { SqliteBook } from './characters';
 import {
   type Actor,
@@ -112,7 +112,7 @@ const usedCatalogPictures = (): Set<string> =>
   new Set([
     ...worldCatalog.usedImages(),
     ...packImages(DATA_DIR),
-    ...[...importedCatalog.monsters, ...importedCatalog.items].map((e) => e.image).filter((f): f is string => !!f),
+    ...[...importedCatalog.monsters, ...importedCatalog.items, ...importedCatalog.spells].map((e) => e.image).filter((f): f is string => !!f),
   ]);
 let importedCatalog = loadCatalog(DATA_DIR);
 const rebuildCatalog = () => setCatalog(worldCatalog.apply(importedCatalog));
@@ -1292,8 +1292,7 @@ app.get('/api/packs/:kind/:id/export', editorOnly, (req, res) => {
 
 // ---------- items and bestiary, edited by world editors ----------
 
-type EditableKind = 'items' | 'monsters';
-const KIND_NAME: Record<EditableKind, string> = { items: 'tárgy', monsters: 'szörny' };
+const KIND_NAME: Record<EditableKind, string> = { items: 'tárgy', monsters: 'szörny', spells: 'varázslat' };
 
 /** Editor call on the catalog: errors keep their status; afterwards every adventure uses the new catalog. */
 function catalogCall(res: express.Response, fn: () => unknown): void {
@@ -1308,7 +1307,7 @@ function catalogCall(res: express.Response, fn: () => unknown): void {
   }
 }
 
-for (const kind of ['items', 'monsters'] as EditableKind[]) {
+for (const kind of ['items', 'monsters', 'spells'] as EditableKind[]) {
   const imported = (id: string) => importedCatalog[kind].some((e) => e.id === id);
   const current = (id: string) => getCatalog()[kind].find((e) => e.id === id);
 
@@ -1323,7 +1322,12 @@ for (const kind of ['items', 'monsters'] as EditableKind[]) {
       const existing = id ? current(id) : undefined;
       if (id && !existing) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
       const input = req.body?.entry ?? {};
-      const saved = kind === 'items' ? worldCatalog.saveItem(input, existing as never) : worldCatalog.saveMonster(input, existing as never);
+      const saved =
+        kind === 'items'
+          ? worldCatalog.saveItem(input, existing as never)
+          : kind === 'spells'
+            ? worldCatalog.saveSpell(input, existing as never)
+            : worldCatalog.saveMonster(input, existing as never);
       rebuildCatalog();
       return saved;
     });

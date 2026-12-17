@@ -41,3 +41,51 @@ test('the world editor puts a world together from books; the character form then
   await page.locator('.char-editor').getByLabel('Szabálykönyv').selectOption('dnd5e');
   await expect(page.locator('.char-editor').getByLabel('Világ')).toBeVisible();
 });
+
+test('the world editor has a spell editor: a new spell, its description and rules fields, a picture, and the list finds it', async ({ page }) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  const pane = page.locator('.editor-pane');
+
+  await pane.getByLabel('Neve', { exact: true }).fill('Böngésző-lángnyelv');
+  await pane
+    .locator('label', { hasText: /^Szint/ })
+    .locator('select')
+    .selectOption('2');
+  await pane
+    .locator('label', { hasText: /^Leírás/ })
+    .locator('textarea')
+    .fill('Egy láng csap ki az ujjadból.');
+  await pane
+    .locator('label', { hasText: /^Mentő/ })
+    .locator('select')
+    .selectOption('dex');
+  await pane.getByRole('button', { name: '+ sebzéssor' }).click();
+  await pane.getByPlaceholder('2d6').fill('3d6');
+  await pane.getByRole('button', { name: 'Létrehozás' }).click();
+  await expect(page.getByText('Mentve.')).toBeVisible();
+  await expect(page.locator('li.init-row', { hasText: 'Böngésző-lángnyelv' })).toContainText('2. · Evokáció');
+
+  // the picture is uploaded to the saved spell, like a monster's
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await pane.locator('input[type=file]').setInputFiles({ name: 'flame.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByText('A kép feltöltve.')).toBeVisible();
+
+  // what was written is what comes back after a reload
+  await page.reload();
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByPlaceholder('Keresés…').fill('lángnyelv');
+  await page.locator('li.init-row', { hasText: 'Böngésző-lángnyelv' }).click();
+  await expect(pane.locator('label', { hasText: /^Leírás/ }).locator('textarea')).toHaveValue('Egy láng csap ki az ujjadból.');
+  await expect(pane.locator('label', { hasText: /^Mentő/ }).locator('select')).toHaveValue('dex');
+  await expect(pane.getByPlaceholder('2d6')).toHaveValue('3d6');
+  await expect(page.locator('.image-row img')).toBeVisible();
+
+  // clean up: the demo's other tests do not expect it
+  page.once('dialog', (d) => void d.accept());
+  await pane.getByRole('button', { name: 'Törlés', exact: true }).click();
+  await expect(page.locator('li.init-row', { hasText: 'Böngésző-lángnyelv' })).toHaveCount(0);
+});

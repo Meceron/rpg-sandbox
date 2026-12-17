@@ -1,3 +1,4 @@
+import { CatalogImage } from './CatalogImage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   isShadowed,
@@ -83,6 +84,7 @@ export const levelLabel = (l: number): string => (l === 0 ? 'Trükk' : `${l}. sz
 export function SpellDetail({ spell }: { spell: SpellDef }) {
   return (
     <div className="spell-detail">
+      {spell.image && <CatalogImage file={spell.image} size={64} className="big" />}
       <p className="muted small">
         {levelLabel(spell.level)} · {SPELL_SCHOOLS[spell.school] ?? spell.school}
         {spell.ritual ? ' · rituálé' : ''}

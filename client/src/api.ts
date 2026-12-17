@@ -213,11 +213,11 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { file: string };
   },
-  worldEntries: <T>(kind: 'items' | 'monsters') => call<{ entries: T[]; edited: string[] }>(`/api/world/${kind}`),
-  saveWorldEntry: <T>(kind: 'items' | 'monsters', entry: Partial<T>, id?: string) =>
+  worldEntries: <T>(kind: 'items' | 'monsters' | 'spells') => call<{ entries: T[]; edited: string[] }>(`/api/world/${kind}`),
+  saveWorldEntry: <T>(kind: 'items' | 'monsters' | 'spells', entry: Partial<T>, id?: string) =>
     call<T>(id ? `/api/world/${kind}/${enc(id)}` : `/api/world/${kind}`, { method: id ? 'PUT' : 'POST', body: { entry } }),
-  deleteWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
-  uploadWorldImage: async (kind: 'items' | 'monsters', id: string, file: File): Promise<{ image: string }> => {
+  deleteWorldEntry: (kind: 'items' | 'monsters' | 'spells', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
+  uploadWorldImage: async (kind: 'items' | 'monsters' | 'spells', id: string, file: File): Promise<{ image: string }> => {
     const res = await fetch(`/api/world/${kind}/${enc(id)}/image`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` },
@@ -227,7 +227,7 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { image: string };
   },
-  deleteWorldImage: (kind: 'items' | 'monsters', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
+  deleteWorldImage: (kind: 'items' | 'monsters' | 'spells', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
   worldBooks: () => call<WorldBooks>('/api/world-books'),
@@ -293,7 +293,8 @@ export const api = {
     return data as { notes: string[]; added: { scenes: number; maps: number; journal: number } };
   },
   leaveRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/leave`, { body: {} }),
-  resetWorldEntry: (kind: 'items' | 'monsters', id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
+  resetWorldEntry: (kind: 'items' | 'monsters' | 'spells', id: string) =>
+    call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 
 /** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the image key is in the query). */

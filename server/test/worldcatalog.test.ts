@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sanitizeItemDef, sanitizeMonsterDef, type Catalog, type ItemDef, type MonsterDef } from '@rpg/shared';
+import { sanitizeItemDef, sanitizeMonsterDef, sanitizeSpellEdit, type Catalog, type ItemDef, type MonsterDef, type SpellDef } from '@rpg/shared';
 import { closeDb } from '../src/db';
 import { WorldCatalog } from '../src/worldcatalog';
 
@@ -167,5 +167,65 @@ test('world catalog: pictures belong to the entry, survive form saves and go awa
     w.reset('monsters', 'goblin|wow');
     assert.equal(w.apply(BASE).monsters[0].image, undefined);
     assert.equal(w.usedImages().size, 0);
+  });
+});
+
+test('spells: the editor form is cleaned, an edit keeps the id, the book and the picture', () => {
+  const made = sanitizeSpellEdit(
+    {
+      name: '  Lángnyelv ',
+      level: 42,
+      school: 'x',
+      castingTime: 'nonsense' as never,
+      damage: [
+        { dice: '2d6', flat: 0, type: 'fire' },
+        { dice: 'junk', flat: 0, type: 'x' },
+      ],
+      source: 'Evil',
+    },
+    null,
+    rand,
+  );
+  assert.equal(made.name, 'Lángnyelv');
+  assert.equal(made.id, 'wx-langnyelv-abc123');
+  assert.equal(made.level, 9, 'clamped');
+  assert.equal(made.school, 'V', 'unknown school falls back');
+  assert.equal(made.castingTime, 'action');
+  assert.deepEqual(made.damage, [{ dice: '2d6', flat: 0, type: 'fire' }], 'a damage row needs real dice');
+  assert.notEqual(made.source, 'Evil');
+
+  const base: SpellDef = { ...made, id: 'fire-bolt|xphb', source: 'XPHB', image: 'abc.png', text: 'old' };
+  const edited = sanitizeSpellEdit({ id: 'hack', name: 'Fire Bolt', text: 'new', image: 'evil.png', source: 'WoW' }, base, rand);
+  assert.equal(edited.id, 'fire-bolt|xphb');
+  assert.equal(edited.source, 'XPHB');
+  assert.equal(edited.image, 'abc.png', 'the picture changes only through the upload');
+  assert.equal(edited.text, 'new');
+});
+
+test('world catalog: spells are edited, pictured, removed and reset like monsters, and survive a restart', () => {
+  const BOLT = sanitizeSpellEdit({ name: 'Fire Bolt', level: 0, text: 'Hurl fire.' }, null, rand);
+  const BASE_S: Catalog = { ...BASE, spells: [{ ...BOLT, id: 'fire-bolt|xphb', source: 'XPHB' }] };
+  withCatalog((w, dir) => {
+    const mine = w.saveSpell({ name: 'Lángnyelv', level: 2 }, undefined);
+    w.saveSpell({ text: 'Hurl bright fire.' }, BASE_S.spells[0]);
+    const withPicture = w.apply(BASE_S).spells.find((s) => s.id === 'fire-bolt|xphb')!;
+    w.setImage('spells', withPicture, 'pic.png');
+    assert.ok(w.usedImages().has('pic.png'));
+    w.flush();
+
+    const again = new WorldCatalog(dir);
+    const merged = again.apply(BASE_S).spells;
+    assert.equal(merged.length, 2);
+    assert.equal(merged.find((s) => s.id === 'fire-bolt|xphb')!.text, 'Hurl bright fire.');
+    assert.equal(merged.find((s) => s.id === 'fire-bolt|xphb')!.image, 'pic.png');
+    assert.deepEqual(again.editedIds().spells.sort(), [mine.id, 'fire-bolt|xphb'].sort());
+
+    // removed, then reset to the imported original (no picture, the old text)
+    again.remove('spells', 'fire-bolt|xphb', new Set(['fire-bolt|xphb']));
+    assert.ok(!again.apply(BASE_S).spells.some((s) => s.id === 'fire-bolt|xphb'));
+    assert.equal(again.reset('spells', 'fire-bolt|xphb'), true);
+    const back = again.apply(BASE_S).spells.find((s) => s.id === 'fire-bolt|xphb')!;
+    assert.equal(back.text, 'Hurl fire.');
+    assert.equal(back.image, undefined);
   });
 });

@@ -15,6 +15,7 @@ import { sanitizeClassGear } from './classGear';
 import { sanitizeSpellPrep } from './spellPrep';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
 import { SIZE_NAMES, crToNumber, type MonsterDef } from './monster';
+import { sanitizeSpellDef, type SpellDef } from './spell';
 import { listRulesets } from './rulesets';
 
 /** The rulebooks an entry can belong to (it decides which rulesets offer it): every source some ruleset uses. */
@@ -96,6 +97,15 @@ export function sanitizeItemDef(input: Partial<ItemDef>, base: ItemDef | null, r
   if (typeof input.attune === 'string') out.attune = str(input.attune, 100);
   if (str(input.bonus, 60)) out.bonus = str(input.bonus, 60);
   if (base?.image) out.image = base.image; // pictures only change through the upload, never through a form save
+  return out;
+}
+
+/** A spell written by a world editor: the fields of the form cleaned, a new one gets an id of its own; the picture only changes through the upload. */
+export function sanitizeSpellEdit(input: Partial<SpellDef>, base: SpellDef | null, rand: () => string): SpellDef {
+  const name = str(input.name, 60, base?.name ?? 'Új varázslat');
+  const out = sanitizeSpellDef({ ...input, name }, base?.id ?? newEntryId(name, rand), sourceOf(input.source, base));
+  if (!out) throw new Error('A varázslat nem értelmezhető.');
+  if (base?.image) out.image = base.image;
   return out;
 }
 

@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { castableSpells, isSmiteSpell, monsterAbilitySpells, smiteWaits, type FeatureView, type SpellDef, type TurnActionKind } from '@rpg/shared';
+import {
+  castableSpells,
+  catalogImageUrl,
+  isSmiteSpell,
+  monsterAbilitySpells,
+  smiteWaits,
+  type FeatureView,
+  type SpellDef,
+  type TurnActionKind,
+} from '@rpg/shared';
+import { useImageKey } from '../../imageKey';
 import { useMonster } from '../../monsterStore';
 import { useCatalog, useSpells } from '../../Spells';
 import type { RulesPanelProps } from '..';
@@ -26,6 +36,8 @@ interface Slot {
   name: string;
   title: string;
   icon: string;
+  /** A picture an editor uploaded (a catalog image file): it comes before the icon. */
+  image?: string;
   /** Shown instead of a picture that does not load. */
   sign: string;
   badge?: string;
@@ -58,6 +70,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
     setAdding(false);
   }, [who]);
   const notice = useNotice();
+  const imageKey = useImageKey();
   useEffect(() => {
     if (!notice) return;
     const t = window.setTimeout(() => dismissNotice(notice.n), 5000);
@@ -138,6 +151,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
       name: s.name,
       title: `${s.name}${s.level ? ` (${s.level}. szint)` : monster ? '' : ' (trükk)'}`,
       icon: spellIcon(s),
+      image: s.image,
       sign: '✨',
       badge: s.level ? String(s.level) : undefined,
       run: () => requestAction({ tokenId: token.id, kind: 'spell', id: s.id }),
@@ -224,7 +238,7 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
             <span className="action-art">
               <span className="action-sign">{s.sign}</span>
               <img
-                src={iconUrl(s.icon)}
+                src={s.image ? catalogImageUrl(s.image, imageKey) : iconUrl(s.icon)}
                 alt=""
                 draggable={false}
                 onError={(e) => (e.currentTarget.style.display = 'none')}

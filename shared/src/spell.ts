@@ -60,6 +60,8 @@ export interface SpellDef {
   /** Rounds the persistent area lasts (a minute is 10 rounds); with concentration it also ends when that is lost. */
   zoneRounds?: number;
   classes?: string[];
+  /** The picture of the spell: a file name in the catalog images (uploaded by a world editor). */
+  image?: string;
 }
 
 const listName = (s: string): string =>
@@ -524,9 +526,9 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
     duration: sstr(i.duration, 80, 'Azonnali'),
     concentration: !!i.concentration,
     ritual: !!i.ritual,
-    text: sstr(i.text, 2500),
+    text: sstr(i.text, 6000),
   };
-  if (typeof i.higher === 'string' && i.higher.trim()) out.higher = sstr(i.higher, 800);
+  if (typeof i.higher === 'string' && i.higher.trim()) out.higher = sstr(i.higher, 2000);
   if (i.attack === 'melee' || i.attack === 'ranged') out.attack = i.attack;
   if (i.save && ABILITY_IDS.includes(i.save.ability)) out.save = { ability: i.save.ability, half: !!i.save.half };
   if (Array.isArray(i.damage)) {

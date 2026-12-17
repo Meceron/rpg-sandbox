@@ -36,7 +36,7 @@ import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
 import { MapGenerator } from './MapGenerator';
 
-type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'packs';
+type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'spells' | 'packs';
 
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
 export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
@@ -68,6 +68,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
                 ['rules', '📚 Szabályok'],
                 ['items', '🎒 Tárgyak'],
                 ['monsters', '👹 Bestiary'],
+                ['spells', '✨ Varázslatok'],
                 ['packs', '📦 Csomagok'],
               ] as [Tab, string][]
             ).map(([id, label]) => (
@@ -82,6 +83,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
         {tab === 'rules' && <WorldRulesTab key={world} worldId={world} onChanged={() => setModulesVersion((v) => v + 1)} />}
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
+        {tab === 'spells' && <CatalogEditor kind="spells" />}
         {tab === 'packs' && <PacksTab onChanged={() => setModulesVersion((v) => v + 1)} />}
       </div>
     </div>

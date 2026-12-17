@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ABILITIES, editableSources, ITEM_CATEGORIES, RARITIES, SIZE_NAMES, type Ability, type ItemDef, type MonsterDef, type Trait } from '@rpg/shared';
+import {
+  ABILITIES,
+  editableSources,
+  ITEM_CATEGORIES,
+  RARITIES,
+  SIZE_NAMES,
+  SPELL_SCHOOLS,
+  type Ability,
+  type ItemDef,
+  type MonsterDef,
+  type SpellDef,
+  type Trait,
+} from '@rpg/shared';
 import { api } from './api';
 import { CatalogImage } from './CatalogImage';
+import { ListField, NumField } from './FormFields';
+import { blankSpell, SpellForm } from './SpellForm';
 
-type Kind = 'items' | 'monsters';
+type Kind = 'items' | 'monsters' | 'spells';
 /** Change some fields of the entry being edited (items and monsters share the form plumbing). */
 type Patch = (p: Record<string, unknown>) => void;
-type Entry = ItemDef | MonsterDef;
+type Entry = ItemDef | MonsterDef | SpellDef;
+const NEW_NAME: Record<Kind, string> = { items: 'Új tárgy', monsters: 'Új szörny', spells: 'Új varázslat' };
 
 const blankItem = (): ItemDef => ({
   id: '',
@@ -51,7 +66,7 @@ const blankMonster = (): MonsterDef => ({
 
 const ABILITY_NAMES: Record<Ability, string> = { str: 'ERŐ', dex: 'ÜGY', con: 'ÁLL', int: 'INT', wis: 'BÖL', cha: 'KAR' };
 
-/** World editors' lists of items and monsters (all rulebooks): search, edit, create, delete, reset to the imported original. */
+/** World editors' lists of items, monsters and spells (all rulebooks): search, edit, create, delete, reset to the imported original. */
 export function CatalogEditor({ kind }: { kind: Kind }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [edited, setEdited] = useState<string[]>([]);
@@ -104,7 +119,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
   };
   const create = () => {
     setSelected(null);
-    setDraft(kind === 'items' ? blankItem() : blankMonster());
+    setDraft(kind === 'items' ? blankItem() : kind === 'spells' ? blankSpell() : blankMonster());
     setInfo('');
   };
   const save = () =>
@@ -169,7 +184,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
       <div className="side-list">
         <div className="btn-row">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Keresés…" />
-          <button className="primary" onClick={create} title={kind === 'items' ? 'Új tárgy' : 'Új szörny'}>
+          <button className="primary" onClick={create} title={NEW_NAME[kind]}>
             +
           </button>
         </div>
@@ -184,7 +199,13 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                   ✎
                 </span>
               )}
-              <span className="muted small">{'cr' in e ? `CR ${e.cr}` : ITEM_CATEGORIES[e.category]}</span>
+              <span className="muted small">
+                {'cr' in e
+                  ? `CR ${e.cr}`
+                  : 'castingTime' in e
+                    ? `${e.level ? `${e.level}.` : 'trükk'} · ${SPELL_SCHOOLS[e.school] ?? e.school}`
+                    : ITEM_CATEGORIES[e.category]}
+              </span>
             </li>
           ))}
         </ul>
@@ -242,7 +263,13 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 <span className="muted small">A képet az első mentés után töltheted fel.</span>
               )}
             </div>
-            {kind === 'items' ? <ItemForm d={draft as ItemDef} patch={patch} /> : <MonsterForm d={draft as MonsterDef} patch={patch} />}
+            {kind === 'items' ? (
+              <ItemForm d={draft as ItemDef} patch={patch} />
+            ) : kind === 'spells' ? (
+              <SpellForm d={draft as SpellDef} patch={patch} />
+            ) : (
+              <MonsterForm d={draft as MonsterDef} patch={patch} />
+            )}
             <div className="btn-row">
               <button className="primary" disabled={busy || !draft.name.trim()} onClick={save}>
                 {draft.id ? 'Mentés' : 'Létrehozás'}
@@ -263,59 +290,6 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
         )}
       </div>
     </div>
-  );
-}
-
-/** A comma separated list in one text box (committed when it loses focus). */
-function ListField({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
-  const [text, setText] = useState(value.join(', '));
-  useEffect(() => setText(value.join(', ')), [value]);
-  return (
-    <label>
-      {label}
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() =>
-          onChange(
-            text
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean),
-          )
-        }
-      />
-    </label>
-  );
-}
-
-function NumField({
-  label,
-  value,
-  onChange,
-  min,
-  max,
-  width = 90,
-}: {
-  label: string;
-  value: number | undefined;
-  onChange: (n: number | undefined) => void;
-  min?: number;
-  max?: number;
-  width?: number;
-}) {
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        style={{ width }}
-        value={value ?? ''}
-        min={min}
-        max={max}
-        onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
-      />
-    </label>
   );
 }
 
