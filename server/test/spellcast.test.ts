@@ -1176,7 +1176,7 @@ test('AC buffs count: Shield of Faith +2 against an attack, Mage Armor 13 + Dex 
 });
 
 test("Longstrider: +10 feet of Speed on the target, in the hex preview's budget, in the sheet of the turn, until the spell is cast again or the rest", () => {
-  const { room, mate, player, me, friend, done } = setup(['longstrider']);
+  const { room, mate, player, me, friend, slow, quick, done } = setup(['longstrider']);
   try {
     handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: me.q + 1, r: me.r }); // within touch
     handleMessage(room, player, cast(me.id, 'longstrider', { targetIds: [friend.id] }));
@@ -1192,6 +1192,8 @@ test("Longstrider: +10 feet of Speed on the target, in the hex preview's budget,
     // the budget of a turn: 40 ft = 8 hexes, not 6
     friend.initiative = 20;
     me.initiative = 5;
+    // the monsters in sight would roll a real d20 at the start of the fight (Dex 18: up to 24), and could come before Thrall
+    slow.initiative = quick.initiative = 1;
     handleMessage(room, dm, { type: 'startCombat' });
     assert.equal(room.battle.combat.turnTokenId, friend.id);
     handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 4) });
