@@ -9,6 +9,7 @@ import {
   spiritVariants,
   summonChoices,
   pactFamiliarForms,
+  pactFixesFamiliar,
   summonMaxCount,
   type MonsterDef,
   type SpellDef,
@@ -18,6 +19,7 @@ import {
   attackOptionsFor,
   catalogOf,
   createRoom,
+  familiarFormsOf,
   getCatalog,
   getCharacterBook,
   handleMessage,
@@ -344,4 +346,72 @@ test("a warlock pact adds its familiar forms to Find Familiar (the Legion's Fel 
     summonChoices(ANIMALS, [...MONSTERS, IMP], forms).some((m) => m.name === 'Imp'),
     false,
   );
+});
+
+test('the Legion fixes the familiar to the Fel Imp; Magic Initiate keeps the normal forms beside it (#18)', () => {
+  const FEL = monster('fel-imp', 'Fel Imp', 'fiend', 1);
+  const LEGION = 'You learn the Find Familiar spell. When you cast the spell, you summon a Fel Imp familiar.';
+  const CHAIN = 'you choose one of the normal forms for your familiar or one of the following special forms: Imp, Pseudodragon, Quasit, or Sprite.';
+  assert.equal(pactFixesFamiliar([{ text: LEGION }]), true);
+  assert.equal(pactFixesFamiliar([{ text: CHAIN }]), false);
+  assert.deepEqual(
+    summonChoices(FAMILIAR, [...MONSTERS, FEL], ['fel imp'], true).map((m) => m.name),
+    ['Fel Imp'],
+  );
+  // the 2024 spell: "or another Beast that has a Challenge Rating of 0"
+  const RAT = monster('rat', 'Giant Rat', 'beast', 0);
+  const FAMILIAR24 = {
+    ...FAMILIAR,
+    text: 'Bat, Cat, Frog, Hawk, Lizard, Octopus, Owl, Rat, Raven, Spider, Weasel, or another Beast that has a Challenge Rating of 0',
+  };
+  assert.deepEqual(
+    summonChoices(FAMILIAR24, [...MONSTERS, RAT]).map((m) => m.name),
+    ['Cat', 'Giant Rat', 'Owl'],
+  );
+  assert.deepEqual(
+    summonChoices(FAMILIAR, [...MONSTERS, RAT]).map((m) => m.name),
+    ['Cat', 'Owl'],
+  );
+
+  // a hero: the Legion pact alone, then with Magic Initiate's Find Familiar
+  const prev = getCatalog();
+  const ff = { ...FAMILIAR, classes: ['Wizard'] } as SpellDef;
+  setCatalog(
+    mergeCatalogs(prev, {
+      spells: [ff],
+      monsters: [...MONSTERS, FEL],
+      feats: [
+        { id: 'legion', name: 'Pact of the Legion', source: 'WoW', text: LEGION, category: 'invocation' },
+        { id: 'mi', name: 'Magic Initiate', source: 'WoW', text: 'Choose one of those lists: Cleric, Druid, or Wizard spell list.', category: 'origin' },
+      ],
+    } as never),
+  );
+  try {
+    const room: Room = createRoom('SMB002', 'Teszt', 'dnd5e-wow', 'u-dm');
+    const p = addPlayer(room, 'Zul', 'u-zul-smb');
+    const player: Actor = { role: 'player', playerId: p.id };
+    const hero = (id: string, input: object) => {
+      const sheet = sanitizeCharacter(
+        { name: id, level: 3, ...input },
+        catalogOf('dnd5e-wow'),
+        { id, ownerId: p.id, rulesetId: 'dnd5e-wow', dm: true },
+        () => 'e',
+      );
+      getCharacterBook().put(sheet);
+      handleMessage(room, player, { type: 'attachCharacter', characterId: sheet.id });
+      handleMessage(room, player, { type: 'spawnCharacter', id: sheet.id });
+      return room.battle.tokens.find((t) => t.characterId === sheet.id)!;
+    };
+    const legion = hero('smb-legion', { feats: ['legion'] });
+    assert.deepEqual(familiarFormsOf(room, legion), { forms: ['fel imp'], only: true });
+    const both = hero('smb-both', {
+      feats: ['legion', 'mi'],
+      featChoices: { mi: { list: 'Wizard' } },
+      spellPicks: { 'feat:mi|spell': ['find-familiar'] },
+    });
+    assert.deepEqual(getCharacterBook().get('smb-both')?.spellPicks, { 'feat:mi|spell': ['find-familiar'] });
+    assert.deepEqual(familiarFormsOf(room, both), { forms: ['fel imp'], only: false });
+  } finally {
+    setCatalog(prev);
+  }
 });

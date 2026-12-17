@@ -100,6 +100,7 @@ import {
   summonOf,
   summonChoices,
   pactFamiliarForms,
+  pactFixesFamiliar,
   summonMaxCount,
   scaleSpirit,
   spiritVariants,
@@ -837,10 +838,20 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
   return null;
 }
 
-/** The familiar forms a hero's pact adds to Find Familiar (Pact of the Chain's special forms, the Legion's Fel Imp). */
-export function familiarFormsOf(room: Room, caster: Token): string[] {
+/**
+ * The familiar forms a hero's pact adds to Find Familiar (Pact of the Chain's special forms, the Legion's Fel Imp). `only`: the pact's form is
+ * the only one (the Legion), unless the hero picked Find Familiar some other way too (Magic Initiate): then the normal forms stay beside it.
+ */
+export function familiarFormsOf(room: Room, caster: Token): { forms: string[]; only: boolean } {
   const c = caster.characterId ? getCharacterBook().get(caster.characterId) : undefined;
-  return c ? pactFamiliarForms(heroFeats(c, catalogOf(c.rulesetId, c.worldId))) : [];
+  if (!c) return { forms: [], only: false };
+  const cat = catalogOf(c.rulesetId, c.worldId);
+  const feats = heroFeats(c, cat);
+  const forms = pactFamiliarForms(feats);
+  if (!forms.length || !pactFixesFamiliar(feats)) return { forms, only: false };
+  const familiar = cat.spells.filter((s) => /^find familiar\b/i.test(s.name));
+  const picked = Object.values(c.spellPicks ?? {}).flat();
+  return { forms, only: !familiar.some((s) => picked.includes(s.id)) };
 }
 
 /** A summoning spell was cast: its token (a pack spell: its tokens) appears next to the caster (a new cast of the same spell replaces the old ones). */
@@ -858,7 +869,8 @@ function summon(
   dismissSummons(room, caster.id, (s) => s.spell === spell.name);
   // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
   const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
-  const picked = summonId ? summonChoices(spell, monsters, familiarFormsOf(room, caster)).find((x) => x.id === summonId) : undefined;
+  const familiar = familiarFormsOf(room, caster);
+  const picked = summonId ? summonChoices(spell, monsters, familiar.forms, familiar.only).find((x) => x.id === summonId) : undefined;
   // a Summon spirit grows with the slot and the caster's spell attack bonus
   const variant = picked && summonVariant && spiritVariants(picked).includes(summonVariant) ? summonVariant : undefined;
   const m = picked ? (scaleSpirit(picked, slot, attackBonus, variant) ?? picked) : undefined;
