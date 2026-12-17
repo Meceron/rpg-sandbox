@@ -69,6 +69,7 @@ import {
   combineMode,
   describeDamage,
   describeToHit,
+  type ToHitTerm,
   monsterAttacks,
   parseMonsterAttack,
   parseDamageExpr,
@@ -605,12 +606,19 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
   let res = attackWith(opt.bonus + blessed.add + riderHit);
+  // the parts of the bonus, by name in the log (#20): the weapon's attack bonus, Bless's d4, a buff's own bonus
+  const terms: ToHitTerm[] = [
+    { name: 'AB', value: opt.bonus },
+    ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
+    ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
+  ];
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= acOf(tgt)) {
       res = attackWith(opt.bonus + blessed.add + riderHit + roll, res.d20);
+      terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
       delete att.inspiration;
     }
@@ -679,7 +687,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const T = publicName(tgt);
   const secret = att.hidden || tgt.hidden;
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
-  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
+  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res, terms)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
   if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
@@ -712,7 +720,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     playerId: actor.role === 'dm' ? null : actor.playerId,
     who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
     purpose: `Támadás: ${opt.name} → ${T}`,
-    text: `${describeToHit(res)} – ${verdict}${res.hit ? `, ${dealt} sebzés` : ''}`,
+    text: `${describeToHit(res, terms)} – ${verdict}${res.hit ? `, ${dealt} sebzés` : ''}`,
     total: dealt,
     secret,
   });
@@ -1785,7 +1793,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const mode = combineMode(mods, manual);
       const dice = i === 0 ? firstDice : {};
       const blessed = blessDie(caster);
-      const bonus = (isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus) + blessed.add;
+      const sab = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
+      const bonus = sab + blessed.add;
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
       const riders = ridersFor(caster, 'spell', spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);
@@ -1802,11 +1811,17 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         autoCrit: mods.autoCrit,
         rng: attackRng,
       };
+      // the parts of the bonus, by name in the log (#20): the spell attack bonus, Bless's d4, a buff's own bonus
+      const terms: ToHitTerm[] = [
+        { name: 'SAB', value: sab },
+        ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
+        ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
+      ];
       let res = resolveAttack({ ...roll, ...dice });
       if (!res.hit && seeking) {
         // Seeking Spell: the miss is rolled again, the new roll stands
         seeking = false;
-        addLog(room, `   🔮 Seeking Spell: ${describeToHit(res)} – mellé, újradob.`, secretOf(t));
+        addLog(room, `   🔮 Seeking Spell: ${describeToHit(res, terms)} – mellé, újradob.`, secretOf(t));
         res = resolveAttack(roll);
       }
       const empowered = res.hit && mm === 'empowered' && i === 0 ? empowerDamage(res, meta!.n, attackRng) : '';
@@ -1816,7 +1831,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
-        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res, terms)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered} (a fenti sebzés már az új kockákkal).`, secretOf(t));

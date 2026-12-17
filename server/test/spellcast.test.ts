@@ -555,6 +555,28 @@ test('Eldritch Blast (#21): one beam a tier, each beam its own attack, split bet
   }
 });
 
+test('the log names the parts of the to-hit bonus when a buff went in (#20): the d4 of Bless, then the spell attack bonus', () => {
+  const { room, player, me, slow, done } = setup();
+  try {
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15] }));
+    assert.ok(
+      log(room).some((l) => l.includes('(Fire Bolt): d20 [15] +6 = 21')),
+      'no buff: the short form',
+    );
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [me.id] }));
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15] }));
+    // the rng gives a d4 of 3; Int 16 and proficiency 3: +6
+    assert.ok(
+      log(room).some((l) => l.includes('(Fire Bolt): d20 [15] + 1d4 [3] + SAB [6] = 24')),
+      log(room)
+        .filter((l) => l.includes('Fire Bolt'))
+        .join('\n'),
+    );
+  } finally {
+    done();
+  }
+});
+
 test('dropping concentration on purpose (#19): the owner or the DM, any time; the spell and its effects end', () => {
   const { room, player, mate, me, slow, done } = setup();
   try {
