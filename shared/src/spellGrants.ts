@@ -3,7 +3,7 @@
 // whatever the class list says.
 import type { Catalog, Character, GrantedSpells } from './character';
 import { featKey } from './background';
-import { heroFeats } from './featRules';
+import { featListOf, featListOptions, heroFeats } from './featRules';
 import { spellOnClassList, type SpellDef } from './spell';
 import { withSubclass } from './subclass';
 import { raceOf } from './race';
@@ -17,6 +17,11 @@ export interface SpellChoice {
   lists?: string[];
   /** Schools (A C D E I N T V); none: any school. */
   schools?: string[];
+  /**
+   * The feat's class is not picked yet (Magic Initiate): all the picks of the grant must still come from one of the lists. A saved sheet
+   * keeps the picks of the list most of them are on.
+   */
+  oneList?: boolean;
 }
 
 export interface SpellGrant {
@@ -61,13 +66,15 @@ export function spellsInText(text: string, spells: readonly Spell[]): string[] {
 }
 
 /** Feats that let the hero pick spells; the rest give only what their text names. */
-const FEAT_CHOICES: Record<string, (feat: { text: string }) => SpellChoice[]> = {
-  // the 2024 feat names its three lists (whatever the book is called: XPHB, PHB24); the 2014 one names the class lists of six
-  magicinitiate: (feat) => {
-    const lists = /cleric, druid, or wizard/i.test(feat.text) ? ['Cleric', 'Druid', 'Wizard'] : ['Bard', 'Cleric', 'Druid', 'Sorcerer', 'Warlock', 'Wizard'];
+const FEAT_CHOICES: Record<string, (feat: { name: string; text: string }, list?: string) => SpellChoice[]> = {
+  // the 2024 feat names its three lists (whatever the book is called: XPHB, PHB24); the 2014 one names the class lists of six. All the spells
+  // come from the one class picked for the feat (or named by the background): until it is picked, any of them.
+  magicinitiate: (feat, list) => {
+    const lists = list ? [list] : featListOptions(feat);
+    const one = list ? {} : { oneList: true };
     return [
-      { key: 'cantrips', count: 2, level: 0, lists },
-      { key: 'spell', count: 1, level: 1, lists },
+      { key: 'cantrips', count: 2, level: 0, lists, ...one },
+      { key: 'spell', count: 1, level: 1, lists, ...one },
     ];
   },
   feytouched: () => [{ key: 'spell', count: 1, level: 1, schools: ['D', 'E'] }],
@@ -76,7 +83,7 @@ const FEAT_CHOICES: Record<string, (feat: { text: string }) => SpellChoice[]> = 
 };
 
 export function spellGrants(
-  c: Pick<Character, 'level' | 'raceId' | 'subraceId' | 'classId' | 'subclassId' | 'feats' | 'backgroundId'>,
+  c: Pick<Character, 'level' | 'raceId' | 'subraceId' | 'classId' | 'subclassId' | 'feats' | 'backgroundId'> & Partial<Pick<Character, 'featChoices'>>,
   catalog: Catalog,
 ): SpellGrant[] {
   const spells: Spell[] = catalog.spells ?? [];
@@ -91,7 +98,7 @@ export function spellGrants(
     out.push({ key: 'subclass', label: sub?.name ?? 'Alosztály', spells: idsOf(byLevel(cls.grantedSpells, c.level), spells, cls.source), choices: [] });
   }
   for (const feat of heroFeats(c, catalog)) {
-    const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat) ?? [];
+    const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat, featListOf(c, feat, catalog)) ?? [];
     const fixed = idsOf(spellsInText(feat.text, spells), spells, feat.source);
     if (fixed.length || choices.length) out.push({ key: `feat:${feat.id}`, label: feat.name, spells: fixed, choices });
   }
@@ -106,16 +113,40 @@ export const fitsChoice = (s: Spell, choice: SpellChoice): boolean =>
 export function sanitizeSpellPicks(input: unknown, grants: SpellGrant[], spells: readonly Spell[]): Record<string, string[]> {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const out: Record<string, string[]> = {};
-  for (const g of grants)
-    for (const choice of g.choices) {
+  for (const g of grants) {
+    const picked = g.choices.map((choice) => {
       const key = `${g.key}|${choice.key}`;
       const ids = (Array.isArray(raw[key]) ? (raw[key] as unknown[]) : []).filter((id): id is string => typeof id === 'string');
       const ok = [...new Set(ids)].filter((id) => {
         const s = spells.find((x) => x.id === id);
         return !!s && fitsChoice(s, choice);
       });
-      if (ok.length) out[key] = ok.slice(0, choice.count);
+      return { key, choice, ok: ok.slice(0, choice.count) };
+    });
+    // a grant whose spells all come from one class list (Magic Initiate with no class picked): the list most picks are on, the rest go
+    const lists = g.choices.find((c) => c.oneList)?.lists ?? [];
+    if (lists.length > 1) {
+      const on = (l: string) =>
+        picked
+          .flatMap((p) => p.ok)
+          .filter((id) =>
+            spellOnClassList(
+              spells.find((x) => x.id === id)!,
+              l,
+            ),
+          ).length;
+      const best = lists.reduce((a, b) => (on(b) > on(a) ? b : a));
+      for (const p of picked)
+        if (p.choice.oneList)
+          p.ok = p.ok.filter((id) =>
+            spellOnClassList(
+              spells.find((x) => x.id === id)!,
+              best,
+            ),
+          );
     }
+    for (const p of picked) if (p.ok.length) out[p.key] = p.ok;
+  }
   return out;
 }
 

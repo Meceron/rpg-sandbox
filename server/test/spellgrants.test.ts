@@ -49,6 +49,7 @@ const catalog = {
   classes: [{ id: 'fighter', name: 'Fighter', source: 'PHB', hitDie: 10, saves: [], skillCount: 2, skillOptions: [], features: [] }],
   monsters: [],
   items: [],
+  backgrounds: [{ id: 'acolyte', name: 'Acolyte', source: 'XPHB', abilities: ['int', 'wis', 'cha'], skills: [], feat: 'Magic Initiate (Cleric)' }],
   spells: SPELLS,
   feats: [
     feat('mi', 'Magic Initiate', 'You learn two cantrips of your choice from the Cleric, Druid, or Wizard spell list.'),
@@ -95,10 +96,29 @@ test('feats and invocations: the spells their text names, and the picks of the o
   });
   assert.deepEqual(
     mi.spellPicks,
-    { 'feat:mi|cantrips': ['guidance', 'fire-bolt'], 'feat:mi|spell': ['cure-wounds'] },
-    'a bard cantrip does not fit; at most two',
+    { 'feat:mi|cantrips': ['guidance'], 'feat:mi|spell': ['cure-wounds'] },
+    'a bard cantrip does not fit; with no class picked, all the spells come from one list (the one most picks are on): Fire Bolt goes',
   );
-  assert.deepEqual(mi.spells, ['guidance', 'fire-bolt', 'cure-wounds']);
+  assert.deepEqual(mi.spells, ['guidance', 'cure-wounds']);
+  // Magic Initiate: the class picked for it (#17): only that list's spells
+  const wiz = make({
+    raceId: 'human',
+    feats: ['mi'],
+    featChoices: { mi: { list: 'Wizard' } },
+    spellPicks: { 'feat:mi|cantrips': ['guidance', 'fire-bolt'], 'feat:mi|spell': ['cure-wounds', 'charm-person'] },
+  });
+  assert.deepEqual(wiz.featChoices, { mi: { list: 'Wizard' } });
+  assert.deepEqual(wiz.spellPicks, { 'feat:mi|cantrips': ['fire-bolt'], 'feat:mi|spell': ['charm-person'] });
+  assert.equal(make({ raceId: 'human', feats: ['mi'], featChoices: { mi: { list: 'Bard' } } }).featChoices, undefined, 'the 2024 feat has no Bard list');
+  // a background that names the class ("Magic Initiate (Cleric)") fixes it: no pick is kept, the Cleric list it is
+  const acolyte = make({
+    raceId: 'human',
+    backgroundId: 'acolyte',
+    featChoices: { mi: { list: 'Wizard' } },
+    spellPicks: { 'feat:mi|cantrips': ['fire-bolt', 'guidance'], 'feat:mi|spell': ['cure-wounds'] },
+  });
+  assert.equal(acolyte.featChoices, undefined);
+  assert.deepEqual(acolyte.spellPicks, { 'feat:mi|cantrips': ['guidance'], 'feat:mi|spell': ['cure-wounds'] });
   // Fey Touched: Misty Step, and an enchantment or divination spell of level 1
   const ft = make({ raceId: 'human', feats: ['ft'], spellPicks: { 'feat:ft|spell': ['burning-hands'] } });
   assert.deepEqual(ft.spells, ['misty-step']);

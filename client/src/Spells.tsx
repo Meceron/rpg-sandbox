@@ -480,6 +480,8 @@ export function GrantChoices({
               <b>{g.label}:</b> {choiceText(c)} – {(picks[key] ?? []).length}/{c.count} kiválasztva{' '}
               {locked ? (
                 <span className="muted">(szintlépéskor vagy a DM választhat)</span>
+              ) : c.oneList ? (
+                <span className="muted">(előbb válaszd ki a feat osztályát: minden varázslata annak a listájáról jön)</span>
               ) : (
                 <button onClick={() => setChoosing({ key, label: g.label, choice: c })}>Választás…</button>
               )}

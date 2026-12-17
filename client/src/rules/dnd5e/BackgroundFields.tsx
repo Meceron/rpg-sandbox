@@ -8,6 +8,8 @@ import {
   backgroundBonusFor,
   featAbilityOptions,
   featAsksCastAbility,
+  featListOptions,
+  backgroundFeatList,
   MENTAL,
   featKey,
   featSkillCount,
@@ -289,9 +291,33 @@ export function FeatPicks({
     </select>
   );
   if (copy > 0) return <>{cantripSelect}</>;
+  // Magic Initiate: the one class whose list all its spells come from (a background that names it fixes it)
+  const lists = featListOptions(feat);
+  const fixedList = backgroundFeatList(draft, feat, catalog);
+  const pickList = (list: string | undefined) => {
+    // the spells picked for the feat from another list go: they no longer fit
+    const spellPicks = Object.fromEntries(Object.entries(draft.spellPicks ?? {}).filter(([key]) => !key.startsWith(`feat:${feat.id}|`)));
+    onChange({ featChoices: { ...draft.featChoices, [feat.id]: { ...choice, list } }, spellPicks });
+  };
   return (
     <>
       {cantripSelect}
+      {lists.length > 0 && fixedList && <span className="muted small">{fixedList} varázslatlista</span>}
+      {lists.length > 0 && !fixedList && (
+        <select
+          value={choice.list ?? ''}
+          aria-label={`${feat.name}: osztály`}
+          title="Melyik osztály varázslatlistájáról választod a feat összes varázslatát"
+          onChange={(e) => pickList(e.target.value || undefined)}
+        >
+          <option value="">osztály…</option>
+          {lists.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+      )}
       {featAsksCastAbility(feat) && (
         <select
           value={choice.castWith ?? ''}
