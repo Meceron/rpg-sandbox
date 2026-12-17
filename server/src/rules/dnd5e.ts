@@ -1288,16 +1288,28 @@ function concentrationCheck(room: Room, t: Token, damage: number): void {
   resolveConcentrationSave(room, t, dc, 1 + Math.floor(attackRng() * 20));
 }
 
-/** One concentration save is rolled: kept, or the spell ends. */
-function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
+/** What gives the hero advantage on its concentration saves: the War Caster feat or the Eldritch Mind invocation (null: nothing). */
+function concentrationEdge(room: Room, t: Token): string | null {
+  const hero = heroOf(room, t);
+  if (!hero) return null;
+  const keys = heroFeats(hero.c, catalogOf(hero.c.rulesetId, hero.c.worldId)).map((f) => featKey(f.name));
+  return keys.includes('warcaster') ? 'War Caster' : keys.includes('eldritchmind') ? 'Eldritch Mind' : null;
+}
+
+/** One concentration save is rolled: kept, or the spell ends. With advantage the higher of two d20s counts (the second rolled here if not given). */
+function resolveConcentrationSave(room: Room, t: Token, dc: number, first: number, second?: number): { ok: boolean; d20: number; dice: string } {
+  const edge = concentrationEdge(room, t);
+  const other = edge ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
+  const d20 = other === undefined ? first : Math.max(first, other);
+  const dice = other === undefined ? `d20 [${first}]` : `2d20 előnnyel (${edge}) [${first}, ${other}] → ${d20}`;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;
   const got = failedSave(room, t, 'con', dc, d20 + bonus);
-  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc}`;
+  const text = `Constitution mentő: ${dice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc}`;
   const ok = got >= dc;
   if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
   else breakConcentration(room, t, text);
-  return ok;
+  return { ok, d20, dice };
 }
 
 /** The player (or the DM) rolls the hero's waiting concentration save: the first one, with the roller's d20 if it came along. */
@@ -1343,9 +1355,8 @@ function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
   if (dc === undefined) throw new UserError(`${t.name} most nem dob koncentrációs mentőt.`);
   t.concentrationSaves = t.concentrationSaves!.slice(1);
   if (!t.concentrationSaves.length) delete t.concentrationSaves;
-  const given = Number(p.d20);
-  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
-  const ok = resolveConcentrationSave(room, t, dc, d20);
+  const die = (v: unknown): number | undefined => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 20 ? Number(v) : undefined);
+  const { ok, d20, dice } = resolveConcentrationSave(room, t, dc, die(p.d20) ?? 1 + Math.floor(attackRng() * 20), die(p.d20b));
   const bonus = saveBonusOf(room, t, 'con');
   room.rollSeq += 1;
   room.rolls.push({
@@ -1354,7 +1365,7 @@ function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
     playerId: actor.role === 'dm' ? null : actor.playerId,
     who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
     purpose: `Koncentrációs mentő: ${publicName(t)}`,
-    text: `d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'megtartja' : 'elveszti'}`,
+    text: `${dice} ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'megtartja' : 'elveszti'}`,
     total: d20 + bonus,
     secret: t.hidden,
   });
@@ -3264,6 +3275,7 @@ export const dnd5e: RulesEngine = {
       const upTo = warMagicUpTo(hero.d.features);
       if (upTo !== null) out.warMagic = upTo;
       if (hasWarCaster(room, t)) out.warCaster = true;
+      if (concentrationEdge(room, t)) out.concentrationAdvantage = true;
       const hands = handItems(hero.c.equipment, catalogOf(hero.c.rulesetId, hero.c.worldId).items);
       if (hands.length) out.handItems = hands;
     }

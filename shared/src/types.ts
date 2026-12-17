@@ -300,6 +300,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   warMagic?: number;
   /** The War Caster feat: a spell may answer an opportunity attack. */
   warCaster?: boolean;
+  /** War Caster or Eldritch Mind: the concentration saves are rolled with advantage (two d20s, the higher counts). */
+  concentrationAdvantage?: boolean;
   /** The weapons and shields of the character's sheet and which of them are in hand; for the owner and the DM. */
   handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */

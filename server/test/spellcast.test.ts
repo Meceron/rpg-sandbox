@@ -1237,6 +1237,49 @@ test('War Magic: a cantrip takes one attack of the action, not the whole action;
   }
 });
 
+test('War Caster, Eldritch Mind: the concentration save is rolled with advantage (two d20s, the higher counts)', () => {
+  const { room, player, me, slow, quick, sheet, done } = setup(['bless']);
+  try {
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [
+          { id: 'war-caster', name: 'War Caster', source: 'builtin', text: '' },
+          { id: 'eldritch-mind', name: 'Eldritch Mind', source: 'builtin', category: 'invocation', text: '' },
+        ] as never,
+      }),
+    );
+    const hurt = () => {
+      me.hp = me.maxHp;
+      handleMessage(room, dm, {
+        type: 'attack',
+        attackerId: quick.id,
+        targetId: me.id,
+        custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 },
+        d20: [12],
+      });
+    };
+    const view = () => buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
+    assert.equal(view().concentrationAdvantage, undefined, 'no feat: one d20');
+    getCharacterBook().put({ ...sheet, feats: ['war-caster'] });
+    assert.equal(view().concentrationAdvantage, true);
+    // Con 14 = +2 vs DC 10: the d20s 3 and 9 make 9 + 2 = 11, kept
+    hurt();
+    handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 3, d20b: 9 } });
+    assert.ok(me.conditions.includes('concentrating'));
+    assert.ok(log(room).some((l) => l.includes('2d20 előnnyel (War Caster) [3, 9] → 9 +2 = 11 vs DC 10')));
+    assert.ok(room.rolls.some((r) => r.purpose === 'Koncentrációs mentő: Lyra' && r.text.includes('[3, 9] → 9')));
+    // Eldritch Mind does the same; both low: lost
+    getCharacterBook().put({ ...sheet, feats: ['eldritch-mind'] });
+    hurt();
+    handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 2, d20b: 4 } });
+    assert.ok(!me.conditions.includes('concentrating'));
+    assert.ok(log(room).some((l) => l.includes('2d20 előnnyel (Eldritch Mind) [2, 4] → 4')));
+  } finally {
+    done();
+  }
+});
+
 test('War Caster: a spell at the one that left the reach is the reaction, the action stays', () => {
   const { room, player, me, friend, slow, quick, sheet, done } = setup(['fire-bolt']);
   try {
