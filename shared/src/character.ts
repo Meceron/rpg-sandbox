@@ -399,6 +399,8 @@ export interface Derived {
   /** Spell slots by spell level (index 0 = 1st level): empty (all 0) for a non-caster. */
   spellSlots: number[];
   features: { source: string; name: string; text?: string; level?: number }[];
+  /** With no armor on: the base the AC is built on (10, or a better natural armor), which Mage Armor's 13 replaces. */
+  bareBase?: number;
 }
 
 export function deriveStats(c: Character, catalog: Catalog): Derived {
@@ -498,6 +500,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
     critFrom: sx.critFrom,
     features,
+    ...(armor ? {} : { bareBase: base }),
   };
 }
 

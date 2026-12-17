@@ -4,6 +4,7 @@ import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
 import {
+  acOf,
   offered,
   ABILITIES,
   ABILITY_NAMES,
@@ -339,6 +340,11 @@ export function CharacterSheet({
         <div className="stat">
           <span className="muted small">AC</span>
           <b className="big">{d.ac}</b>
+          {onMap && onMap.ac !== undefined && acOf(onMap) !== onMap.ac && (
+            <span className="chip small" title="A pályán, a rajta lévő varázslatokkal (Shield of Faith, Mage Armor, Haste …)">
+              most {acOf(onMap)}
+            </span>
+          )}
           <span className="row small">
             bónusz <Num width={44} value={draft.acBonus} onChange={(n) => patch({ acBonus: n })} />
           </span>

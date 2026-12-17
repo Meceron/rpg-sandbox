@@ -9,8 +9,20 @@ export interface Effect {
   until: string;
 }
 
+/** The numbers the game applies for a lasting spell (Longstrider, Haste, Shield of Faith, Mage Armor, Barkskin). */
+const applied = (r: TokenRider): string =>
+  [
+    r.speed ? `+${r.speed} láb sebesség` : '',
+    r.speedTimes ? `${r.speedTimes}× sebesség` : '',
+    r.acBonus ? `+${r.acBonus} AC` : '',
+    r.acFloor ? `AC legalább ${r.acFloor}` : '',
+    r.acBase ? `AC ${r.acBase}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
 const riderWhat = (r: TokenRider): string => {
-  if (r.note) return r.note;
+  if (r.note) return applied(r) ? `[${applied(r)}] ${r.note}` : r.note;
   if (r.weaponDie) return `a bunkó / furkósbot kockája ${r.weaponDie}, a varázslóképességgel${r.force ? ', force sebzés is választható' : ''}`;
   const parts = [
     r.strSave === 'adv' ? 'megnagyobbodott: Erő-mentő előnnyel' : r.strSave === 'dis' ? 'összezsugorodott: Erő-mentő hátránnyal' : '',

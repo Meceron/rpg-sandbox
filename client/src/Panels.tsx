@@ -12,6 +12,7 @@ import {
   initiativeOrder,
   turnedFacing,
   speedOf,
+  acOf,
 } from '@rpg/shared';
 
 import { api } from './api';
@@ -265,6 +266,11 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
             )}
             <span className="muted">AC</span>
             {canEdit ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
+            {token.ac !== undefined && acOf(token) !== token.ac && (
+              <span className="chip small" title="A rajta lévő varázslatokkal (Shield of Faith, Mage Armor, Haste …); a mező a saját értéke">
+                → {acOf(token)} varázslattal
+              </span>
+            )}
           </div>
           {canEdit && (
             <div className="btn-row">

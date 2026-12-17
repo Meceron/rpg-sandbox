@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRuleset, initiativeOrder, raceLabel, speedOf, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { getRuleset, initiativeOrder, raceLabel, speedOf, acOf, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
 import { Avatar } from './Portrait';
 import { rulesUiFor } from './rules';
@@ -85,7 +85,7 @@ export function PartyPanel({
                   <span>
                     ❤ {t.hp ?? '?'}/{t.maxHp ?? '?'}
                   </span>
-                  <span>🛡 {t.ac ?? '?'}</span>
+                  <span>🛡 {acOf(t) ?? '?'}</span>
                   <span>👟 {speedOf(t)} láb</span>
                 </div>
                 {t.conditions.length > 0 && <div className="small party-conds">{t.conditions.map(conditionName).join(', ')}</div>}

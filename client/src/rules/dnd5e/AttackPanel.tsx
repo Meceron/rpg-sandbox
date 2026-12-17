@@ -2,6 +2,7 @@ import { refuse, takeRequest, useActionRequest, type ActionRequest } from './act
 import { useAttackOptions } from './useAttackOptions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  acOf,
   ATTACK_LIMITS,
   attackModifiers,
   castableSpells,
@@ -358,7 +359,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
               return (
                 <option key={t.id} value={t.id}>
                   {t.name} · {d} láb{t.hp !== undefined ? ` · ${t.hp}/${t.maxHp} HP` : ''}
-                  {t.ac !== undefined ? ` · AC ${t.ac}` : ''}
+                  {t.ac !== undefined ? ` · AC ${acOf(t)}` : ''}
                 </option>
               );
             })}
