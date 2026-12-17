@@ -19,6 +19,13 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   // the rule book first (the character belongs to it for good): the D&D 5e one of the test server
   await page.locator('.modal').getByLabel('Szabálykönyv').selectOption({ label: 'D&D 5e – World of Warcraft' });
 
+  // the steps on top are buttons: one can go back to any step, ahead only as far as the steps on the way are filled in
+  const stepButton = (n: string) => page.locator('.steps').getByRole('button', { name: new RegExp(`^${n}\\.`) });
+  await expect(stepButton('10'), 'nothing is filled in yet: no jump to the summary').toBeDisabled();
+  await expect(page.locator('.steps-slot')).toHaveCSS('position', 'sticky');
+  const [bar, world] = await Promise.all([page.locator('.steps').boundingBox(), page.locator('.modal').getByLabel('Világ').boundingBox()]);
+  expect(bar!.y, 'the steps are on top of the dialog, above the world and the rule book').toBeLessThan(world!.y);
+
   // 1. the name, 2. a race and 3. a class with no AC of its own, 4. the standard array with Dex 14 (and Str 15), 5. the feats, 6. the skills
   await page.getByLabel('A karakter neve').fill('Páncélos Pál');
   await page.getByRole('button', { name: 'Tovább →' }).click();
@@ -70,12 +77,26 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   // 10. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex
   await expect(stat(page, 'AC')).toHaveText('18');
 
+  // the steps stay at the top of the dialog while the page is scrolled
+  const editor = page.locator('.char-editor');
+  await editor.evaluate((e) => {
+    const filler = document.createElement('div'); // the summary is short: a tall page, to have something to scroll
+    filler.id = 'scroll-filler';
+    filler.style.height = '2000px';
+    e.appendChild(filler);
+    e.scrollTop = e.scrollHeight;
+  });
+  const [top, barTop] = await Promise.all([editor.boundingBox(), page.locator('.steps-slot').boundingBox()]);
+  expect(Math.abs(barTop!.y - top!.y), 'the step bar sticks to the top of the dialog').toBeLessThan(4);
+  await editor.evaluate((e) => {
+    document.getElementById('scroll-filler')?.remove();
+    e.scrollTop = 0;
+  });
+
   // taking the armor off in the wizard is possible and the summary follows
-  await page.getByRole('button', { name: '← Vissza' }).click();
-  await page.getByRole('button', { name: '← Vissza' }).click();
+  await stepButton('8').click(); // straight back from the summary to the equipment
   await page.locator('.equip-row', { hasText: 'Chain Mail' }).getByRole('checkbox').uncheck();
-  await page.getByRole('button', { name: 'Tovább →' }).click();
-  await page.getByRole('button', { name: 'Tovább →' }).click();
+  await stepButton('10').click(); // and straight ahead to the summary again
   await expect(stat(page, 'AC')).not.toHaveText('18');
   await page.getByRole('button', { name: '← Vissza' }).click();
   await page.getByRole('button', { name: '← Vissza' }).click();

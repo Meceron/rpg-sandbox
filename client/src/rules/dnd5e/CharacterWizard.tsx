@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   offered,
   ABILITIES,
@@ -51,11 +52,13 @@ export function CharacterWizard({
   worldId,
   onCreated,
   onCancel,
+  stepsSlot,
 }: {
   rulesetId: string;
   worldId?: string;
   onCreated: (c: Character) => void;
   onCancel: () => void;
+  stepsSlot?: HTMLElement | null;
 }) {
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
@@ -207,7 +210,8 @@ export function CharacterWizard({
     (!toolChoice || (toolChoice.gearOnly && background.backgroundGear === 'B') || !!background.backgroundTool) &&
     (!gearOptions.length || !!gear) &&
     picksOk;
-  const canNext = [
+  /** Whether each step is done well enough to go on from it: the steps are clickable, a jump ahead needs every step on the way to be. */
+  const stepOk = [
     !!rulesetId && name.trim().length > 0,
     !!race && (!subraces.length || subraces.some((s) => s.id === subraceId)),
     backgroundOk,
@@ -219,7 +223,9 @@ export function CharacterWizard({
     classGear.complete,
     true, // the spells: the sheet keeps to the class's table, what is left out can be taken there later
     true,
-  ][step];
+  ];
+  const canNext = stepOk[step];
+  const canGo = (to: number) => to <= step || stepOk.slice(step, to).every(Boolean);
 
   const create = async () => {
     setBusy(true);
@@ -236,15 +242,28 @@ export function CharacterWizard({
 
   const catalogEmpty = catalog !== null && !catalog.races.length && !catalog.classes.length;
 
+  // the steps: at the top of the dialog when it gave a place for them (above the world and the rule book), else here
+  const stepBar = (
+    <div className="steps">
+      {STEPS.map((s, i) => (
+        <button
+          key={s}
+          type="button"
+          className={`step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}
+          disabled={!canGo(i)}
+          aria-current={i === step ? 'step' : undefined}
+          title={canGo(i) ? `Ugrás: ${s}` : 'Előbb töltsd ki a korábbi lépéseket'}
+          onClick={() => setStep(i)}
+        >
+          {i + 1}. {s}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="wizard">
-      <div className="steps">
-        {STEPS.map((s, i) => (
-          <span key={s} className={`step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}>
-            {i + 1}. {s}
-          </span>
-        ))}
-      </div>
+      {stepsSlot ? createPortal(stepBar, stepsSlot) : stepBar}
 
       <div className="wizard-body">
         {step === 0 && (

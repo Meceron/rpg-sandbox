@@ -1229,6 +1229,19 @@ button.skill-expert.is {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* the dialog's own place for the steps: the top of the pane, in sight while the page scrolls */
+.steps-slot {
+  position: sticky;
+  top: -14px;
+  z-index: 2;
+  background: var(--bg2);
+  padding: 8px 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.steps-slot:empty {
+  display: none;
+}
 .step {
   font-size: 12px;
   padding: 3px 10px;
@@ -1236,6 +1249,11 @@ button.skill-expert.is {
   background: var(--bg3);
   border: 1px solid var(--line);
   color: var(--muted);
+  cursor: pointer;
+}
+.step:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .step.on {
   border-color: var(--gold);

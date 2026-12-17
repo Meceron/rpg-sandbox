@@ -59,6 +59,8 @@ export interface WizardProps {
   worldId?: string;
   onCreated: (c: Character) => void;
   onCancel: () => void;
+  /** A place at the top of the dialog for the wizard's step bar (it stays in sight there); without it the bar is part of the wizard. */
+  stepsSlot?: HTMLElement | null;
 }
 
 /** What a throw of the dice tray may be for; `mod` is what the chosen hero's sheet adds to it (absent: nothing to add). */

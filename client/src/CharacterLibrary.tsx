@@ -26,6 +26,7 @@ export function CharacterLibraryModal({
   const [busy, setBusy] = useState(false);
 
   const [creating, setCreating] = useState(false); // the creation wizard is open
+  const [stepsSlot, setStepsSlot] = useState<HTMLElement | null>(null); // where the wizard shows its steps: the top of the dialog
   const [wantedRuleset, setWantedRuleset] = useState(''); // of the character being created, when its world has no books of its own
   const [wantedWorld, setWantedWorld] = useState(''); // the world of the character being created: '' = the default choice
   const { world: newWorld, ruleset: newRuleset, composed, rulesets: fitting } = chooseWorld(wantedWorld, wantedRuleset);
@@ -130,6 +131,7 @@ export function CharacterLibraryModal({
           </nav>
 
           <div className="char-editor">
+            {creating && <div ref={setStepsSlot} className="steps-slot" />}
             {error && <p className="error">{error}</p>}
             {creating ? (
               <>
@@ -169,6 +171,7 @@ export function CharacterLibraryModal({
                   key={`${newRuleset}|${newWorld}`}
                   rulesetId={newRuleset}
                   worldId={newWorld || undefined}
+                  stepsSlot={stepsSlot}
                   onCreated={created}
                   onCancel={() => setCreating(false)}
                 />
