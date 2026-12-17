@@ -41,6 +41,7 @@ import {
   dieAtLevel,
   spellTargetCount,
   splitDarts,
+  spellBeams,
   spellHealDice,
   areaCells,
   areaBounds,
@@ -1574,8 +1575,19 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
+  // Eldritch Blast: as many beams as the caster's level gives; each one is an attack, at one target or several
+  const beamsN = spell.attack && !area ? spellBeams(spell, info.level) : null;
+  let beamTargets: Token[] | null = null;
+  if (beamsN) {
+    if (targets.length > beamsN) throw new UserError(`Legfeljebb ${beamsN} célpontot választhatsz (${beamsN} sugár).`);
+    const asked = Array.isArray(msg.beams) && msg.beams.length === targets.length ? msg.beams.map(Number) : null;
+    if (asked && (asked.some((n) => !Number.isInteger(n) || n < 1) || asked.reduce((a, n) => a + n, 0) !== beamsN))
+      throw new UserError(`A ${beamsN} sugarat kell szétosztani a célpontok között (mindegyikre legalább egyet).`);
+    const split = asked ?? splitDarts(beamsN, targets.length);
+    beamTargets = targets.flatMap((t, i) => Array.from({ length: split[i] ?? 0 }, () => t));
+  }
   // as many creatures as the text says (Bless: up to three, one more a slot level above); Magic Missile's darts are counted by themselves
-  const counted = area || spellDarts(spell, slot) ? null : spellTargetCount(spell, slot);
+  const counted = area || beamsN || spellDarts(spell, slot) ? null : spellTargetCount(spell, slot);
   const targetMax = counted !== null && mm === 'twinned' ? counted + 1 : counted; // Twinned Spell: one more
   if (!isDm && targetMax !== null && targets.length > targetMax) throw new UserError(`Legfeljebb ${targetMax} célpontot választhatsz (${spell.name}).`);
   // Hunter's Mark, Hex: one creature is marked, nobody is hurt now
@@ -1759,8 +1771,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     );
     summary.push('a terület a pályán marad');
   } else if (spell.attack) {
-    // a spell attack roll against each target's AC (the first with the roller's dice)
-    targets.forEach((t, i) => {
+    // a spell attack roll against each target's AC (the first with the roller's dice); Eldritch Blast: one for each beam
+    (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
         caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
@@ -1802,7 +1814,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
-        `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered} (a fenti sebzés már az új kockákkal).`, secretOf(t));
