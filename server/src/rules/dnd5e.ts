@@ -38,6 +38,8 @@ import {
   effectNote,
   speedBoostOf,
   speedOf,
+  acOf,
+  statBuffOf,
   dieAtLevel,
   spellTargetCount,
   splitDarts,
@@ -597,7 +599,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // a Champion's critical range, with a weapon or the fists
   const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
   const attackWith = (bonus: number, d20?: number[]) =>
-    resolveAttack({ bonus, ac: tgt.ac, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
+    resolveAttack({ bonus, ac: acOf(tgt), mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
   let res = attackWith(opt.bonus + blessed.add + riderHit);
@@ -605,7 +607,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
-    if (res.toHit + roll >= tgt.ac) {
+    if (res.toHit + roll >= acOf(tgt)) {
       res = attackWith(opt.bonus + blessed.add + riderHit + roll, res.d20);
       inspired = roll;
       delete att.inspiration;
@@ -675,7 +677,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const T = publicName(tgt);
   const secret = att.hidden || tgt.hidden;
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
-  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${tgt.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
+  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
   if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
@@ -696,7 +698,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
   ];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
-  addLog(room, `   ↳ AC ${tgt.ac}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
+  addLog(room, `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
   if (res.hit) afterHurt(room, tgt, h, dealt, res.crit);
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret);
 
@@ -1761,7 +1763,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       ];
       const roll = {
         bonus: bonus + riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0),
-        ac: t.ac,
+        ac: acOf(t),
         mode,
         damage,
         autoCrit: mods.autoCrit,
@@ -1781,14 +1783,14 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
-        `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${t.ac}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered} (a fenti sebzés már az új kockákkal).`, secretOf(t));
       if (res.hit && marked)
         addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
       for (const r of riders) if ((res.hit && (r.dice || r.flat)) || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
-      addLog(room, `   ↳ AC ${t.ac}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
+      addLog(room, `   ↳ AC ${acOf(t)}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
         afterHurt(room, t, h, res.total, res.crit);
         applyConditions(t);
@@ -2004,8 +2006,14 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (holders.length) {
       // "1 kör" (Shield) ends with a turn of the caster; a spell of minutes counts them down; a longer one waits for the long rest
       const rounds = spell.concentration ? null : /^\s*1\s*(?:kör|round)/i.test(spell.duration) ? (ownTurn ? 2 : 1) : durationRounds(spell.duration);
+      const stat = statBuffOf(spell.text);
+      const told: string[] = [];
       for (const h of holders) {
         dropRiders(h, (r) => r.by === caster.id && r.spell === spell.name); // cast again on the same creature: it starts over
+        // Mage Armor: the hero's AC with 13 in place of its unarmored base; on worn armor (or a creature with no sheet) it adds nothing
+        const bare = stat.acBase ? heroOf(room, h)?.d : undefined;
+        const acBase = bare && bare.bareBase !== undefined ? bare.ac - bare.bareBase + stat.acBase : 0;
+        if (stat.acBase) told.push(acBase > h.ac ? `${publicName(h)}: AC ${acBase}` : `${publicName(h)}: az AC-ja nem nő`);
         (h.riders ??= []).push({
           spell: spell.name,
           by: caster.id,
@@ -2013,13 +2021,24 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
           type: '',
           note: effectNote(spell.text),
           ...(speedBoostOf(spell.text) ? { speed: speedBoostOf(spell.text) } : {}),
+          ...(stat.speedTimes > 1 ? { speedTimes: stat.speedTimes } : {}),
+          ...(stat.acBonus ? { acBonus: stat.acBonus } : {}),
+          ...(stat.acFloor ? { acFloor: stat.acFloor } : {}),
+          ...(acBase ? { acBase } : {}),
           ...(spell.concentration ? { concentration: true } : {}),
           ...(rounds ? { rounds } : {}),
         });
       }
       const until = spell.concentration ? `, amíg ${A} koncentrál` : ` (${spell.duration})`;
       const faster = speedBoostOf(spell.text);
-      addLog(room, `   ✨ ${holders.map(publicName).join(', ')}: ${spell.name}${faster ? ` (+${faster} láb sebesség)` : ''}${until}.`, caster.hidden);
+      const what = [
+        faster ? `+${faster} láb sebesség` : '',
+        stat.speedTimes > 1 ? `${stat.speedTimes}× sebesség` : '',
+        stat.acBonus ? `+${stat.acBonus} AC` : '',
+        stat.acFloor ? `az AC legalább ${stat.acFloor}` : '',
+        ...told,
+      ].filter(Boolean);
+      addLog(room, `   ✨ ${holders.map(publicName).join(', ')}: ${spell.name}${what.length ? ` (${what.join(', ')})` : ''}${until}.`, caster.hidden);
     }
   }
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);

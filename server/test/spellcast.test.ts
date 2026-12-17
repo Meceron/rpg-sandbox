@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type SpellDef } from '@rpg/shared';
+import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type SpellDef } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -125,6 +125,14 @@ const HASTE = spell({
   duration: 'Koncentráció, 1 perc',
   save: { ability: 'dex', half: false },
   text: 'Choose a willing creature that you can see within range. Until the spell ends, the target’s Speed is doubled, it gains a +2 bonus to Armor Class, it has Advantage on Dexterity saving throws.',
+});
+const BARKSKIN = spell({
+  id: 'barkskin',
+  name: 'Barkskin',
+  range: 'Érintés',
+  concentration: true,
+  duration: 'Koncentráció, 1 óra',
+  text: 'You touch a willing creature. Until the spell ends, the target’s skin has a rough, bark-like appearance, and the target’s AC can’t be less than 16, regardless of what kind of armor it is wearing.',
 });
 const BLUR = spell({
   id: 'blur',
@@ -289,6 +297,7 @@ function setup(
         ARMOR,
         LONGSTRIDER,
         HASTE,
+        BARKSKIN,
         BLUR,
       ],
       monsters: [monster('lumbering', 8), monster('agile', 18)],
@@ -1030,6 +1039,61 @@ test('a spell the game counts nothing for shows on whoever it is on, until it en
     done();
   }
 });
+test('AC buffs count: Shield of Faith +2 against an attack, Mage Armor 13 + Dex on an unarmored hero, Haste +2 AC and double speed, Barkskin a floor', () => {
+  const { room, player, me, friend, slow, done } = setup(['faith', 'armor', 'haste', 'barkskin']);
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: me.q + 1, r: me.r });
+    handleMessage(room, dm, { type: 'moveToken', id: slow.id, q: friend.q + 1, r: friend.r });
+    const swing = (d20: number) =>
+      handleMessage(room, dm, {
+        type: 'attack',
+        attackerId: slow.id,
+        targetId: friend.id,
+        custom: { name: 'Bot', bonus: 0, damage: '1', type: 'bludgeoning' },
+        d20: [d20],
+        dmg: [[]],
+      });
+
+    // Shield of Faith: 14 -> 16; a 15 hits a bare AC 14, not the buffed one
+    handleMessage(room, player, cast(me.id, 'faith', { targetIds: [friend.id] }));
+    assert.equal(friend.ac, 14, 'the own AC stays: the spell is on top of it');
+    assert.equal(acOf(friend), 16);
+    assert.ok(log(room).some((l) => l.includes('Thrall: Shield of Faith (+2 AC)')));
+    const hp = friend.hp;
+    swing(15);
+    assert.equal(friend.hp, hp, 'a 15 misses AC 16');
+    assert.ok(log(room).some((l) => l.includes('vs AC 16')));
+    swing(16);
+    assert.equal(friend.hp, hp - 1);
+
+    // Haste (a new concentration): Shield of Faith ends, +2 AC and double speed instead
+    handleMessage(room, player, cast(me.id, 'haste', { targetIds: [friend.id] }));
+    assert.equal(acOf(friend), 16);
+    assert.equal(speedOf(friend), 60);
+    assert.ok(log(room).some((l) => l.includes('Thrall: Haste (2× sebesség, +2 AC)')));
+
+    // Barkskin (a new concentration): Haste ends; the AC is at least 16
+    handleMessage(room, player, cast(me.id, 'barkskin', { targetIds: [friend.id] }));
+    assert.equal(speedOf(friend), 30);
+    assert.equal(acOf(friend), 16);
+
+    // Mage Armor on the unarmored wizard: 13 in place of the bare 10
+    const bare = me.ac;
+    handleMessage(room, player, cast(me.id, 'armor', { targetIds: [me.id] }));
+    assert.equal(acOf(me), bare + 3);
+    assert.ok(log(room).some((l) => l.includes(`Lyra: AC ${bare + 3}`)));
+    // on a token with no sheet the game can't tell its armor: it changes nothing
+    handleMessage(room, player, cast(me.id, 'armor', { targetIds: [friend.id] }));
+    assert.equal(friend.riders?.find((r) => r.spell === 'Mage Armor')?.acBase, undefined);
+
+    // a long rest ends them all
+    handleMessage(room, dm, { type: 'longRest', id: me.id });
+    assert.equal(acOf(me), bare);
+  } finally {
+    done();
+  }
+});
+
 test("Longstrider: +10 feet of Speed on the target, in the hex preview's budget, in the sheet of the turn, until the spell is cast again or the rest", () => {
   const { room, mate, player, me, friend, done } = setup(['longstrider']);
   try {

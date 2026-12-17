@@ -10,6 +10,8 @@ import {
   dieAtLevel,
   speedBoostOf,
   speedOf,
+  statBuffOf,
+  acOf,
   effects5e,
   isBlessSpell,
   isSmiteSpell,
@@ -262,6 +264,46 @@ test('speedBoostOf: the feet a lasting spell adds to the Speed of its target (Lo
   assert.equal(speedBoostOf('The target’s Speed is doubled.'), 0, 'Haste doubles it: not a flat bonus');
   assert.equal(speedBoostOf('Your speed increases by 500 feet'), 60, 'a sane cap');
   assert.equal(speedBoostOf(''), 0);
+});
+
+test('statBuffOf and acOf: the AC and Speed a lasting spell changes, from its text (2014 and 2024 wordings)', () => {
+  assert.deepEqual(statBuffOf('A shimmering field surrounds a creature of your choice within range, granting it a +2 bonus to AC for the duration.'), {
+    speedTimes: 1,
+    acBonus: 2,
+    acFloor: 0,
+    acBase: 0,
+  });
+  assert.equal(statBuffOf('A protective field grants it a +2 bonus to Armor Class for the duration.').acBonus, 2);
+  assert.equal(statBuffOf('Until the start of your next turn, you have a +5 bonus to AC, including against the triggering attack.').acBonus, 5);
+  const haste = statBuffOf(
+    'Until the spell ends, the target’s Speed is doubled, it gains a +2 bonus to Armor Class, it has Advantage on Dexterity saving throws.',
+  );
+  assert.equal(haste.speedTimes, 2);
+  assert.equal(haste.acBonus, 2);
+  assert.equal(statBuffOf('the target’s AC can’t be less than 16, regardless of what kind of armor it is wearing.').acFloor, 16);
+  assert.equal(statBuffOf('the target has an Armor Class of 17 if that number is higher than its current AC.').acFloor, 17);
+  assert.equal(statBuffOf('Until the spell ends, the target’s base AC becomes 13 plus its Dexterity modifier.').acBase, 13);
+  assert.equal(statBuffOf('the target’s base AC becomes 13 + its Dexterity modifier.').acBase, 13);
+  assert.deepEqual(statBuffOf('You become invisible.'), { speedTimes: 1, acBonus: 0, acFloor: 0, acBase: 0 });
+
+  const r = (spell: string, extra: object) => ({ spell, by: 'x', dice: '', type: '', ...extra });
+  assert.equal(acOf({ ac: 14 }), 14);
+  assert.equal(acOf({ ac: undefined }), undefined, 'a hidden AC stays hidden');
+  assert.equal(acOf({ ac: 14, riders: [r('Shield of Faith', { acBonus: 2 }), r('Shield', { acBonus: 5 })] }), 21);
+  assert.equal(
+    acOf({ ac: 14, riders: [r('Shield of Faith', { acBonus: 2 }), { ...r('Shield of Faith', { acBonus: 2 }), by: 'y' }] }),
+    16,
+    'the same spell twice counts once',
+  );
+  assert.equal(acOf({ ac: 12, riders: [r('Mage Armor', { acBase: 15 })] }), 15);
+  assert.equal(acOf({ ac: 18, riders: [r('Mage Armor', { acBase: 15 })] }), 18, 'the better of the two');
+  assert.equal(acOf({ ac: 12, riders: [r('Barkskin', { acFloor: 16 }), r('Shield', { acBonus: 5 })] }), 21);
+  assert.equal(
+    acOf({ ac: 14, riders: [r('Shield of Faith', { note: 'granting it a +2 bonus to AC for the duration.' })] }),
+    16,
+    'an old buff: read from its note',
+  );
+  assert.equal(speedOf({ speed: 30, riders: [r('Haste', { speedTimes: 2 }), r('Longstrider', { speed: 10 })] }), 80);
 });
 
 test('speedOf: the own speed plus the spells on the token; a buff cast before the bonus was counted still has it in its note', () => {

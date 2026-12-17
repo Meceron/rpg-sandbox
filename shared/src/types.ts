@@ -69,6 +69,14 @@ export interface TokenRider {
   note?: string;
   /** Longstrider: the feet its Speed grows by while the spell lasts. */
   speed?: number;
+  /** Haste: the Speed is multiplied by this. */
+  speedTimes?: number;
+  /** Shield of Faith, Shield, Haste: a bonus to the AC. */
+  acBonus?: number;
+  /** Barkskin: the AC can't be less than this. */
+  acFloor?: number;
+  /** Mage Armor: the AC the holder has with the spell's base (13 + Dex) in place of its own unarmored base. */
+  acBase?: number;
 }
 
 /** The feet a lasting spell adds to its target's Speed ("The target's Speed increases by 10 feet": Longstrider), 0 for any other text. */
@@ -77,12 +85,50 @@ export function speedBoostOf(text: string): number {
   return m ? Math.min(60, Number(m[1])) : 0;
 }
 
+/** What a lasting spell's text does to the numbers of its target: Speed doubled (Haste), a bonus to AC (Shield of Faith, Shield, Haste), an AC it can't go below (Barkskin), a new base AC (Mage Armor: 13 + Dex). */
+export function statBuffOf(text: string): { speedTimes: number; acBonus: number; acFloor: number; acBase: number } {
+  const flat = text.replace(/\s+/g, ' ').replace(/[’‘]/g, "'");
+  const bonus = /\+(\d+) bonus to (?:its |your |the target's )?(?:AC|Armor Class)\b/i.exec(flat);
+  const floor = /\b(?:AC|Armor Class) can(?:not|'t) be (?:less|lower) than (\d+)|\b(?:AC|Armor Class) of (\d+) if\b/i.exec(flat);
+  const base = /\bbase (?:AC|Armor Class) (?:becomes|is|equals) (\d+) (?:\+|plus) (?:its|your) Dexterity modifier/i.exec(flat);
+  return {
+    speedTimes: /\bspeed is doubled\b/i.test(flat) ? 2 : 1,
+    acBonus: bonus ? Math.min(10, Number(bonus[1])) : 0,
+    acFloor: floor ? Math.min(30, Number(floor[1] ?? floor[2])) : 0,
+    acBase: base ? Math.min(30, Number(base[1])) : 0,
+  };
+}
+
 /**
- * A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider). A buff cast before the bonus was counted
- * has only its note: the bonus is read from that.
+ * A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider), doubled by Haste. A buff cast before the
+ * bonus was counted has only its note: the bonus is read from that.
  */
-export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number =>
-  Math.max(0, t.speed + (t.riders ?? []).reduce((n, r) => n + (r.speed ?? speedBoostOf(r.note ?? '')), 0));
+export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number => {
+  const riders = t.riders ?? [];
+  const plus = riders.reduce((n, r) => n + (r.speed ?? speedBoostOf(r.note ?? '')), 0);
+  const times = Math.max(1, ...riders.map((r) => r.speedTimes ?? (r.note ? statBuffOf(r.note).speedTimes : 1)));
+  return Math.max(0, (t.speed + plus) * times);
+};
+
+/**
+ * A token's AC as attacks see it: its own, or Mage Armor's base when that is better, not below Barkskin's floor, plus the bonuses of the
+ * spells on it (Shield of Faith, Shield, Haste). The same spell from two casters counts once. undefined when the token's AC is hidden.
+ */
+export function acOf(t: { ac: number; riders?: TokenRider[] }): number;
+export function acOf(t: { ac?: number; riders?: TokenRider[] }): number | undefined;
+export function acOf(t: { ac?: number; riders?: TokenRider[] }): number | undefined {
+  if (t.ac === undefined) return undefined;
+  const riders = t.riders ?? [];
+  const read = (r: TokenRider) => (r.note && r.acBonus === undefined && r.acFloor === undefined ? statBuffOf(r.note) : null);
+  const base = Math.max(t.ac, ...riders.map((r) => r.acBase ?? 0));
+  const floor = Math.max(0, ...riders.map((r) => r.acFloor ?? read(r)?.acFloor ?? 0));
+  const bySpell = new Map<string, number>();
+  for (const r of riders) {
+    const b = r.acBonus ?? read(r)?.acBonus ?? 0;
+    if (b) bySpell.set(r.spell, Math.max(bySpell.get(r.spell) ?? 0, b));
+  }
+  return Math.max(base, floor) + [...bySpell.values()].reduce((n, b) => n + b, 0);
+}
 
 /**
  * Searing Smite: at the start of each of its turns the creature burns. 2024: it takes the dice, then saves (a success ends it); 2014
