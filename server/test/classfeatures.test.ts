@@ -332,6 +332,30 @@ test('Rage ends when the hero falls to 0 HP', () => {
   }
 });
 
+test('Rage cannot start in heavy armor (a worn armor with no Dex bonus); medium armor is fine', () => {
+  const w = setup('barbarian', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, done } = w;
+  try {
+    startOn(room, me.id);
+    const sheet = getCharacterBook().get(me.characterId!)!;
+    const wear = (dexCap: number | null) =>
+      getCharacterBook().put({
+        ...sheet,
+        equipment: [...sheet.equipment, { id: 'a1', name: 'Páncél', qty: 1, kind: 'armor', equipped: true, ac: 16, dexCap }],
+      });
+    wear(0);
+    failsWith(() => use(room, player, me, 'rage'), /nehéz páncélban nem dühönghet/);
+    assert.equal(me.raging, undefined);
+    assert.equal(me.bonusUsed, undefined, 'nothing spent');
+    assert.equal(me.featureUsed?.rage, undefined);
+    wear(2);
+    use(room, player, me, 'rage');
+    assert.equal(me.raging, true);
+  } finally {
+    done();
+  }
+});
+
 test('Sneak Attack: +3d6 (level 5) with advantage or an ally next to the target, once a turn, with a finesse weapon', () => {
   const w = setup('rogue', { dex: 16 }, ['dagger-t']);
   const { room, player, me, friend, ogre, done } = w;

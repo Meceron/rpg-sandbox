@@ -2970,6 +2970,9 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         addLog(room, `😮‍💨 ${name} megnyugszik: a düh véget ért.`, t.hidden);
         return;
       }
+      // a rage cannot start in heavy armor (2014 and 2024 alike): an armor put on whose Dex bonus is capped at 0
+      if (hero.c.equipment.some((e) => e.kind === 'armor' && e.equipped && e.dexCap === 0))
+        throw new UserError(`${t.name} nehéz páncélban nem dühönghet: előbb vegye le a páncélt.`);
       settle(1);
       t.raging = true;
       addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
