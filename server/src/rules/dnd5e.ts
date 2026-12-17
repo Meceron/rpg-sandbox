@@ -647,6 +647,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     shrunk = rollDamage([{ dice: shrink.minus!, flat: 0, type: '' }], undefined, attackRng).total;
     res = { ...res, total: Math.max(1, res.total - shrunk) };
   }
+  if (att.raging && tgt.id !== att.id) att.rageFed = true; // an attack at a creature keeps the rage going
   if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
   if (res.hit && smite) {
     att.slotsUsed ??= Array(9).fill(0);
@@ -768,6 +769,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
   fxDamage(t, total);
+  if (t.raging && total > 0) t.rageFed = true; // damage taken keeps the rage going
   let before = t.hp;
   // temporary hit points take the damage first
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
@@ -2515,6 +2517,7 @@ function addCondition(t: Token, id: string): void {
 function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
   delete t.raging; // a fallen hero cannot rage on
+  delete t.rageFed;
   if (t.summon) {
     // a summoned thing or creature is not a hero: at 0 HP it is gone
     room.battle.tokens = room.battle.tokens.filter((x) => x.id !== t.id);
@@ -3209,6 +3212,7 @@ export const dnd5e: RulesEngine = {
       restoreUses(room, t, false); // a fight's breath weapons and legendary actions are back by the next one
       // the effects of a fight end with it: a rage, a die of inspiration, the turn of the last Sneak Attack
       delete t.raging;
+      delete t.rageFed;
       delete t.inspiration;
       delete t.sneakOn;
       delete t.vexes;
@@ -3232,6 +3236,12 @@ export const dnd5e: RulesEngine = {
         addLog(room, `🔥 ${publicName(o)}: a(z) ${o.burning.spell} véget ért.`, o.hidden);
         delete o.burning;
       }
+    // a rage ends early if the barbarian neither attacked nor took damage since its last turn (2014 and 2024)
+    if (t.raging && !t.rageFed) {
+      delete t.raging;
+      addLog(room, `😮‍💨 ${publicName(t)} dühe véget ér: ebben a körben nem támadott és nem sebződött.`, t.hidden);
+    }
+    delete t.rageFed;
     zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
   },

@@ -332,6 +332,32 @@ test('Rage ends when the hero falls to 0 HP', () => {
   }
 });
 
+test('Rage ends by itself at the end of a turn with no attack made and no damage taken since the last one', () => {
+  const w = setup('barbarian', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const round = () => {
+      handleMessage(room, dm, { type: 'nextTurn' }); // the hero's turn is over
+      while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    };
+    startOn(room, me.id);
+    use(room, player, me, 'rage');
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    round();
+    assert.equal(me.raging, true, 'it attacked: the rage goes on');
+    // nothing this turn, but the ogre hit it since its last turn: kept
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    round();
+    assert.equal(me.raging, true, 'it took damage: the rage goes on');
+    // neither: over
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(me.raging, undefined);
+    assert.ok(log(room).some((l) => l.includes('dühe véget ér: ebben a körben nem támadott és nem sebződött')));
+  } finally {
+    done();
+  }
+});
+
 test('Rage cannot start in heavy armor (a worn armor with no Dex bonus); medium armor is fine', () => {
   const w = setup('barbarian', { str: 16 }, ['greatsword-t']);
   const { room, player, me, done } = w;

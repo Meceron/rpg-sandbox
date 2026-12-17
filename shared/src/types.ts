@@ -269,6 +269,8 @@ export interface Token {
   wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
   raging?: boolean;
+  /** The rage was fed in this turn (an attack made, damage taken): at the end of the turn it goes on; without it the rage ends. */
+  rageFed?: boolean;
   /** Indomitable is armed (a fighter): the next failed saving throw is rolled again, which spends a use. */
   indomitable?: boolean;
   /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */
