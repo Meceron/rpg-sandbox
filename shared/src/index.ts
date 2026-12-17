@@ -15,6 +15,7 @@ export * from './item';
 export * from './attack';
 export * from './death';
 export * from './spell';
+export * from './spellEffects';
 export * from './background';
 export * from './featRules';
 export * from './magic';

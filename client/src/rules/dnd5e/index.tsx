@@ -11,6 +11,7 @@ import { MarkPanel } from './MarkPanel';
 import { MonsterPanel } from './MonsterPanel';
 import { OpportunityAlerts } from './OpportunityAlerts';
 import { RestPanel } from './RestPanel';
+import { SpellEffectsForm } from './SpellEffectsForm';
 import { SpellPanel } from './SpellPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
@@ -54,6 +55,7 @@ registerRulesUi({
   TokenEffects: EffectList,
   Alerts: OpportunityAlerts,
   Bar: ActionBar,
+  SpellEffects: SpellEffectsForm,
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

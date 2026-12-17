@@ -1,5 +1,6 @@
-import { SPELL_SCHOOLS, type Ability, type SpellDef } from '@rpg/shared';
+import { modules, SPELL_SCHOOLS, type Ability, type RulesModule, type SpellDef } from '@rpg/shared';
 import { ListField, NumField } from './FormFields';
+import { rulesUiByEngine } from './rules';
 
 type Patch = (p: Record<string, unknown>) => void;
 
@@ -26,6 +27,7 @@ const TIMES = { action: 'akció', bonus: 'bónusz cselekvés', reaction: 'reakci
 /** The form of a spell: what the book says about it (shared by every rule set), and the fields the game reads its rules from. */
 export function SpellForm({ d, patch }: { d: SpellDef; patch: Patch }) {
   const damage = d.damage ?? [];
+  const engines = [...new Map((modules.list('rules') as RulesModule[]).filter((m) => m.spellEffects?.length).map((m) => [m.engine, m])).values()];
   const setDamage = (i: number, p: Partial<(typeof damage)[number]>) => patch({ damage: damage.map((x, k) => (k === i ? { ...x, ...p } : x)) });
   return (
     <>
@@ -98,8 +100,7 @@ export function SpellForm({ d, patch }: { d: SpellDef; patch: Patch }) {
 
       <h4>Szabályok (amit a játék a kasztoláskor használ)</h4>
       <p className="muted small">
-        Ezeket a mezőket a motor olvassa; a leírás szövegéből egyes varázslatok (jelölés, buff, dartok) további szabályokat is kiolvasnak, ezért a leírás
-        átírása ilyen varázslatnál a hatást is módosíthatja.
+        Ezeket a mezőket a motor közvetlenül olvassa. A leírásból kiolvasott hatások (jelölés, buff, dartok…) lejjebb, a szabályrendszer saját részében vannak.
       </p>
       <div className="row">
         <label>
@@ -205,6 +206,11 @@ export function SpellForm({ d, patch }: { d: SpellDef; patch: Patch }) {
           </>
         )}
       </div>
+      {/* the rule systems that understand spell effects bring their own form (the effects are kept by engine id) */}
+      {engines.map((m) => {
+        const Form = rulesUiByEngine(m.engine)?.SpellEffects;
+        return Form ? <Form key={m.engine} spell={d} patch={patch} /> : null;
+      })}
     </>
   );
 }

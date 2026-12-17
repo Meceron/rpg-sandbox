@@ -7,6 +7,7 @@
   "engine": "5e",
   "hexFeet": 5,
   "initiativeDie": 20,
+  "spellEffects": ["mark", "rider", "darts", "targets", "bless", "heroism", "smite", "note"],
   "conditions": [
     { "id": "blinded", "name": "Vak", "short": "Va", "icon": "🕶️" },
     { "id": "charmed", "name": "Elbűvölt", "short": "El", "icon": "💘" },

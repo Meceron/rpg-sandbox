@@ -89,3 +89,53 @@ test('the world editor has a spell editor: a new spell, its description and rule
   await pane.getByRole('button', { name: 'Törlés', exact: true }).click();
   await expect(page.locator('li.init-row', { hasText: 'Böngésző-lángnyelv' })).toHaveCount(0);
 });
+
+test('spell effects: the preview shows what the game reads, writing them down protects them from rewording the description, and they can be edited', async ({
+  page,
+}) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: '+', exact: true }).click();
+  const pane = page.locator('.editor-pane');
+  const preview = pane.locator('.spell-effects .panel');
+  const description = pane.locator('label', { hasText: /^Leírás/ }).locator('textarea');
+
+  await pane.getByLabel('Neve', { exact: true }).fill('Böngésző-jel');
+  await expect(preview).toContainText('Nincs automatikus hatás');
+  // the engine reads the description's wording: a mark
+  await description.fill('You mark a creature. You deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.');
+  await expect(preview).toContainText('Jelölés');
+  await expect(preview).toContainText('+1d6 force');
+
+  // written down: rewording the description no longer changes it
+  await pane.getByRole('button', { name: 'Rögzítem a hatásokat' }).click();
+  await expect(pane.getByText('rögzített hatások')).toBeVisible();
+  await description.fill('Nothing mechanical is written here any more.');
+  await expect(preview).toContainText('+1d6 force');
+
+  // and the editor changes the rule itself, saved and kept after a reload
+  await pane
+    .locator('.effect-rows label', { hasText: /^Plusz kocka/ })
+    .first()
+    .locator('input')
+    .fill('2d8');
+  await expect(preview).toContainText('+2d8 force');
+  await pane.getByRole('button', { name: 'Létrehozás' }).click();
+  await expect(page.getByText('Mentve.')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByPlaceholder('Keresés…').fill('Böngésző-jel');
+  await page.locator('li.init-row', { hasText: 'Böngésző-jel' }).click();
+  await expect(pane.locator('.spell-effects .panel')).toContainText('+2d8 force');
+  await expect(pane.getByText('rögzített hatások')).toBeVisible();
+
+  // back to reading the description: the text has no mark, so none is left
+  await pane.getByRole('button', { name: 'Vissza a leírás olvasására' }).click();
+  await expect(pane.locator('.spell-effects .panel')).toContainText('Nincs automatikus hatás');
+
+  page.once('dialog', (d) => void d.accept());
+  await pane.getByRole('button', { name: 'Törlés', exact: true }).click();
+  await expect(page.locator('li.init-row', { hasText: 'Böngésző-jel' })).toHaveCount(0);
+});

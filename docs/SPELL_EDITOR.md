@@ -17,38 +17,38 @@ Következmény: a leírás átírása ma észrevétlenül a szabályt is megvál
 - Kép feltöltése és törlése (mint a szörnynél); a kép megjelenik a varázslat leírásában és az **akciósávon** is (a feltöltött kép megelőzi a Wowhead-ikont).
 - A mezőket a meglévő `sanitizeSpellDef` tisztítja (a csomagok is ezt használják), a szerkesztő ugyanazt a bejegyzést adja, mint amit egy lexikon-csomag hozna.
 
-## B: a hatás-modell (következő)
+## B: a hatás-modell (kész)
 
 **Elv.** A varázslat két rétegből áll:
 
-- **Leíró réteg**, a szabályrendszertől független: név, szint, iskola, idő, hatótáv, összetevők, időtartam, leírás, osztálylista, kép. Ezt minden szabálykönyv és modul azonosan érti.
-- **Mechanika**: egy `effects` blokk, **szabályrendszerenként** (`effects.dnd5e`, később mások). Ha egy szabályrendszer nem ismeri a blokkot, a varázslat csak leírás: a DM kézzel dönt, a játék semmit sem automatizál.
+- **Leíró réteg**, a szabályrendszertől független: név, szint, iskola, idő, hatótáv, összetevők, időtartam, leírás, osztálylista, kép.
+- **Mechanika**: a mai mezők (támadás, mentő, sebzés, gyógyítás, állapotok, terület, tartós zóna) és az `effects` blokk, amely azt tartalmazza, amit a motor eddig a leírás **szövegéből** olvasott ki. Az `effects` kulcsa a **szabályrendszer motorjának azonosítója** (`5e`); a többi rendszer blokkját a mentés változatlanul megőrzi, a saját modulja olvassa. Ha egy szabályrendszer nem ismeri a blokkot, a varázslat csak leírás: a DM kézzel dönt.
 
-**Hatás-típusok** (a dnd5e szókincse; mindegyik a mai mezőkre és szövegmintákra épül, tehát nem új szabály, hanem a meglévők kiemelése):
+**Az `effects['5e']` blokk** (`SpellEffects5e`, `shared/src/spell.ts`): minden része egy korábbi szövegminta helyén áll.
 
-| típus | paraméterek |
-|---|---|
-| `attack` | közelharci / távolsági varázstámadás |
-| `save` | képesség, `half` (sikernél a fele) |
-| `damage` | sorok: kocka, típus, fix; skálázás: szintenként plusz kocka, trükknél karakterszint szerinti kockák |
-| `heal` | kocka, + képesség-módosító, skálázás |
-| `condition` | állapot-azonosítók, hány körig |
-| `area` | alak, méret, honnan; `zone`: a pályán marad, hány körig |
-| `mark` | jelölés: plusz kocka a jelölt lény találataira (Hunter's Mark, Hex) |
-| `rider` | buff: plusz kocka/bónusz a találatokra, ki viseli, mire vonatkozik (Divine Favor, Magic Weapon, Shillelagh) |
-| `darts` | automatikus találatú lövedékek száma, skálázása (Magic Missile) |
-| `summon` | idézett lény és a választható lények szűrése |
-| `targets` | célpontok száma, szintenként több |
-| `note` | szöveges hatás, amit a játék kiír, de nem automatizál |
+| rész | mit ír le | korábban |
+|---|---|---|
+| `mark` | jelölés: plusz kocka a jelölt lény találataira (Hunter's Mark, Hex) | `spellMark` |
+| `rider` + `riderSteps` | buff: plusz kocka / bónusz a találatokra, ki viseli, mire vonatkozik; a magasabb hely lépcsői (Divine Favor, Magic Weapon, Shillelagh, Enlarge/Reduce, Spirit Shroud…) | `spellRider` |
+| `dieSteps` | a trükk fegyverkockája karakterszint szerint (Shillelagh) | `dieAtLevel` |
+| `darts` | automatikus találatú lövedékek: alap és szintenként több (Magic Missile) | `spellDarts` |
+| `targets` | hány lényre mondható, szintenként több (Bless, Heroism) | `spellTargetCount` |
+| `bless`, `heroism` | a két külön szabályú buff | `isBlessSpell`, `spellHeroism` |
+| `smite` | sújtás: előre elmondandó-e, távolsági találat is, hátralökés | `isSmiteSpell`, `smiteWaits`, `smiteAllowsRanged`, `smitePush` |
+| `note` | csak szöveg: a játék kiírja, de nem automatizálja | – |
 
-**Elsőbbség.** `effects` (ha van) › a mai mezők › a szövegminta. Az importáláskor és az első szerkesztéskor egy `deriveEffects` kiolvassa a mai mezőket és a szövegmintákat egy `effects.dnd5e` blokkba (jelölve: `derived: true`), így a meglévő varázslatok változatlanul működnek, a szerkesztő pedig már azt mutatja és szerkeszti, amit a játék ténylegesen használ. A blokk megléte után **a leírás átírása nem változtatja a szabályt**.
+**Elsőbbség.** Ha a varázslatnak van `5e` blokkja, a motor **azt** olvassa, és a leírás szövegét már nem. Nincs blokk: minden úgy megy, mint eddig (szövegminta). Ezért a meglévő varázslatok semmit sem veszítenek, és a blokk csak szerkesztéskor jön létre.
 
-**A szerkesztő** egy „Hatások” űrlapot ad: hatás-sorok hozzáadása és törlése, a paraméterek mezői, alatta egy **élő előnézet**: „mit fog a játék csinálni” (pl. „közelharci varázstámadás, 2d6 fire + 1d6 szintenként; sikertelen mentőnél Prone 10 körig”), ugyanazokkal a függvényekkel számolva, amelyeket a kasztolás használ. A „leírásból felismert” hatásokat ajánlásként mutatja egy gombbal („Átveszem hatásnak”).
+**Rögzítés.** A szerkesztő „Rögzítem a hatásokat” gombja (`adoptEffects`) leírja a blokkba pontosan azt, amit a motor a szövegből olvasna, és a hamis mentőt is elhagyja, amit az import egy buff mellé talált ki. Az átvétel nem változtat a játékon: egy teszt az **összes importált varázslaton** (és mintákon) ellenőrzi, hogy a szövegből olvasott és a rögzített blokkból olvasott érték minden helyszinten azonos (`shared/test/spelleffects.test.ts`). A „Vissza a leírás olvasására” (`releaseEffects`) leveszi a blokkot.
+
+**A szerkesztő.** A varázslat-űrlap alján a szabályrendszer saját „Hatások” része áll (a rules modul `spellEffects` szókincséből és a UI-regisztrált `SpellEffects` űrlapból épül, lásd lent): egy **élő előnézet** („A játék ezt fogja csinálni”), amelyet ugyanazok a függvények számolnak (`describeEffects`), amelyek a kasztolást futtatják, tehát maga a szabály, nem másolata; rögzítés előtt azt mutatja, amit a motor a szövegből olvas; rögzítés után a hatás-sorokat (jelölés, buff lépcsőkkel, dartok, célpontok, Bless, Heroism, sújtás, megjegyzés) lehet szerkeszteni.
+
+**Ami még a szövegből vagy névből olvas** (nem része a blokknak, külön lépésben jöhet): az idézések és szellemek (`summon.ts`, név szerint), a hatás rövid leírása a tokenen (`effectNote`), a tartós zóna sebzésnövekedése („all the damage increases”) és az időtartam körökre váltása (`durationRounds`, a `duration` mezőből).
 
 ## Modulok és szabálykönyvek
 
-- A **szabályrendszer-modul** (`kind: rules`) a `module.json`-ban megnevezi a hatás-szókincsét (`spellEffects: ["attack", "save", …]`), a kliens szabály-felülete pedig megadja az űrlapját és az előnézetét (a `RulesUi` mellé egy `SpellEffectsForm`). A szerkesztő ebből építi fel az űrlapot, tehát egy új szabályrendszer a saját hatásait a saját moduljában hozza, a keret nem módosul.
-- A **törvénykönyvek közti eltérés** két szinten kezelhető: ugyanazon rendszeren belül (a 2014-es és a 2024-es könyv) a varázslat **külön bejegyzés** külön azonosítóval és forrással (ma is így van: más a Paladin lista és más a leírás), tehát mindegyiknek saját `effects`-e lehet. Rendszerek közt az `effects` kulcsa a szabályrendszer azonosítója.
+- A **szabályrendszer-modul** (`kind: rules`) a `module.json`-ban megnevezi a hatás-szókincsét (`spellEffects: ["mark", "rider", …]`), a kliens szabály-felülete (`RulesUi.SpellEffects`) pedig megadja az űrlapját és az előnézetét. A varázslat-szerkesztő minden olyan szabályrendszerhez, amelynek van szókincse és űrlapja, megjeleníti a saját „Hatások” részét, tehát egy új rendszer a saját hatásait a saját moduljában hozza, a keret nem módosul.
+- A **törvénykönyvek közti eltérés** két szinten kezelhető: ugyanazon rendszeren belül (a 2014-es és a 2024-es könyv) a varázslat **külön bejegyzés** külön azonosítóval és forrással (ma is így van: más a Paladin lista és más a leírás), tehát mindegyiknek saját `effects`-e lehet; egy lexikon-csomag is hozhatja (a csomag-tisztítás is ezt a sanitizert használja). Rendszerek közt az `effects` kulcsa a motor azonosítója.
 - A `note` hatás a kapocs mindkét irányban: amit a modul még nem tud automatizálni, az leírva marad, és később típussá léphet elő.
 
 ## C: ikonok és képcsomagok

@@ -1,7 +1,7 @@
 // The Sorcerer's Metamagic at the table: which options a hero knows (its feats of the "metamagic" category), what one costs in sorcery points
 // and which spells it fits. Pure data: the server applies the option in the cast (dnd5e.ts doCast), the Spell panel offers the ones that fit.
 import { featKey, type FeatDef } from './background';
-import { spellReachFeet, spellTargetCount, type SpellDef } from './spell';
+import { effects5e, spellReachFeet, spellTargetCount, type SpellDef } from './spell';
 import type { DamageRoll } from './attack';
 
 export type MetamagicKey = 'careful' | 'distant' | 'empowered' | 'extended' | 'heightened' | 'quickened' | 'seeking' | 'subtle' | 'transmuted' | 'twinned';
@@ -52,7 +52,8 @@ export function metamagicCost(o: MetamagicOption, spell: Pick<SpellDef, 'level'>
 function twinnable(o: MetamagicOption, spell: SpellDef): boolean {
   if (spell.area || spellReachFeet(spell.range) === 0) return false;
   if (o.old) return spellTargetCount(spell, spell.level) === 1 || (!!spell.attack && !spell.area);
-  return /one additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? spell.text ?? '');
+  const fx = effects5e(spell);
+  return fx ? (fx.targets?.perSlot ?? 0) > 0 : /one additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? spell.text ?? '');
 }
 
 /** Does the option work on this spell (as far as the engine can tell)? */

@@ -62,7 +62,49 @@ export interface SpellDef {
   classes?: string[];
   /** The picture of the spell: a file name in the catalog images (uploaded by a world editor). */
   image?: string;
+  /**
+   * The rules the description only tells, by rule system (the engine id: '5e'). Where a system's block is there, the engine reads it
+   * and no longer the description's text, so rewording the description cannot change the rule. See docs/SPELL_EDITOR.md.
+   */
+  effects?: SpellEffects;
 }
+
+/** What a spell does beyond its fields, in the 5e engine's words: each part is what a text pattern used to read from the description. */
+export interface SpellEffects5e {
+  /** Marks a creature: the caster's later hits on it deal extra dice (Hunter's Mark, Hex). */
+  mark?: { dice: string; type: string; weaponOnly: boolean };
+  /** Makes hits stronger instead of hurting when cast (Divine Favor, Magic Weapon, Shillelagh ...); `riderSteps`: what a higher slot changes. */
+  rider?: SpellRider;
+  riderSteps?: RiderStep[];
+  /** A cantrip's weapon die by caster level (Shillelagh). */
+  dieSteps?: { level: number; die: string }[];
+  /** Darts that hit without a roll (Magic Missile): how many, and how many more per slot level above the spell's own. */
+  darts?: { base: number; perSlot: number };
+  /** How many creatures it is cast on, and how many more per slot level above. */
+  targets?: { base: number; perSlot: number };
+  /** Heroism: immunity to fear and temporary hit points each turn; `drop`: the leftover ones go when it ends. */
+  heroism?: { drop: boolean };
+  /** Bless: the targets add a d4 to attack rolls and saving throws. */
+  bless?: boolean;
+  /** A smite: its damage rides on a weapon hit; `waits`: cast first, the next hit carries it; `ranged`: a ranged hit does too. */
+  smite?: { waits: boolean; ranged: boolean; push?: { ft: number; prone: boolean } };
+  /** Said in words only: shown to the players, nothing is automated. */
+  note?: string;
+}
+
+export interface RiderStep {
+  /** From this slot level up. */
+  from: number;
+  attackBonus?: number;
+  dice?: string;
+}
+
+/** The rule systems' blocks: '5e' is the built-in one, others are kept as they came (their own module reads them). */
+export type SpellEffects = { '5e'?: SpellEffects5e } & Record<string, unknown>;
+
+/** The 5e block of a spell, if an editor wrote one. */
+export const effects5e = (spell: { effects?: SpellEffects }): SpellEffects5e | undefined => spell.effects?.['5e'];
+type Fx = { effects?: SpellEffects };
 
 const listName = (s: string): string =>
   s
@@ -264,20 +306,25 @@ const NUMBER_WORDS: Record<string, number> = {
  * How many creatures a spell is cast on, as its text says: "up to three creatures" (Bless, Bane: one more for each slot level above), or
  * one ("a creature you touch", "one willing creature within range"). null: the text names no creature to choose (a self spell, an area).
  */
-export function spellTargetCount(spell: Pick<SpellDef, 'text' | 'higher' | 'level'>, slot: number): number | null {
-  const text = spell.text ?? '';
-  // "one additional creature for each slot level above": Bless's three, and Heroism's one, grow with a higher slot
-  const more = /\bone additional creature for each (?:spell )?slot level above/i.test(spell.higher ?? text) ? Math.max(0, slot - spell.level) : 0;
+export function spellTargetCount(spell: Pick<SpellDef, 'text' | 'higher' | 'level'> & Fx, slot: number): number | null {
+  const e = effects5e(spell);
+  const t = e ? (e.targets ?? null) : readTargets(spell.text ?? '', spell.higher);
+  return t ? Math.min(20, t.base + t.perSlot * Math.max(0, slot - spell.level)) : null;
+}
+
+/** The creatures a spell is cast on as its description says; `perSlot`: "one additional creature for each slot level above" (Bless's three, Heroism's one). */
+export function readTargets(text: string, higher: string | undefined): { base: number; perSlot: number } | null {
+  const perSlot = /\bone additional creature for each (?:spell )?slot level above/i.test(higher ?? text) ? 1 : 0;
   const up = /\bup to (\w+) (?:willing )?creatures?\b/i.exec(text);
   if (up) {
     const n = NUMBER_WORDS[up[1].toLowerCase()] ?? Number(up[1]);
     if (!Number.isFinite(n) || n < 1) return null;
-    return Math.min(20, n + more);
+    return { base: n, perSlot };
   }
   // "a creature within range", and the other way round: "you touch a willing creature" (Mage Armor, Guidance, Fly)
   return /\b(?:a|one) (?:willing |friendly )?(?:creature|humanoid|beast|ally)\b[^.]*\b(?:you touch|within range|you can see)\b/i.test(text) ||
     /\btouch(?:es)? (?:a|one) (?:willing |living )?(?:creature|humanoid|beast|ally)\b/i.test(text)
-    ? Math.min(20, 1 + more)
+    ? { base: 1, perSlot }
     : null;
 }
 
@@ -289,7 +336,8 @@ const ASKS_SAVE =
  * The spell as it is cast. The import takes any "... saving throw" in the text for a save the targets roll, so a buff that only gives
  * Advantage on one (Haste, Beacon of Hope) would make its own targets save: a spell with no damage that asks nobody to roll has none.
  */
-export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'>>(spell: T): T {
+export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'> & Fx>(spell: T): T {
+  if (effects5e(spell)) return spell; // an editor confirmed the rules: the save field is what it says
   return spell.save && !spell.damage && !ASKS_SAVE.test(spell.text ?? '') ? { ...spell, save: undefined } : spell;
 }
 
@@ -309,8 +357,14 @@ export function effectNote(text: string): string {
  * A spell that marks a creature (Hunter's Mark, Hex): "you deal an extra 1d6 Force damage to the target whenever you hit it with an attack
  * roll". Casting it deals no damage; the caster's later hits on the marked creature do. null for any other spell.
  */
-export function spellMark(spell: Pick<SpellDef, 'text'>): { dice: string; type: string; weaponOnly: boolean } | null {
-  const m = /\bextra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage to the target whenever you hit it with an? (weapon )?attack/i.exec(spell.text ?? '');
+export function spellMark(spell: Pick<SpellDef, 'text'> & Fx): { dice: string; type: string; weaponOnly: boolean } | null {
+  const e = effects5e(spell);
+  return e ? (e.mark ?? null) : readMark(spell.text ?? '');
+}
+
+/** The mark of a spell as its description says it. */
+export function readMark(text: string): { dice: string; type: string; weaponOnly: boolean } | null {
+  const m = /\bextra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage to the target whenever you hit it with an? (weapon )?attack/i.exec(text);
   return m ? { dice: m[1], type: (m[2] ?? '').toLowerCase(), weaponOnly: !!m[3] } : null;
 }
 
@@ -355,8 +409,17 @@ const typeList = (text: string): string[] =>
  * (1d4 force until the end of the caster's next turn). A higher slot raises the bonus and the dice as the spell's `higher` text says.
  * null for any other spell.
  */
-export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef, 'level' | 'higher'>>, slot = spell.level ?? 0): SpellRider | null {
-  const text = spell.text ?? '';
+export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef, 'level' | 'higher'>> & Fx, slot = spell.level ?? 0): SpellRider | null {
+  const e = effects5e(spell);
+  const base = e ? (e.rider ?? null) : readRider(spell.text ?? '');
+  if (!base) return null;
+  const r: SpellRider = { ...base };
+  applyRiderSteps(r, e ? (e.riderSteps ?? []) : readRiderSteps(spell.higher ?? ''), slot, spell.level ?? 0);
+  return r;
+}
+
+/** The buff of a spell (at its own slot) as its description says it. */
+export function readRider(text: string): SpellRider | null {
   let r: SpellRider | null = null;
   let m: RegExpExecArray | null;
   if ((m = /\byour (melee )?(weapon )?attacks( with (?:a )?weapons?)? deal an extra (\d+d\d+)\s+(?:([A-Za-z]+)\s+)?damage on a hit/i.exec(text)))
@@ -410,28 +473,45 @@ export function spellRider(spell: Pick<SpellDef, 'text'> & Partial<Pick<SpellDef
       };
     }
   }
-  if (!r) return null;
-  // a higher slot: "If you use a level 5–6 spell slot, the bonus ... increases to +2, and the extra damage increases to 2d4"
-  if (slot > (spell.level ?? 0))
-    for (const sentence of (spell.higher ?? '').split(/(?<=\.)\s+/)) {
-      const from = /\blevel (\d)/i.exec(sentence);
-      if (!from || slot < Number(from[1])) continue;
-      const plus = /\+(\d)/.exec(sentence);
-      if (plus && r.attackBonus) {
-        r.attackBonus = Number(plus[1]);
-        if (r.flat) r.flat = r.attackBonus;
-      }
-      const dice = /increases to (\d+d\d+)/i.exec(sentence);
-      if (dice && r.dice) r.dice = dice[1];
-    }
   return r;
 }
 
+/** A higher slot, as the `higher` text says: "If you use a level 5–6 spell slot, the bonus ... increases to +2, and the extra damage increases to 2d4". */
+export function readRiderSteps(higher: string): RiderStep[] {
+  const steps: RiderStep[] = [];
+  for (const sentence of higher.split(/(?<=\.)\s+/)) {
+    const from = /\blevel (\d)/i.exec(sentence);
+    if (!from) continue;
+    const plus = /\+(\d)/.exec(sentence);
+    const dice = /increases to (\d+d\d+)/i.exec(sentence);
+    steps.push({ from: Number(from[1]), ...(plus ? { attackBonus: Number(plus[1]) } : {}), ...(dice ? { dice: dice[1] } : {}) });
+  }
+  return steps;
+}
+
+function applyRiderSteps(r: SpellRider, steps: RiderStep[], slot: number, level: number): void {
+  if (slot <= level) return;
+  for (const s of steps) {
+    if (slot < s.from) continue;
+    if (s.attackBonus !== undefined && r.attackBonus) {
+      r.attackBonus = s.attackBonus;
+      if (r.flat) r.flat = r.attackBonus;
+    }
+    if (s.dice && r.dice) r.dice = s.dice;
+  }
+}
+
 /** A cantrip's die at a caster level: "The damage die changes when you reach levels 5 (d10), 11 (d12), and 17 (2d6)" (Shillelagh). */
-export function dieAtLevel(spell: Pick<SpellDef, 'higher'>, base: string, level: number): string {
+export function dieAtLevel(spell: Pick<SpellDef, 'higher'> & Fx, base: string, level: number): string {
+  const e = effects5e(spell);
   let die = base;
-  for (const m of (spell.higher ?? '').matchAll(/\b(\d+) \((\d*d\d+)\)/g)) if (level >= Number(m[1])) die = m[2];
+  for (const s of e ? (e.dieSteps ?? []) : readDieSteps(spell.higher ?? '')) if (level >= s.level) die = s.die;
   return die;
+}
+
+/** The die steps of a cantrip as its `higher` text says: "levels 5 (d10), 11 (d12), and 17 (2d6)". */
+export function readDieSteps(higher: string): { level: number; die: string }[] {
+  return [...higher.matchAll(/\b(\d+) \((\d*d\d+)\)/g)].map((m) => ({ level: Number(m[1]), die: m[2] }));
 }
 
 /** The rounds of a duration in minutes ("1 perc", "1 minute": 10); null for anything else. */
@@ -444,46 +524,70 @@ export function durationRounds(duration: string | undefined): number | null {
  * A smite spell: its damage rides on a weapon hit (2024: cast "immediately after hitting a target"; 2014: "the next time you hit a creature
  * with a melee weapon attack"). Searing Smite, Shining Smite, the 2024 Divine Smite ...
  */
-export const isSmiteSpell = (spell: Pick<SpellDef, 'name' | 'text' | 'level' | 'damage'>): boolean =>
-  spell.level > 0 &&
-  !!spell.damage?.length &&
-  (/\bsmite$/i.test(spell.name.trim()) || /\b(?:next|first) time you hit (?:a creature )?with a (?:melee )?weapon attack/i.test(spell.text ?? ''));
+export const isSmiteSpell = (spell: Pick<SpellDef, 'name' | 'text' | 'level' | 'damage'> & Fx): boolean => {
+  if (spell.level <= 0 || !spell.damage?.length) return false;
+  const e = effects5e(spell);
+  return e
+    ? !!e.smite
+    : /\bsmite$/i.test(spell.name.trim()) || /\b(?:next|first) time you hit (?:a creature )?with a (?:melee )?weapon attack/i.test(spell.text ?? '');
+};
 
 /** A 2014 smite: cast first (a bonus action, concentration), it lands with "the next time you hit" a creature with a weapon attack. */
-export const smiteWaits = (spell: Pick<SpellDef, 'text'>): boolean => /\b(?:next|first) time you hit\b/i.test(spell.text ?? '');
+export const smiteWaits = (spell: Pick<SpellDef, 'text'> & Fx): boolean => {
+  const e = effects5e(spell);
+  return e ? !!e.smite?.waits : /\b(?:next|first) time you hit\b/i.test(spell.text ?? '');
+};
 
 /** Thunderous Smite: a failed save pushes the target away ("pushed 10 feet away from you") and, as the text says, knocks it prone. */
-export function smitePush(spell: Pick<SpellDef, 'text'>): { ft: number; prone: boolean } | null {
+export function smitePush(spell: Pick<SpellDef, 'text'> & Fx): { ft: number; prone: boolean } | null {
+  const e = effects5e(spell);
+  if (e) return e.smite?.push ?? null;
   const m = /\bpushed (\d+) feet (?:directly )?away from you\b([^.]*)/i.exec(spell.text ?? '');
   return m ? { ft: Number(m[1]), prone: /\bprone\b/i.test(m[2]) } : null;
 }
 
 /** A smite that a ranged weapon hit carries too ("with a weapon attack": 2014 Branding, Banishing Smite); the others want a melee hit. */
-export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'>): boolean => /\bhit (?:a creature )?with a weapon attack/i.test(spell.text ?? '');
+export const smiteAllowsRanged = (spell: Pick<SpellDef, 'text'> & Fx): boolean => {
+  const e = effects5e(spell);
+  return e ? !!e.smite?.ranged : /\bhit (?:a creature )?with a weapon attack/i.test(spell.text ?? '');
+};
 
 /** Bless: the targets add a d4 to their attack rolls and saving throws ("adds 1d4 to the attack roll or save", 2014: "roll a d4 and add"). */
-export const isBlessSpell = (spell: Pick<SpellDef, 'text'>): boolean =>
-  /\badds? 1d4 to the attack roll or sav|\broll a d4 and add the number rolled to the attack roll or saving throw/i.test(spell.text ?? '');
+export const isBlessSpell = (spell: Pick<SpellDef, 'text'> & Fx): boolean => {
+  const e = effects5e(spell);
+  return e
+    ? !!e.bless
+    : /\badds? 1d4 to the attack roll or sav|\broll a d4 and add the number rolled to the attack roll or saving throw/i.test(spell.text ?? '');
+};
 
 /**
  * Heroism: "immune to being frightened / the Frightened condition and gains temporary hit points equal to your spellcasting ability
  * modifier at the start of each of its turns". `drop`: the 2014 text takes the leftover temporary hit points away when the spell ends.
  */
-export function spellHeroism(spell: Pick<SpellDef, 'text'>): { drop: boolean } | null {
+export function spellHeroism(spell: Pick<SpellDef, 'text'> & Fx): { drop: boolean } | null {
+  const e = effects5e(spell);
+  if (e) return e.heroism ?? null;
   const text = spell.text ?? '';
   if (!/\btemporary hit points equal to your spellcasting ability modifier at the start of each of (?:its|your) turns\b/i.test(text)) return null;
   return { drop: /\bloses any remaining temporary hit points\b/i.test(text) };
 }
 
-export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'>, slot: number): number | null {
+export function spellDarts(spell: Pick<SpellDef, 'text' | 'higher' | 'level' | 'damage' | 'attack' | 'save' | 'area'> & Fx, slot: number): number | null {
   if (!spell.damage?.length || spell.attack || spell.save || spell.area) return null;
-  const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(spell.text);
+  const e = effects5e(spell);
+  const d = e ? (e.darts ?? null) : readDarts(spell.text, spell.higher ?? '');
+  if (!d) return null;
+  return Math.min(20, d.base + d.perSlot * Math.max(0, slot - spell.level));
+}
+
+/** The darts of a spell as its description says: "creates three glowing darts", "one more dart for each slot level above". */
+export function readDarts(text: string, higher: string): { base: number; perSlot: number } | null {
+  const m = /\b(?:create|creates|make|makes)\s+(\w+)\s+(?:[\w-]+\s+){0,3}darts\b/i.exec(text);
   const base = m ? (NUMBER_WORDS[m[1].toLowerCase()] ?? Number(m[1])) : NaN;
   if (!Number.isInteger(base) || base < 1) return null;
-  const more = /\b(\w+)\s+(?:more|additional)\s+darts?\b/i.exec(spell.higher ?? '');
+  const more = /\b(\w+)\s+(?:more|additional)\s+darts?\b/i.exec(higher);
   const per = more ? (NUMBER_WORDS[more[1].toLowerCase()] ?? Number(more[1])) : 0;
-  const above = Math.max(0, slot - spell.level);
-  return Math.min(20, base + (Number.isInteger(per) ? per : 0) * above);
+  return { base, perSlot: Number.isInteger(per) ? per : 0 };
 }
 
 /** `darts` darts sent to `targets` creatures as evenly as possible (the first ones get the extra darts); every target gets at least one. */
@@ -507,6 +611,89 @@ const sint = (v: unknown, min: number, max: number, fb: number): number => {
 };
 const ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const AREA_SHAPES = ['sphere', 'cone', 'line', 'cube', 'cylinder', 'emanation'];
+
+const dice = (v: unknown): string | null => (typeof v === 'string' && parseDice(v) ? v.toLowerCase() : null);
+const typeName = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 24) : '');
+
+function sanitizeRider(i: Record<string, any>): SpellRider {
+  const r: SpellRider = {
+    dice: i.dice === '' || i.dice === undefined ? '' : (dice(i.dice) ?? ''),
+    type: typeName(i.type),
+    weaponOnly: !!i.weaponOnly,
+    meleeOnly: !!i.meleeOnly,
+    holder: i.holder === 'target' ? 'target' : 'self',
+  };
+  if (Array.isArray(i.types)) {
+    const types = i.types.map(typeName).filter(Boolean).slice(0, 8);
+    if (types.length) r.types = types;
+  }
+  if (i.attackBonus) r.attackBonus = sint(i.attackBonus, 0, 10, 0);
+  if (i.flat) r.flat = sint(i.flat, -20, 20, 0);
+  if (i.within) r.within = sint(i.within, 5, 120, 10);
+  if (i.untilNextTurn) r.untilNextTurn = true;
+  if (i.strike) r.strike = true;
+  if (Array.isArray(i.modes)) r.modes = i.modes.map(typeName).filter(Boolean).slice(0, 4);
+  if (typeof i.weaponDie === 'string' && /^\d*d\d{1,3}$/i.test(i.weaponDie)) r.weaponDie = i.weaponDie.toLowerCase();
+  if (i.force) r.force = true;
+  return r;
+}
+
+/** The effects blocks of a spell from outside cleaned: the 5e one field by field, the other systems' blocks kept (small, plain data) for their own modules. */
+export function sanitizeSpellEffects(input: unknown): SpellEffects | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const out: SpellEffects = {};
+  let others = 0;
+  for (const [engine, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (!/^[a-z0-9-]{1,20}$/.test(engine) || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    if (engine !== '5e') {
+      if (others < 4 && JSON.stringify(raw).length <= 4000) {
+        out[engine] = raw;
+        others++;
+      }
+      continue;
+    }
+    const i = raw as Record<string, any>;
+    const e: SpellEffects5e = {};
+    const m = i.mark;
+    if (m && typeof m === 'object' && dice(m.dice)) e.mark = { dice: dice(m.dice)!, type: typeName(m.type), weaponOnly: !!m.weaponOnly };
+    if (i.rider && typeof i.rider === 'object') e.rider = sanitizeRider(i.rider);
+    if (e.rider && Array.isArray(i.riderSteps)) {
+      const steps: RiderStep[] = [];
+      for (const s of i.riderSteps.slice(0, 10)) {
+        if (!s || typeof s !== 'object') continue;
+        const step: RiderStep = { from: sint(s.from, 1, 9, 1) };
+        if (s.attackBonus !== undefined && s.attackBonus !== null && s.attackBonus !== '') step.attackBonus = sint(s.attackBonus, 0, 10, 0);
+        if (dice(s.dice)) step.dice = dice(s.dice)!;
+        steps.push(step);
+      }
+      if (steps.length) e.riderSteps = steps;
+    }
+    if (Array.isArray(i.dieSteps)) {
+      const steps = i.dieSteps
+        .slice(0, 8)
+        .filter((s: any) => s && typeof s.die === 'string' && /^\d*d\d{1,3}$/i.test(s.die))
+        .map((s: any) => ({ level: sint(s.level, 1, 20, 1), die: s.die.toLowerCase() }));
+      if (steps.length) e.dieSteps = steps;
+    }
+    for (const key of ['darts', 'targets'] as const) {
+      const c = i[key];
+      if (c && typeof c === 'object' && Number(c.base) >= 1) e[key] = { base: sint(c.base, 1, 20, 1), perSlot: sint(c.perSlot, 0, 5, 0) };
+    }
+    if (i.heroism && typeof i.heroism === 'object') e.heroism = { drop: !!i.heroism.drop };
+    if (i.bless) e.bless = true;
+    if (i.smite && typeof i.smite === 'object') {
+      const p = i.smite.push;
+      e.smite = {
+        waits: !!i.smite.waits,
+        ranged: !!i.smite.ranged,
+        ...(p && typeof p === 'object' && Number(p.ft) > 0 ? { push: { ft: sint(p.ft, 5, 120, 10), prone: !!p.prone } } : {}),
+      };
+    }
+    if (typeof i.note === 'string' && i.note.trim()) e.note = sstr(i.note, 300);
+    out['5e'] = e;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** A spell entry from outside cleaned into a well-formed SpellDef (the source and the id are set by the caller); null when it is not a spell at all. */
 export function sanitizeSpellDef(input: unknown, id: string, source: string): SpellDef | null {
@@ -562,6 +749,10 @@ export function sanitizeSpellDef(input: unknown, id: string, source: string): Sp
   if (i.persistent && out.area) {
     out.persistent = true;
     out.zoneRounds = sint(i.zoneRounds, 1, 99, 10);
+  }
+  if (i.effects) {
+    const fx = sanitizeSpellEffects(i.effects);
+    if (fx) out.effects = fx;
   }
   if (Array.isArray(i.classes))
     out.classes = i.classes

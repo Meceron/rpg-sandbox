@@ -2,7 +2,7 @@
 // specific to the rules (attack, turn actions, spells, death saves ...) comes from the UI registered for the system's engine.
 // A rules module adds its UI by calling registerRulesUi(...) from a file imported in rules/all.ts.
 import type { ComponentType } from 'react';
-import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type TokenView } from '@rpg/shared';
+import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type SpellDef, type TokenView } from '@rpg/shared';
 import type { Session } from '../api';
 import { BasicSheet, BasicWizard } from './basic';
 
@@ -67,6 +67,12 @@ export interface DiceCheck {
   mod?: number;
 }
 
+/** What a spell-effects form gets: the spell being edited and a way to change fields of it. */
+export interface SpellEffectsProps {
+  spell: SpellDef;
+  patch: (p: Record<string, unknown>) => void;
+}
+
 export interface RulesUi {
   /** The engine id of the rules module (modules/<folder>/module.json "engine"). */
   engine: string;
@@ -80,6 +86,8 @@ export interface RulesUi {
   Alerts?: ComponentType<{ view: RoomView; send: Send; onAct: (tokenId: string, targetId: string) => void }>;
   /** The actions of the selected creature, under the map. */
   Bar?: ComponentType<RulesPanelProps>;
+  /** The form of the spell effects the system understands (the world editor shows it under a spell). */
+  SpellEffects?: ComponentType<SpellEffectsProps>;
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;
@@ -93,6 +101,9 @@ const registry = new Map<string, RulesUi>();
 export function registerRulesUi(ui: RulesUi): void {
   registry.set(ui.engine, ui);
 }
+
+/** The UI registered for an engine id (none when the system has no UI). */
+export const rulesUiByEngine = (engine: string): RulesUi | undefined => registry.get(engine);
 
 /** The UI of the rule system a room (preset) plays by; a system without a UI shows only the common panels. */
 export const rulesUiFor = (rulesetId: string): RulesUi => registry.get(getRuleset(rulesetId).engine) ?? NONE;

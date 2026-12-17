@@ -43,6 +43,8 @@ export interface RulesModule extends Base {
   hexFeet: number; // how many feet (or metres, steps...) one hex is
   initiativeDie: number;
   conditions: ConditionDef[];
+  /** The kinds of spell effect the system's engine understands (the keys of a spell's `effects` block are engine ids; the editor offers the system's form when this is not empty). */
+  spellEffects?: string[];
 }
 
 export interface LexiconModule extends Base {
@@ -167,6 +169,14 @@ export function validateModule(raw: unknown): Module {
         hexFeet: posNum(r.hexFeet, 'hexFeet', 5, 100),
         initiativeDie: posNum(r.initiativeDie, 'initiativeDie', 20, 100),
         conditions,
+        ...(Array.isArray(r.spellEffects)
+          ? {
+              spellEffects: r.spellEffects
+                .filter((x): x is string => typeof x === 'string')
+                .map((x) => x.slice(0, 30))
+                .slice(0, 30),
+            }
+          : {}),
       };
     }
     case 'lexicon': {
