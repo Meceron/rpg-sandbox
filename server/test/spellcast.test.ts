@@ -506,6 +506,25 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
   }
 });
 
+test('dropping concentration on purpose (#19): the owner or the DM, any time; the spell and its effects end', () => {
+  const { room, player, mate, me, slow, done } = setup();
+  try {
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } }), /most nem koncentrál/);
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
+    assert.ok(slow.blessed);
+    assert.throws(() => handleMessage(room, mate, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } }), /nem a te karaktered/);
+    handleMessage(room, player, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } });
+    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, slow.blessed], [false, undefined, undefined]);
+    assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): elengedte')));
+    // the DM may end it too
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] }));
+    handleMessage(room, dm, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } });
+    assert.equal(me.concentration, undefined);
+  } finally {
+    done();
+  }
+});
+
 test('the turn: a spell takes the action, a bonus action spell the bonus, a reaction spell the reaction', () => {
   const { room, player, me, friend, slow, quick, done } = setup();
   try {
