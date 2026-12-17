@@ -237,8 +237,10 @@ export type CasterKind = 'full' | 'half' | 'third' | 'pact' | 'none';
 export function casterKind(classId: string, spellcasting: Ability | undefined, declared?: Exclude<CasterKind, 'none'>): CasterKind {
   if (!spellcasting) return 'none';
   if (declared) return declared; // a class that says how it casts (a data pack's) is believed
-  if (['paladin', 'ranger', 'hunter', 'death-knight', 'deathknight', 'demon-hunter', 'demonhunter'].includes(classId)) return 'half';
-  if (classId === 'warlock') return 'pact';
+  // the id of a class of a second book carries the book: "warlock-xphb", "paladin-phb" are the warlock and the paladin
+  const is = (id: string) => classId === id || classId.startsWith(`${id}-`);
+  if (['paladin', 'ranger', 'hunter', 'death-knight', 'deathknight', 'demon-hunter', 'demonhunter'].some(is)) return 'half';
+  if (is('warlock')) return 'pact';
   return 'full';
 }
 

@@ -106,6 +106,10 @@ test('races and classes of a lexicon pack are cleaned, prefixed and offered to t
     assert.equal(casterKind(cls.id, cls.spellcasting, cls.caster), 'half');
     assert.equal(casterKind('pk-x-hunter', 'wis'), 'full');
     assert.equal(casterKind('paladin', 'cha'), 'half');
+    // a second book's class carries the book in its id (#22): the 2024 warlock has pact magic, not a full caster's slots
+    assert.equal(casterKind('warlock-xphb', 'cha'), 'pact');
+    assert.equal(casterKind('paladin-xphb', 'cha'), 'half');
+    assert.equal(casterKind('warlockish', 'cha'), 'full');
     assert.equal(casterKind(cls.id, undefined, 'full'), 'none', 'no spellcasting ability: no magic, whatever it declares');
   } finally {
     done(dir);
