@@ -1,7 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyScene, sanitizeCharacter, type Character } from '@rpg/shared';
-import { addPlayer, buildView, catalogOf, createRoom, getCharacterBook, handleMessage, type Actor as RoomActor } from '../src/rooms';
+import { emptyScene, mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character } from '@rpg/shared';
+import {
+  addPlayer,
+  attackOptionsForActor,
+  buildView,
+  catalogOf,
+  createRoom,
+  getCatalog,
+  getCharacterBook,
+  handleMessage,
+  setAttackRng,
+  setCatalog,
+  type Actor as RoomActor,
+} from '../src/rooms';
 
 const dm: RoomActor = { role: 'dm', playerId: null };
 let seq = 0;
@@ -114,4 +126,152 @@ test('a chest shares its coins and its loot rolls among the players only, not th
     [hero.id],
     'only the player rolls for the item',
   );
+});
+
+const BRUTE = {
+  id: 'dmc-brute',
+  name: 'Brute',
+  source: 'WoW',
+  size: 'M',
+  type: 'humanoid',
+  cr: '1',
+  crNum: 1,
+  ac: 12,
+  hp: 30,
+  hpFormula: '4d10',
+  speed: 30,
+  speedText: '30 ft.',
+  abilities: { str: 14, dex: 10, con: 12, int: 8, wis: 8, cha: 8 },
+  initBonus: 0,
+  saves: [],
+  skills: [],
+  senses: [],
+  languages: [],
+  resist: [],
+  immune: [],
+  vulnerable: [],
+  conditionImmune: [],
+  traits: [],
+  bonus: [],
+  reactions: [],
+  legendary: [],
+  actions: [{ name: 'Club', text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 8 (1d8 + 3) bludgeoning damage.' }],
+};
+
+/** A fight where the DM plays both sides: their own character (a support NPC) and a monster, with a player watching. */
+function fight() {
+  const prev = getCatalog();
+  setCatalog(mergeCatalogs(prev, { monsters: [BRUTE] }));
+  setAttackRng(() => 0.5);
+  const { room, player, npc } = table();
+  room.battle.cols = 30;
+  room.battle.rows = 20;
+  handleMessage(room, dm, { type: 'attachCharacter', characterId: npc.id });
+  handleMessage(room, dm, { type: 'spawnCharacter', id: npc.id });
+  handleMessage(room, dm, { type: 'spawnMonster', monsterId: BRUTE.id });
+  const hero = room.battle.tokens.find((t) => t.characterId === npc.id)!;
+  const brute = room.battle.tokens.find((t) => t.monsterId === BRUTE.id)!;
+  handleMessage(room, dm, { type: 'moveToken', id: hero.id, ...offsetToAxial(5, 5) });
+  handleMessage(room, dm, { type: 'moveToken', id: brute.id, ...offsetToAxial(6, 5) });
+  hero.initiative = 15;
+  brute.initiative = 10;
+  return { room, player, hero, brute, done: () => (setCatalog(prev), setAttackRng(Math.random)) };
+}
+const logText = (room: ReturnType<typeof fight>['room']) => room.log.map((l) => l.text);
+
+test('a DM character and a monster fight, both played by the DM: the turns, the attacks, the opportunity attack', () => {
+  const { room, player, hero, brute, done } = fight();
+  try {
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(room.battle.combat.turnTokenId, hero.id, 'the DM character has the first turn (initiative 15)');
+
+    // the DM attacks with the character's own attack list (from its sheet)
+    const options = attackOptionsForActor(room, dm, hero.id);
+    assert.ok(options.length > 0, 'the sheet gives the DM character attacks');
+    const hp = brute.hp;
+    handleMessage(room, dm, { type: 'attack', attackerId: hero.id, targetId: brute.id, attackId: options[0].id, d20: [15], dmg: [[4]] });
+    assert.ok(brute.hp < hp, 'it hit the monster');
+    assert.ok(
+      logText(room).some((l) => l.includes('⚔') && l.includes('Garrick') && l.includes('Brute')),
+      'the table sees the attack',
+    );
+
+    // a player has no say in the DM character's turn
+    fails(
+      () =>
+        handleMessage(room, player, { type: 'attack', attackerId: hero.id, targetId: brute.id, custom: { name: 'Kard', bonus: 5, damage: '1d8' }, d20: [15] }),
+      /nem a te karaktered/,
+    );
+    fails(() => handleMessage(room, player, { type: 'nextTurn' }), /saját körödet/);
+    fails(() => handleMessage(room, player, { type: 'turnAction', id: hero.id, kind: 'dodge' }), /nem a te|Nem a te/i);
+
+    // the turn goes on to the monster, which the DM plays as well
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, brute.id);
+    const heroHp = hero.hp;
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: brute.id,
+      targetId: hero.id,
+      attackId: attackOptionsForActor(room, dm, brute.id)[0].id,
+      d20: [15],
+      dmg: [[5]],
+    });
+    assert.ok(hero.hp < heroHp, 'the monster hit the DM character');
+
+    // the monster walks away from the DM character: it is offered an opportunity attack (to the DM, who plays it)
+    handleMessage(room, dm, { type: 'moveToken', id: brute.id, ...offsetToAxial(9, 5) });
+    assert.deepEqual(
+      hero.opportunity?.map((o) => o.id),
+      [brute.id],
+      'the offer is on the DM character',
+    );
+    assert.ok(buildView(room, dm, new Set()).battle.tokens.find((t) => t.id === hero.id)!.opportunity, 'the DM sees it');
+    assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === hero.id)!.opportunity, undefined, 'a player does not');
+    const before = brute.hp;
+    handleMessage(room, dm, { type: 'attack', attackerId: hero.id, targetId: brute.id, attackId: options[0].id, d20: [15], dmg: [[4]], reaction: true });
+    assert.ok(brute.hp < before, 'the opportunity attack hit where the monster stood');
+    assert.equal(hero.reactionUsed, true);
+    assert.equal(hero.opportunity, undefined, 'the offer is taken');
+  } finally {
+    done();
+  }
+});
+
+test('a DM character that is brought down dies like a hero: the DM rolls its death saves; the monster that falls is dead', () => {
+  const { room, player, hero, brute, done } = fight();
+  try {
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' }); // the monster
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: brute.id,
+      targetId: hero.id,
+      custom: { name: 'Csapás', bonus: 5, damage: String(hero.hp + 2), rangeFt: 5 },
+      d20: [15],
+    });
+    assert.equal(hero.hp, 0);
+    assert.ok(hero.deathSaves, 'the DM character is dying: a hero, not a monster');
+    assert.ok(hero.conditions.includes('unconscious'));
+    fails(() => handleMessage(room, player, { type: 'deathSave', id: hero.id, d20: 15 }), /nem a te karaktered/);
+    handleMessage(room, dm, { type: 'deathSave', id: hero.id, d20: 14 });
+    assert.deepEqual(hero.deathSaves, { successes: 1, failures: 0 });
+
+    // healed by the DM, it fights on and drops the monster
+    handleMessage(room, dm, { type: 'updateToken', id: hero.id, patch: { hp: 6 } });
+    assert.deepEqual([hero.hp, hero.deathSaves], [6, undefined]);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, hero.id);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: hero.id,
+      targetId: brute.id,
+      custom: { name: 'Kard', bonus: 5, damage: '99', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.deepEqual([brute.hp, brute.dead], [0, true]);
+    assert.ok(logText(room).some((l) => l.includes('Brute elesett')));
+  } finally {
+    done();
+  }
 });
