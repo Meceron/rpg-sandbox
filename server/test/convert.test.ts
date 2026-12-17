@@ -53,6 +53,7 @@ const classFiles = [
         hd: { faces: 10 },
         proficiency: ['wis', 'cha'],
         spellcastingAbility: 'cha',
+        casterProgression: '1/2',
         startingProficiencies: { skills: [{ choose: { from: ['athletics', 'animal handling'], count: 2 } }] },
         classFeatures: ['Spellcasting|Paladin|XPHB|1', 'Lay on Hands|Paladin|XPHB|1'],
       },
@@ -104,6 +105,7 @@ test('classes: inherit from the copied base, own features override, tags strippe
   assert.equal(dk.hitDie, 10);
   assert.deepEqual(dk.saves, ['wis', 'cha']);
   assert.equal(dk.spellcasting, 'cha');
+  assert.equal(dk.caster, 'half', "the book's caster progression comes along (#22)");
   assert.deepEqual(dk.skillOptions, ['athletics', 'animal-handling']);
   assert.deepEqual(
     dk.features.map((f) => f.name),

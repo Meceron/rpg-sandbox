@@ -173,6 +173,9 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+/** 5etools' casterProgression as the sheet's caster kind (the artificer's half rounds up, near enough for the slots). */
+const CASTER_PROGRESSION: Record<string, 'full' | 'half' | 'third' | 'pact'> = { full: 'full', '1/2': 'half', artificer: 'half', '1/3': 'third', pact: 'pact' };
+
 const makeId = (name: string, source: string, opts: ConvertOptions) =>
   opts.sources[0].toLowerCase() === source.toLowerCase() ? slug(name) : `${slug(name)}-${source.toLowerCase()}`;
 
@@ -603,6 +606,8 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
       skillOptions,
       spellcasting: ABILITY_IDS.has(full.spellcastingAbility) ? (full.spellcastingAbility as Ability) : undefined,
       ...(ABILITY_IDS.has(full.spellcastingAbility) && convertSpellPrep(full) ? { spellPrep: convertSpellPrep(full) } : {}),
+      // how the class casts, as the book says (pact magic, half caster ...): the id alone does not tell for a second book's class
+      ...(CASTER_PROGRESSION[full.casterProgression] ? { caster: CASTER_PROGRESSION[full.casterProgression] } : {}),
       features: feats.sort((a, b) => a.level - b.level),
     });
   }

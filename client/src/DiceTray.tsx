@@ -171,8 +171,10 @@ export function DiceTray({ view, send, session, selectedHeroId }: { view: RoomVi
                   onChange={(e) => setPurpose(e.target.value)}
                 />
                 <datalist id="dice-purposes">
+                  {/* no label: Firefox shows an option's label in place of its value, so the list held only the modifiers (#5); the sheet's
+                      modifier is shown under the fields once a check is picked */}
                   {checks.map((c) => (
-                    <option key={c.label} value={c.label.slice(0, DICE_ROLL_LIMITS.purpose)} label={c.mod === undefined ? undefined : fmtMod(c.mod)} />
+                    <option key={c.label} value={c.label.slice(0, DICE_ROLL_LIMITS.purpose)} />
                   ))}
                   {PURPOSES.filter((p) => !checks.some((c) => c.label === p)).map((p) => (
                     <option key={p} value={p} />

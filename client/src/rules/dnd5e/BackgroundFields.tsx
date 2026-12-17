@@ -15,6 +15,8 @@ import {
   featSkillCount,
   invocationMax,
   metamagicMax,
+  isFightingStyle,
+  fightingStyleMax,
   isRepeatable,
   unmetPrerequisites,
   originAllowance,
@@ -485,7 +487,11 @@ export function FeatField({
   const invocations = free.filter((f) => f.category === 'invocation');
   const origins = free.filter((f) => f.category === 'origin');
   const metamagic = free.filter((f) => f.category === 'metamagic');
-  const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin' && f.category !== 'metamagic');
+  // the Fighting Styles: as many as the class's Fighting Style features give (a Fighter / Warrior one at level 1)
+  const styles = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin' && f.category !== 'metamagic' && isFightingStyle(f));
+  const others = free.filter((f) => f.category !== 'invocation' && f.category !== 'origin' && f.category !== 'metamagic' && !isFightingStyle(f));
+  const styleMax = fightingStyleMax(draft, catalog);
+  const styleUsed = taken.filter((id) => styles.some((f) => f.id === id)).length;
   const idsIn = (of: FeatDef[]) => taken.filter((id) => of.some((f) => f.id === id));
   const mmMax = metamagicMax(draft, catalog);
   const mmUsed = idsIn(metamagic).length;
@@ -509,7 +515,9 @@ export function FeatField({
         catalog={catalog}
         title=""
         add="+ Feat felvétele…"
-        entries={taken.filter((id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id) && !idsIn(metamagic).includes(id))}
+        entries={taken.filter(
+          (id) => !idsIn(origins).includes(id) && !idsIn(invocations).includes(id) && !idsIn(metamagic).includes(id) && !idsIn(styles).includes(id),
+        )}
         offer={others}
         blocked={missing}
         kept={kept}
@@ -536,6 +544,19 @@ export function FeatField({
           blocked={missing}
           entries={idsIn(invocations)}
           offer={invocations}
+          draft={draft}
+          onChange={onChange}
+        />
+      )}
+      {styles.length > 0 && (styleMax > 0 || styleUsed > 0 || dm) && (
+        <FeatList
+          catalog={catalog}
+          title={`Harci stílus (Fighting Style): ${styleUsed} / ${styleMax}${styleUsed > styleMax ? ' – több, mint amennyit az osztály ad' : ''}`}
+          add={dm || styleUsed < styleMax ? '+ Harci stílus választása…' : ''}
+          blocked={missing}
+          entries={idsIn(styles)}
+          offer={styles}
+          kept={kept}
           draft={draft}
           onChange={onChange}
         />

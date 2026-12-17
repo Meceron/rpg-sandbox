@@ -3,6 +3,7 @@
 import { isShadowed, ABILITY_NAMES, type Ability, type Catalog, type Character } from './character';
 import { featKey, type FeatDef } from './background';
 import { originAllowance } from './featRules';
+import { withSubclass } from './subclass';
 
 const AT_2024 = [
   [1, 1],
@@ -53,6 +54,23 @@ export function metamagicMax(c: Pick<Character, 'classId' | 'level'>, catalog: C
   if (!at.length) return 0;
   const later = at[0] <= 2 ? 2 : 1;
   return at.reduce((n, level, i) => (c.level >= level ? (i === 0 ? 2 : n + later) : n), 0);
+}
+
+/** A Fighting Style feat (2024) or option (2014): by its category, or by the "Fighting Style Feature" its prerequisite asks for. */
+export const isFightingStyle = (feat: Pick<FeatDef, 'category' | 'prerequisite'>): boolean =>
+  feat.category === 'fighting-style' || /fighting style feature/i.test(feat.prerequisite ?? '');
+
+/**
+ * How many Fighting Styles the hero's class (and subclass) features give by its level: one for each "Fighting Style" feature (Fighter, Warrior,
+ * Paladin, Ranger), one more for an "Additional Fighting Style" (Champion).
+ */
+export function fightingStyleMax(c: Pick<Character, 'classId' | 'level'> & Partial<Pick<Character, 'subclassId'>>, catalog: Catalog): number {
+  const plain = catalog.classes.find((k) => k.id === c.classId);
+  if (!plain) return 0;
+  const levels = withSubclass(plain, c.subclassId)
+    .features.filter((f) => /^(?:additional )?fighting style\b/i.test(f.name.trim()) && f.level <= c.level)
+    .map((f) => `${f.level}|${/^additional/i.test(f.name.trim()) ? 'a' : ''}`);
+  return new Set(levels).size;
 }
 
 export const isRepeatable = (feat: Pick<FeatDef, 'text'>): boolean => /\bRepeatable\b/.test(feat.text);
@@ -167,6 +185,10 @@ export function allowedFeats(
       if (have >= invocationMax(next, catalog) || unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue;
     } else if (feat.category === 'metamagic') {
       if (out.filter((id) => find(id)?.category === 'metamagic').length >= metamagicMax(next, catalog)) continue;
+    } else if (isFightingStyle(feat)) {
+      // a Fighting Style: as many as the class's Fighting Style features give (#26), and its prerequisite
+      if (out.filter((id) => isFightingStyle(find(id) ?? { category: undefined })).length >= fightingStyleMax(next, catalog)) continue;
+      if (unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue;
     } else if (feat.category === 'origin') {
       if (out.filter((id) => find(id)?.category === 'origin').length >= originAllowance(sheet, catalog)) continue;
     } else if (unmetPrerequisites(feat, { ...next, feats: wanted }, catalog, spellNames).length) continue; // a level, spellcasting, a Fighting Style ...
