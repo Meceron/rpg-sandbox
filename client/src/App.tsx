@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { BrushShape, Terrain } from '@rpg/shared';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { BrushShape, Terrain, TokenView } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
@@ -22,6 +22,7 @@ import { ChestTools, LootRollWindow } from './Chests';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
+import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { rulesUiFor } from './rules';
 import { useRoom } from './useRoom';
 import { useCollapsiblePanels } from './collapsible';
@@ -145,6 +146,19 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
     if (view && selectedId && !view.battle.tokens.some((t) => t.id === selectedId)) setSelectedId(null);
   }, [view, selectedId]);
 
+  // a player's own hero is selected by itself: once when it appears on the map (a click elsewhere may still clear it)
+  const ownHero = view && view.you.role !== 'dm' ? ownHeroOf(view) : null;
+  const autoPicked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ownHero || autoPicked.current === ownHero.id) return;
+    autoPicked.current = ownHero.id;
+    if (selectedId === null) setSelectedId(ownHero.id);
+  }, [ownHero?.id, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the dice button: in the left column's corner when there is one, else first in the action bar
+  const [hasLeft, setHasLeft] = useState(false);
+  const dice = useDiceTable();
+
   if (status === 'denied')
     return (
       <div className="landing">
@@ -163,6 +177,10 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const canTarget = !!targetKey(selectedId);
   const Alerts = rulesUiFor(view.rulesetId).Alerts;
   const Bar = rulesUiFor(view.rulesetId).Bar;
+  const showBar = !!Bar && view.atlas.location?.kind !== 'free';
+  // the bar shows a player's own creatures only (the selected one if it is theirs, else their hero); the DM's follows the selection
+  const barToken = isDm || selected?.ownerId === view.you.playerId ? selected : ownHero;
+  const diceInBar = showBar && !hasLeft;
   const answer = (tokenId: string, target: string) => {
     setSelectedId(tokenId);
     setTargets((t) => ({ ...t, [targetKey(tokenId)]: target }));
@@ -234,6 +252,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
       <Dock
         onRef={setLayout}
+        onLeft={setHasLeft}
         items={[
           ...(isDm
             ? [{ id: 'party', side: 'left' as const, node: <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} /> }]
@@ -327,8 +346,21 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               imageUrl={battleImageUrl(session, view.battle)}
             />
           )}
-          {Bar && view.atlas.location?.kind !== 'free' && (
-            <Bar view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />
+          {showBar && Bar && (
+            <Bar
+              view={view}
+              send={send}
+              session={session}
+              token={barToken}
+              targeting={{ id: targetId, setId: setTargetId, picking, setPicking }}
+              lead={
+                diceInBar && (
+                  <button className={`dice-toggle ${dice.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
+                    🎲
+                  </button>
+                )
+              }
+            />
           )}
         </div>
       </Dock>
@@ -352,9 +384,15 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       )}
       {shopOpen && (isDm || view.shop) && <ShopModal view={view} items={items} send={send} onClose={() => setShopOpen(false)} />}
       {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
-      <DiceTray view={view} send={send} session={session} selectedHeroId={selected?.characterId ?? undefined} />
+      <DiceTray view={view} send={send} session={session} selectedHeroId={selected?.characterId ?? undefined} docked={!diceInBar} />
       <DiceToasts view={view} />
       {error && <div className="toast">{error}</div>}
     </div>
   );
+}
+
+/** A player's own hero on the battle map (not a summon): the first one, by the order of the map. */
+function ownHeroOf(view: { you: { playerId: string | null }; battle: { tokens: TokenView[] } }): TokenView | null {
+  const mine = view.battle.tokens.filter((t) => t.ownerId === view.you.playerId && !t.dead);
+  return mine.find((t) => t.kind === 'pc' && t.characterId && !t.summon) ?? mine.find((t) => !t.summon) ?? null;
 }

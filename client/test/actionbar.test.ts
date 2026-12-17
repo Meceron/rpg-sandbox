@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { arrangeBar, moveSlot, readLayout } from '../src/rules/dnd5e/barLayout';
+import { arrangeBar, BAR_SIZE, clampBarSize, moveSlot, readLayout } from '../src/rules/dnd5e/barLayout';
 import { attackIcon, featureIcon, spellIcon, UNKNOWN_ICON } from '../src/rules/dnd5e/icons';
 
 const slots = [{ key: 'a:Club' }, { key: 's:bolt' }, { key: 't:dash' }];
@@ -53,4 +53,9 @@ test('slotPicture: an uploaded image comes first, then the chosen icon, then the
   expect(slotPicture({ ...base, iconRef: { pack: 'wowhead', name: 'inv_misc_questionmark' } }, 'k')).toBe(iconUrl('inv_misc_questionmark'));
   expect(slotPicture({ ...base, iconRef, image: 'abc.png' }, 'key 1')).toBe('/api/catalog-images/abc.png?k=key%201');
   expect(slotPicture({ ...base, image: 'abc.png' }, 'k')).toContain('/api/catalog-images/abc.png');
+});
+
+test('clampBarSize: the bar is 50–75 px high, whole pixels; nonsense is the initial height', () => {
+  expect([clampBarSize(10), clampBarSize(50), clampBarSize(62.4), clampBarSize(75), clampBarSize(200)]).toEqual([50, 50, 62, 75, 75]);
+  expect(clampBarSize(Number('x'))).toBe(BAR_SIZE.initial);
 });

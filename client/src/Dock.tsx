@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 
 // The two columns of the adventure screen and the strip under the map: the boxes can be dragged by their title lines, up and down, from one
 // side to the other and down to the strip.
@@ -68,7 +68,18 @@ const readWidths = (): Widths => {
 };
 
 /** The columns around the middle of the screen. `children` is the middle (the map); the strip of boxes lies under it. */
-export function Dock({ items, children, onRef }: { items: DockItem[]; children: ReactNode; onRef: (el: HTMLElement | null) => void }) {
+export function Dock({
+  items,
+  children,
+  onRef,
+  onLeft,
+}: {
+  items: DockItem[];
+  children: ReactNode;
+  onRef: (el: HTMLElement | null) => void;
+  /** Told whether the left column holds a box (the dice button stands in the action bar when it does not). */
+  onLeft?: (has: boolean) => void;
+}) {
   const [saved, setSaved] = useState<Partial<DockLayout>>(read);
   const [dragging, setDragging] = useState(false);
   const layout = arrange(items, saved);
@@ -124,7 +135,9 @@ export function Dock({ items, children, onRef }: { items: DockItem[]; children: 
     </aside>
   );
 
-  const left = dragging || layout.left.some((id) => byId.has(id));
+  const hasLeft = layout.left.some((id) => byId.has(id));
+  const left = dragging || hasLeft;
+  useEffect(() => onLeft?.(hasLeft), [hasLeft, onLeft]);
   const [widths, setWidths] = useState<Widths>(readWidths);
   const style = { '--dock-left': `${widths.left}px`, '--dock-right': `${widths.right}px` } as CSSProperties;
 

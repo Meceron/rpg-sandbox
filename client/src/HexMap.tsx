@@ -543,7 +543,8 @@ export function HexMap({
     if (onPickCell && h) return onPickCell(h.q, h.r);
     if (!h) return onSelect(null);
     const tok = tokens.find((t) => t.q === h.q && t.r === h.r);
-    if (tok) return onSelect(tok.id === selectedId ? null : tok.id);
+    // a second click takes the DM's selection back; a player's own hero stays selected (it is selected by itself, the first click must not drop it)
+    if (tok) return onSelect(tok.id === selectedId && isDm ? null : tok.id);
     if (selected && canControl(selected)) onMove(selected.id, h.q, h.r);
     else onSelect(null);
   };

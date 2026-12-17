@@ -1620,9 +1620,40 @@ svg.map.has-bg .hex.t-difficult {
 }
 /* the action bar under the map */
 .action-bar {
+  --action-h: 62px; /* the slots' height: 50–75 px, set by dragging the top edge */
+  position: relative;
   padding: 6px 8px;
   background: var(--bg2);
   border-top: 1px solid var(--line);
+}
+/* the top edge: drag it to make the slots taller or shorter */
+.action-sizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+.action-sizer:hover,
+.action-sizer:focus-visible {
+  background: color-mix(in srgb, var(--gold) 35%, transparent);
+  outline: none;
+}
+/* an empty bar keeps the height of a full one: the map does not jump when the selection changes */
+.action-bar .action-slots {
+  min-height: var(--action-h);
+  align-items: center;
+}
+.action-empty {
+  padding: 0 6px;
+}
+/* the dice button standing first in the bar (when there is no left column for it) */
+.action-bar .dice-toggle {
+  width: calc(var(--action-h) - 4px);
+  height: var(--action-h);
+  font-size: calc(var(--action-h) * 0.4);
 }
 .action-slots,
 .action-hidden {
@@ -1642,7 +1673,8 @@ svg.map.has-bg .hex.t-difficult {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  width: 58px;
+  width: calc(var(--action-h, 62px) - 4px);
+  height: var(--action-h, 62px);
   padding: 3px 2px;
   font-size: 11px;
 }
@@ -1653,8 +1685,9 @@ svg.map.has-bg .hex.t-difficult {
   position: relative;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: calc(var(--action-h, 62px) - 22px);
+  height: calc(var(--action-h, 62px) - 22px);
+  flex: none;
 }
 .action-art img {
   position: absolute;

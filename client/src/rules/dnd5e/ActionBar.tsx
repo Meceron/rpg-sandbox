@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import {
   castableSpells,
   isSmiteSpell,
@@ -14,7 +14,7 @@ import { useMonster } from '../../monsterStore';
 import { useCatalog, useSpells } from '../../Spells';
 import type { RulesPanelProps } from '..';
 import { dismissNotice, refuse, requestAction, showPanel, useNotice } from './actionRequest';
-import { arrangeBar, moveSlot, readLayout, writeLayout, type BarLayout } from './barLayout';
+import { arrangeBar, BAR_SIZE, clampBarSize, moveSlot, readBarSize, readLayout, writeBarSize, writeLayout, type BarLayout } from './barLayout';
 import { featureBlock, type FeatureState } from './featureBlock';
 import { attackIcon, featureIcon, slotPicture, spellIcon, TURN_ICONS } from './icons';
 import { useAttackOptions } from './useAttackOptions';
@@ -30,6 +30,49 @@ const TURN: [TurnActionKind & keyof typeof TURN_ICONS, string, string][] = [
   ['help', 'Segítség', 'A megjelölt szövetséges következő támadása előnnyel megy'],
   ['ready', 'Várakozás', 'Akciót tartasz készenlétben'],
 ];
+
+/** The top edge of the bar: dragged up or down, it sets the height of the slots (50–75 px); double click: back to the initial one. */
+function BarSizer({ size, onSize }: { size: number; onSize: (n: number, save: boolean) => void }) {
+  return (
+    <div
+      className="action-sizer"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Az akciósáv magassága"
+      aria-valuemin={BAR_SIZE.min}
+      aria-valuemax={BAR_SIZE.max}
+      aria-valuenow={size}
+      tabIndex={0}
+      title={`Húzással átméretezhető (${BAR_SIZE.min}–${BAR_SIZE.max} px; dupla kattintás: alaphelyzet)`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const y0 = e.clientY;
+        let last = size;
+        const move = (ev: PointerEvent) => {
+          last = clampBarSize(size + (y0 - ev.clientY)); // up: taller
+          onSize(last, false);
+        };
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          onSize(last, true);
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      }}
+      onDoubleClick={() => onSize(BAR_SIZE.initial, true)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        onSize(clampBarSize(size + (e.key === 'ArrowUp' ? 5 : -5)), true);
+      }}
+    />
+  );
+}
 
 interface Slot {
   key: string;
@@ -48,7 +91,7 @@ interface Slot {
 }
 
 /** The actions of the selected creature under the map: one click does it, on the target marked on the map. */
-export function ActionBar({ view, send, session, token, targeting }: RulesPanelProps) {
+export function ActionBar({ view, send, session, token, targeting, lead }: RulesPanelProps) {
   const isDm = view.you.role === 'dm';
   const allowed = !!token && !token.dead && (isDm || token.ownerId === view.you.playerId);
   const who = token ? (token.characterId ?? token.monsterId ?? token.id) : '';
@@ -71,6 +114,11 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
     setLayout(readLayout(who));
     setAdding(false);
   }, [who]);
+  const [size, setSize] = useState(readBarSize);
+  const onSize = (n: number, save: boolean) => {
+    setSize(n);
+    if (save) writeBarSize(n);
+  };
   const notice = useNotice();
   const imageKey = useImageKey();
   useEffect(() => {
@@ -96,7 +144,21 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
     };
   }, [bar]);
 
-  if (!token || !allowed) return null;
+  // the bar always stands under the map (the map does not jump when the selection changes): empty when there is nothing of the viewer's to show
+  const frame = (label: string, body: ReactNode) => (
+    <div className="action-bar" ref={setBar} aria-label={label} style={{ '--action-h': `${size}px` } as CSSProperties}>
+      <BarSizer size={size} onSize={onSize} />
+      {body}
+    </div>
+  );
+  if (!token || !allowed)
+    return frame(
+      'Akciósáv',
+      <div className="action-slots">
+        {lead}
+        <span className="muted small action-empty">{isDm ? 'Jelölj ki egy lényt az akcióihoz.' : 'Nincs karaktered a pályán.'}</span>
+      </div>,
+    );
 
   const combat = view.battle.combat;
   const marked = view.battle.tokens.find((t) => t.id === targeting.id && !t.dead);
@@ -211,14 +273,16 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
   };
   const over = (e: DragEvent) => e.dataTransfer.types.includes(DRAG) && e.preventDefault();
 
-  return (
-    <div className="action-bar" ref={setBar} aria-label={`${token.name} akciósávja`}>
+  return frame(
+    `${token.name} akciósávja`,
+    <>
       {notice && (
         <p className="action-notice" role="alert">
           {notice.text}
         </p>
       )}
       <div className="action-slots" onDragOver={over} onDrop={(e) => drop(e, null)}>
+        {lead}
         {shown.map((s) => (
           <button
             key={s.key}
@@ -270,6 +334,6 @@ export function ActionBar({ view, send, session, token, targeting }: RulesPanelP
           ))}
         </div>
       )}
-    </div>
+    </>,
   );
 }

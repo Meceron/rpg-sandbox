@@ -35,3 +35,18 @@ export function moveSlot(keys: string[], key: string, before: string | null): st
   out.splice(at < 0 ? out.length : at, 0, key);
   return out;
 }
+
+// ---------- the height of the bar: its slots, between 50 and 75 pixels, kept in the browser ----------
+
+export const BAR_SIZE = { min: 50, max: 75, initial: 62 } as const;
+const SIZE_KEY = 'rpg:bar-size';
+
+/** A height in range (whole pixels); anything that is not a number is the initial one. */
+export const clampBarSize = (n: number): number => (Number.isFinite(n) ? Math.max(BAR_SIZE.min, Math.min(BAR_SIZE.max, Math.round(n))) : BAR_SIZE.initial);
+
+export const readBarSize = (): number => {
+  const raw = localStorage.getItem(SIZE_KEY);
+  return raw === null ? BAR_SIZE.initial : clampBarSize(Number(raw));
+};
+
+export const writeBarSize = (n: number): void => localStorage.setItem(SIZE_KEY, String(clampBarSize(n)));
