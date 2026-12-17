@@ -36,6 +36,8 @@ import {
   durationRounds,
   asCast,
   effectNote,
+  speedBoostOf,
+  speedOf,
   dieAtLevel,
   spellTargetCount,
   splitDarts,
@@ -2010,12 +2012,14 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
           dice: '',
           type: '',
           note: effectNote(spell.text),
+          ...(speedBoostOf(spell.text) ? { speed: speedBoostOf(spell.text) } : {}),
           ...(spell.concentration ? { concentration: true } : {}),
           ...(rounds ? { rounds } : {}),
         });
       }
       const until = spell.concentration ? `, amíg ${A} koncentrál` : ` (${spell.duration})`;
-      addLog(room, `   ✨ ${holders.map(publicName).join(', ')}: ${spell.name}${until}.`, caster.hidden);
+      const faster = speedBoostOf(spell.text);
+      addLog(room, `   ✨ ${holders.map(publicName).join(', ')}: ${spell.name}${faster ? ` (+${faster} láb sebesség)` : ''}${until}.`, caster.hidden);
     }
   }
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
@@ -2240,7 +2244,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
   switch (msg.kind) {
     case 'dash':
       t.dashes = (t.dashes ?? 0) + 1;
-      addLog(room, `🏃 ${name} rohan: még ${t.speed} láb mozgás.`, t.hidden);
+      addLog(room, `🏃 ${name} rohan: még ${speedOf(t)} láb mozgás.`, t.hidden);
       break;
     case 'disengage':
       t.disengaged = true;
@@ -2927,7 +2931,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         addLog(room, `🌀 ${name} türelmesen védekezik (ki): a támadások ellene hátránnyal mennek a következő köréig.`, t.hidden);
       } else if (rule.key === 'step-dash') {
         t.dashes = (t.dashes ?? 0) + 1;
-        addLog(room, `🏃 ${name} a szél lépteivel rohan (ki): még ${t.speed} láb mozgás.`, t.hidden);
+        addLog(room, `🏃 ${name} a szél lépteivel rohan (ki): még ${speedOf(t)} láb mozgás.`, t.hidden);
       } else {
         t.disengaged = true;
         addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
@@ -3083,7 +3087,7 @@ export const dnd5e: RulesEngine = {
     return stuck ? `${t.name} most nem mozoghat (${conditionName(room, stuck)}).` : null;
   },
   // in combat the turn's remaining movement is the budget; each Dash adds the base speed again
-  moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((t.speed * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
+  moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((speedOf(t) * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
   stepPenalty: reachPenalty,
   afterMove(room, t, from, path) {
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type SpellDef } from '@rpg/shared';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type SpellDef } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -106,6 +106,14 @@ const ARMOR = spell({
   range: 'Érintés',
   duration: '8 óra',
   text: 'You touch a willing creature who isn’t wearing armor. Until the spell ends, the target’s base AC becomes 13 plus its Dexterity modifier.',
+});
+const LONGSTRIDER = spell({
+  id: 'longstrider',
+  name: 'Longstrider',
+  range: 'Érintés',
+  duration: '1 óra',
+  text: 'You touch a creature. The target’s Speed increases by 10 feet until the spell ends.',
+  higher: 'You can target one additional creature for each spell slot level above 1.',
 });
 // the import reads the Advantage on Dexterity saving throws as a save of the target
 const HASTE = spell({
@@ -279,6 +287,7 @@ function setup(
         SCARE,
         FAITH,
         ARMOR,
+        LONGSTRIDER,
         HASTE,
         BLUR,
       ],
@@ -1017,6 +1026,41 @@ test('a spell the game counts nothing for shows on whoever it is on, until it en
 
     handleMessage(room, dm, { type: 'longRest', id: me.id });
     assert.equal(me.riders, undefined);
+  } finally {
+    done();
+  }
+});
+test("Longstrider: +10 feet of Speed on the target, in the hex preview's budget, in the sheet of the turn, until the spell is cast again or the rest", () => {
+  const { room, mate, player, me, friend, done } = setup(['longstrider']);
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: me.q + 1, r: me.r }); // within touch
+    handleMessage(room, player, cast(me.id, 'longstrider', { targetIds: [friend.id] }));
+    assert.deepEqual(
+      friend.riders?.map((r) => [r.spell, r.speed]),
+      [['Longstrider', 10]],
+    );
+    assert.equal(speedOf(friend), 40);
+    assert.equal(friend.speed, 30, 'the base speed stays: the spell is on top of it');
+    assert.ok(log(room).some((l) => l.includes('Thrall: Longstrider (+10 láb sebesség)')));
+    assert.equal(speedOf(me), 30, 'only the one it was cast on');
+
+    // the budget of a turn: 40 ft = 8 hexes, not 6
+    friend.initiative = 20;
+    me.initiative = 5;
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(room.battle.combat.turnTokenId, friend.id);
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 4) });
+    handleMessage(room, mate, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 12) }); // 8 hexes
+    assert.equal(friend.movementUsed, 8);
+    assert.throws(() => handleMessage(room, mate, { type: 'moveToken', id: friend.id, ...offsetToAxial(3, 13) }), /nincs elég mozgásod/i);
+    // Dash adds the speed it has now
+    handleMessage(room, mate, { type: 'turnAction', id: friend.id, kind: 'dash' });
+    assert.ok(log(room).some((l) => l.includes('Thrall rohan: még 40 láb mozgás')));
+    handleMessage(room, dm, { type: 'endCombat' });
+
+    // a long rest ends it
+    handleMessage(room, dm, { type: 'longRest', id: friend.id });
+    assert.equal(speedOf(friend), 30);
   } finally {
     done();
   }

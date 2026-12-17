@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ClientMsg, RoomView, TokenView, TurnActionKind } from '@rpg/shared';
+import { speedOf, type ClientMsg, type RoomView, type TokenView, type TurnActionKind } from '@rpg/shared';
 import { WeaponSwitch } from './WeaponSwitch';
 
 type Send = (m: ClientMsg) => void;
@@ -16,7 +16,7 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
 
   const feet = view.battle.feetPerHex ?? 5;
   const ownTurn = combat.turnTokenId === token.id;
-  const speedFt = token.speed * (1 + (token.dashes ?? 0));
+  const speedFt = speedOf(token) * (1 + (token.dashes ?? 0));
   const leftFt = Math.max(0, speedFt - token.movementUsed * feet);
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const allies = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === token.kind && !t.dead);

@@ -8,6 +8,7 @@ import {
   deriveEffects,
   describeEffects,
   dieAtLevel,
+  speedBoostOf,
   effects5e,
   isBlessSpell,
   isSmiteSpell,
@@ -252,4 +253,12 @@ test('a spell icon is a Wowhead name or a file of an icon pack; anything else is
   const s = sanitizeSpellDef({ name: 'X', icon: { pack: 'wowhead', name: 'inv_misc_questionmark' } }, 'x', 'WoW')!;
   assert.deepEqual(s.icon, { pack: 'wowhead', name: 'inv_misc_questionmark' });
   assert.equal(sanitizeSpellDef({ name: 'X', icon: { pack: 'wowhead', name: '!!' } }, 'x', 'WoW')!.icon, undefined);
+});
+
+test('speedBoostOf: the feet a lasting spell adds to the Speed of its target (Longstrider), 0 for any other text', () => {
+  assert.equal(speedBoostOf('You touch a creature. The target’s speed increases by 10 feet until the spell ends.'), 10);
+  assert.equal(speedBoostOf('You touch a creature. The target’s Speed increases by 10 feet until the spell ends.'), 10);
+  assert.equal(speedBoostOf('The target’s Speed is doubled.'), 0, 'Haste doubles it: not a flat bonus');
+  assert.equal(speedBoostOf('Your speed increases by 500 feet'), 60, 'a sane cap');
+  assert.equal(speedBoostOf(''), 0);
 });

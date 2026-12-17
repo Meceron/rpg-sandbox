@@ -67,7 +67,12 @@ export interface TokenRider {
   force?: boolean;
   /** A spell the game counts nothing for (Shield of Faith, Haste, Mage Armor ...): what its text says, shown on the creature. */
   note?: string;
+  /** Longstrider: the feet its Speed grows by while the spell lasts. */
+  speed?: number;
 }
+
+/** A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider). */
+export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number => Math.max(0, t.speed + (t.riders ?? []).reduce((n, r) => n + (r.speed ?? 0), 0));
 
 /**
  * Searing Smite: at the start of each of its turns the creature burns. 2024: it takes the dice, then saves (a success ends it); 2014

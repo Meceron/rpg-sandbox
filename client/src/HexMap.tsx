@@ -52,6 +52,7 @@ import {
   portraitUrl,
   catalogImageUrl,
   facingAngle,
+  speedOf,
 } from '@rpg/shared';
 
 const SIZE = 32;
@@ -427,7 +428,7 @@ export function HexMap({
   const reach = useMemo(() => {
     if (!selected || !canControl(selected)) return null;
     const isTurn = combat.active && combat.turnTokenId === selected.id;
-    const budget = Math.floor((selected.speed * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
+    const budget = Math.floor((speedOf(selected) * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
     if (combat.active && !isTurn && !isDm) return null;
     // a spell area that is difficult terrain for this token (Spirit Guardians, Insect Plague ...): a step in it costs double, like on the server
     const slow = new Set(
@@ -443,7 +444,21 @@ export function HexMap({
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, selected?.q, selected?.r, selected?.speed, selected?.movementUsed, selected?.dashes, combat, terrain, tokens, cols, rows, battle.zones]);
+  }, [
+    selected?.id,
+    selected?.q,
+    selected?.r,
+    selected?.speed,
+    selected?.riders,
+    selected?.movementUsed,
+    selected?.dashes,
+    combat,
+    terrain,
+    tokens,
+    cols,
+    rows,
+    battle.zones,
+  ]);
 
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;

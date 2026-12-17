@@ -11,6 +11,7 @@ import {
   getRuleset,
   initiativeOrder,
   turnedFacing,
+  speedOf,
 } from '@rpg/shared';
 
 import { api } from './api';
@@ -312,7 +313,7 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
       )}
 
       <p className="muted small">
-        Sebesség: {token.speed} láb
+        Sebesség: {speedOf(token)} láb
         {view.battle.combat.active && ` · ebben a körben elhasznált: ${used} láb`}
       </p>
 
