@@ -459,6 +459,10 @@ label.inline {
   cursor: grab;
   user-select: none;
 }
+/* panning a map that is drawn whole: the svg slides as a picture (see HexMap) */
+.map.panning {
+  will-change: transform;
+}
 .map.painting {
   cursor: crosshair;
 }
