@@ -2108,13 +2108,35 @@ function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }, p
   if (!provokes(room, t)) return;
   const steps = [from, ...path];
   const who: Token[] = [];
+  const monsters: Token[] = [];
   for (const { e, reach } of watchersOf(room, t)) {
     const i = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
     if (i < 0) continue;
-    who.push(e);
     if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: steps[i].q, r: steps[i].r }]; // the offer lasts until the turn ends
+    // a monster does not wait to be told: it takes the attack at once; the others are offered it
+    if (e.kind === 'npc' && e.opportunity?.some((o) => o.id === t.id)) monsters.push(e);
+    else who.push(e);
   }
+  for (const e of monsters) if (!takeOpportunity(room, e, t)) who.push(e);
   if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+}
+
+/**
+ * A monster's opportunity attack on a token that left its reach: made at once as a reaction, with the first of its melee attacks that is ready
+ * (the roll is the server's). true when it was made; false when the monster has no melee attack to make (a plain token, an attack used up):
+ * the offer stays on it, for the DM.
+ */
+function takeOpportunity(room: Room, foe: Token, mover: Token): boolean {
+  for (const o of attackOptionsFor(room, foe)) {
+    if (o.reach === null || !/^m\d+$/.test(o.id)) continue; // a melee attack of its own, one at a time (not the Multiattack)
+    try {
+      doAttack(room, { role: 'dm', playerId: null }, { type: 'attack', attackerId: foe.id, targetId: mover.id, attackId: o.id, reaction: true });
+      return true;
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+    }
+  }
+  return false;
 }
 
 /** Of two equally long ways the one that does not leave an enemy's reach is walked: a step out of it costs a hair more. */

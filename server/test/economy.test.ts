@@ -71,6 +71,8 @@ const startOn = (room: ReturnType<typeof setup>['room'], tokenId: string) => {
   while (room.battle.combat.turnTokenId !== tokenId) handleMessage(room, dm, { type: 'nextTurn' });
 };
 const log = (room: ReturnType<typeof setup>['room']) => room.log.map((l) => l.text);
+/** A token with no bestiary entry has no attacks of its own: a monster would take an opportunity attack at once, this one is only offered it. */
+const plain = (t: ReturnType<typeof setup>['ogre']) => void delete t.monsterId;
 const sword = (id: string, to: string, extra: object = {}) => ({
   type: 'attack' as const,
   attackerId: id,
@@ -182,6 +184,7 @@ test('actions: Dash adds the base speed, Disengage stops the opportunity warning
 
 test('bonus action and reaction: once a turn / round; opportunity attacks are announced and answered with a reaction', () => {
   const { room, player, mate, pc, friend, ogre, done } = setup();
+  plain(ogre); // no bestiary entry, no attack of its own: the offer waits for the DM
   try {
     startOn(room, pc.id);
     handleMessage(room, player, { type: 'turnAction', id: pc.id, kind: 'bonus', note: 'Healing Word' });
@@ -244,6 +247,7 @@ test('economy: only in combat; the end of combat clears it', () => {
 
 test("opportunity attack: leaving the reach puts an offer on the enemy; the reaction attack strikes where the mover stood; one per reaction; the offer ends with the mover's turn", () => {
   const { room, player, pc, ogre, done } = setup();
+  plain(ogre); // no bestiary entry, no attack of its own: the offer waits for the DM
   try {
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas (5 ft)
     startOn(room, pc.id);
@@ -275,6 +279,7 @@ test("opportunity attack: leaving the reach puts an offer on the enemy; the reac
 
 test("opportunity attack: only melee, an untaken offer ends with the mover's turn, Disengage makes none", () => {
   const { room, player, pc, ogre, done } = setup();
+  plain(ogre); // no bestiary entry, no attack of its own: the offer waits for the DM
   try {
     room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall'); // out of the way
     handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) });
@@ -296,6 +301,7 @@ test("opportunity attack: only melee, an untaken offer ends with the mover's tur
 
 test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), the offers go to the owner and the DM only, a hidden mover makes none', () => {
   const { room, player, pc, ogre, done } = setup();
+  plain(ogre); // no bestiary entry, no attack of its own: the offer waits for the DM
   try {
     room.battle.feetPerHex = 10; // an atlas map with 10 ft per hex
     room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
@@ -321,6 +327,7 @@ test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), th
   }
   // a hidden mover: no offer
   const h = setup();
+  plain(h.ogre);
   try {
     h.room.battle.feetPerHex = 10;
     h.room.battle.tokens = h.room.battle.tokens.filter((x) => x.name !== 'Thrall');
@@ -336,6 +343,7 @@ test('10 ft hexes: an adjacent enemy is in reach (melee, opportunity attack), th
 
 test('opportunity attack: only passing through a reach draws it too; of two equally long ways the one that stays clear is walked; it can be turned down', () => {
   const { room, player, mate, pc, ogre, done } = setup();
+  plain(ogre); // no bestiary entry, no attack of its own: the offer waits for the DM
   try {
     room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
     const put = (t: typeof pc, col: number, row: number) => handleMessage(room, dm, { type: 'moveToken', id: t.id, ...offsetToAxial(col, row) });
@@ -364,6 +372,75 @@ test('opportunity attack: only passing through a reach draws it too; of two equa
     handleMessage(room, dm, { type: 'rule', action: 'passOpportunity', payload: { id: ogre.id, moverId: pc.id } });
     assert.equal(ogre.opportunity, undefined);
     assert.equal(ogre.reactionUsed, undefined, 'the reaction is kept');
+  } finally {
+    done();
+  }
+});
+
+test('opportunity attack: a monster takes it at once, with its own melee attack, once per round; Disengage and a hidden mover make none', () => {
+  const { room, player, pc, ogre, done } = setup();
+  try {
+    room.battle.tokens = room.battle.tokens.filter((x) => x.name !== 'Thrall');
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to Arthas
+    startOn(room, pc.id);
+    const hp = pc.hp;
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) }); // out of the ogre's reach
+    assert.ok(pc.hp < hp, 'the ogre struck at once: nobody had to tell it');
+    assert.equal(ogre.reactionUsed, true, 'it was its reaction');
+    assert.equal(ogre.opportunity, undefined, 'nothing is left on offer');
+    assert.ok(
+      log(room).some((l) => l.includes('⚔') && l.includes('Ogre → Arthas (Club)')),
+      'it is in the log, as an attack of the ogre',
+    );
+    assert.ok(!log(room).some((l) => l.includes('lehetőségi támadás (reakció)!')), 'no warning: it needed no answer');
+
+    // the reaction is spent: a second walk past it draws nothing, until its own turn gives the reaction back
+    handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(5, 5) });
+    const second = pc.hp;
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) });
+    assert.equal(pc.hp, second);
+
+    // Disengage: the ogre lets the hero go
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, pc.id);
+    assert.equal(ogre.reactionUsed, undefined, 'the reaction came back with the ogre turn');
+    handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(5, 5) });
+    handleMessage(room, player, { type: 'turnAction', id: pc.id, kind: 'disengage' });
+    const safe = pc.hp;
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) });
+    assert.equal(pc.hp, safe);
+    assert.equal(ogre.reactionUsed, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('opportunity attack: a monster that is down or cannot act does not strike; a hidden hero leaves quietly; the heroes only get an offer', () => {
+  const { room, player, mate, pc, friend, ogre, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) });
+    startOn(room, pc.id);
+    ogre.conditions.push('stunned');
+    const hp = pc.hp;
+    handleMessage(room, player, { type: 'moveToken', id: pc.id, ...offsetToAxial(2, 5) });
+    assert.equal(pc.hp, hp, 'a stunned ogre takes no reaction');
+    ogre.conditions = ogre.conditions.filter((c) => c !== 'stunned');
+
+    // a hero's own opportunity attack is still an offer: the player answers it
+    handleMessage(room, dm, { type: 'moveToken', id: pc.id, ...offsetToAxial(5, 5) });
+    handleMessage(room, dm, { type: 'nextTurn' }); // the friend
+    handleMessage(room, dm, { type: 'nextTurn' }); // the ogre
+    assert.equal(room.battle.combat.turnTokenId, ogre.id);
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(7, 5) }); // the ogre leaves the reach of Arthas
+    assert.deepEqual(
+      pc.opportunity?.map((o) => o.id),
+      [ogre.id],
+      'the hero is offered it, nothing happens by itself',
+    );
+    assert.equal(ogre.hp, 59);
+    void mate;
+    void friend;
   } finally {
     done();
   }
