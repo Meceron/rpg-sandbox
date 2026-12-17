@@ -1746,6 +1746,7 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
     tempHp: _tempHp,
     abilityUsed: _abilityUsed,
     resistArmed: _resistArmed,
+    asks: _asks,
     resistUsed: _resistUsed,
     inLair: _inLair,
     ...rest

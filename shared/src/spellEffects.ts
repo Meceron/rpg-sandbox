@@ -93,13 +93,17 @@ export function describeEffects(spell: SpellDef, casterLevel = 5): string[] {
   const dmg = spellDamage(s, lvl, casterLevel);
   const darts = spellDarts(s, lvl);
   if (dmg.length && !darts) {
+    const rays = lvl > 0 ? spellBeams(s, casterLevel) : null;
+    const more = rays ? (spellBeams(s, casterLevel, lvl + 1) ?? rays) - rays : 0;
     const grown = isBeamSpell(s)
       ? ` sugaranként, mindegyik külön támadás (${spellBeams(s, casterLevel)} sugár ezen a szinten; a karakterszinttel több lesz)`
-      : lvl === 0
-        ? ' (a karakterszinttel nő)'
-        : s.higherDice
-          ? ` (+${s.higherDice} minden magasabb szintért)`
-          : '';
+      : rays
+        ? ` sugaranként, mindegyik külön támadás (${rays} sugár${more ? `, minden magasabb szintért +${more}` : ''})`
+        : lvl === 0
+          ? ' (a karakterszinttel nő)'
+          : s.higherDice
+            ? ` (+${s.higherDice} minden magasabb szintért)`
+            : '';
     lines.push(`Sebzés: ${dmg.map((p) => `${p.dice}${p.flat ? `${p.flat > 0 ? '+' : ''}${p.flat}` : ''} ${p.type}`.trim()).join(' + ')}${grown}.`);
   }
   const heal = s.heal ? spellHealDice(s, lvl) : null;

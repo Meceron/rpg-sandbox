@@ -233,6 +233,14 @@ test('describeEffects tells what the game does, from the same readers', () => {
   assert.match(text(SPELLS[8]), /távolsági/);
   assert.match(text(SPELLS[8]), /Sebzés: 2d10 fire.*karakterszinttel/);
   assert.match(describeEffects(spell({ text: 'Rumours spread.' }))[0], /Nincs automatikus hatás/);
+  const rays = spell({
+    level: 2,
+    attack: 'ranged',
+    damage: [{ dice: '2d6', flat: 0, type: 'fire' }],
+    text: 'You create three rays of fire and hurl them at targets within range. Make a ranged spell attack for each ray.',
+    higher: 'You create one additional ray for each slot level above 2nd.',
+  });
+  assert.match(text(rays), /Sebzés: 2d6 fire sugaranként, mindegyik külön támadás \(3 sugár, minden magasabb szintért \+1\)/);
   // the block decides: the same text, a changed block, a changed sentence
   const changed = { ...adoptEffects(SPELLS[0]), effects: { '5e': { mark: { dice: '3d8', type: 'fire', weaponOnly: false } } } };
   assert.match(text(changed), /\+3d8 fire/);

@@ -40,10 +40,12 @@ export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; t
   const roll = async () => {
     setBusy(true);
     try {
-      const { groups } = await throwDiceOnTable([{ sides: 20, qty: 1 }]);
-      const d20 = groups.find((g) => g.sides === 20)?.values[0];
-      send({ type: 'rule', action: 'concentrationSave', payload: { id: token.id, ...(d20 ? { d20 } : {}) } });
-      showBubble(`Koncentrációs mentő: ${token.name}`, `d20 [${d20 ?? '?'}] + Constitution mentő vs DC ${dc}`, 6000);
+      const two = !!token.concentrationAdvantage; // War Caster, Eldritch Mind: advantage
+      const { groups } = await throwDiceOnTable([{ sides: 20, qty: two ? 2 : 1 }]);
+      const [d20, d20b] = groups.find((g) => g.sides === 20)?.values ?? [];
+      send({ type: 'rule', action: 'concentrationSave', payload: { id: token.id, ...(d20 ? { d20 } : {}), ...(two && d20b ? { d20b } : {}) } });
+      const dice = two ? `2d20 előnnyel [${d20 ?? '?'}, ${d20b ?? '?'}]` : `d20 [${d20 ?? '?'}]`;
+      showBubble(`Koncentrációs mentő: ${token.name}`, `${dice} + Constitution mentő vs DC ${dc}`, 6000);
     } finally {
       setBusy(false);
     }
@@ -59,7 +61,7 @@ export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; t
           <button
             className="primary"
             disabled={busy}
-            title="A d20 az asztalra gurul; a Constitution mentő bónuszát a szerver adja hozzá"
+            title={`A d20 az asztalra gurul${token.concentrationAdvantage ? ' (előnnyel: kettő, a nagyobb számít)' : ''}; a Constitution mentő bónuszát a szerver adja hozzá`}
             onClick={() => void roll()}
           >
             {busy ? 'Gurul…' : '🎲 Koncentrációs mentő'}

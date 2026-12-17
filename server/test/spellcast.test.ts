@@ -59,6 +59,16 @@ const BLAST = spell({
   damage: [{ dice: '1d10', flat: 0, type: 'force' }],
   text: 'A beam of crackling energy streaks toward a creature within range. The spell creates more than one beam when you reach higher levels. You can direct the beams at the same target or at different ones. Make a separate attack roll for each beam.',
 });
+const SCORCH = spell({
+  id: 'scorching-ray',
+  name: 'Scorching Ray',
+  level: 2,
+  range: '120 láb',
+  attack: 'ranged',
+  damage: [{ dice: '2d6', flat: 0, type: 'fire' }],
+  text: 'You create three rays of fire and hurl them at targets within range. You can hurl them at one target or several. Make a ranged spell attack for each ray. On a hit, the target takes 2d6 fire damage.',
+  higher: 'When you cast this spell using a spell slot of 3rd level or higher, you create one additional ray for each slot level above 2nd.',
+});
 const CURE = spell({ id: 'cure-wounds', name: 'Cure Wounds', range: 'Érintés', heal: { dice: '2d8', addMod: true }, higherDice: '2d8' });
 const HOLD = spell({
   id: 'hold-person',
@@ -281,6 +291,7 @@ function setup(
         FIREBALL,
         FIRE_BOLT,
         BLAST,
+        SCORCH,
         CURE,
         HOLD,
         BLESS,
@@ -550,6 +561,39 @@ test('Eldritch Blast (#21): one beam a tier, each beam its own attack, split bet
     assert.throws(() => handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id], beams: [3] })), /2 sugarat kell szétosztani/);
     const third = room.battle.tokens.find((t) => t.name === 'Thrall')!;
     assert.throws(() => handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id, quick.id, third.id] })), /Legfeljebb 2 célpont/);
+  } finally {
+    done();
+  }
+});
+
+test('Scorching Ray: three rays (one more a slot level above), each its own attack of 2d6, split between the targets', () => {
+  assert.deepEqual(
+    [2, 3, 4].map((slot) => spellBeams(SCORCH, 5, slot)),
+    [3, 4, 5],
+  );
+  assert.equal(spellDamage(SCORCH, 3, 5)[0].dice, '2d6', 'a ray keeps its dice');
+  const y2024 = {
+    ...SCORCH,
+    text: 'You hurl three fiery rays. You can hurl them at one target within range or at several. Make a ranged spell attack for each ray.',
+    higher: '',
+  };
+  assert.equal(
+    spellBeams({ ...y2024, text: `${y2024.text} Using a Higher-Level Spell Slot. You create one additional ray for each spell slot level above 2.` }, 5, 3),
+    4,
+  );
+  assert.equal(spellBeams(HOLD, 5, 3), null, 'no rays: no beams');
+  const { room, player, me, slow, quick, done } = setup(['scorching-ray']);
+  try {
+    slow.hp = slow.maxHp = quick.hp = quick.maxHp = 500;
+    handleMessage(room, player, cast(me.id, 'scorching-ray', { slot: 3, targetIds: [slow.id, quick.id], beams: [3, 1] }));
+    const lines = log(room).filter((l) => l.startsWith('⚔ Lyra →') && l.includes('Scorching Ray'));
+    assert.equal(lines.length, 4);
+    assert.deepEqual(
+      lines.map((l) => (l.includes(slow.name) ? 's' : 'q')),
+      ['s', 's', 's', 'q'],
+    );
+    assert.ok(lines[3].includes('4. sugár'));
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'scorching-ray', { slot: 2, targetIds: [slow.id], beams: [4] })), /3 sugarat kell szétosztani/);
   } finally {
     done();
   }
@@ -1234,6 +1278,49 @@ test('War Magic: a cantrip takes one attack of the action, not the whole action;
     assert.equal(me.attacksLeft, 1, 'the other attack is still there');
     assert.throws(bolt, /Az akciódat már elhasználtad/);
     assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!.warMagic, 0);
+  } finally {
+    done();
+  }
+});
+
+test('War Caster, Eldritch Mind: the concentration save is rolled with advantage (two d20s, the higher counts)', () => {
+  const { room, player, me, slow, quick, sheet, done } = setup(['bless']);
+  try {
+    setCatalog(
+      mergeCatalogs(getCatalog(), {
+        feats: [
+          { id: 'war-caster', name: 'War Caster', source: 'builtin', text: '' },
+          { id: 'eldritch-mind', name: 'Eldritch Mind', source: 'builtin', category: 'invocation', text: '' },
+        ] as never,
+      }),
+    );
+    const hurt = () => {
+      me.hp = me.maxHp;
+      handleMessage(room, dm, {
+        type: 'attack',
+        attackerId: quick.id,
+        targetId: me.id,
+        custom: { name: 'Szúrás', bonus: 20, damage: '4', rangeFt: 60 },
+        d20: [12],
+      });
+    };
+    const view = () => buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
+    assert.equal(view().concentrationAdvantage, undefined, 'no feat: one d20');
+    getCharacterBook().put({ ...sheet, feats: ['war-caster'] });
+    assert.equal(view().concentrationAdvantage, true);
+    // Con 14 = +2 vs DC 10: the d20s 3 and 9 make 9 + 2 = 11, kept
+    hurt();
+    handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 3, d20b: 9 } });
+    assert.ok(me.conditions.includes('concentrating'));
+    assert.ok(log(room).some((l) => l.includes('2d20 előnnyel (War Caster) [3, 9] → 9 +2 = 11 vs DC 10')));
+    assert.ok(room.rolls.some((r) => r.purpose === 'Koncentrációs mentő: Lyra' && r.text.includes('[3, 9] → 9')));
+    // Eldritch Mind does the same; both low: lost
+    getCharacterBook().put({ ...sheet, feats: ['eldritch-mind'] });
+    hurt();
+    handleMessage(room, player, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 2, d20b: 4 } });
+    assert.ok(!me.conditions.includes('concentrating'));
+    assert.ok(log(room).some((l) => l.includes('2d20 előnnyel (Eldritch Mind) [2, 4] → 4')));
   } finally {
     done();
   }

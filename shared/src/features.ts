@@ -178,7 +178,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     uses: (c) => (c.level >= 17 ? 3 : c.level >= 13 ? 2 : 1),
     recharge: 'long',
     summary:
-      'Élesítsd előre: a következő sikertelen mentődet újradobod, a szinteddel mint bónusszal, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
+      'Sikertelen mentő után a játék megkérdezi, újradobod-e; élesítve kérdés nélkül: a következő sikertelen mentődet újradobod, a szinteddel mint bónusszal, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
   },
   {
     key: 'indomitable-2014',
@@ -189,7 +189,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     uses: (c) => (c.level >= 17 ? 3 : c.level >= 13 ? 2 : 1),
     recharge: 'long',
     summary:
-      'Élesítsd előre: a következő sikertelen mentődet újradobod, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
+      'Sikertelen mentő után a játék megkérdezi, újradobod-e; élesítve kérdés nélkül: a következő sikertelen mentődet újradobod, és az új dobás számít. Ekkor fogy el egy használat; a gomb újra megnyomva leveszi az élesítést.',
   },
   // Font of Magic (a sorcerer, the WoW evoker, from level 2): sorcery points, as many as the level, for Metamagic; a spell slot is turned
   // into points (its level), points into a slot (5th level at most)

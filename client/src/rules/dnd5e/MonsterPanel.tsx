@@ -118,7 +118,11 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
               </label>
             )}
           </div>
-          <p className="small muted">{token.resistArmed ? 'Élesítve: a következő sikertelen mentője sikeres lesz.' : 'Élesítsd a mentő előtt.'}</p>
+          <p className="small muted">
+            {token.resistArmed
+              ? 'Élesítve: a következő sikertelen mentője sikeres lesz.'
+              : 'Sikertelen mentő után a játék megkérdez; élesítve kérdés nélkül megy el.'}
+          </p>
         </div>
       )}
       {legend && (

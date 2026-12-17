@@ -131,3 +131,35 @@ test('subclass numbers: Draconic Resilience (HP and natural armor), the Dance ba
   assert.equal(roll(19, 25).crit, false, 'a miss is no critical hit');
   assert.equal(roll(18, 10).crit, false);
 });
+
+test('class numbers: the Barbarian’s and the Monk’s Unarmored Defense (2014 and 2024 text), with and without armor and shield', () => {
+  const uad = (text: string) => ({ level: 1, name: 'Unarmored Defense', text });
+  const cat = {
+    ...catalog,
+    classes: [
+      cls('barbarian', {
+        features: [uad('While you are not wearing any armor, your Armor Class equals 10 + your Dexterity modifier + your Constitution modifier.')],
+      }),
+      cls('monk', {
+        features: [uad('While you aren’t wearing armor or wielding a Shield, your base Armor Class equals 10 plus your Dexterity and Wisdom modifiers.')],
+      }),
+    ],
+  } as unknown as Catalog;
+  const shield = { id: 's', name: 'Shield', kind: 'shield', ac: 2, equipped: true };
+  const mail = { id: 'm', name: 'Chain Mail', kind: 'armor', ac: 16, dexCap: 0, equipped: true };
+  const hero = (classId: string, equipment: object[]) =>
+    deriveStats(
+      sanitizeCharacter(
+        { name: 'H', classId, level: 1, abilities: { dex: 14, con: 16, wis: 18 }, equipment },
+        cat,
+        { id: 'x', ownerId: 'o', rulesetId: 'dnd5e' },
+        () => 'e',
+      ),
+      cat,
+    ).ac;
+  assert.equal(hero('barbarian', []), 10 + 2 + 3, '10 + Dex + Con');
+  assert.equal(hero('barbarian', [shield]), 10 + 2 + 3 + 2, 'a shield still counts');
+  assert.equal(hero('barbarian', [mail]), 16, 'armor on: the armor');
+  assert.equal(hero('monk', []), 10 + 2 + 4, '10 + Dex + Wis');
+  assert.equal(hero('monk', [shield]), 10 + 2 + 2, 'a shield ends it');
+});

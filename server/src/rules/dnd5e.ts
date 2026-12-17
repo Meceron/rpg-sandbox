@@ -9,6 +9,7 @@ import {
   type Zone,
   deriveStats,
   type ClientMsg,
+  type PendingAsk,
   type Token,
   type TokenRider,
   getRuleset,
@@ -647,6 +648,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     shrunk = rollDamage([{ dice: shrink.minus!, flat: 0, type: '' }], undefined, attackRng).total;
     res = { ...res, total: Math.max(1, res.total - shrunk) };
   }
+  if (att.raging && tgt.id !== att.id) att.rageFed = true; // an attack at a creature keeps the rage going
   if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
   if (res.hit && smite) {
     att.slotsUsed ??= Array(9).fill(0);
@@ -668,18 +670,20 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     for (let i = 0; i < weaponDie.count; i++) savage += 1 + Math.floor(attackRng() * weaponDie.sides);
     dealt += savage;
   }
-  let dodged = false;
-  if (res.hit && b.combat.active && !att.hidden && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c))) {
-    if (heroOf(room, tgt)?.rules.some((r) => r.key === 'uncanny-dodge')) {
-      dealt = Math.floor(dealt / 2);
-      tgt.reactionUsed = true;
-      dodged = true;
-    }
-  }
+  // Uncanny Dodge: the player is asked first (the reaction halves the damage); the damage waits for the answer
+  const dodging =
+    res.hit &&
+    dealt > 0 &&
+    b.combat.active &&
+    !att.hidden &&
+    !tgt.reactionUsed &&
+    !tgt.asks?.some((a) => a.kind === 'dodge') &&
+    !tgt.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+    !!heroOf(room, tgt)?.rules.some((r) => r.key === 'uncanny-dodge');
   // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
   const lunges = melee && ft <= Math.max(15, feetPerHex(room));
   fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
-  const h = res.hit ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
+  const h = res.hit && !dodging ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
   const before = h.before;
 
   // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
@@ -702,14 +706,36 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
-  if (dodged) addLog(room, `   🤸 ${T} Rendkívüli kitérése (reakció): a sebzés fele (→ ${dealt}).`, secret);
+
   const notes = [
     ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
     ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
   ];
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
-  addLog(room, `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`, true);
-  if (res.hit) afterHurt(room, tgt, h, dealt, res.crit);
+  addLog(
+    room,
+    `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
+    true,
+  );
+  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit);
+  if (dodging) {
+    const full = dealt;
+    const crit = res.crit;
+    ask(room, tgt, 'dodge', `${A} találata: ${full} sebzés`, (use) => {
+      const can = use && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
+      if (can) tgt.reactionUsed = true;
+      const taken = can ? Math.floor(full / 2) : full;
+      const hh = hurt(tgt, taken);
+      const why = can
+        ? `Rendkívüli kitérése (reakció): a sebzés fele (${full} → ${taken})`
+        : use
+          ? `nem tud kitérni (nincs reakciója): ${taken} sebzés`
+          : `nem tér ki: ${taken} sebzés`;
+      addLog(room, `   🤸 ${T} ${why}.`, secret);
+      addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+      afterHurt(room, tgt, hh, taken, crit);
+    });
+  }
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
@@ -754,9 +780,10 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
     const dc = 8 + mod + (heroOf(room, att)?.d.proficiency ?? 2);
     const roll = 1 + Math.floor(attackRng() * 20);
     const blessed = blessDie(tgt);
-    const total = failedSave(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add);
-    if (total < dc) addCondition(tgt, 'prone');
-    say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
+    saveThen(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add, (total) => {
+      if (total < dc) addCondition(tgt, 'prone');
+      say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
+    });
   } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
   else if (kind === 'push') say(`${A} legfeljebb 10 lábra ellökheti ${T} tokenjét (ha Nagy vagy kisebb).`);
   else if (kind === 'cleave') say(`${A} egy második, szomszédos ellenfelet is megtámadhat (körönként egyszer).`);
@@ -768,6 +795,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
   fxDamage(t, total);
+  if (t.raging && total > 0) t.rageFed = true; // damage taken keeps the rage going
   let before = t.hp;
   // temporary hit points take the damage first
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
@@ -968,18 +996,21 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   const caster = room.battle.tokens.find((x) => x.id === z.casterId);
   const secret = !!(caster?.hidden || t.hidden);
   const rolled = rollDamage(z.parts, undefined, attackRng);
-  let total = rolled.total;
-  let line = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
-  let saved = false;
-  if (z.save) {
-    const blessed = blessDie(t);
-    const bonus = saveBonusOf(room, t, z.save.ability) + blessed.add;
-    const { d20, note: twice } = saveD20(t, z.save.ability);
-    const got = failedSave(room, t, z.save.ability, z.save.dc, d20 + bonus);
-    saved = got >= z.save.dc;
-    line += ` – ${z.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${z.save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
-    total = saved ? (z.save.half ? Math.floor(total / 2) : 0) : total;
-  }
+  const line0 = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
+  if (!z.save) return zoneLands(room, z, t, line0, rolled.total, false, secret);
+  const save = z.save;
+  const blessed = blessDie(t);
+  const bonus = saveBonusOf(room, t, save.ability) + blessed.add;
+  const { d20, note: twice } = saveD20(t, save.ability);
+  saveThen(room, t, save.ability, save.dc, d20 + bonus, (got) => {
+    const saved = got >= save.dc;
+    const line = `${line0} – ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
+    zoneLands(room, z, t, line, saved ? (save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total, saved, secret);
+  });
+}
+
+/** What a zone does to a creature once its save (if any) is decided: the damage, and the conditions on a failed save. */
+function zoneLands(room: Room, z: Zone, t: Token, line: string, total: number, saved: boolean, secret: boolean): void {
   if (total > 0) {
     const h = hurt(t, total);
     addLog(room, `${line}, ${total} sebzés`, secret);
@@ -1243,6 +1274,71 @@ function resistanceOf(room: Room, t: Token): LegendaryResistance | null {
 const rescueNote = (t: Token, rolled: number, got: number): string =>
   got === rolled ? '' : t.monsterId ? ' → Legendary Resistance' : ` → Indomitable: ${got}`;
 
+// ---------- decisions after the dice: Uncanny Dodge, Indomitable, Legendary Resistance ----------
+
+/** What waits on an answer, by the ask's id. In memory only: a restart forgets them (the token's ask then says so when it is answered). */
+const pendingAsks = new Map<string, (use: boolean) => void>();
+let askSeq = 0;
+
+/** Ask the creature's player (the DM for a creature with no player) whether to use a feature; `then` runs with the answer. */
+function ask(room: Room, t: Token, kind: PendingAsk['kind'], text: string, then: (use: boolean) => void): void {
+  const id = `${Date.now().toString(36)}${(++askSeq).toString(36)}`;
+  (t.asks ??= []).push({ id, kind, text });
+  pendingAsks.set(id, then);
+  const what = kind === 'dodge' ? 'Rendkívüli kitérés' : kind === 'indomitable' ? 'Indomitable' : 'Legendary Resistance';
+  addLog(room, `⏳ ${publicName(t)}: ${text} – ${what}? (${t.ownerId ? 'a játékosa' : 'a DM'} dönt)`, t.hidden || kind === 'legendary');
+}
+
+/** The answer to an ask: what hangs on it happens now. */
+function answerAsk(room: Room, t: Token, id: string, use: boolean): void {
+  const item = t.asks?.find((a) => a.id === id);
+  if (!item) throw new UserError('Erre már nem kell válaszolni.');
+  t.asks = t.asks!.filter((a) => a.id !== id);
+  if (!t.asks.length) delete t.asks;
+  const then = pendingAsks.get(id);
+  pendingAsks.delete(id);
+  if (!then) {
+    addLog(room, `⚠ ${publicName(t)}: a döntés elveszett (a szerver újraindult közben): ${item.text}. A DM alkalmazza kézzel.`, t.hidden);
+    return;
+  }
+  then(use);
+}
+
+function doAnswerAsk(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  answerAsk(room, t, String(p.ask ?? ''), p.use === true);
+}
+
+/** The combat is over: what still waits is answered no. */
+function declineAsks(room: Room): void {
+  for (const t of room.battle.tokens) for (const a of [...(t.asks ?? [])]) answerAsk(room, t, a.id, false);
+}
+
+/** What may still save a failed save, with a use left: a monster's Legendary Resistance, a hero's Indomitable (null: nothing). */
+function rescueOf(room: Room, t: Token): 'legendary' | 'indomitable' | null {
+  const info = resistanceOf(room, t);
+  if (info && (t.resistUsed ?? 0) < resistancePerDay(info, t.inLair)) return 'legendary';
+  const hero = heroOf(room, t);
+  const rule = hero?.rules.find((r) => r.key === 'indomitable' || r.key === 'indomitable-2014');
+  return hero && rule && (usesLeft(t, rule, hero.ctx) ?? 0) > 0 ? 'indomitable' : null;
+}
+
+/**
+ * A saving throw and what follows it: `then` gets the total the save counts with. A failed save that Legendary Resistance or Indomitable
+ * could still save (and that is not armed for it in advance) is first asked about: `then` runs once the answer is in.
+ */
+function saveThen(room: Room, t: Token, ability: Ability, dc: number, total: number, then: (got: number) => void): void {
+  const kind = total < dc && !t.resistArmed && !t.indomitable ? rescueOf(room, t) : null;
+  if (!kind) return then(failedSave(room, t, ability, dc, total));
+  ask(room, t, kind, `sikertelen ${ability.toUpperCase()}-mentő (${total} vs DC ${dc})`, (use) => {
+    if (use && kind === 'legendary') t.resistArmed = true;
+    if (use && kind === 'indomitable') t.indomitable = true;
+    then(failedSave(room, t, ability, dc, total));
+  });
+}
+
 /**
  * Indomitable (a fighter): a failed saving throw of a hero who armed it is rolled again, and the new roll stands (2024: plus the fighter's
  * level). One use is spent and the arming ends. The roll is logged here; the caller goes on with the total it gets back.
@@ -1288,16 +1384,30 @@ function concentrationCheck(room: Room, t: Token, damage: number): void {
   resolveConcentrationSave(room, t, dc, 1 + Math.floor(attackRng() * 20));
 }
 
-/** One concentration save is rolled: kept, or the spell ends. */
-function resolveConcentrationSave(room: Room, t: Token, dc: number, d20: number): boolean {
+/** What gives the hero advantage on its concentration saves: the War Caster feat or the Eldritch Mind invocation (null: nothing). */
+function concentrationEdge(room: Room, t: Token): string | null {
+  const hero = heroOf(room, t);
+  if (!hero) return null;
+  const keys = heroFeats(hero.c, catalogOf(hero.c.rulesetId, hero.c.worldId)).map((f) => featKey(f.name));
+  return keys.includes('warcaster') ? 'War Caster' : keys.includes('eldritchmind') ? 'Eldritch Mind' : null;
+}
+
+/** One concentration save is rolled: kept, or the spell ends. With advantage the higher of two d20s counts (the second rolled here if not given). */
+function resolveConcentrationSave(room: Room, t: Token, dc: number, first: number, second?: number): { ok: boolean | null; d20: number; dice: string } {
+  const edge = concentrationEdge(room, t);
+  const other = edge ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
+  const d20 = other === undefined ? first : Math.max(first, other);
+  const dice = other === undefined ? `d20 [${first}]` : `2d20 előnnyel (${edge}) [${first}, ${other}] → ${d20}`;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;
-  const got = failedSave(room, t, 'con', dc, d20 + bonus);
-  const text = `Constitution mentő: d20 [${d20}] ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc}`;
-  const ok = got >= dc;
-  if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
-  else breakConcentration(room, t, text);
-  return ok;
+  let ok: boolean | null = null; // null: Indomitable is asked about first
+  saveThen(room, t, 'con', dc, d20 + bonus, (got) => {
+    const text = `Constitution mentő: ${dice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc}`;
+    ok = got >= dc;
+    if (ok) addLog(room, `🧠 ${publicName(t)} megtartja a koncentrációját (${text}).`, t.hidden);
+    else breakConcentration(room, t, text);
+  });
+  return { ok, d20, dice };
 }
 
 /** The player (or the DM) rolls the hero's waiting concentration save: the first one, with the roller's d20 if it came along. */
@@ -1343,9 +1453,8 @@ function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
   if (dc === undefined) throw new UserError(`${t.name} most nem dob koncentrációs mentőt.`);
   t.concentrationSaves = t.concentrationSaves!.slice(1);
   if (!t.concentrationSaves.length) delete t.concentrationSaves;
-  const given = Number(p.d20);
-  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
-  const ok = resolveConcentrationSave(room, t, dc, d20);
+  const die = (v: unknown): number | undefined => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 20 ? Number(v) : undefined);
+  const { ok, d20, dice } = resolveConcentrationSave(room, t, dc, die(p.d20) ?? 1 + Math.floor(attackRng() * 20), die(p.d20b));
   const bonus = saveBonusOf(room, t, 'con');
   room.rollSeq += 1;
   room.rolls.push({
@@ -1354,7 +1463,7 @@ function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
     playerId: actor.role === 'dm' ? null : actor.playerId,
     who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
     purpose: `Koncentrációs mentő: ${publicName(t)}`,
-    text: `d20 [${d20}] ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok ? 'megtartja' : 'elveszti'}`,
+    text: `${dice} ${signed(bonus)} = ${d20 + bonus} vs DC ${dc} – ${ok === null ? 'sikertelen, Indomitable?' : ok ? 'megtartja' : 'elveszti'}`,
     total: d20 + bonus,
     secret: t.hidden,
   });
@@ -1586,7 +1695,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   }
 
   // Eldritch Blast: as many beams as the caster's level gives; each one is an attack, at one target or several
-  const beamsN = spell.attack && !area ? spellBeams(spell, info.level) : null;
+  const beamsN = spell.attack && !area ? spellBeams(spell, info.level, slot) : null;
   let beamTargets: Token[] | null = null;
   if (beamsN) {
     if (targets.length > beamsN) throw new UserError(`Legfeljebb ${beamsN} célpontot választhatsz (${beamsN} sugár).`);
@@ -1874,20 +1983,24 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
       const { d20, note: twice } = saveD20(t, spell.save.ability, heightened);
-      const got = failedSave(room, t, spell.save.ability, dc, d20 + bonus);
-      const ok = got >= dc;
-      const total = ok ? (spell.save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
-      if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
-      else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
-      const line = `✨ ${publicName(t)}: ${spell.save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
-      if (total > 0) {
-        const h = inflictOn(t, total, false);
-        addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
-        addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
-        dealt += total;
-      } else addLog(room, line, secretOf(t));
-      if (!ok) applyConditions(t);
-      summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
+      const save = spell.save;
+      // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
+      saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
+        const ok = got >= dc;
+        const total = ok ? (save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
+        if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
+        else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
+        const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+        if (total > 0) {
+          const h = inflictOn(t, total, false);
+          addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
+          addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
+          dealt += total;
+        } else addLog(room, line, secretOf(t));
+        if (!ok) applyConditions(t);
+        summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
+      });
+      if (t.asks?.length && !summary.some((x) => x.startsWith(`${publicName(t)}:`))) summary.push(`${publicName(t)}: sikertelen mentő, döntésre vár`);
     }
   } else if (spell.heal) {
     const rolled = rollDamage(parts, firstDice.dmg, attackRng);
@@ -2461,17 +2574,19 @@ function smiteLands(
   if (push && spell.save && !tgt.dead && tgt.hp > 0) {
     const blessed = blessDie(tgt);
     const { d20, note } = saveD20(tgt, spell.save.ability);
-    const total = failedSave(room, tgt, spell.save.ability, info.saveDc, d20 + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
-    const failed = total < info.saveDc;
-    addLog(
-      room,
-      `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${info.saveDc}) – ${failed ? (push.prone ? 'ellökik és elesik' : 'ellökik') : 'sikerült'}.`,
-      secret,
-    );
-    if (failed) {
-      repel(room, att, tgt, { pushFt: push.ft }, spell.name);
-      if (push.prone && !tgt.dead) addCondition(tgt, 'prone');
-    }
+    const ability = spell.save.ability;
+    saveThen(room, tgt, ability, info.saveDc, d20 + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
+      const failed = total < info.saveDc;
+      addLog(
+        room,
+        `   ↳ ${T} ${ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${info.saveDc}) – ${failed ? (push.prone ? 'ellökik és elesik' : 'ellökik') : 'sikerült'}.`,
+        secret,
+      );
+      if (failed) {
+        repel(room, att, tgt, { pushFt: push.ft }, spell.name);
+        if (push.prone && !tgt.dead) addCondition(tgt, 'prone');
+      }
+    });
     return;
   }
   const ruleset = getRuleset(room.rulesetId);
@@ -2483,17 +2598,19 @@ function smiteLands(
   }
   const { d20: roll } = saveD20(tgt, spell.save.ability);
   const blessed = blessDie(tgt);
-  const total = failedSave(room, tgt, spell.save.ability, info.saveDc, roll + saveBonusOf(room, tgt, spell.save.ability) + blessed.add);
-  const failed = total < info.saveDc;
-  if (failed) {
-    for (const c of conditions) {
-      if (immuneTo(tgt, c)) continue;
-      addCondition(tgt, c);
-      if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
+  const ability = spell.save.ability;
+  saveThen(room, tgt, ability, info.saveDc, roll + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
+    const failed = total < info.saveDc;
+    if (failed) {
+      for (const c of conditions) {
+        if (immuneTo(tgt, c)) continue;
+        addCondition(tgt, c);
+        if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
+      }
     }
-  }
-  const names = conditions.map((c) => ruleset.conditions.find((x) => x.id === c)?.name ?? c).join(', ');
-  addLog(room, `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentője: ${roll} → ${total} (DC ${info.saveDc}) – ${failed ? names : 'sikerült'}.`, secret);
+    const names = conditions.map((c) => ruleset.conditions.find((x) => x.id === c)?.name ?? c).join(', ');
+    addLog(room, `   ↳ ${T} ${ability.toUpperCase()}-mentője: ${roll} → ${total} (DC ${info.saveDc}) – ${failed ? names : 'sikerült'}.`, secret);
+  });
 }
 
 function addCondition(t: Token, id: string): void {
@@ -2504,6 +2621,7 @@ function addCondition(t: Token, id: string): void {
 function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
   delete t.raging; // a fallen hero cannot rage on
+  delete t.rageFed;
   if (t.summon) {
     // a summoned thing or creature is not a hero: at 0 HP it is gone
     room.battle.tokens = room.battle.tokens.filter((x) => x.id !== t.id);
@@ -2877,19 +2995,20 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       for (const o of undead) {
         const blessed = blessDie(o);
         const { d20, note } = saveD20(o, 'wis');
-        const total = failedSave(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add);
-        const failed = total < dc;
-        if (failed)
-          for (const c of ['frightened', 'incapacitated']) {
-            if (immuneTo(o, c)) continue;
-            addCondition(o, c);
-            (o.conditionTurns ??= {})[c] = 10;
-          }
-        addLog(
-          room,
-          `   ↳ ${publicName(o)}: ${d20}${note} → ${total} – ${failed ? 'elűzve (Megrémült, Cselekvésképtelen, 10 kör)' : 'ellenáll'}.`,
-          t.hidden || o.hidden,
-        );
+        saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
+          const failed = total < dc;
+          if (failed)
+            for (const c of ['frightened', 'incapacitated']) {
+              if (immuneTo(o, c)) continue;
+              addCondition(o, c);
+              (o.conditionTurns ??= {})[c] = 10;
+            }
+          addLog(
+            room,
+            `   ↳ ${publicName(o)}: ${d20}${note} → ${total} – ${failed ? 'elűzve (Megrémült, Cselekvésképtelen, 10 kör)' : 'ellenáll'}.`,
+            t.hidden || o.hidden,
+          );
+        });
       }
       return;
     }
@@ -2913,16 +3032,17 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + wis;
       const blessed = blessDie(who);
       const { d20, note } = saveD20(who, 'con');
-      const total = failedSave(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add);
-      const ok = total >= dc;
-      const dealt = ok ? Math.floor(sum / 2) : sum;
-      const h = hurt(who, dealt);
-      addLog(
-        room,
-        `✨ ${name} Divine Sparkja: ${W} ${dice} ${mode} – CON-mentő ${d20}${note} → ${total} (DC ${dc}) ${ok ? 'sikeres, a fele' : 'sikertelen'}: ${dealt} sebzés → ${who.hp}/${who.maxHp} HP`,
-        t.hidden || who.hidden,
-      );
-      afterHurt(room, who, h, dealt, false);
+      saveThen(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add, (total) => {
+        const ok = total >= dc;
+        const dealt = ok ? Math.floor(sum / 2) : sum;
+        const h = hurt(who, dealt);
+        addLog(
+          room,
+          `✨ ${name} Divine Sparkja: ${W} ${dice} ${mode} – CON-mentő ${d20}${note} → ${total} (DC ${dc}) ${ok ? 'sikeres, a fele' : 'sikertelen'}: ${dealt} sebzés → ${who.hp}/${who.maxHp} HP`,
+          t.hidden || who.hidden,
+        );
+        afterHurt(room, who, h, dealt, false);
+      });
       return;
     }
     case 'wild-shape':
@@ -2959,6 +3079,9 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         addLog(room, `😮‍💨 ${name} megnyugszik: a düh véget ért.`, t.hidden);
         return;
       }
+      // a rage cannot start in heavy armor (2014 and 2024 alike): an armor put on whose Dex bonus is capped at 0
+      if (hero.c.equipment.some((e) => e.kind === 'armor' && e.equipped && e.dexCap === 0))
+        throw new UserError(`${t.name} nehéz páncélban nem dühönghet: előbb vegye le a páncélt.`);
       settle(1);
       t.raging = true;
       addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
@@ -3163,6 +3286,7 @@ export const dnd5e: RulesEngine = {
     shortRest: doShortRest,
     heroic: doHeroic,
     concentrationSave: doConcentrationSave,
+    answerAsk: doAnswerAsk,
     dropConcentration: doDropConcentration,
     moveMark: doMoveMark,
     passOpportunity: doPassOpportunity,
@@ -3188,6 +3312,7 @@ export const dnd5e: RulesEngine = {
     for (const t of room.battle.tokens) resetEconomy(t);
   },
   combatEnded(room) {
+    declineAsks(room);
     clearOpportunities(room);
     delete room.battle.zones;
     for (const t of room.battle.tokens) {
@@ -3195,6 +3320,7 @@ export const dnd5e: RulesEngine = {
       restoreUses(room, t, false); // a fight's breath weapons and legendary actions are back by the next one
       // the effects of a fight end with it: a rage, a die of inspiration, the turn of the last Sneak Attack
       delete t.raging;
+      delete t.rageFed;
       delete t.inspiration;
       delete t.sneakOn;
       delete t.vexes;
@@ -3218,6 +3344,12 @@ export const dnd5e: RulesEngine = {
         addLog(room, `🔥 ${publicName(o)}: a(z) ${o.burning.spell} véget ért.`, o.hidden);
         delete o.burning;
       }
+    // a rage ends early if the barbarian neither attacked nor took damage since its last turn (2014 and 2024)
+    if (t.raging && !t.rageFed) {
+      delete t.raging;
+      addLog(room, `😮‍💨 ${publicName(t)} dühe véget ér: ebben a körben nem támadott és nem sebződött.`, t.hidden);
+    }
+    delete t.rageFed;
     zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
   },
@@ -3264,6 +3396,7 @@ export const dnd5e: RulesEngine = {
       const upTo = warMagicUpTo(hero.d.features);
       if (upTo !== null) out.warMagic = upTo;
       if (hasWarCaster(room, t)) out.warCaster = true;
+      if (concentrationEdge(room, t)) out.concentrationAdvantage = true;
       const hands = handItems(hero.c.equipment, catalogOf(hero.c.rulesetId, hero.c.worldId).items);
       if (hands.length) out.handItems = hands;
     }

@@ -222,8 +222,8 @@ export function SpellPanel({
 
   const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
-  // Eldritch Blast: the beams of the caster's level, split between the targets like the darts
-  const beamsN = spell?.attack && !area ? spellBeams(spell, sheet?.level ?? 5) : null;
+  // Eldritch Blast: the beams of the caster's level, Scorching Ray: the rays of the slot, split between the targets like the darts
+  const beamsN = spell?.attack && !area ? spellBeams(spell, sheet?.level ?? 5, castSlot) : null;
   const splitN = dartsN ?? beamsN;
   const unit = dartsN ? 'dart' : 'sugár';
   // the target marked on the map is the default of the spell (one that only helps does not default to an enemy)

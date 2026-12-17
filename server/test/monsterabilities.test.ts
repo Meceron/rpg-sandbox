@@ -183,10 +183,30 @@ test('Legendary Resistance: read from the trait; armed by the DM, the next faile
       other.hp = 200;
       handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:actions:1', aim: offsetToAxial(8, 5) });
     };
-    // not armed: the failed save stands
+    // not armed: the DM is asked after the failed save; the damage waits for the answer (the players see nothing of it)
+    const answer = (use: boolean) => handleMessage(room, dm, { type: 'rule', action: 'answerAsk', payload: { id: other.id, ask: other.asks![0].id, use } });
     breathe();
+    assert.equal(other.hp, 200);
+    assert.deepEqual(
+      other.asks?.map((a) => a.kind),
+      ['legendary'],
+    );
+    assert.match(other.asks![0].text, /^sikertelen DEX-mentő \(\d+ vs DC \d+\)$/);
+    assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === other.id)!.asks, undefined);
+    assert.throws(
+      () => handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: other.id, ask: other.asks![0].id, use: true } }),
+      /nem a te karaktered/,
+    );
+    answer(false);
     assert.equal(other.hp, 200 - 72);
     assert.equal(other.resistUsed, undefined);
+    assert.equal(other.asks, undefined);
+    // asked, and used: the save succeeds, half the damage, a use is spent
+    breathe();
+    answer(true);
+    assert.equal(other.hp, 200 - 36);
+    assert.equal(other.resistUsed, 1);
+    other.resistUsed = undefined;
     // armed: half the damage, one use gone, the arming ends; the hero's failed save is no business of it
     set({ resistArmed: true });
     jaina.hp = 100;
