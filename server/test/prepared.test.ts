@@ -203,3 +203,63 @@ test('the sheet without a level up (Robi: only the wizard and the level-up windo
   const copied = lockSpells(w0, hero(book, { ...w0, spells: ['s1', 's2'], bookCopies: ['s2'], coins: { gp: 10 } }), book);
   assert.deepEqual(copied.spells, ['s1', 's2'], 'a copy for gold is still allowed');
 });
+
+test('a class with no spellcasting learns no spell of its own: a new hero gets none, an old sheet keeps what it had', () => {
+  const cat = mergeCatalogs({
+    classes: [{ id: 'fighter', name: 'Fighter', source: 'builtin', hitDie: 10, saves: [], skillCount: 2, skillOptions: [], features: [] }],
+    spells: SPELLS,
+  });
+  const make = (p: Partial<Character>): Character =>
+    sanitizeCharacter({ name: 'F', classId: 'fighter', level: 1, ...p }, cat, { id: 'f1', ownerId: 'u1', rulesetId: 'x' }, () => 'e');
+  const typed = make({ spells: ['c1', 's1', 'h2'] });
+  assert.deepEqual(typed.spells, ['c1', 's1', 'h2'], 'the sanitizer alone does not narrow a class with no spellcasting');
+
+  // the wizard: nothing of its own
+  const created = lockSpells({ ...typed, spells: [] }, typed, cat, { creating: true });
+  assert.deepEqual(created.spells, []);
+
+  // what the race gives stays on a hero of a class with no spellcasting
+  const withRace = mergeCatalogs({
+    races: [{ id: 'imp', name: 'Imp', source: 'builtin', speed: 30, size: 'M', abilityBonus: {}, traits: [], spells: [{ level: 1, names: ['c2'] }] }],
+    classes: cat.classes,
+    spells: SPELLS,
+  });
+  const racial = sanitizeCharacter(
+    { name: 'F', classId: 'fighter', raceId: 'imp', level: 1, spells: ['c2', 's1'] },
+    withRace,
+    { id: 'f2', ownerId: 'u1', rulesetId: 'x' },
+    () => 'e',
+  );
+  assert.deepEqual(
+    lockSpells({ ...racial, spells: [] }, racial, withRace, { creating: true }).spells,
+    ['c2'],
+    'the racial cantrip stays, the chosen spell goes',
+  );
+
+  // a player's later save: the sheet's own spells stay (the DM's gift), nothing new is added
+  const had = make({ spells: ['s1'] });
+  assert.deepEqual(lockSpells(had, make({ spells: ['s1', 's2', 'c1'] }), cat).spells, ['s1']);
+  assert.deepEqual(lockSpells(had, make({ spells: [] }), cat).spells, [], 'taking one off is allowed');
+});
+
+test('a class with spellcasting but no spell table is not narrowed by the lock', () => {
+  const cat = mergeCatalogs({
+    classes: [
+      {
+        id: 'adept',
+        name: 'Adept',
+        source: 'builtin',
+        hitDie: 8,
+        saves: [],
+        skillCount: 2,
+        skillOptions: [],
+        spellcasting: 'wis',
+        caster: 'full',
+        features: [],
+      },
+    ],
+    spells: SPELLS,
+  });
+  const h = sanitizeCharacter({ name: 'A', classId: 'adept', level: 1, spells: ['s1', 's2'] }, cat, { id: 'a1', ownerId: 'u1', rulesetId: 'x' }, () => 'e');
+  assert.deepEqual(lockSpells({ ...h, spells: [] }, h, cat, { creating: true }).spells, ['s1', 's2']);
+});

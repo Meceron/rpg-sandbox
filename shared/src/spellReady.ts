@@ -74,8 +74,15 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
  */
 export function lockSpells(before: Character, after: Character, catalog: Catalog, opts: { creating?: boolean } = {}): Character {
   const r = spellReadiness(after, catalog);
-  if (!r) return after;
   const had = before.spells ?? [];
+  if (!r) {
+    // a class with no spellcasting learns no spell of its own: what stays is what the sheet had (the DM's gift, an old sheet) and what the race,
+    // the subclass and the feats give or let it pick. A class with spellcasting but no table is not narrowed here (its class list is, in the sanitizer).
+    const plain = catalog.classes.find((k) => k.id === after.classId);
+    if (!plain || withSubclass(plain, after.subclassId).spellcasting) return after;
+    const given = new Set([...spellGrants(after, catalog).flatMap((g) => g.spells), ...Object.values(after.spellPicks ?? {}).flat()]);
+    return { ...after, spells: (after.spells ?? []).filter((id) => given.has(id) || had.includes(id)) };
+  }
   // the spells a hero learns are chosen when it is made and when it levels up: a save without either keeps what the sheet learned
   // (cantrips, a known caster's spells, the spellbook, the race's and feats' picks); a list caster's pool and the prepared lists stay free,
   // and a wizard still copies spells into the book for gold

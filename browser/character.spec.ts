@@ -63,6 +63,8 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await page.getByRole('button', { name: 'Tovább →' }).click();
   // 9. the spells: a fighter casts none, the step only shows the spell list
   await expect(page.locator('.wizard-spells')).toBeVisible();
+  await expect(page.locator('.wizard-spells')).toContainText('nem használ varázslatot');
+  await expect(page.getByRole('button', { name: /Varázslat felvétele/ }), 'a fighter learns no spell of its own').toHaveCount(0);
   await page.getByRole('button', { name: 'Tovább →' }).click();
 
   // 10. the summary: Chain Mail 16 (no Dex) + Shield 2 = 18, not 10 + Dex

@@ -193,6 +193,23 @@ export function SpellPickerModal({
   );
 }
 
+/**
+ * The spells a hero may choose to learn, as the level-up window offers them: the class's list in this rulebook, up to the level its slots
+ * reach (`maxLevel`, absent: no table, no level limit). A class with no spellcasting learns none (the race, feats and subclass give or let
+ * it pick theirs). The DM sees every spell; so does a sheet with no class yet.
+ */
+export function learnableSpells(
+  all: SpellDef[] | null,
+  cls: { name: string; spellcasting?: unknown; spellList?: string } | undefined,
+  maxLevel: number | undefined,
+  dm: boolean,
+): SpellDef[] | null {
+  if (!all || dm || !cls) return all;
+  if (!cls.spellcasting) return [];
+  const onList = all.filter((s) => spellOnClassList(s, cls.spellList ?? cls.name));
+  return maxLevel === undefined ? onList : onList.filter((s) => s.level <= maxLevel);
+}
+
 /** The spell book on a character sheet: the cantrips and spells the hero knows, and the ones its race, feats and subclass give. */
 export function SpellBook({
   draft,
@@ -211,11 +228,13 @@ export function SpellBook({
   const all = useSpells(draft.rulesetId, draft.worldId);
   const plain = catalog.classes.find((k) => k.id === draft.classId);
   const cls = plain && withSubclass(plain, draft.subclassId);
-  // the picker offers the spells of the class's list in this rulebook (the sheet drops the others when it is saved)
-  const spells = useMemo(() => (all && cls?.spellcasting ? all.filter((s) => spellOnClassList(s, cls.spellList ?? cls.name)) : all), [all, cls]);
   const grants = useMemo(() => (all ? spellGrants(draft, { ...catalog, spells: all }) : []), [draft, catalog, all]);
   // the class's spell table: how many cantrips / spells, which are prepared, what waits for a long rest (null: no table, no limit)
   const ready = useMemo(() => (all ? spellReadiness(draft, { ...catalog, spells: all }) : null), [draft, catalog, all]);
+  // the picker offers what the hero can learn, as the level-up window does: the spells of the class's list in this rulebook, up to the level its
+  // slots reach (the DM sees every spell). A class with no spellcasting learns none: its spells come from the race, the feats and the subclass.
+  const noSpells = !!cls && !cls.spellcasting && !ready && !dm;
+  const spells = useMemo(() => learnableSpells(all, cls, ready?.maxLevel, !!dm), [all, cls, ready, dm]);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const known = new Set(draft.spells ?? []);
@@ -384,7 +403,12 @@ export function SpellBook({
         })}
         {!mine.length && <p className="muted small">Még nincs felvett varázslat. A kasztolásnál csak a felvett varázslatokat használhatod.</p>}
         <GrantChoices draft={draft} catalog={catalog} onChange={onChange} locked={locked} />
-        {(!locked || ready?.prep.mode !== 'known') && (
+        {noSpells && (
+          <p className="muted small">
+            A(z) {cls!.name} osztály nem használ varázslatot. A fajod, a featjeid és az alosztályod adta varázslatokat fent választhatod.
+          </p>
+        )}
+        {!noSpells && (!locked || ready?.prep.mode !== 'known') && (
           <button onClick={() => setOpen(true)}>{locked && ready?.prep.mode === 'book' ? '📜 Bemásolás a varázskönyvbe…' : '✨ Varázslat felvétele…'}</button>
         )}
         {locked && (
