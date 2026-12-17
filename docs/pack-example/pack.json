@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "kind": "lexicon",
+  "id": "ashen-lands",
+  "name": "Hamvas Vidék (példa)",
+  "description": "Egy kis példa-szabálykönyv: egy faj, egy osztály, egy szörny, egy tárgy, egy varázslat, egy háttér, egy tehetség és egy nyelv.",
+  "version": "1.0",
+  "author": "Példa Péter",
+  "license": "CC BY 4.0",
+  "source": "ASH",
+  "rules": ["dnd5e"]
+}

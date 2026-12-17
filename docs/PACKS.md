@@ -2,6 +2,8 @@
 
 A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **📦 Csomagok** fülén (külön al-fül a **📚 Szabálykönyvek**, a **🌍 Világok** és a **🎨 Témák**) (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` vagy `admin` szerepű fiók teheti (az admin egyben világszerkesztő is; a szerepet az admin adja a 👥 Felhasználók fülön, az első admint az `ADMIN_USERNAME` / `ADMIN_PASSWORD` hozza létre, lásd [INSTALL.md](INSTALL.md)).
 
+**Új szabálykönyvet** (lexikont) kézzel vagy AI-val is lehet írni sima JSON-fájlokból: a `npm run pack:check -- <mappa>` zipet csinál belőlük, és jelzi, mit dobna el a telepítő; az AI-nak szánt útmutató: [AI-SZABALYKONYV.md](AI-SZABALYKONYV.md).
+
 Egy csomag **csak adat**: JSON és képek. Kód soha: szabályrendszert (motor, UI) nem lehet csomagból telepíteni, az a repó `modules/` mappájába való ([MODULES.md](MODULES.md)). A szerver semmit nem futtat a csomagból; minden mezőt ugyanazon a tisztításon vezet át, amin a szerkesztők űrlapjai, minden képet a bájtjai alapján ellenőriz, és újra, saját névvel tárol.
 
 ## Fájlok a zipben

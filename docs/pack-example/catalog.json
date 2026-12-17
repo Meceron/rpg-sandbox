@@ -1,0 +1,137 @@
+{
+  "races": [
+    {
+      "name": "Ashborn",
+      "size": "M",
+      "speed": 30,
+      "abilityBonus": { "con": 2, "cha": 1 },
+      "traits": [
+        { "name": "Darkvision", "text": "You can see in dim light within 60 feet of you as if it were bright light." },
+        { "name": "Ember Resistance", "text": "You have resistance to fire damage." }
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "name": "Emberwarden",
+      "hitDie": 10,
+      "saves": ["str", "wis"],
+      "skillCount": 2,
+      "skillOptions": ["athletics", "insight", "intimidation", "perception", "survival"],
+      "spellcasting": "wis",
+      "caster": "half",
+      "spellPrep": { "mode": "list", "formula": { "ability": "wis", "half": true } },
+      "features": [
+        {
+          "name": "Second Wind",
+          "level": 1,
+          "text": "On your turn, you can use a bonus action to regain hit points equal to 1d10 + your Emberwarden level. Once you use this feature, you must finish a short or long rest before you can use it again."
+        },
+        { "name": "Ember Sense", "level": 2, "text": "You know the direction of the nearest fire within 60 feet." },
+        { "name": "Extra Attack", "level": 5, "text": "You can attack twice, instead of once, whenever you take the Attack action on your turn." }
+      ],
+      "subclasses": [
+        {
+          "name": "Path of the Cinder",
+          "features": [
+            {
+              "name": "Cinder Strike",
+              "level": 3,
+              "text": "Once on each of your turns when you hit with a weapon attack, you can deal an extra 1d6 fire damage."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "monsters": [
+    {
+      "name": "Cinder Drake",
+      "size": "L",
+      "type": "dragon",
+      "cr": "5",
+      "ac": 16,
+      "acNote": "natural armor",
+      "hp": 85,
+      "hpFormula": "10d10 + 30",
+      "speed": 40,
+      "speedText": "40 ft., fly 60 ft.",
+      "abilities": { "str": 19, "dex": 12, "con": 17, "int": 8, "wis": 12, "cha": 10 },
+      "saves": ["Dex +4", "Con +6"],
+      "skills": ["Perception +4"],
+      "senses": ["darkvision 60 ft."],
+      "languages": ["Draconic"],
+      "immune": ["fire"],
+      "traits": [{ "name": "Legendary Resistance (1/Day)", "text": "If the drake fails a saving throw, it can choose to succeed instead." }],
+      "actions": [
+        { "name": "Multiattack", "text": "The drake makes two attacks: one with its bite and one with its claws." },
+        { "name": "Bite", "text": "Melee Weapon Attack: +7 to hit, reach 10 ft., one target. Hit: 15 (2d10 + 4) piercing damage." },
+        { "name": "Claws", "text": "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 11 (2d6 + 4) slashing damage." },
+        {
+          "name": "Ash Breath (Recharge 5–6)",
+          "text": "The drake exhales ash in a 30-foot cone. Each creature in that area must make a DC 14 Dexterity saving throw, taking 36 (8d8) fire damage on a failed save, or half as much damage on a successful one."
+        }
+      ],
+      "legendary": [
+        {
+          "name": "Legendary Actions",
+          "text": "The drake can take 2 legendary actions, choosing from the options below. Only one legendary action can be used at a time and only at the end of another creature's turn."
+        },
+        { "name": "Tail Attack", "text": "The drake makes a tail attack." }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "name": "Emberwarden's Blade",
+      "category": "weapon",
+      "kind": "item",
+      "rarity": "uncommon",
+      "damage": "1d8 slashing",
+      "properties": ["Versatile (1d10)"],
+      "weight": 3,
+      "valueCp": 50000,
+      "bonus": "+1 attack/damage",
+      "text": "You have a +1 bonus to attack and damage rolls made with this magic longsword."
+    }
+  ],
+  "spells": [
+    {
+      "name": "Cinder Burst",
+      "level": 2,
+      "school": "V",
+      "castingTime": "action",
+      "castingText": "1 action",
+      "range": "60 láb",
+      "components": "V, S",
+      "duration": "Azonnali",
+      "concentration": false,
+      "ritual": false,
+      "save": { "ability": "dex", "half": true },
+      "damage": [{ "dice": "4d6", "flat": 0, "type": "fire" }],
+      "higherDice": "1d6",
+      "area": { "shape": "sphere", "size": 10, "origin": "point" },
+      "classes": ["Emberwarden"],
+      "text": "A burst of glowing cinders erupts at a point you can see within range. Each creature in a 10-foot-radius sphere centered on that point must make a Dexterity saving throw. A creature takes 4d6 fire damage on a failed save, or half as much damage on a successful one.",
+      "higher": "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d6 for each slot level above 2nd."
+    }
+  ],
+  "backgrounds": [
+    {
+      "name": "Cinder Scout",
+      "abilities": ["con", "wis", "cha"],
+      "skills": ["perception", "survival"],
+      "tool": "Cartographer's tools",
+      "feat": "Ember Touched",
+      "text": "You grew up at the edge of the burned lands and learned to read the ash."
+    }
+  ],
+  "feats": [
+    {
+      "name": "Ember Touched",
+      "category": "origin",
+      "text": "You gain resistance to fire damage, and you know the Produce Flame cantrip."
+    }
+  ],
+  "languages": [{ "name": "Cinderspeak", "type": "rare", "origin": "Ashborn" }]
+}
