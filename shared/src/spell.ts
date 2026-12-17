@@ -273,6 +273,29 @@ const add = (dice: string, extra: string, times: number): string => {
  * a higher slot adds `higherDice` per level above the spell's own, a cantrip grows with the caster's level.
  */
 export function spellDamage(spell: SpellDef, slot: number, casterLevel: number): DamagePart[] {
+  const parts = scaledDamage(spell, slot, casterLevel);
+  // Eldritch Blast: the dice are the beams; one beam is one die
+  const d = isBeamSpell(spell) && parts.length ? parseDice(parts[0].dice) : null;
+  if (d) parts[0].dice = `1d${d.sides}`;
+  return parts;
+}
+
+/**
+ * A cantrip that grows by more beams, not by bigger dice (Eldritch Blast: "a separate attack roll for each beam"): every beam is an attack of
+ * its own, at the same target or different ones.
+ */
+export const isBeamSpell = (spell: Pick<SpellDef, 'name' | 'level' | 'text'>): boolean =>
+  spell.level === 0 && (/^eldritch blast\b/i.test(spell.name) || /\bseparate attack roll for each beam\b/i.test(spell.text ?? ''));
+
+/** How many beams a beam cantrip fires at the caster's level (as many as its grown dice: 2d10 is two beams); null for any other spell. */
+export function spellBeams(spell: SpellDef, casterLevel: number): number | null {
+  if (!isBeamSpell(spell)) return null;
+  const d = parseDice(scaledDamage(spell, 0, casterLevel)[0]?.dice ?? '');
+  return d ? Math.max(1, Math.min(10, d.count)) : null;
+}
+
+/** The damage dice as the spell grows: a cantrip by the caster's level, a leveled spell by the slot. */
+function scaledDamage(spell: SpellDef, slot: number, casterLevel: number): DamagePart[] {
   const parts = (spell.damage ?? []).map((p) => ({ ...p }));
   if (!parts.length) return parts;
   if (spell.level === 0) {

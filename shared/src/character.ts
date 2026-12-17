@@ -572,7 +572,7 @@ export function sanitizeCharacter(
     ...(str(i.backstory, 4000) ? { backstory: str(i.backstory, 4000) } : {}),
     ...bg,
     ...(Object.keys(sanitizeCoins(i.coins)).length ? { coins: sanitizeCoins(i.coins) } : {}),
-    ...spellsOf(i, catalog, level, bg.feats),
+    ...spellsOf(i, catalog, level, bg.feats, bg.featChoices),
     ...(i.baseLanguage === 'common' || i.baseLanguage === 'orcish' ? { baseLanguage: i.baseLanguage as BaseLanguage } : {}),
     ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)).length
       ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)) }
@@ -672,6 +672,7 @@ function spellsOf(
   catalog: Catalog,
   level: number,
   feats: string[] | undefined,
+  featChoices: Character['featChoices'],
 ): Pick<Character, 'spells' | 'spellPicks' | 'prepared' | 'pendingPrepared' | 'bookCopies'> {
   const plain = catalog.classes.find((k) => k.id === i.classId);
   const subclassId = subclassOf(plain, i.subclassId).subclassId;
@@ -685,6 +686,7 @@ function spellsOf(
       subclassId,
       feats,
       backgroundId: i.backgroundId,
+      featChoices,
     },
     catalog,
   );

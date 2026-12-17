@@ -5,6 +5,7 @@ import { AREA_SHAPE_NAMES } from './area';
 import {
   asCast,
   effects5e,
+  isBeamSpell,
   isBlessSpell,
   isSmiteSpell,
   readDarts,
@@ -16,6 +17,7 @@ import {
   smiteAllowsRanged,
   smitePush,
   smiteWaits,
+  spellBeams,
   spellDamage,
   spellDarts,
   spellHealDice,
@@ -91,7 +93,13 @@ export function describeEffects(spell: SpellDef, casterLevel = 5): string[] {
   const dmg = spellDamage(s, lvl, casterLevel);
   const darts = spellDarts(s, lvl);
   if (dmg.length && !darts) {
-    const grown = lvl === 0 ? ' (a karakterszinttel nő)' : s.higherDice ? ` (+${s.higherDice} minden magasabb szintért)` : '';
+    const grown = isBeamSpell(s)
+      ? ` sugaranként, mindegyik külön támadás (${spellBeams(s, casterLevel)} sugár ezen a szinten; a karakterszinttel több lesz)`
+      : lvl === 0
+        ? ' (a karakterszinttel nő)'
+        : s.higherDice
+          ? ` (+${s.higherDice} minden magasabb szintért)`
+          : '';
     lines.push(`Sebzés: ${dmg.map((p) => `${p.dice}${p.flat ? `${p.flat > 0 ? '+' : ''}${p.flat}` : ''} ${p.type}`.trim()).join(' + ')}${grown}.`);
   }
   const heal = s.heal ? spellHealDice(s, lvl) : null;

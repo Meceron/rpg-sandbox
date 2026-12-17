@@ -647,6 +647,8 @@ export type ClientMsg =
       targetIds?: string[];
       /** Magic Missile: the darts sent to each target (in the order of targetIds); absent = split evenly. */
       darts?: number[];
+      /** Eldritch Blast: the beams sent to each target (in the order of targetIds); absent = split evenly. */
+      beams?: number[];
       aim?: { q: number; r: number };
       exclude?: string[];
       mode?: 'adv' | 'dis';

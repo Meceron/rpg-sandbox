@@ -43,6 +43,7 @@ import {
   dieAtLevel,
   spellTargetCount,
   splitDarts,
+  spellBeams,
   spellHealDice,
   areaCells,
   areaBounds,
@@ -102,6 +103,7 @@ import {
   summonOf,
   summonChoices,
   pactFamiliarForms,
+  pactFixesFamiliar,
   summonMaxCount,
   scaleSpirit,
   spiritVariants,
@@ -839,10 +841,20 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
   return null;
 }
 
-/** The familiar forms a hero's pact adds to Find Familiar (Pact of the Chain's special forms, the Legion's Fel Imp). */
-export function familiarFormsOf(room: Room, caster: Token): string[] {
+/**
+ * The familiar forms a hero's pact adds to Find Familiar (Pact of the Chain's special forms, the Legion's Fel Imp). `only`: the pact's form is
+ * the only one (the Legion), unless the hero picked Find Familiar some other way too (Magic Initiate): then the normal forms stay beside it.
+ */
+export function familiarFormsOf(room: Room, caster: Token): { forms: string[]; only: boolean } {
   const c = caster.characterId ? getCharacterBook().get(caster.characterId) : undefined;
-  return c ? pactFamiliarForms(heroFeats(c, catalogOf(c.rulesetId, c.worldId))) : [];
+  if (!c) return { forms: [], only: false };
+  const cat = catalogOf(c.rulesetId, c.worldId);
+  const feats = heroFeats(c, cat);
+  const forms = pactFamiliarForms(feats);
+  if (!forms.length || !pactFixesFamiliar(feats)) return { forms, only: false };
+  const familiar = cat.spells.filter((s) => /^find familiar\b/i.test(s.name));
+  const picked = Object.values(c.spellPicks ?? {}).flat();
+  return { forms, only: !familiar.some((s) => picked.includes(s.id)) };
 }
 
 /** A summoning spell was cast: its token (a pack spell: its tokens) appears next to the caster (a new cast of the same spell replaces the old ones). */
@@ -860,7 +872,8 @@ function summon(
   dismissSummons(room, caster.id, (s) => s.spell === spell.name);
   // a stat block from the bestiary when the caster picked one the spell allows (the spell's own choices only); otherwise the plain placeholder
   const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
-  const picked = summonId ? summonChoices(spell, monsters, familiarFormsOf(room, caster)).find((x) => x.id === summonId) : undefined;
+  const familiar = familiarFormsOf(room, caster);
+  const picked = summonId ? summonChoices(spell, monsters, familiar.forms, familiar.only).find((x) => x.id === summonId) : undefined;
   // a Summon spirit grows with the slot and the caster's spell attack bonus
   const variant = picked && summonVariant && spiritVariants(picked).includes(summonVariant) ? summonVariant : undefined;
   const m = picked ? (scaleSpirit(picked, slot, attackBonus, variant) ?? picked) : undefined;
@@ -1305,6 +1318,15 @@ function doMoveMark(room: Room, actor: Actor, payload: unknown): void {
   addLog(room, `🎯 ${publicName(t)} áthelyezi a jelet (${t.mark.spell}): ${publicName(to)}.`, t.hidden || to.hidden);
 }
 
+/** The caster lets the concentration go on purpose (free, any time, even out of its turn): the same as losing it. */
+function doDropConcentration(room: Room, actor: Actor, payload: unknown): void {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const t = findToken(room, String(p.id ?? ''));
+  if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+  if (!t.conditions.includes('concentrating') && !t.concentration) throw new UserError(`${t.name} most nem koncentrál.`);
+  breakConcentration(room, t, 'elengedte');
+}
+
 function doConcentrationSave(room: Room, actor: Actor, payload: unknown): void {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const t = findToken(room, String(p.id ?? ''));
@@ -1555,8 +1577,19 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   }
 
+  // Eldritch Blast: as many beams as the caster's level gives; each one is an attack, at one target or several
+  const beamsN = spell.attack && !area ? spellBeams(spell, info.level) : null;
+  let beamTargets: Token[] | null = null;
+  if (beamsN) {
+    if (targets.length > beamsN) throw new UserError(`Legfeljebb ${beamsN} célpontot választhatsz (${beamsN} sugár).`);
+    const asked = Array.isArray(msg.beams) && msg.beams.length === targets.length ? msg.beams.map(Number) : null;
+    if (asked && (asked.some((n) => !Number.isInteger(n) || n < 1) || asked.reduce((a, n) => a + n, 0) !== beamsN))
+      throw new UserError(`A ${beamsN} sugarat kell szétosztani a célpontok között (mindegyikre legalább egyet).`);
+    const split = asked ?? splitDarts(beamsN, targets.length);
+    beamTargets = targets.flatMap((t, i) => Array.from({ length: split[i] ?? 0 }, () => t));
+  }
   // as many creatures as the text says (Bless: up to three, one more a slot level above); Magic Missile's darts are counted by themselves
-  const counted = area || spellDarts(spell, slot) ? null : spellTargetCount(spell, slot);
+  const counted = area || beamsN || spellDarts(spell, slot) ? null : spellTargetCount(spell, slot);
   const targetMax = counted !== null && mm === 'twinned' ? counted + 1 : counted; // Twinned Spell: one more
   if (!isDm && targetMax !== null && targets.length > targetMax) throw new UserError(`Legfeljebb ${targetMax} célpontot választhatsz (${spell.name}).`);
   // Hunter's Mark, Hex: one creature is marked, nobody is hurt now
@@ -1740,8 +1773,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     );
     summary.push('a terület a pályán marad');
   } else if (spell.attack) {
-    // a spell attack roll against each target's AC (the first with the roller's dice)
-    targets.forEach((t, i) => {
+    // a spell attack roll against each target's AC (the first with the roller's dice); Eldritch Blast: one for each beam
+    (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
         caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
@@ -1783,7 +1816,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
-        `⚔ ${A} → ${publicName(t)} (${spell.name}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered} (a fenti sebzés már az új kockákkal).`, secretOf(t));
@@ -3115,6 +3148,7 @@ export const dnd5e: RulesEngine = {
     shortRest: doShortRest,
     heroic: doHeroic,
     concentrationSave: doConcentrationSave,
+    dropConcentration: doDropConcentration,
     moveMark: doMoveMark,
     passOpportunity: doPassOpportunity,
     switchWeapons: doSwitchWeapons,

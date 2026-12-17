@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type SpellDef } from '@rpg/shared';
+import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, spellBeams, spellDamage, type Character, type SpellDef } from '@rpg/shared';
 import {
   addPlayer,
   buildView,
@@ -49,6 +49,15 @@ const FIRE_BOLT = spell({
   range: '120 láb',
   attack: 'ranged',
   damage: [{ dice: '1d10', flat: 0, type: 'fire' }],
+});
+const BLAST = spell({
+  id: 'eldritch-blast',
+  name: 'Eldritch Blast',
+  level: 0,
+  range: '120 láb',
+  attack: 'ranged',
+  damage: [{ dice: '1d10', flat: 0, type: 'force' }],
+  text: 'A beam of crackling energy streaks toward a creature within range. The spell creates more than one beam when you reach higher levels. You can direct the beams at the same target or at different ones. Make a separate attack roll for each beam.',
 });
 const CURE = spell({ id: 'cure-wounds', name: 'Cure Wounds', range: 'Érintés', heal: { dice: '2d8', addMod: true }, higherDice: '2d8' });
 const HOLD = spell({
@@ -271,6 +280,7 @@ function setup(
       spells: [
         FIREBALL,
         FIRE_BOLT,
+        BLAST,
         CURE,
         HOLD,
         BLESS,
@@ -510,6 +520,55 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     handleMessage(room, dm, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } }); // 1 + 2 = 3 < 10
     assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, me.concentrationSaves], [false, undefined, undefined]);
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
+  } finally {
+    done();
+  }
+});
+
+test('Eldritch Blast (#21): one beam a tier, each beam its own attack, split between the targets as the caster asks', () => {
+  assert.deepEqual(
+    [1, 4, 5, 10, 11, 17].map((lv) => spellBeams(BLAST, lv)),
+    [1, 1, 2, 2, 3, 4],
+  );
+  assert.deepEqual(spellDamage(BLAST, 0, 11)[0].dice, '1d10', 'a beam is one die, not 3d10');
+  assert.equal(spellBeams({ ...BLAST, cantripDice: { 5: '2d10', 7: '3d10' } }, 7), 3, 'a book with its own table');
+  assert.equal(spellBeams(FIRE_BOLT, 11), null);
+  const { room, player, me, slow, quick, done } = setup(['eldritch-blast']);
+  try {
+    // level 5: two beams; evenly split, one each
+    handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id, quick.id] }));
+    let lines = log(room).filter((l) => l.startsWith('⚔ Lyra →') && l.includes('Eldritch Blast'));
+    assert.equal(lines.length, 2);
+    assert.ok(lines[0].includes('(Eldritch Blast, 1. sugár)') && lines[0].includes(slow.name));
+    assert.ok(lines[1].includes('(Eldritch Blast, 2. sugár)') && lines[1].includes(quick.name));
+    // both at one creature
+    room.log.length = 0;
+    handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id], beams: [2] }));
+    lines = log(room).filter((l) => l.startsWith('⚔ Lyra →'));
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every((l) => l.includes(slow.name)));
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id], beams: [3] })), /2 sugarat kell szétosztani/);
+    const third = room.battle.tokens.find((t) => t.name === 'Thrall')!;
+    assert.throws(() => handleMessage(room, player, cast(me.id, 'eldritch-blast', { targetIds: [slow.id, quick.id, third.id] })), /Legfeljebb 2 célpont/);
+  } finally {
+    done();
+  }
+});
+
+test('dropping concentration on purpose (#19): the owner or the DM, any time; the spell and its effects end', () => {
+  const { room, player, mate, me, slow, done } = setup();
+  try {
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } }), /most nem koncentrál/);
+    handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
+    assert.ok(slow.blessed);
+    assert.throws(() => handleMessage(room, mate, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } }), /nem a te karaktered/);
+    handleMessage(room, player, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } });
+    assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, slow.blessed], [false, undefined, undefined]);
+    assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): elengedte')));
+    // the DM may end it too
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] }));
+    handleMessage(room, dm, { type: 'rule', action: 'dropConcentration', payload: { id: me.id } });
+    assert.equal(me.concentration, undefined);
   } finally {
     done();
   }
