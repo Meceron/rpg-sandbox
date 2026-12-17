@@ -71,8 +71,18 @@ export interface TokenRider {
   speed?: number;
 }
 
-/** A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider). */
-export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number => Math.max(0, t.speed + (t.riders ?? []).reduce((n, r) => n + (r.speed ?? 0), 0));
+/** The feet a lasting spell adds to its target's Speed ("The target's Speed increases by 10 feet": Longstrider), 0 for any other text. */
+export function speedBoostOf(text: string): number {
+  const m = /\bspeed increases by (\d+) (?:feet|foot|ft)/i.exec(text.replace(/\s+/g, ' '));
+  return m ? Math.min(60, Number(m[1])) : 0;
+}
+
+/**
+ * A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider). A buff cast before the bonus was counted
+ * has only its note: the bonus is read from that.
+ */
+export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number =>
+  Math.max(0, t.speed + (t.riders ?? []).reduce((n, r) => n + (r.speed ?? speedBoostOf(r.note ?? '')), 0));
 
 /**
  * Searing Smite: at the start of each of its turns the creature burns. 2024: it takes the dice, then saves (a success ends it); 2014

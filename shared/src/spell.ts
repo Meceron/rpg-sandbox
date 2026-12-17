@@ -343,12 +343,6 @@ export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'> & Fx
   return spell.save && !spell.damage && !ASKS_SAVE.test(spell.text ?? '') ? { ...spell, save: undefined } : spell;
 }
 
-/** The feet a lasting spell adds to its target's Speed ("The target's Speed increases by 10 feet": Longstrider), 0 for any other spell. */
-export function speedBoostOf(text: string): number {
-  const m = /\bspeed increases by (\d+) (?:feet|foot|ft)/i.exec(text.replace(/\s+/g, ' '));
-  return m ? Math.min(60, Number(m[1])) : 0;
-}
-
 /** How a lasting spell's effect is told on the creature it is on: the start of its text. */
 export function effectNote(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();

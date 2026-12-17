@@ -9,6 +9,7 @@ import {
   describeEffects,
   dieAtLevel,
   speedBoostOf,
+  speedOf,
   effects5e,
   isBlessSpell,
   isSmiteSpell,
@@ -261,4 +262,18 @@ test('speedBoostOf: the feet a lasting spell adds to the Speed of its target (Lo
   assert.equal(speedBoostOf('The target’s Speed is doubled.'), 0, 'Haste doubles it: not a flat bonus');
   assert.equal(speedBoostOf('Your speed increases by 500 feet'), 60, 'a sane cap');
   assert.equal(speedBoostOf(''), 0);
+});
+
+test('speedOf: the own speed plus the spells on the token; a buff cast before the bonus was counted still has it in its note', () => {
+  assert.equal(speedOf({ speed: 30 }), 30);
+  assert.equal(speedOf({ speed: 30, riders: [{ spell: 'Longstrider', by: 'x', dice: '', type: '', speed: 10 }] }), 40);
+  const old = {
+    spell: 'Longstrider',
+    by: 'x',
+    dice: '',
+    type: '',
+    note: 'You touch a creature. The target’s Speed increases by 10 feet until the spell ends.',
+  };
+  assert.equal(speedOf({ speed: 30, riders: [old] }), 40, 'a rider saved by an older version');
+  assert.equal(speedOf({ speed: 30, riders: [{ ...old, note: 'A shimmering field surrounds a creature.' }] }), 30);
 });
