@@ -394,3 +394,25 @@ test('multiattackPlan: what the text does not name is filled in; alternatives ar
   assert.deepEqual(multiattackPlan(multi('The ooze makes one attack.'), [opt('m1', 'Slam')]), [], 'one attack is no sequence');
   assert.deepEqual(multiattackPlan(multi('The yeti makes two claw attacks.'), []), []);
 });
+
+import { creatureTypeText, describeDamage as describeHit } from '../src/index';
+
+test('the damage of a hit is told part by part: a part with no dice after another is a plain number (Rage: "+ 2 slashing")', () => {
+  const part = (dice: string, flat: number, type: string, values: number[], total: number) => ({ part: { dice, flat, type }, values, extra: [], total });
+  const told = describeHit({
+    hit: true,
+    crit: false,
+    fumble: false,
+    d20: 15,
+    total: 9,
+    damage: [part('1d12', 3, 'slashing', [4], 7), part('', 2, 'slashing', [], 2)],
+  } as never);
+  assert.equal(told, '9 sebzés: 1d12 [4] +3 slashing + 2 slashing');
+});
+
+test('a creature type is text: "beast", { type: "fiend" }, and one of several ({ choose }) as "celestial or fiend"', () => {
+  assert.equal(creatureTypeText('beast'), 'beast');
+  assert.equal(creatureTypeText({ type: 'fiend', tags: ['devil'] }), 'fiend');
+  assert.equal(creatureTypeText({ type: { choose: ['celestial', 'fiend'] } }), 'celestial or fiend');
+  assert.equal(creatureTypeText(undefined), 'special');
+});

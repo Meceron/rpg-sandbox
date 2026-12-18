@@ -490,9 +490,11 @@ export interface ToHitTerm {
 /** "8 (d8 [5] +3 slashing)" / "23 (crit: 2d8 [3, 6 + 4, 5] +3)" */
 export function describeDamage(r: AttackResult): string {
   if (!r.damage.length) return '';
-  const parts = r.damage.map((d) => {
+  const parts = r.damage.map((d, i) => {
     const dice = d.part.dice ? `${d.part.dice} [${d.values.join(', ')}${d.extra.length ? ` + ${d.extra.join(', ')}` : ''}]` : '';
-    return `${dice}${d.part.flat ? ` ${sign(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim();
+    // a part with no dice after another (Rage's +2): "… + 2 slashing", not "… + +2 slashing"
+    const flat = d.part.flat ? (dice || !i ? ` ${sign(d.part.flat)}` : ` ${d.part.flat}`) : '';
+    return `${dice}${flat}${d.part.type ? ` ${d.part.type}` : ''}`.trim();
   });
-  return `${r.total}${r.crit ? ' (kritikus!)' : ''} sebzés: ${parts.join(' + ')}`;
+  return `${r.total}${r.crit ? ' (kritikus!)' : ''} sebzés: ${parts.join(' + ').replace(/ \+ -/g, ' − ')}`;
 }

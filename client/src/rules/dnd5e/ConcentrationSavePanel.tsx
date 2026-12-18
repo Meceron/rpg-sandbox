@@ -20,24 +20,12 @@ function DropConcentration({ send, token }: { send: Send; token: TokenView }) {
   );
 }
 
-/**
- * A concentrating hero was hurt: the Constitution saves waiting for its player (one per damage), rolled on the 3D table one by one.
- * Without a waiting save, its owner (or the DM) can still let the concentration go.
- */
-export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; token: TokenView; canRoll: boolean }) {
+/** The next waiting concentration save of a token, rolled on the 3D table (the server adds the Constitution save bonus). */
+export function useConcentrationRoll(send: Send, token: TokenView): { busy: boolean; roll: () => Promise<void> } {
   const [busy, setBusy] = useState(false);
-  const waiting = token.concentrationSaves ?? [];
-  if (!waiting.length)
-    return canRoll && token.concentration ? (
-      <div className="btn-row conc-drop">
-        <span className="small">
-          🧠 Koncentrál: <b>{token.concentration}</b>
-        </span>
-        <DropConcentration send={send} token={token} />
-      </div>
-    ) : null;
-  const dc = waiting[0];
   const roll = async () => {
+    const dc = token.concentrationSaves?.[0];
+    if (dc === undefined) return;
     setBusy(true);
     try {
       const two = !!token.concentrationAdvantage; // War Caster, Eldritch Mind: advantage
@@ -50,6 +38,26 @@ export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; t
       setBusy(false);
     }
   };
+  return { busy, roll };
+}
+
+/**
+ * A concentrating hero was hurt: the Constitution saves waiting for its player (one per damage), rolled on the 3D table one by one.
+ * Without a waiting save, its owner (or the DM) can still let the concentration go.
+ */
+export function ConcentrationSavePanel({ send, token, canRoll }: { send: Send; token: TokenView; canRoll: boolean }) {
+  const { busy, roll } = useConcentrationRoll(send, token);
+  const waiting = token.concentrationSaves ?? [];
+  if (!waiting.length)
+    return canRoll && token.concentration ? (
+      <div className="btn-row conc-drop">
+        <span className="small">
+          🧠 Koncentrál: <b>{token.concentration}</b>
+        </span>
+        <DropConcentration send={send} token={token} />
+      </div>
+    ) : null;
+  const dc = waiting[0];
   return (
     <div className="conc-saves">
       <b>

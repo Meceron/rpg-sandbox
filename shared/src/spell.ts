@@ -389,6 +389,31 @@ export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'> & Fx
   return spell.save && !spell.damage && !ASKS_SAVE.test(spell.text ?? '') ? { ...spell, save: undefined } : spell;
 }
 
+const ABILITY_WORDS: Record<string, Ability> = {
+  strength: 'str',
+  dexterity: 'dex',
+  constitution: 'con',
+  intelligence: 'int',
+  wisdom: 'wis',
+  charisma: 'cha',
+};
+
+/**
+ * The saving throw a creature held by the spell makes again at the end of each of its turns, a success ending the spell on it (Hold Person:
+ * "At the end of each of its turns, the target can make another Wisdom saving throw"; 2024: "repeats the save at the end of each of its
+ * turns"). Null: the spell says nothing of it.
+ */
+export function repeatSaveOf(spell: Pick<SpellDef, 'text' | 'save'>): Ability | null {
+  const text = spell.text ?? '';
+  const named =
+    /at the end of each of its turns,[^.]*?\b(?:the|that|an affected|each) (?:target|creature)[^.]*?\b(strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw/i.exec(
+      text,
+    );
+  if (named) return ABILITY_WORDS[named[1].toLowerCase()];
+  if (/\brepeats? the sav(?:e|ing throw) at the end of each of its turns/i.test(text)) return spell.save?.ability ?? null;
+  return null;
+}
+
 /** How a lasting spell's effect is told on the creature it is on: the start of its text. */
 export function effectNote(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();

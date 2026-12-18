@@ -2,6 +2,19 @@
 import type { Ability, Trait } from './character';
 import { modifier } from './character';
 
+/**
+ * A creature type as text. 5etools writes it as a string ("beast"), as `{ type: "fiend", tags: [...] }`, or, for a creature that is one of
+ * several, as `{ type: { choose: ["celestial", "fiend"] } }`; an older import kept such an object in the catalog, and the bestiary shows
+ * the type as text.
+ */
+export function creatureTypeText(t: unknown): string {
+  if (typeof t === 'string') return t;
+  if (!t || typeof t !== 'object') return 'special';
+  const o = t as { type?: unknown; choose?: unknown };
+  if (Array.isArray(o.choose)) return o.choose.filter((x) => typeof x === 'string').join(' or ') || 'special';
+  return o.type === undefined ? 'special' : creatureTypeText(o.type);
+}
+
 export interface MonsterDef {
   id: string;
   name: string;

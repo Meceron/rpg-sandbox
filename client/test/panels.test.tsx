@@ -296,6 +296,22 @@ test('OpportunityAlerts: the player is asked about their own creature, the DM ab
   expect(alerts('player', false)).toBe('');
 });
 
+test('OpportunityAlerts: a waiting concentration save is shown to who rolls it, whichever creature is selected', () => {
+  const lyra = token({ id: 'a', name: 'Lyra', ownerId: 'p1', concentration: 'Magic Weapon', concentrationSaves: [10] });
+  const npc = token({ id: 'c', name: 'Tirion', concentration: 'Bless', concentrationSaves: [12] });
+  const friend = token({ id: 'f', name: 'Thrall', ownerId: 'p2', concentration: 'Bless', concentrationSaves: [11] });
+  const alerts = (role: 'dm' | 'player', active = true) =>
+    html(
+      createElement(OpportunityAlerts, { view: view(role, [lyra, npc, friend], { combat: { active, round: 1, turnTokenId: 'x' } }), send: noop, onAct: noop }),
+    );
+  expect(alerts('player')).toContain('Lyra</b>: koncentrációs mentő (Magic Weapon), DC 10');
+  expect(alerts('player')).not.toContain('Thrall');
+  expect(alerts('player')).not.toContain('Tirion');
+  expect(alerts('dm')).toContain('Tirion</b>: koncentrációs mentő (Bless), DC 12');
+  expect(alerts('dm')).not.toContain('Lyra');
+  expect(alerts('player', false)).toContain('Lyra</b>: koncentrációs mentő'); // out of combat too
+});
+
 test('TokenPanel: the DM takes a token off the map with a button in sight, a player has none', () => {
   const ogre = token({ id: 'o', name: 'Ogre', kind: 'npc' });
   const panel = (role: 'dm' | 'player') => html(createElement(TokenPanel, { view: view(role, [ogre]), send: noop, token: ogre }));
