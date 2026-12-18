@@ -1,0 +1,54 @@
+# Map benchmark: on every pull request, `npm run bench:map` (HexMap frame times on a 150x150 map) runs on the pull request's
+# code and on its target branch on the same runner, and the check fails when the map got slower (scripts/bench-compare.mjs).
+# The table is in the run's summary; the raw JSON results are kept as an artifact.
+name: Map benchmark
+on:
+  pull_request:
+concurrency:
+  group: bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PW_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .bench-base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            .bench-base/package-lock.json
+      - run: npm ci
+      - name: npm ci (target branch)
+        run: npm ci
+        working-directory: .bench-base
+      - run: npx playwright install --with-deps chromium
+      # the target branch first, then the pull request: the same runner, the same settings
+      - name: Benchmark (target branch)
+        working-directory: .bench-base
+        run: |
+          if [ -f scripts/bench-hexmap.mjs ]; then
+            node scripts/bench-hexmap.mjs --runs 3 --json "$RUNNER_TEMP/bench-base.json"
+          else
+            echo "the target branch has no map benchmark: no comparison"
+          fi
+      - name: Benchmark (pull request)
+        run: node scripts/bench-hexmap.mjs --runs 3 --json "$RUNNER_TEMP/bench-head.json"
+      - name: Compare
+        run: node scripts/bench-compare.mjs "$RUNNER_TEMP/bench-base.json" "$RUNNER_TEMP/bench-head.json" | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-benchmark
+          path: ${{ runner.temp }}/bench-*.json
+          retention-days: 14
