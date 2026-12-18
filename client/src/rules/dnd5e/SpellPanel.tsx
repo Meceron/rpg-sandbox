@@ -88,6 +88,7 @@ export function SpellPanel({
   const [featFree, setFeatFree] = useState(false);
   const [asRitual, setAsRitual] = useState(false);
   const [riderType, setRiderType] = useState(''); // the damage type of a buff that offers some (Elemental Weapon, Spirit Shroud)
+  const [weaponId, setWeaponId] = useState(''); // the weapon a spell touches (Magic Weapon ...): '' = the one in hand
   const [push, setPush] = useState(true);
   const [metaKey, setMetaKey] = useState(''); // a Metamagic option put on the cast ('' = none)
   const [metaType, setMetaType] = useState('fire'); // Transmuted Spell: the new damage type
@@ -313,6 +314,12 @@ export function SpellPanel({
   const reach = reachFeet;
   // without a picker on screen nothing is targeted (a marked token is not sent along with a spell on the caster)
   const hit = area ? (locked ? inTemplate.filter((x) => !excluded.includes(x.id)).map((x) => x.id) : []) : pickTargets ? targets : [];
+  // a touched weapon (Magic Weapon, Elemental Weapon, Holy Weapon): which of the wielder's weapons; only the weapons the viewer may see
+  // (their own hero's, or any for the DM); otherwise the server takes the one in hand
+  const touchesWeapon = !!rider && rider.holder === 'target' && rider.weaponOnly && !rider.weaponDie;
+  const wielder = touchesWeapon ? (view.battle.tokens.find((t) => t.id === hit[0]) ?? token) : null;
+  const weaponChoices = (wielder?.handItems ?? []).filter((h) => !h.shield);
+  const chosenWeapon = weaponChoices.find((h) => h.id === weaponId) ?? weaponChoices.find((h) => h.held) ?? weaponChoices[0];
   const aimedFar = !!(area && area.origin === 'point' && locked && reach !== null && distance({ q: token.q, r: token.r }, locked) * feet > reach);
   const farTarget =
     !area && pickTargets && spell && reach !== null
@@ -417,6 +424,7 @@ export function SpellPanel({
         ...(useFeatFree ? { featFree: true } : {}),
         ...(useRitual ? { ritual: true } : {}),
         ...(chosenType ? { riderType: chosenType } : {}),
+        ...(touchesWeapon && chosenWeapon ? { weaponId: chosenWeapon.id } : {}),
         ...(boost?.pushFt && !push ? { noPush: true } : {}),
         ...(meta ? { metamagic: meta.key, ...(meta.key === 'transmuted' ? { metamagicType: metaType } : {}) } : {}),
         ...(summonId && summonOpts.some((o) => o.id === summonId)
@@ -662,6 +670,19 @@ export function SpellPanel({
                 {choices.map((t) => (
                   <option key={t} value={t}>
                     {t === 'enlarge' ? 'Nagyítás' : t === 'reduce' ? 'Kicsinyítés' : t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {touchesWeapon && weaponChoices.length > 0 && (
+            <label title="A varázslat ezt a fegyvert érinti: csak az ezzel tett támadások kapják a bónuszt">
+              Fegyver
+              <select value={chosenWeapon?.id ?? ''} aria-label="Fegyver" onChange={(e) => setWeaponId(e.target.value)}>
+                {weaponChoices.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                    {h.held ? ' (kézben)' : ''}
                   </option>
                 ))}
               </select>

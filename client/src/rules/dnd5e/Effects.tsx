@@ -34,7 +34,11 @@ const riderWhat = (r: TokenRider): string => {
   const hits = r.dice || r.minus || r.flat || r.attackBonus;
   return (
     parts.join(', ') +
-    (hits ? ` ${r.meleeOnly ? 'közelharci ' : r.strike ? 'fegyveres / pusztakezes ' : r.weaponOnly ? 'fegyveres ' : ''}találatkor` : '') +
+    (hits
+      ? r.weaponName
+        ? ` a(z) ${r.weaponName} találatakor`
+        : ` ${r.meleeOnly ? 'közelharci ' : r.strike ? 'fegyveres / pusztakezes ' : r.weaponOnly ? 'fegyveres ' : ''}találatkor`
+      : '') +
     (r.within ? ` (${r.within} lábon belül)` : '')
   );
 };
