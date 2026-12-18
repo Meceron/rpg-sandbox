@@ -49,3 +49,15 @@ npm run bench:map -- --cols 150 --rows 150 --zoom 40 --cpu 4 --runs 3
 - `--zoom`: hány görgő-lépéssel közelít az elején (40 = a legnagyobb nagyítás, 0 = az egész térkép látszik); `--fog 0`, `--bg 0`, `--sel 0` a ködöt, a háttérképet és a kijelölt token mozgási tartományát kapcsolja ki; `--json fájl` az eredményt menti.
 - A kimenet forgatókönyvenként (pan, zoom, hover) a teljes időt, az átlagos és a 95%-os képkocka-időt és az 50 ms-nál hosszabb képkockák számát adja. A számok gépfüggők: ugyanazon a gépen, előtte–utána összevetésre valók.
 - A böngészős tesztekhez hasonlóan a saját Chrome-odat használja; `PW_CHANNEL=msedge` más böngésző, `PW_EXECUTABLE` egy böngésző futtatható fájljának útvonala.
+
+### A CI-ben
+
+Minden pull requestnél lefut a **Map benchmark** munkafolyamat (`.github/workflows/bench.yml`): ugyanazon a gépen előbb a cél-ágon (általában `main`), aztán a PR kódján méri a térképet (`--runs 3`, Chromium), majd a `scripts/bench-compare.mjs` összeveti a kettőt. Az összevetés táblázata a futás összefoglalójában (Summary) látszik, a nyers JSON eredmények a `map-benchmark` artifactban vannak.
+
+A check akkor bukik el, ha valamelyik esetben (pan, zoom, hover) a PR lassabb: az átlagos képkocka-idő több, mint cél × 1,2 + 1 ms, a 95%-os több, mint cél × 1,3 + 5 ms, vagy több mint 3 új, 50 ms feletti képkocka van. A határok a `--mean`, `--p95` és `--over50` kapcsolókkal állíthatók. Helyben is futtatható:
+
+```powershell
+npm run bench:map -- --json elotte.json   # a main-en
+npm run bench:map -- --json utana.json    # a saját ágadon
+node scripts/bench-compare.mjs elotte.json utana.json
+```
