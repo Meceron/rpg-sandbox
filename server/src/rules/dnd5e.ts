@@ -596,7 +596,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const marked = att.mark?.targetId === tgt.id && (!att.mark.weaponOnly || opt.source === 'weapon') ? att.mark : null;
   if (marked) damage = [...damage, { dice: marked.dice, flat: 0, type: marked.type || kind0 }];
   // Divine Favor, Elemental Weapon, Spirit Shroud, Ebon Might ...: the buffs on the attacker's hits (a weapon / melee one, near enough)
-  const riders = ridersFor(att, opt.source, melee, ft);
+  const riders = ridersFor(att, opt.source, melee, ft, opt);
   const riderHit = riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0);
   damage = [...damage, ...riderParts(riders, kind0)];
 
@@ -1144,16 +1144,33 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 /** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
-function ridersFor(t: Token, source: string, melee: boolean, ft: number): TokenRider[] {
+function ridersFor(t: Token, source: string, melee: boolean, ft: number, opt?: Pick<AttackOption, 'equipmentId' | 'itemId'>): TokenRider[] {
   const weapon = source === 'weapon';
   return (t.riders ?? []).filter(
     (r) =>
       !r.weaponDie && // Shillelagh is in the weapon's own option
+      // a touched weapon (Magic Weapon ...): only that one (two of the same weapon are one attack option, so the catalog item counts too)
+      (!r.weaponId || (!!opt && (opt.equipmentId === r.weaponId || (!!r.weaponItemId && opt.itemId === r.weaponItemId)))) &&
       (!r.weaponOnly || weapon) &&
       (!r.strike || weapon || source === 'unarmed') &&
       (!r.meleeOnly || melee) &&
       (r.within === undefined || ft <= r.within),
   );
+}
+
+/**
+ * The weapon a spell touches (Magic Weapon, Elemental Weapon, Holy Weapon) of a hero with a sheet: the one asked for, if it is one of the
+ * hero's weapons; else the first in hand; else the first carried. Null: no sheet or no weapon (the spell then holds for every weapon).
+ */
+function touchedWeapon(room: Room, t: Token, asked: unknown): Pick<TokenRider, 'weaponId' | 'weaponItemId' | 'weaponName'> | null {
+  const hero = heroOf(room, t);
+  if (!hero) return null;
+  const items = catalogOf(hero.c.rulesetId, hero.c.worldId).items;
+  const weapons = handItems(hero.c.equipment, items).filter((h) => !h.shield);
+  const w = weapons.find((h) => h.id === asked) ?? weapons.find((h) => h.held) ?? weapons[0];
+  if (!w) return null;
+  const e = hero.c.equipment.find((x) => x.id === w.id);
+  return { weaponId: w.id, ...(e?.itemId ? { weaponItemId: e.itemId } : {}), weaponName: w.name };
 }
 
 /** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
@@ -2137,7 +2154,14 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       ...(spell.concentration ? { concentration: true } : {}),
       ...(rounds ? { rounds } : {}),
     };
-    for (const h of holders) (h.riders ??= []).push({ ...made });
+    // a touched weapon: the one the caster picked of the holder's weapons, else the one in hand (a creature with no sheet: all of them)
+    const touched = rider.holder === 'target' && rider.weaponOnly && !die;
+    const weaponNotes: string[] = [];
+    for (const h of holders) {
+      const w = touched ? touchedWeapon(room, h, msg.weaponId) : null;
+      if (w) weaponNotes.push(`${publicName(h)} (${w.weaponName})`);
+      (h.riders ??= []).push({ ...made, ...(w ?? {}) });
+    }
     const which = rider.meleeOnly ? 'közelharci ' : rider.weaponOnly ? 'fegyveres ' : '';
     const what = [
       made.weaponDie ? `a bunkó / furkósbot kockája ${made.weaponDie}, a varázsló képességével` : '',
@@ -2153,7 +2177,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     else
       addLog(
         room,
-        `   ✨ ${holders.map(publicName).join(', ')}: ${made.weaponDie || mode ? what : `${which}találat ${what}`}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
+        `   ✨ ${weaponNotes.length ? weaponNotes.join(', ') : holders.map(publicName).join(', ')}: ${made.weaponDie || mode ? what : weaponNotes.length ? `ezzel a fegyverrel ${what}` : `${which}találat ${what}`}${made.within ? ` (${made.within} lábon belül)` : ''}${until}.`,
         caster.hidden,
       );
     summary.push('erősítés');

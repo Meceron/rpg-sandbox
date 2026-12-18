@@ -1317,6 +1317,59 @@ test('a buff on the weapon (Magic Weapon, Elemental Weapon): its bonus goes on t
   }
 });
 
+test('Magic Weapon goes on the weapon the caster picked (else the one in hand): only attacks with it get the bonus', () => {
+  const w = setup('paladin', { str: 16, cha: 14 }, ['greatsword-t', 'dagger-t']);
+  const { room, player, me, ogre, done } = w;
+  const prev = getCatalog();
+  try {
+    setCatalog(
+      mergeCatalogs(prev, {
+        spells: [
+          spellOf(
+            'magic-weapon-t',
+            'Magic Weapon',
+            2,
+            'You touch a nonmagical weapon. Until the spell ends, that weapon becomes a magic weapon with a +1 bonus to attack rolls and damage rolls.',
+            { range: 'Érintés', concentration: true },
+          ),
+        ],
+      } as never),
+    );
+    ogre.hp = ogre.maxHp = 500;
+    const sheet = getCharacterBook().get(me.characterId!)!;
+    const dagger = sheet.equipment.find((e) => e.itemId === 'dagger-t')!;
+    const cast = (extra: object) =>
+      handleMessage(room, dm, { type: 'cast', casterId: me.id, spellId: 'magic-weapon-t', targetIds: [me.id], free: true, ...extra });
+    cast({ weaponId: dagger.id });
+    assert.deepEqual(
+      me.riders?.map((r) => [r.spell, r.weaponId, r.weaponName]),
+      [['Magic Weapon', dagger.id, dagger.name]],
+    );
+    assert.ok(log(room).some((l) => l.includes(`${me.name} (${dagger.name}): ezzel a fegyverrel +1 a támadásra, +1 sebzés`)));
+    // the greatsword: nothing; the dagger (and its throw): +1 and +1
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[3, 4]] }));
+    assert.equal(ogre.hp, 500 - 10);
+    handleMessage(room, player, swing(w, 'w1', { dmg: [[2]] }));
+    assert.equal(ogre.hp, 500 - 10 - (2 + 3 + 1));
+    assert.ok(
+      (
+        log(room)
+          .filter((l) => l.startsWith('⚔'))
+          .at(-1) ?? ''
+      ).includes('Magic Weapon [1]'),
+    );
+    // not picked: the weapon in hand (the first held); cast again, the old one ends
+    cast({});
+    assert.deepEqual(
+      me.riders?.map((r) => r.weaponName),
+      ['greatsword-t'],
+    );
+  } finally {
+    done();
+    setCatalog(prev);
+  }
+});
+
 const spellOf = (id: string, name: string, level: number, text: string, extra: object = {}) => ({
   id,
   name,

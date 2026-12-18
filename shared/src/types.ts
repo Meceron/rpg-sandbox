@@ -60,6 +60,13 @@ export interface TokenRider {
   minus?: string;
   /** Strength saving throws with advantage / disadvantage (Enlarge / Reduce). */
   strSave?: 'adv' | 'dis';
+  /**
+   * A touched weapon (Magic Weapon, Elemental Weapon, Holy Weapon): the holder's equipment entry and catalog item it is on, and its name.
+   * Only attacks with that weapon get it. Absent: every weapon of the holder (a creature with no sheet).
+   */
+  weaponId?: string;
+  weaponItemId?: string;
+  weaponName?: string;
   /** Shillelagh: a club's or quarterstaff's die, and the spellcasting modifier it may use. */
   weaponDie?: string;
   castMod?: number;
@@ -678,6 +685,8 @@ export type ClientMsg =
       ritual?: boolean;
       /** The damage type chosen for a buff that offers some (Elemental Weapon: acid, cold, fire ...; Spirit Shroud). */
       riderType?: string;
+      /** The weapon a spell touches (Magic Weapon, Elemental Weapon, Holy Weapon): an equipment entry of the target's sheet. */
+      weaponId?: string;
       attackBonus?: number;
       saveDc?: number;
       /** Do not use Repelling Blast: the creature the spell hits stays where it is. */

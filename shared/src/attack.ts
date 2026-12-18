@@ -36,6 +36,9 @@ export interface AttackOption {
   gwf?: 'min3' | 'reroll';
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
   style?: string;
+  /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
+  equipmentId?: string;
+  itemId?: string;
 }
 
 export const ATTACK_LIMITS = { name: 60, bonus: 30, parts: 4, dice: 30 } as const;
@@ -183,6 +186,8 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         reach,
         range,
         source: 'weapon',
+        equipmentId: e.id,
+        itemId: item.id,
         ...(finesse ? { finesse: true } : {}),
         ...(mastery ? { mastery, abilityMod: mod } : {}),
         ...(great ? { gwf: great } : {}),
