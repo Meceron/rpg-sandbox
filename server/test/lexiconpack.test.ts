@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
@@ -261,5 +261,19 @@ test('the built-in fallback races and classes are only there while nothing else 
     assert.equal(loadCatalog(dir).races.length, 4);
   } finally {
     done(dir);
+  }
+});
+
+test('an imported monster whose type is "one of several" (an older import kept the object) is read as text', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'catalog-type-'));
+  try {
+    mkdirSync(path.join(dir, 'catalog'));
+    const monster = { id: 'empyrean-x', name: 'Empyrean', source: 'XMM', type: { choose: ['celestial', 'fiend'] } };
+    writeFileSync(path.join(dir, 'catalog', 'bestiary.json'), JSON.stringify({ monsters: [monster] }));
+    const cat = loadCatalog(dir);
+    assert.equal(cat.monsters.find((m) => m.id === 'empyrean-x')?.type, 'celestial or fiend');
+  } finally {
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
   }
 });

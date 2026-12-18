@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BUILTIN_CATALOG, mergeCatalogs, type Catalog } from '@rpg/shared';
+import { BUILTIN_CATALOG, creatureTypeText, mergeCatalogs, type Catalog } from '@rpg/shared';
 import { packCatalogs } from './packs';
 
 /**
@@ -26,6 +26,8 @@ export function loadCatalog(dataDir: string): Catalog {
   const packs = packCatalogs(dataDir);
   const packBringsABook = packs.some((p) => (p.races?.length ?? 0) > 0 || (p.classes?.length ?? 0) > 0);
   const merged = mergeCatalogs(...(imported.length ? imported : packBringsABook ? [] : [BUILTIN_CATALOG]), ...packs);
+  // an older import kept a "one of several" creature type as an object ({ type: { choose: [...] } }): the bestiary would not show
+  for (const m of merged.monsters) if (typeof m.type !== 'string') m.type = creatureTypeText(m.type);
   console.log(`Catalog: ${merged.races.length} races, ${merged.classes.length} classes`);
   return merged;
 }

@@ -1,5 +1,5 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import { crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef, sanitizeSpellPrep } from '@rpg/shared';
+import { creatureTypeText, crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef, sanitizeSpellPrep } from '@rpg/shared';
 import type { ClassGearGroup, GearEntry, GrantedSpells, RaceSpellChoice, SpellPrep, SubraceDef } from '@rpg/shared';
 import type {
   Ability,
@@ -682,7 +682,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
       name: raw.name,
       source: raw.source,
       size: (Array.isArray(m.size) ? m.size[0] : m.size) ?? 'M',
-      type: typeof m.type === 'string' ? m.type : (m.type?.type ?? 'special'),
+      type: creatureTypeText(m.type),
       cr: crRaw === undefined ? '–' : String(crRaw),
       crNum,
       ac: typeof firstAc === 'number' ? firstAc : (firstAc?.ac ?? 10),
