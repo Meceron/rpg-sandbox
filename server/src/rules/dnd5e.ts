@@ -43,8 +43,11 @@ import {
   statBuffOf,
   dieAtLevel,
   spellTargetCount,
+  spellTargetType,
   riderFits,
   riderParts,
+  isCreatureType,
+  creatureTypeText,
   splitDarts,
   spellBeams,
   spellHealDice,
@@ -1321,6 +1324,16 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
   }
 }
 
+/** The creature type a token is of: its bestiary entry's (a shaped druid: the beast's), a hero is a humanoid; null: unknown (a plain token). */
+function creatureTypeOf(room: Room, t: Token): string | null {
+  const m = formOf(room, t) ?? monsterOf(room, t);
+  if (m) return creatureTypeText(m.type);
+  return heroOf(room, t) ? 'humanoid' : null;
+}
+
+/** The creature types a spell's target is limited to, in Hungarian. */
+const TYPE_NAMES: Record<string, string> = { humanoid: 'humanoid', beast: 'állat (beast)', undead: 'élőhalott (undead)', plant: 'növény (plant)' };
+
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 /** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
 function ridersFor(t: Token, source: string, melee: boolean, ft: number, opt?: Pick<AttackOption, 'equipmentId' | 'itemId'>): TokenRider[] {
@@ -1859,6 +1872,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       .slice(0, 40);
   } else {
     const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
+    const wanted = spellTargetType(spell.text ?? '');
     targets = ids.map((id) => findToken(room, id));
     if (needsTarget && !targets.length) throw new UserError(area ? `Jelöld ki a területet a térképen (${describeArea(area)}).` : 'Válassz célpontot.');
     const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
@@ -1869,6 +1883,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const d = distance(from, warCast && t.id === offer!.id ? offer! : { q: t.q, r: t.r }) * feet;
       if (reachFt === 0 && t.id !== caster.id) throw new UserError('Ez a varázslat csak magadra hat.');
       if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+      // Hold Person, Charm Person: only a humanoid; Animal Friendship: only a beast
+      const kind = wanted ? creatureTypeOf(room, t) : null;
+      if (wanted && kind !== null && !isCreatureType(kind, wanted))
+        throw new UserError(`${spell.name} csak ${TYPE_NAMES[wanted] ?? wanted} lényre hat, ${publicName(t)} nem az.`);
     }
   }
 

@@ -414,6 +414,20 @@ export function repeatSaveOf(spell: Pick<SpellDef, 'text' | 'save'>): Ability | 
   return null;
 }
 
+const CREATURE_TYPES = 'aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead';
+
+/**
+ * The creature type a spell may be cast on, as its text names the target ("Choose a humanoid that you can see within range": Hold Person,
+ * Charm Person; "a beast": Animal Friendship, Dominate Beast). Null: any creature (or the text names no target).
+ */
+export function spellTargetType(text: string): string | null {
+  const m = new RegExp(`\\b(?:a|an|one) (?:willing )?(${CREATURE_TYPES})\\b[^.]*?\\b(?:you can see|within range|you touch)\\b`, 'i').exec(text);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** Whether a creature of this type (bestiary text: "humanoid (goblinoid)", "celestial or fiend") is of the kind asked for. */
+export const isCreatureType = (typeText: string, wanted: string): boolean => new RegExp(`\\b${wanted}\\b`, 'i').test(typeText);
+
 /** How a lasting spell's effect is told on the creature it is on: the start of its text. */
 export function effectNote(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();

@@ -47,7 +47,7 @@ const BOLT = spell({ id: 'mm-bolt', name: 'Bolt', level: 0, range: '30 láb', at
 const CHARM = spell({
   id: 'mm-charm',
   name: 'Charm',
-  text: 'One Humanoid you can see within range makes a Wisdom saving throw.',
+  text: 'One creature you can see within range makes a Wisdom saving throw.', // any creature: the ogre is a giant
   higher: 'You can target one additional creature for each spell slot level above 1.',
   save: { ability: 'wis', half: false },
 });
