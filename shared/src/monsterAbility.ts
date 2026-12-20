@@ -100,7 +100,7 @@ export interface MonsterSaveEffect {
 function damageParts(text: string): DamagePart[] {
   const out: DamagePart[] = [];
   // the type may be missing ("40 (9d8) damage of the type chosen ...")
-  for (const m of text.matchAll(/(\d+)\s*\(([^)]*)\)\s*(?:([a-z]+)\s+)?damage/gi)) {
+  for (const m of text.matchAll(/(?<!\d)(\d{1,5}) ?\(([^)]{0,60})\) ?(?:([a-z]+) )?damage/gi)) {
     const p = parseDamageExpr(m[2].replace(/\s+/g, ' '), (m[3] ?? '').toLowerCase());
     if (p) out.push(p);
     if (out.length >= 4) break;
@@ -144,6 +144,15 @@ function areaOfText(text: string): { area?: SpellArea; rangeFt?: number } {
   return rangeFt !== undefined ? { rangeFt } : {};
 }
 
+/** The 2024 "Failure:" part of a text, up to the next "Success:" (or the like); null when there is none. Found by index, not one regex. */
+function failurePart(text: string): string | null {
+  const start = /(?:Failure|Sikertelen):/i.exec(text);
+  if (!start) return null;
+  const after = text.slice(start.index + start[0].length);
+  const stop = /(?:Success|Sikeres|Failure or Success|First Failure|Second Failure):/i.exec(after);
+  return (stop ? after.slice(0, stop.index) : after).trim();
+}
+
 /** The saving throw an entry asks for, and what a failure costs; null for an entry with no save, or a save that changes nothing we can apply. */
 export function monsterSaveEffect(text: string | undefined): MonsterSaveEffect | null {
   if (!text) return null;
@@ -160,9 +169,9 @@ export function monsterSaveEffect(text: string | undefined): MonsterSaveEffect |
   if (!head) return null;
   const ability = ABILITY_WORDS[head.word.toLowerCase()];
   // what a failure does: 2024 has a "Failure:" part (up to "Success:"), 2014 says it after the save (up to the successful one)
-  const fail24 = /(?:Failure|Sikertelen):\s*([\s\S]*?)(?=(?:Success|Sikeres|Failure or Success|First Failure|Second Failure):|$)/i.exec(text);
+  const fail24 = failurePart(text);
   const rest = text.slice(head.at);
-  const failText = fail24 ? fail24[1] : rest.split(/\bon a successful save\b|\bsuccessful one\b|\bOn a success\b/i)[0];
+  const failText = fail24 !== null ? fail24 : rest.split(/\bon a successful save\b|\bsuccessful one\b|\bOn a success\b/i)[0];
   const damage = damageParts(failText);
   const half = /\bhalf as much damage\b/i.test(rest) || /(?:Success|Sikeres):\s*Half (?:the )?damage/i.test(text) || /\bhalf damage on a success/i.test(text);
   const conditions = CONDITION_WORDS.filter((c) =>
@@ -351,6 +360,14 @@ export interface MonsterHitEffect {
   save?: MonsterSaveEffect;
 }
 
+/** "Until this grapple ends, the target is restrained": the sentence after the words, read by index (no backtracking regex). */
+function grappleRestrains(hit: string): boolean {
+  const at = hit.toLowerCase().indexOf('until this grapple ends');
+  if (at < 0) return false;
+  const sentence = hit.slice(at).split('.')[0];
+  return /\brestrained\b/i.test(sentence);
+}
+
 const SIZE_LETTER: Record<string, string> = { tiny: 'T', small: 'S', medium: 'M', large: 'L', huge: 'H', gargantuan: 'G' };
 
 /** The effect of a monster attack's hit, read from its text after "Hit:"; null when it only deals damage. */
@@ -360,9 +377,7 @@ export function monsterHitEffect(text: string | undefined): MonsterHitEffect | n
   const hit = text!.slice(at.index + at[0].length);
   const save = monsterSaveEffect(hit) ?? undefined;
   const escape = /grappled\b[^.]{0,40}?\(escape DC (\d+)\)|Grappled condition \(escape DC (\d+)\)/i.exec(hit);
-  const grapple = escape
-    ? { escape: Number(escape[1] ?? escape[2]), restrained: /until this grapple ends,[^.]*\b(?:restrained|Restrained condition)/i.test(hit) }
-    : undefined;
+  const grapple = escape ? { escape: Number(escape[1] ?? escape[2]), restrained: grappleRestrains(hit) } : undefined;
   // a condition with no save: "has the Prone condition", "is knocked prone" outside the save's sentence
   const free = save ? '' : hit;
   const conditions = ['prone', 'poisoned', 'blinded', 'restrained', 'frightened', 'deafened'].filter(

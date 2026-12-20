@@ -115,9 +115,10 @@ export function parseDice(dice: string): { count: number; sides: number } | null
 
 /** "1d8 + 3", "2d6-1", "4d8", "5" -> one damage part; null when it is not a damage expression. */
 export function parseDamageExpr(expr: string, type = ''): DamagePart | null {
-  const bare = /^\s*(\d+)\s*$/.exec(expr); // a flat amount
+  const e = expr.replace(/\s+/g, ''); // without spaces, the patterns below have one way to match (no slow backtracking)
+  const bare = /^(\d+)$/.exec(e); // a flat amount
   if (bare) return { dice: '', flat: Number(bare[1]), type: type.trim().slice(0, 20) };
-  const m = /^\s*(?:(\d+d\d+))?\s*(?:([+-])\s*(\d+))?\s*$/i.exec(expr);
+  const m = /^(\d+d\d+)?(?:([+-])(\d+))?$/i.exec(e);
   if (!m || (!m[1] && !m[3])) return null;
   if (m[1] && !parseDice(m[1])) return null;
   const flat = m[3] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0;
