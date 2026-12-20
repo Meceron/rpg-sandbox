@@ -469,6 +469,12 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     melee = true; // at least the next hex, also on a map of 10 ft hexes
   else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
   else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
+  // the class features and feats that shape this attack
+  const hero = msg.custom ? null : heroOf(room, att);
+  const heroHas = (key: string) => !!hero?.rules.some((r) => r.key === key);
+  // Sharpshooter: a shot at long range has no disadvantage
+  const sharpshooter = farShot && opt.source === 'weapon' && (heroHas('sharpshooter') || heroHas('sharpshooter-power'));
+  if (sharpshooter) farShot = false;
 
   const mods = attackModifiers(
     att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
@@ -498,8 +504,6 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   } catch (e) {
     throw new UserError((e as Error).message);
   }
-  // the class features that shape this attack
-  const hero = msg.custom ? null : heroOf(room, att);
   const fist = opt.source === 'unarmed' && !!att.flurry; // a strike of the Flurry of Blows: no action
   if (ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
   // Divine Smite: a spell slot on a melee weapon hit (checked now, spent only if the attack hits)
@@ -512,6 +516,18 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       const slots = maxSlotsOf(att) ?? [];
       if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
     }
+  }
+  // Great Weapon Master / Sharpshooter (2014): -5 to hit for +10 damage, with a heavy melee weapon / a ranged weapon
+  let power: 'Great Weapon Master' | 'Sharpshooter' | null = null;
+  if (msg.power) {
+    if (heroHas('gwm-power') && opt.source === 'weapon' && melee && opt.heavy) power = 'Great Weapon Master';
+    else if (heroHas('sharpshooter-power') && opt.source === 'weapon' && !melee && opt.rangedWeapon) power = 'Sharpshooter';
+    else
+      throw new UserError(
+        heroHas('gwm-power') || heroHas('sharpshooter-power')
+          ? 'A −5 / +10 nehéz közelharci fegyverrel (Great Weapon Master) vagy távolsági fegyverrel (Sharpshooter) jár.'
+          : 'Ehhez nincs Great Weapon Master vagy Sharpshooter (2014) feated.',
+      );
   }
   // a smite spell (Searing Smite, Shining Smite ...): cast with this hit; the slot and the bonus action go only if it hits
   let smiteSpell: SpellDef | null = null;
@@ -582,6 +598,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (hero && att.raging && melee && (opt.source === 'weapon' || opt.source === 'unarmed'))
     damage = [...damage, { dice: '', flat: rageDamage(hero.ctx.level), type: kind0 }];
   const sneakKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  if (power) damage = [...damage, { dice: '', flat: 10, type: kind0 }];
+  // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
+  const heavyHit =
+    hero && heroHas('gwm-heavy') && opt.source === 'weapon' && opt.heavy && !legend && !asReaction && (ownTurn || !b.combat.active) ? hero.d.proficiency : 0;
+  if (heavyHit) damage = [...damage, { dice: '', flat: heavyHit, type: kind0 }];
   const ally = (o: Token): boolean =>
     o.id !== att.id &&
     o.id !== tgt.id &&
@@ -618,10 +639,12 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     resolveAttack({ bonus, ac: acOf(tgt), mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
-  let res = attackWith(opt.bonus + blessed.add + riderHit);
+  const powerHit = power ? -5 : 0;
+  let res = attackWith(opt.bonus + blessed.add + riderHit + powerHit);
   // the parts of the bonus, by name in the log (#20): the weapon's attack bonus, Bless's d4, a buff's own bonus
   const terms: ToHitTerm[] = [
     { name: 'AB', value: opt.bonus },
+    ...(power ? [{ name: power, value: powerHit }] : []),
     ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
     ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
   ];
@@ -630,11 +653,36 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= acOf(tgt)) {
-      res = attackWith(opt.bonus + blessed.add + riderHit + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + roll, res.d20);
       terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
       delete att.inspiration;
     }
+  }
+  // Savage Attacker: once a turn, the weapon's dice of a hit are rolled again and the better roll counts (2014: a melee weapon)
+  let savageNote = '';
+  const savager =
+    res.hit &&
+    opt.source === 'weapon' &&
+    heroHas('savage-attacker') &&
+    (melee || !savageMeleeOnly(hero!)) &&
+    !(sneakKey && att.savageOn === sneakKey) &&
+    res.damage[0]?.part.dice
+      ? res.damage[0]
+      : undefined;
+  if (savager) {
+    if (sneakKey) att.savageOn = sneakKey;
+    const sides = parseDice(savager.part.dice)?.sides ?? 0;
+    const again = (a: number[]) => a.map(() => 1 + Math.floor(attackRng() * sides));
+    const values = again(savager.values);
+    const extra = again(savager.extra);
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    const total = Math.max(0, sum(values) + sum(extra) + savager.part.flat);
+    const first = [...savager.values, ...savager.extra];
+    if (total > savager.total) {
+      res = { ...res, damage: [{ ...savager, values, extra, total }, ...res.damage.slice(1)], total: res.total - savager.total + total };
+      savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], ez a jobb (az első: [${first.join(', ')}]).`;
+    } else savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], az első dobás marad.`;
   }
   // Great Weapon Fighting: the weapon's 1s and 2s count as 3 (2014 wording: rerolled once, the new roll stands)
   let greatNote = '';
@@ -715,7 +763,14 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
+  if (savageNote) addLog(room, savageNote, secret);
   if (greatNote) addLog(room, greatNote, secret);
+  if (res.hit && power) addLog(room, `   💪 ${power}: −5 a találatra, +10 sebzés.`, secret);
+  if (res.hit && heavyHit) addLog(room, `   💪 Great Weapon Master: +${heavyHit} sebzés a nehéz fegyverrel.`, secret);
+  if (sharpshooter) addLog(room, '   🏹 Sharpshooter: a nagy távolság nem ad hátrányt.', secret);
+  // Great Weapon Master: a critical hit or a creature dropped by a melee weapon gives a bonus-action attack (the player makes it)
+  if (res.hit && melee && opt.source === 'weapon' && (heroHas('gwm-power') || heroHas('gwm-heavy')) && (res.crit || h.dropped))
+    addLog(room, `   🪓 Great Weapon Master: ${A} bónusz cselekvésként még egyszer támadhat közelharcban.`, secret);
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && taken.note) resistLine(room, tgt, res.total, taken, secret);
@@ -804,6 +859,12 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
+
+/** Savage Attacker of the 2014 book: "a melee weapon attack" (the 2024 one: any weapon hit). */
+function savageMeleeOnly(hero: Hero): boolean {
+  const feat = heroFeats(hero.c, catalogOf(hero.c.rulesetId, hero.c.worldId)).find((f) => featKey(f.name) === 'savageattacker');
+  return /melee weapon attack/i.test(feat?.text ?? '');
+}
 
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
@@ -3029,6 +3090,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     delete t.raging;
     delete t.inspiration;
     delete t.sneakOn;
+    delete t.savageOn;
     // a 2024 Human's Resourceful: its own point with every long rest, apart from the DM's Heroic Inspiration (one of each at most)
     const hero = heroOf(room, t);
     if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.resourceful) {
@@ -3574,6 +3636,8 @@ export const dnd5e: RulesEngine = {
       delete t.rageFed;
       delete t.inspiration;
       delete t.sneakOn;
+      delete t.savageOn;
+      delete t.savageOn;
       delete t.vexes;
       delete t.sapped;
       dropRiders(t, (r) => !!r.rounds); // a minute (Divine Favor), a turn (Ebon Might) is over with the fight

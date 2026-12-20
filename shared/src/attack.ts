@@ -35,6 +35,10 @@ export interface AttackOption {
   steps?: string[];
   /** Great Weapon Fighting on a two-handed (or versatile) melee weapon: a 1 or 2 of the weapon's dice counts as 3 (2014 wording: rerolled once). */
   gwf?: 'min3' | 'reroll';
+  /** A weapon with the heavy property (Great Weapon Master). */
+  heavy?: boolean;
+  /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
+  rangedWeapon?: boolean;
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
   style?: string;
   /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
@@ -233,6 +237,8 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         equipmentId: e.id,
         itemId: item.id,
         ...(finesse ? { finesse: true } : {}),
+        ...(has('heavy') ? { heavy: true } : {}),
+        ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
         ...(mastery ? { mastery, abilityMod: mod } : {}),
         ...(great ? { gwf: great } : {}),
         ...(styleName ? { style: styleName } : {}),

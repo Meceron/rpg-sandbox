@@ -107,6 +107,7 @@ const ITEMS = [
   weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
   weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
+  weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
 ];
 
 /**
@@ -1700,6 +1701,122 @@ test('Great Weapon Fighting: a 1 or 2 of the two-handed weapon dice counts as 3 
     assert.equal(ogre.hp, 500 - 9);
     assert.ok(log(room).some((l) => /Great Weapon Fighting: 2 kocka 1-es \/ 2-es → 3/.test(l)));
     assert.ok(log(room).some((l) => /2d6 \[3, 3\] \+3 slashing/.test(l)));
+  } finally {
+    done();
+  }
+});
+
+const COMBAT_FEATS = [
+  {
+    id: 'gwm14',
+    name: 'Great Weapon Master',
+    source: 'builtin',
+    text: "Before you make a melee attack with a heavy weapon that you are proficient with, you can choose to take a -5 penalty to the attack roll. If the attack hits, you add +10 to the attack's damage.",
+  },
+  {
+    id: 'gwm24',
+    name: 'Great Weapon Master',
+    source: 'builtin',
+    text: 'Heavy Weapon Mastery. When you hit a creature with a weapon that has the Heavy property as part of the Attack action on your turn, you can cause the weapon to deal extra damage to the target. The extra damage equals your Proficiency Bonus.',
+  },
+  {
+    id: 'ss14',
+    name: 'Sharpshooter',
+    source: 'builtin',
+    text: "Attacking at long range doesn't impose disadvantage on your ranged weapon attack rolls. Before you make an attack with a ranged weapon that you are proficient with, you can choose to take a -5 penalty to the attack roll. If the attack hits, you add +10 to the attack's damage.",
+  },
+  {
+    id: 'savage24',
+    name: 'Savage Attacker',
+    source: 'builtin',
+    text: "Once per turn when you hit a target with a weapon, you can roll the weapon's damage dice twice and use either roll against the target.",
+  },
+];
+const withFeats = (w: Ctx, feats: string[]) => {
+  setCatalog(mergeCatalogs(getCatalog(), { feats: COMBAT_FEATS } as never));
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, backgroundId: undefined, feats });
+};
+
+test('Great Weapon Master (2014): -5 to hit for +10 damage with a heavy melee weapon only; a critical hit tells of the bonus attack', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t', 'club-t']);
+  const { room, player, ogre, done } = w;
+  try {
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] })), /nincs Great Weapon Master/);
+    withFeats(w, ['gwm14']);
+    ogre.hp = ogre.maxHp = 500;
+    // +3 Str +3 prof -5 = +1; d20 12 -> 13 vs AC 11; 2d6 [4, 4] +3 +10
+    handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 21);
+    assert.ok(log(room).some((l) => l.includes('Great Weapon Master') && l.includes('−5 a találatra, +10 sebzés')));
+    assert.ok(
+      log(room).some((l) => l.includes('d20 [12] + AB [6] - Great Weapon Master [5] = 13')),
+      'the to-hit names the -5',
+    );
+    const club = attackOptionsForActor(room, player, w.me.id).find((o) => o.name.startsWith('club-t'))!;
+    failsWith(() => handleMessage(room, player, swing(w, club.id, { power: true, dmg: [[2]] })), /nehéz közelharci fegyverrel/);
+    // a natural 20: the bonus-action attack is told
+    handleMessage(room, player, swing(w, 'w0', { d20: [20], dmg: [[1, 1]] }));
+    assert.ok(log(room).some((l) => l.includes('bónusz cselekvésként még egyszer támadhat')));
+  } finally {
+    done();
+  }
+});
+
+test('Great Weapon Master (2024): a heavy weapon hit in the own turn adds the proficiency bonus, not as a reaction; no -5 / +10', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['gwm24']);
+    ogre.hp = ogre.maxHp = 500;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] })), /nincs Great Weapon Master/);
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - (8 + 3 + 3), '2d6 +3 Str +3 proficiency');
+    assert.ok(log(room).some((l) => l.includes('Great Weapon Master: +3 sebzés')));
+    // out of its turn (an opportunity attack): no extra
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]], reaction: true }));
+    assert.equal(ogre.hp, 500 - 14 - 11);
+  } finally {
+    done();
+  }
+});
+
+test('Sharpshooter (2014): no disadvantage at long range, -5 / +10 with a ranged weapon', () => {
+  const w = setup('fighter-en', { dex: 16 }, ['longbow-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ss14']);
+    room.battle.cols = 80;
+    ogre.hp = ogre.maxHp = 500;
+    ogre.q = me.q + 40; // 200 ft: beyond the longbow's 150
+    ogre.r = me.r;
+    // one d20 is enough (a disadvantage would want two); +3 Dex +3 prof -5 = +1, 12 -> 13 vs 11; 1d8 [5] +3 +10
+    handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[5]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.ok(log(room).some((l) => l.includes('Sharpshooter: a nagy távolság nem ad hátrányt')));
+    assert.ok(!log(room).some((l) => l.includes('hátrány: nagy távolság')));
+  } finally {
+    done();
+  }
+});
+
+test('Savage Attacker (2024): once a turn the weapon dice of a hit are rolled again, the better counts', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['savage24']);
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    // [1, 1] rolled again -> [4, 4] (the d6 gives 4 here)
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[1, 1]] }));
+    assert.equal(ogre.hp, 500 - 11);
+    assert.ok(log(room).some((l) => l.includes('Savage Attacker: újradobva [4, 4], ez a jobb')));
+    // a second hit in the same turn: as rolled
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[1, 1]] }));
+    assert.equal(ogre.hp, 500 - 11 - 5);
   } finally {
     done();
   }

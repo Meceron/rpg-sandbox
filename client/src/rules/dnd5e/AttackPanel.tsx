@@ -59,6 +59,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   // a smite spell cast with this hit (Searing Smite, Shining Smite ...) and its slot level
   const [smiteSpell, setSmiteSpell] = useState('');
   const [smiteSlot, setSmiteSlot] = useState(0);
+  const [power, setPower] = useState(false); // Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
@@ -121,6 +122,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     };
   }, [attackId, options, custom]);
 
+  const hasFeature = (key: string) => !!token?.features?.some((f) => f.key === key);
+  const sharp = hasFeature('sharpshooter') || hasFeature('sharpshooter-power');
+  /** The -5 / +10 of Great Weapon Master (a heavy melee weapon) or Sharpshooter (a ranged weapon), 2014: may this attack take it? */
+  const powerFits = (o: AttackOption, melee: boolean): boolean =>
+    o.source === 'weapon' && (melee ? hasFeature('gwm-power') && !!o.heavy : hasFeature('sharpshooter-power') && !!o.rangedWeapon);
   // the same rules the server applies: reach or range, then advantage / disadvantage from the conditions
   const rulesOf = (o: AttackOption, tg: typeof target = target) => {
     if (!token || !tg) return null;
@@ -130,7 +136,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     let problem = '';
     if (o.reach !== null && ftg <= Math.max(o.reach, feet))
       melee = true; // at least the next hex
-    else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0];
+    else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0] && !(o.source === 'weapon' && sharp);
     else problem = `Túl messze van (${ftg} láb, ${o.range ? `max ${o.range[1]}` : `hatótáv ${o.reach ?? 0}`} láb).`;
     const m = attackModifiers(token.conditions, tg.conditions, ftg <= feet ? Math.min(ftg, 5) : ftg, melee);
     const names = getRuleset(view.rulesetId).conditions;
@@ -219,6 +225,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(asReact ? { reaction: true } : {}),
       ...(asReact && forgoing ? { forgo: true } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
+      ...(power && powerFits(o, r.melee) ? { power: true } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
         : {}),
@@ -394,6 +401,15 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
               (token.slotsUsed?.[i] ?? 0) < max ? [<option key={i} value={i + 1}>{`${i + 1}. szintű hely (${Math.min(5, i + 2)}d8)`}</option>] : [],
             )}
           </select>
+        </label>
+      )}
+      {(hasFeature('gwm-power') || hasFeature('sharpshooter-power')) && (
+        <label
+          className="inline small"
+          title="Great Weapon Master (nehéz közelharci fegyver) / Sharpshooter (távolsági fegyver), 2014: −5 a találatra, +10 a sebzésre"
+        >
+          <input type="checkbox" checked={power} onChange={(e) => setPower(e.target.checked)} /> 💪 −5 / +10
+          {power && opt && rules && !powerFits(opt, rules.melee) && <span className="muted"> (ennél a támadásnál nem jár)</span>}
         </label>
       )}
       {token.smiteReady && (

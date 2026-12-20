@@ -312,6 +312,8 @@ export interface Token {
   resourceful?: boolean;
   /** The turn ("round:token") the Sneak Attack was last used in: once per turn. */
   sneakOn?: string;
+  /** The turn ("round:token") Savage Attacker was last used in: once per turn. */
+  savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
   hidden: boolean;
@@ -747,6 +749,8 @@ export type ClientMsg =
       /** A smite spell (Searing Smite, Shining Smite ...) cast with this attack: spent only on a hit, with the slot `smiteSlot`. */
       smiteSpell?: string;
       smiteSlot?: number;
+      /** Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage. */
+      power?: boolean;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */
       forgo?: boolean;
       /** A legendary action (the place of the option in the monster's legendary list): the attack it makes, paid from the legendary pool. */

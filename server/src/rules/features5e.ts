@@ -26,18 +26,33 @@ export interface Hero {
 }
 
 /** The sheet of a hero token and the features of it that the engine knows; null for anything without a character sheet (a monster, a plain token). */
+/** 2014 wording of Great Weapon Master and Sharpshooter: "take a -5 penalty to the attack roll ... add +10 to the attack's damage". */
+const POWER_TRADE = /penalty to the attack roll/i;
+/** The feats the features table knows, by feat key: the name of the rule for the feat's text (its edition). */
+const FEAT_RULE_NAMES: Record<string, (text: string) => string> = {
+  lucky: (text) => (/proficiency bonus/i.test(text) ? 'lucky' : 'lucky 2014'),
+  greatweaponmaster: (text) => (POWER_TRADE.test(text) ? 'great weapon master 2014' : 'great weapon master'),
+  sharpshooter: (text) => (POWER_TRADE.test(text) ? 'sharpshooter 2014' : 'sharpshooter'),
+  savageattacker: () => 'savage attacker',
+};
+/** Their names as a sheet's feature (a fighting-style feat is listed there too): only the feat above counts. */
+const FEAT_FEATURES = ['lucky', 'great weapon master', 'sharpshooter', 'savage attacker'];
+
 export function heroOf(room: Room, t: Token): Hero | null {
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
   const catalog = catalogOf(c.rulesetId, c.worldId);
   const d = deriveStats(c, catalog);
-  // the feats with uses: Lucky (2024: as many luck points as the proficiency bonus; 2014: three)
-  const feats = heroFeats(c, catalog)
-    .filter((f) => featKey(f.name) === 'lucky')
-    .map((f) => ({ source: f.name, name: /proficiency bonus/i.test(f.text) ? 'lucky' : 'lucky 2014' }));
+  // the feats with an effect, by edition: Lucky (2024: as many luck points as the proficiency bonus; 2014: three), Great Weapon Master and
+  // Sharpshooter (2014: the -5 / +10 trade), Savage Attacker
+  const feats = heroFeats(c, catalog).flatMap((f) => {
+    const key = featKey(f.name);
+    const name = FEAT_RULE_NAMES[key]?.(f.text ?? '');
+    return name ? [{ source: f.name, name, text: f.text }] : [];
+  });
   // the sheet's own "Lucky" (the feat's name, a halfling's trait of the same name) is not the luck points: those come from the feat above
-  const own = d.features.filter((f) => normalizeFeatureName(f.name) !== 'lucky');
+  const own = d.features.filter((f) => !FEAT_FEATURES.includes(normalizeFeatureName(f.name)));
   return { c, d, rules: featureRulesFor([...own, ...feats]), ctx: { level: Math.min(20, Math.max(1, c.level)), mods: d.mods } };
 }
 
