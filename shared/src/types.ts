@@ -40,6 +40,18 @@ export const lockToggled = (t: Terrain): Terrain | null => (t === 'lockeddoor' ?
 export type TokenKind = 'pc' | 'npc';
 
 /** A buff on a creature's hits (see Token.riders). */
+/** Conditions put on a creature by a spell that end with the spell (see Token.spellHolds). */
+export interface SpellHold {
+  /** The caster's token. */
+  by: string;
+  spell: string;
+  conditions: string[];
+  /** They end when the caster's concentration does. */
+  concentration?: boolean;
+  /** The saving throw made again at the end of each of the creature's turns; a success ends them. */
+  save?: { ability: Ability; dc: number };
+}
+
 export interface TokenRider {
   spell: string;
   /** The caster. */
@@ -245,6 +257,11 @@ export interface Token {
    * A concentration spell's end with the caster's concentration; one with `rounds` counts down the caster's turns and ends with the fight.
    */
   riders?: TokenRider[];
+  /**
+   * Conditions a spell put on this creature that end with the spell (Hold Person's paralysis): with the caster's concentration, or by a
+   * saving throw the creature makes again at the end of each of its turns.
+   */
+  spellHolds?: SpellHold[];
   /** Searing Smite's flames on this creature. */
   burning?: TokenBurn;
   /** A 2014 smite cast and waiting for the caster's next weapon hit (it ends with the concentration). */
