@@ -289,10 +289,10 @@ test('OpportunityAlerts: the player is asked about their own creature, the DM ab
         onAct: noop,
       }),
     );
-  expect(alerts('player')).toContain('Ogre elhagyta Lyra hatókörét');
-  expect(alerts('player')).not.toContain('Lyra elhagyta');
-  expect(alerts('dm')).toContain('Lyra elhagyta Ogre hatókörét');
-  expect(alerts('dm')).not.toContain('Ogre elhagyta');
+  expect(alerts('player')).toContain('Lyra: Ogre ellen (reakció)');
+  expect(alerts('player')).not.toContain('Ogre: Lyra ellen');
+  expect(alerts('dm')).toContain('Ogre: Lyra ellen (reakció)');
+  expect(alerts('dm')).not.toContain('Lyra: Ogre ellen');
   expect(alerts('player', false)).toBe('');
 });
 

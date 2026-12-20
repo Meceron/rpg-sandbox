@@ -37,6 +37,10 @@ export interface AttackOption {
   steps?: string[];
   /** Great Weapon Fighting on a two-handed (or versatile) melee weapon: a 1 or 2 of the weapon's dice counts as 3 (2014 wording: rerolled once). */
   gwf?: 'min3' | 'reroll';
+  /** A weapon Polearm Master works with (glaive, halberd, pike, quarterstaff, spear, a heavy reach weapon), held. */
+  polearm?: boolean;
+  /** An attack made with the bonus action after the Attack action (Polearm Master's strike with the butt end). */
+  bonusAction?: boolean;
   /** A weapon with the light property: its extra attack (two-weapon fighting, Nick). */
   light?: boolean;
   /** A weapon with the heavy property (Great Weapon Master). */
@@ -192,6 +196,9 @@ const modOf = (d: Derived, a: Ability): number => d.mods[a];
  * Everything a character can hit with: the weapons in the equipment (catalog items with a damage die) and a bare fist, the weapons in hand
  * first. `heldOnly` (in a fight): the carried ones are left out, unless the hero holds no weapon at all (a sheet that never marked one).
  */
+/** The weapons of Polearm Master by name (2014: glaive, halberd, pike, quarterstaff, spear; 2024 also any heavy reach weapon). */
+const POLEARMS = /\b(glaive|halberd|pike|quarterstaff|spear)\b/i;
+
 export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { heldOnly = false } = {}): AttackOption[] {
   const out: AttackOption[] = [];
   const str = modOf(d, 'str');
@@ -247,6 +254,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(finesse ? { finesse: true } : {}),
         ...(has('heavy') ? { heavy: true } : {}),
         ...(has('light') ? { light: true } : {}),
+        ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
         abilityMod: mod,
         ...(mastery ? { mastery } : {}),
@@ -263,6 +271,18 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
       if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
     }
   }
+  // Polearm Master: a bonus-action strike with the other end of the polearm in hand (1d4 bludgeoning, the weapon's modifiers)
+  const pole = d.features.some((f) => /^polearm master\b/i.test(f.name.trim())) ? out.find((o) => o.polearm) : undefined;
+  if (pole)
+    out.push({
+      ...pole,
+      id: 'pole',
+      name: `${pole.name} – nyél vége`.slice(0, ATTACK_LIMITS.name),
+      damage: [{ dice: '1d4', flat: pole.damage[0]?.flat ?? 0, type: 'bludgeoning' }],
+      bonusAction: true,
+      mastery: undefined,
+      style: 'Polearm Master',
+    });
   // a monk's Martial Arts: the Dexterity or Strength modifier, and a die that grows with the level instead of a flat 1
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;

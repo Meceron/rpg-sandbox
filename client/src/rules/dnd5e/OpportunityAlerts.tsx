@@ -64,7 +64,7 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
       {offers.map(({ t, mover }) => (
         <div key={`${t.id}-${mover.id}`} className="opportunity-alert">
           <span>
-            ⚠ <b>Lehetőségi támadás:</b> {mover.name} elhagyta {t.name} hatókörét.
+            ⚠ <b>Lehetőségi támadás</b> {t.name}: {mover.name} ellen (reakció).
           </span>
           <button className="primary" onClick={() => onAct(t.id, mover.id)}>
             ⚔ Támadok

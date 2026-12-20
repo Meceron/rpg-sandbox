@@ -342,12 +342,14 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       // Extra Attack: each weapon also as a whole action
       return [
         ...singles,
-        ...singles.map((o): AttackOption => ({
-          ...o,
-          id: `${o.id}*`,
-          name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name),
-          steps: Array(n).fill(o.id),
-        })),
+        ...singles
+          .filter((o) => !o.bonusAction)
+          .map((o): AttackOption => ({
+            ...o,
+            id: `${o.id}*`,
+            name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name),
+            steps: Array(n).fill(o.id),
+          })),
       ];
     }
   }
@@ -421,7 +423,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
-  const free = !!msg.cleave || !!msg.offhand;
+  const free = !!msg.cleave || !!msg.offhand || msg.attackId === 'pole';
   if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
@@ -479,6 +481,13 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (sharpshooter) farShot = false;
   // the turn an once-a-turn thing is counted by (none out of combat)
   const turnKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  // Polearm Master: the strike with the butt end is the bonus action after the Attack action
+  if (opt.bonusAction && b.combat.active && !legend) {
+    if (asReaction) throw new UserError('A nyél végével bónusz cselekvésként ütsz, nem reakcióval.');
+    if (!ownTurn) throw new UserError('A nyél végével a saját körödben üthetsz.');
+    if (!att.actionUsed) throw new UserError('Előbb támadj az Attack akcióval a rúdfegyverrel.');
+    if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+  }
   if (msg.cleave && msg.offhand) throw new UserError('Egy támadás vagy Cleave, vagy a könnyű fegyver plusz támadása.');
   // Cleave (weapon mastery): after a hit, one more melee attack with the same weapon at a creature next to the first, without the
   // ability modifier on its damage (a negative one stays)
@@ -599,6 +608,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   else if (msg.cleave) {
     delete att.cleave;
     if (turnKey) att.cleaveOn = turnKey;
+  } else if (opt.bonusAction) {
+    if (b.combat.active) att.bonusUsed = true;
   } else if (msg.offhand) {
     if (turnKey) att.offhandOn = turnKey;
     if (b.combat.active && !nick) att.bonusUsed = true;
@@ -845,6 +856,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     });
   }
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+  // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
+  if (offer && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
+  // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
+  if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
   if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
@@ -927,6 +942,50 @@ function withoutAbilityMod(opt: AttackOption): AttackOption {
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
+
+/** Sentinel's Halt: the creature's Speed is 0 for the rest of the turn; it stands where the opportunity attack struck it (if that cell is free). */
+function halt(room: Room, att: Token, t: Token, at: { q: number; r: number }, secret: boolean): void {
+  t.halted = true;
+  if ((t.q !== at.q || t.r !== at.r) && !room.battle.tokens.some((o) => o.id !== t.id && o.q === at.q && o.r === at.r)) {
+    fxMove(t, 'push', [{ q: t.q, r: t.r }, at]);
+    t.q = at.q;
+    t.r = at.r;
+  }
+  addLog(room, `   🛑 Sentinel: ${publicName(t)} megáll ${publicName(att)} mellett, ebben a körben már nem mozoghat.`, secret);
+}
+
+/** Whether a token can take a reaction now (alive, able to act, its reaction free). */
+const canReact = (t: Token): boolean => !t.dead && t.hp > 0 && !t.reactionUsed && !t.conditions.some((c) => CANNOT_ACT.includes(c));
+
+/**
+ * Sentinel: after a creature within 5 ft of a sentinel attacks a target other than it (2014; not a target with Sentinel) or hits one
+ * (2024), the sentinel is offered an attack at it with its reaction.
+ */
+function sentinelWatch(room: Room, att: Token, tgt: Token, hit: boolean): void {
+  if (att.hidden) return;
+  const guarded = heroOf(room, tgt)?.rules.some((r) => r.key === 'sentinel' || r.key === 'sentinel-2014');
+  for (const e of room.battle.tokens) {
+    if (e.id === att.id || e.id === tgt.id || e.kind === att.kind || !canReact(e) || distance(e, att) > 1) continue;
+    const rules = heroOf(room, e)?.rules ?? [];
+    const old = rules.some((r) => r.key === 'sentinel-2014') && !guarded;
+    if (!old && !(hit && rules.some((r) => r.key === 'sentinel'))) continue;
+    offerOpportunity(room, e, att, `${publicName(att)} ${hit ? 'eltalálta' : 'megtámadta'} ${publicName(tgt)} lényt ${publicName(e)} mellett: Sentinel`);
+  }
+}
+
+/** Sentinel (2024): a creature next to the sentinel takes the Disengage action: the sentinel is offered an opportunity attack at it. */
+function sentinelDisengage(room: Room, t: Token): void {
+  if (t.hidden || !room.battle.combat.active) return;
+  for (const e of room.battle.tokens)
+    if (e.kind !== t.kind && canReact(e) && distance(e, t) <= 1 && heroOf(room, e)?.rules.some((r) => r.key === 'sentinel'))
+      offerOpportunity(room, e, t, `${publicName(t)} kitér ${publicName(e)} mellett: Sentinel`);
+}
+
+/** An offer of a reaction attack, struck where the creature stands now (it lasts until the turn ends). */
+function offerOpportunity(room: Room, e: Token, t: Token, why: string): void {
+  e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: t.q, r: t.r }];
+  addLog(room, `⚠ ${why}, támadás reakcióval!`, t.hidden);
+}
 
 /** Savage Attacker of the 2014 book: "a melee weapon attack" (the 2024 one: any weapon hit). */
 function savageMeleeOnly(hero: Hero): boolean {
@@ -2624,6 +2683,7 @@ function resetEconomy(t: Token): void {
   delete t.dodging;
   delete t.disengaged;
   delete t.opportunity;
+  delete t.halted;
 }
 
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
@@ -2640,11 +2700,13 @@ function attacksPerAction(room: Room, t: Token): number {
 }
 
 /** Whether a token's walk now can draw opportunity attacks: in a fight, in the turn it acts in, without Disengage. */
-const provokes = (room: Room, t: Token): boolean => {
+const provokes = (room: Room, t: Token): boolean => movesInTurn(room, t) && !t.disengaged;
+
+/** A token walks in a fight, in the turn it acts in (a summon in its caster's, a follower with no turn of its own in its leader's). */
+const movesInTurn = (room: Room, t: Token): boolean => {
   const { combat } = room.battle;
-  // a summon moves in its caster's turn, and so does a follower with no turn of its own
   const acting = combat.turnTokenId === t.id || combat.turnTokenId === t.summon?.by || (!!t.follows && t.initiative === null);
-  return combat.active && acting && !t.disengaged;
+  return combat.active && acting;
 };
 
 /** The enemies that could strike a token leaving their reach, with that reach in hexes. */
@@ -2662,20 +2724,39 @@ function watchersOf(room: Room, t: Token): { e: Token; reach: number }[] {
  * struck where it stood when it left.
  */
 function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }, path: { q: number; r: number }[]): void {
-  if (!provokes(room, t)) return;
+  if (!movesInTurn(room, t)) return;
   const steps = [from, ...path];
   const who: Token[] = [];
   const monsters: Token[] = [];
+  const entered: Token[] = [];
   for (const { e, reach } of watchersOf(room, t)) {
+    const rules = heroOf(room, e)?.rules ?? [];
+    // Disengage keeps the mover safe, but not from a 2014 Sentinel
+    if (t.disengaged && !rules.some((r) => r.key === 'sentinel-2014')) continue;
     const i = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
-    if (i < 0) continue;
-    if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: steps[i].q, r: steps[i].r }]; // the offer lasts until the turn ends
+    let at = i >= 0 ? steps[i] : undefined;
+    // Polearm Master: stepping into the reach of a held polearm draws the attack too, struck where it came in
+    if (!at && rules.some((r) => r.key === 'polearm-master') && attackOptionsFor(room, e).some((o) => o.polearm)) {
+      const j = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) > reach && distance(e, steps[n + 1]) <= reach);
+      if (j >= 0) at = steps[j + 1];
+    }
+    if (!at) continue;
+    if (i < 0) entered.push(e);
+    if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: at.q, r: at.r }]; // the offer lasts until the turn ends
     // a monster does not wait to be told: it takes the attack at once; the others are offered it
     if (e.kind === 'npc' && e.opportunity?.some((o) => o.id === t.id)) monsters.push(e);
     else who.push(e);
   }
   for (const e of monsters) if (!takeOpportunity(room, e, t)) who.push(e);
-  if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+  const left = who.filter((e) => !entered.includes(e));
+  const came = who.filter((e) => entered.includes(e));
+  if (left.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${left.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+  if (came.length)
+    addLog(
+      room,
+      `⚠ ${publicName(t)} belépett ${came.map(publicName).join(', ')} rúdfegyverének hatókörébe (Polearm Master): lehetőségi támadás (reakció)!`,
+      t.hidden,
+    );
 }
 
 /**
@@ -2720,7 +2801,10 @@ const hasWarCaster = (room: Room, t: Token): boolean => {
 
 /** The offers are over: at the end of the turn they were made in, and when the combat starts or ends. */
 function clearOpportunities(room: Room): void {
-  for (const e of room.battle.tokens) delete e.opportunity;
+  for (const e of room.battle.tokens) {
+    delete e.opportunity;
+    delete e.halted; // Sentinel's stop lasts for the turn
+  }
 }
 
 const TURN_ACTION_TEXT: Record<string, string> = {
@@ -2829,6 +2913,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
     case 'disengage':
       t.disengaged = true;
       addLog(room, `🛡 ${name} kitér (Disengage): mozgása nem von lehetőségi támadást.`, t.hidden);
+      sentinelDisengage(room, t);
       break;
     case 'dodge':
       t.dodging = true;
@@ -3528,6 +3613,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       } else {
         t.disengaged = true;
         addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
+        sentinelDisengage(room, t);
       }
       return;
     }
@@ -3682,7 +3768,12 @@ export const dnd5e: RulesEngine = {
     return stuck ? `${t.name} most nem mozoghat (${conditionName(room, stuck)}).` : null;
   },
   // in combat the turn's remaining movement is the budget; each Dash adds the base speed again
-  moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((speedOf(t) * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
+  moveBudget: (room, t) =>
+    room.battle.combat.active && t.halted
+      ? 0
+      : room.battle.combat.active
+        ? Math.floor((speedOf(t) * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed
+        : Infinity,
   stepPenalty: reachPenalty,
   afterMove(room, t, from, path) {
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);

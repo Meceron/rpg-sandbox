@@ -117,6 +117,7 @@ const ITEMS = [
   weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
   weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
+  weapon('glaive-t', 'Glaive', '1d10 slashing', ['Heavy', 'Reach', 'Two-Handed']),
   { ...weapon('warhammer-t', 'Warhammer', '1d8 bludgeoning', ['Versatile (1d10)']), mastery: ['Push'] },
   { ...weapon('mace-t', 'Mace', '1d6 bludgeoning'), mastery: ['Sap'] },
   { ...weapon('sickle-t', 'Sickle', '1d4 slashing', ['Light']), mastery: ['Nick'] },
@@ -1747,6 +1748,107 @@ const COMBAT_FEATS = [
     text: "Once per turn when you hit a target with a weapon, you can roll the weapon's damage dice twice and use either roll against the target.",
   },
 ];
+COMBAT_FEATS.push(
+  {
+    id: 'sentinel14',
+    name: 'Sentinel',
+    source: 'builtin',
+    text: "When you hit a creature with an opportunity attack, the creature's speed becomes 0 for the rest of the turn. Creatures provoke opportunity attacks from you even if they take the Disengage action before leaving your reach. When a creature within 5 feet of you makes an attack against a target other than you (and that target doesn't have this feat), you can use your reaction to make a melee weapon attack against the attacking creature.",
+  },
+  {
+    id: 'sentinel24',
+    name: 'Sentinel',
+    source: 'builtin',
+    text: "Guardian. Immediately after a creature within 5 feet of you takes the Disengage action or hits a target other than you with an attack, you can make an Opportunity Attack against that creature. Halt. When you hit a creature with an Opportunity Attack, the creature's Speed becomes 0 for the rest of the current turn.",
+  },
+  {
+    id: 'pam24',
+    name: 'Polearm Master',
+    source: 'builtin',
+    text: 'Pole Strike. Immediately after you take the Attack action and attack with a Quarterstaff, a Spear, or a weapon that has the Heavy and Reach properties, you can use a Bonus Action to make a melee attack with the opposite end of the weapon. Reactive Strike. While you are holding a Quarterstaff, a Spear, or a weapon that has the Heavy and Reach properties, you can take a Reaction to make one melee attack against a creature that enters the reach you have with that weapon.',
+  },
+);
+const offeredTo = (t: Token, id: string): boolean => !!t.opportunity?.some((o) => o.id === id);
+const toOgre = (w: Ctx) => {
+  handleMessage(w.room, dm, { type: 'startCombat' });
+  while (w.room.battle.combat.turnTokenId !== w.ogre.id) handleMessage(w.room, dm, { type: 'nextTurn' });
+};
+
+test('Sentinel (2014): Disengage does not save from it; its opportunity hit stops the creature where it was struck; another target attacked next to it', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['sentinel14']);
+    ogre.hp = ogre.maxHp = 500;
+    toOgre(w);
+    // the ogre attacks the mate next to the sentinel (a miss counts too in 2014)
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.ok(offeredTo(me, ogre.id));
+    assert.ok(log(room).some((l) => l.includes('Sentinel, támadás reakcióval')));
+    delete me.opportunity;
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'disengage' });
+    const start = { q: ogre.q, r: ogre.r };
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: ogre.q, r: ogre.r + 3 });
+    assert.ok(offeredTo(me, ogre.id), 'Disengage does not stop it');
+    handleMessage(room, player, swing(w, 'w0', { reaction: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 11);
+    assert.deepEqual({ q: ogre.q, r: ogre.r }, start, 'back where it was struck');
+    assert.equal(ogre.halted, true);
+    assert.ok(log(room).some((l) => l.includes('Sentinel: Ogre megáll')));
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.halted, undefined, 'only for that turn');
+  } finally {
+    done();
+  }
+});
+
+test('Sentinel (2024): a hit on another creature next to it or a Disengage there draws its opportunity attack; a miss does not', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['sentinel24']);
+    toOgre(w);
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.equal(me.opportunity, undefined, 'a miss: nothing');
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: 20, damage: '1' }, d20: [12] });
+    assert.ok(offeredTo(me, ogre.id));
+    delete me.opportunity;
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'disengage' });
+    assert.ok(offeredTo(me, ogre.id), 'a Disengage next to it');
+  } finally {
+    done();
+  }
+});
+
+test('Polearm Master: a creature stepping into the reach of the held glaive draws the attack; the butt end is a bonus action after the Attack action', () => {
+  const w = setup('fighter-en', { str: 16 }, ['glaive-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['pam24']);
+    friend.q += 10;
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: me.q + 4, r: me.r });
+    toOgre(w);
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: me.q + 1, r: me.r });
+    assert.ok(me.opportunity?.some((o) => o.id === ogre.id && o.q === me.q + 1));
+    assert.ok(log(room).some((l) => l.includes('belépett Hős rúdfegyverének hatókörébe')));
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    const pole = attackOptionsForActor(room, player, me.id).find((o) => o.id === 'pole')!;
+    assert.deepEqual(pole.damage[0], { dice: '1d4', flat: 3, type: 'bludgeoning' });
+    failsWith(() => handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] })), /Előbb támadj az Attack akcióval/);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[5]] }));
+    handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] }));
+    assert.equal(ogre.hp, 500 - 8 - 5);
+    assert.equal(me.bonusUsed, true);
+    failsWith(() => handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});
+
 const withFeats = (w: Ctx, feats: string[]) => {
   setCatalog(mergeCatalogs(getCatalog(), { feats: COMBAT_FEATS } as never));
   const book = getCharacterBook();

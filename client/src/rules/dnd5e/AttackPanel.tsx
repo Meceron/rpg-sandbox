@@ -187,7 +187,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     opt.source === 'weapon' &&
     (!inCombat || (ownTurn && token.lightOn?.turn === turnKey && token.lightOn.equipmentId !== opt.equipmentId && token.offhandOn !== turnKey));
   const extraOn = (extra === 'cleave' && cleaveOpen) || (extra === 'offhand' && lightOpen);
-  const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn;
+  const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn && !opt?.bonusAction; // the butt end of a polearm is the bonus action
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
@@ -321,7 +321,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       {offers.map(({ o, mover }) => (
         <div key={o.id} className="opportunity">
           <span>
-            ⚠ <b>Lehetőségi támadás:</b> {mover.name} elhagyta a hatókörödet.
+            ⚠ <b>Lehetőségi támadás</b> {mover.name} ellen (reakció).
           </span>
           <button className="primary" onClick={() => takeOffer(mover.id)} title="Beállítja a célpontot és a reakciót; a támadást ezután te indítod">
             ⚔ Támadok

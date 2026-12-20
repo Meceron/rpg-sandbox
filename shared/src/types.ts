@@ -322,6 +322,8 @@ export interface Token {
   lightOn?: { turn: string; equipmentId: string };
   /** The turn the extra attack of the Light property was made in: once per turn. */
   offhandOn?: string;
+  /** Sentinel: hit by its opportunity attack, the creature's Speed is 0 for the rest of the turn. */
+  halted?: boolean;
   /** The turn ("round:token") Savage Attacker was last used in: once per turn. */
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
