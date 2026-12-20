@@ -13,8 +13,10 @@ import {
   parseDamageExpr,
   parseMonsterAttack,
   resolveAttack,
+  withRiders,
   BUILTIN_CATALOG,
   type ItemDef,
+  type TokenRider,
 } from '../src/index';
 
 const act = (name: string, text: string) => ({ name, text });
@@ -415,4 +417,58 @@ test('a creature type is text: "beast", { type: "fiend" }, and one of several ({
   assert.equal(creatureTypeText({ type: 'fiend', tags: ['devil'] }), 'fiend');
   assert.equal(creatureTypeText({ type: { choose: ['celestial', 'fiend'] } }), 'celestial or fiend');
   assert.equal(creatureTypeText(undefined), 'special');
+});
+
+test('withRiders: the attack list shows Magic Weapon on its own weapon only, and the buffs that count wherever the target stands', () => {
+  const sword: AttackOption = {
+    id: 'w1',
+    name: 'Longsword',
+    bonus: 5,
+    damage: [{ dice: '1d8', flat: 3, type: 'slashing' }],
+    reach: 5,
+    range: null,
+    source: 'weapon',
+    equipmentId: 'e1',
+    itemId: 'longsword',
+  };
+  const bow: AttackOption = {
+    id: 'w2',
+    name: 'Longbow',
+    bonus: 6,
+    damage: [{ dice: '1d8', flat: 2, type: 'piercing' }],
+    reach: null,
+    range: [150, 600],
+    source: 'weapon',
+    equipmentId: 'e2',
+    itemId: 'longbow',
+  };
+  const magic: TokenRider = {
+    spell: 'Magic Weapon',
+    by: 'c',
+    dice: '',
+    type: '',
+    attackBonus: 1,
+    flat: 1,
+    weaponOnly: true,
+    weaponId: 'e1',
+    weaponItemId: 'longsword',
+  };
+  assert.deepEqual(withRiders(sword, [magic]), {
+    bonus: 6,
+    damage: [
+      { dice: '1d8', flat: 3, type: 'slashing' },
+      { dice: '', flat: 1, type: 'slashing' },
+    ],
+    spells: ['Magic Weapon'],
+  });
+  assert.deepEqual(withRiders(bow, [magic]), { bonus: 6, damage: bow.damage, spells: [] }, 'not on the other weapon');
+  // an Extra Attack with the same sword gets it; a Multiattack of different attacks does not
+  assert.equal(withRiders({ ...sword, id: 'w1*', steps: ['w1', 'w1'] }, [magic]).bonus, 6);
+  assert.equal(withRiders({ ...sword, id: 'multi', steps: ['w1', 'w2'] }, [magic]).bonus, 5);
+  // Divine Favor counts for every weapon; Spirit Shroud hangs on the distance; a melee-only buff not for a bow
+  const favor: TokenRider = { spell: 'Divine Favor', by: 'c', dice: '1d4', type: 'radiant', weaponOnly: true };
+  const shroud: TokenRider = { spell: 'Spirit Shroud', by: 'c', dice: '1d8', type: 'necrotic', within: 10 };
+  const melee: TokenRider = { spell: 'Melee', by: 'c', dice: '1d6', type: '', meleeOnly: true };
+  assert.deepEqual(withRiders(bow, [favor, shroud, melee]).damage, [...bow.damage, { dice: '1d4', flat: 0, type: 'radiant' }]);
+  assert.deepEqual(withRiders(sword, undefined), { bonus: 5, damage: sword.damage, spells: [] });
 });

@@ -1,6 +1,6 @@
 // The 5e rolls of the dice tray: what a throw may be for, with what the hero's sheet adds to it.
 import { useEffect, useState } from 'react';
-import { ABILITIES, ABILITY_NAMES, SKILLS, deriveStats, magicTotals, type AttackOption, type Character, type RoomView } from '@rpg/shared';
+import { ABILITIES, ABILITY_NAMES, SKILLS, deriveStats, magicTotals, withRiders, type AttackOption, type Character, type RoomView } from '@rpg/shared';
 import type { Session } from '../../api';
 import { useCatalog } from '../../Spells';
 import type { DiceCheck } from '..';
@@ -30,14 +30,20 @@ function useHeroAttacks(view: RoomView, session: Session, hero: Character | null
 export function useDiceChecks(view: RoomView, session: Session, hero: Character | null): DiceCheck[] {
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const attacks = useHeroAttacks(view, session, hero);
+  const riders = hero ? view.battle.tokens.find((t) => t.characterId === hero.id)?.riders : undefined;
   const d = hero && catalog ? deriveStats(hero, catalog) : undefined;
   const itemChecks = hero ? magicTotals(hero.equipment).checks : 0; // skills and saves already hold theirs
   return [
     { label: 'Kezdeményezés', mod: d?.initiative },
-    ...attacks.flatMap((a) => [
-      { label: `Támadás: ${a.name}`, mod: a.bonus },
-      { label: `Sebzés: ${a.name}`, mod: a.damage[0]?.flat ?? 0 },
-    ]),
+    ...attacks.flatMap((a) => {
+      // with the buffs on the hits (Magic Weapon's +1 and +1 on its weapon); a buff's own dice are rolled on their own
+      const w = withRiders(a, riders);
+      const flat = w.damage.slice(a.damage.length).reduce((n, p) => n + (p.dice ? 0 : p.flat), a.damage[0]?.flat ?? 0);
+      return [
+        { label: `Támadás: ${a.name}`, mod: w.bonus },
+        { label: `Sebzés: ${a.name}`, mod: flat },
+      ];
+    }),
     ...(d?.spellAttack === undefined ? [] : [{ label: 'Varázstámadás', mod: d.spellAttack }]),
     ...SKILLS.map((s) => ({ label: s.name, mod: d?.skills.find((x) => x.id === s.id)?.total })),
     ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} mentődobás`, mod: d?.saves[a].total })),

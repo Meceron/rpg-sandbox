@@ -322,7 +322,7 @@ function setup(
         BARKSKIN,
         BLUR,
       ],
-      monsters: [monster('lumbering', 8), monster('agile', 18)],
+      monsters: [monster('lumbering', 8), monster('agile', 18), { ...monster('prowler', 12), type: 'beast' }],
     }),
   );
   setAttackRng(() => 0.5); // a d20 -> 11, a d6 -> 4, a d8 -> 5
@@ -570,6 +570,28 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     handleMessage(room, dm, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } }); // 1 + 2 = 3 < 10
     assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, me.concentrationSaves], [false, undefined, undefined]);
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
+  } finally {
+    done();
+  }
+});
+
+test('Hold Person holds only a humanoid: a beast is refused before anything is spent, a hero is a humanoid', () => {
+  const { room, player, me, friend, slow, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'prowler' });
+    const beast = room.battle.tokens.find((t) => t.monsterId === 'prowler')!;
+    handleMessage(room, dm, { type: 'moveToken', id: beast.id, ...offsetToAxial(8, 6) });
+    assert.throws(
+      () => handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [beast.id] })),
+      /Hold Person csak humanoid lényre hat, prowler nem az/,
+    );
+    assert.deepEqual([beast.conditions, me.concentration, me.slotsUsed ?? []], [[], undefined, []]);
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // a humanoid of the bestiary
+    assert.deepEqual(slow.conditions, ['paralyzed']);
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(7, 5) });
+    setAttackRng(() => 0); // a d20 -> 1
+    handleMessage(room, dm, cast(slow.id, 'hold-person', { targetIds: [me.id], free: true })); // a hero: a humanoid
+    assert.ok(me.conditions.includes('paralyzed'));
   } finally {
     done();
   }
