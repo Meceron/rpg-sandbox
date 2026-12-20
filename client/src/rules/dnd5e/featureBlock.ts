@@ -18,7 +18,8 @@ export function featureBlock(f: FeatureView, s: FeatureState): string {
   if (s.stuck && !f.key.startsWith('indomitable')) return 'Most nem cselekedhetsz.';
   if (f.left !== null && f.left <= 0 && f.key !== 'font-of-magic') return `Nincs több használat (${f.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
   if (f.restOnly && s.combatActive) return 'Csak harcon kívül.';
-  if (s.combatActive && !s.isDm && f.cost !== 'none') {
+  // in the hero's own turn the DM is bound too (#36); out of it the DM is free
+  if (s.combatActive && (!s.isDm || s.ownTurn) && f.cost !== 'none') {
     if (!s.ownTurn) return 'Nem a te köröd.';
     if (f.cost === 'bonus' && s.bonusUsed) return 'A bónusz cselekvésed már elhasználtad.';
     if (f.cost === 'action' && s.actionUsed) return 'Az akciód már elhasználtad.';

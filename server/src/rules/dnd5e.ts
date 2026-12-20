@@ -403,12 +403,14 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       throw new UserError('Nem a te köröd. (Lehetőségi támadásnál jelöld a reakciót.)');
     const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
-    if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
-    if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     // what a player cannot see, they cannot target: hidden tokens, and (with fog of war) what is out of sight
     if (tgt.hidden || (fogEnabled(b) && !openCells(room, sightFrom(room, heroCells(room))).has(hexKey(tgt.q, tgt.r))))
       throw new UserError('Nem látod a célpontot.');
   }
+
+  // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
+  if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
+  if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
   const offer = asReaction && !master ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
@@ -489,7 +491,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // the class features that shape this attack
   const hero = msg.custom ? null : heroOf(room, att);
   const fist = opt.source === 'unarmed' && !!att.flurry; // a strike of the Flurry of Blows: no action
-  if (actor.role !== 'dm' && ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  if (ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
   // Divine Smite: a spell slot on a melee weapon hit (checked now, spent only if the attack hits)
   let smite = 0;
   if (msg.smite !== undefined && msg.smite !== null) {
@@ -517,7 +519,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     smiteSlot = clampInt(msg.smiteSlot ?? sp.level, sp.level, 9, sp.level);
     if (info.kind === 'pc' && (info.slots[smiteSlot - 1] ?? 0) - (att.slotsUsed?.[smiteSlot - 1] ?? 0) <= 0)
       throw new UserError(`Nincs szabad ${smiteSlot}. szintű varázshelyed.`);
-    if (b.combat.active && actor.role !== 'dm' && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad (a sújtás az).');
+    if (b.combat.active && att.bonusUsed && (actor.role !== 'dm' || ownTurn)) throw new UserError('A bónusz cselekvésedet már elhasználtad (a sújtás az).');
     smiteSpell = sp;
     smiteInfo = info;
   }
@@ -1661,6 +1663,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed && !swaps)
         throw new UserError(castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
     }
+  } else if (combat && !legend) {
+    // the DM too (issue #36): a used reaction, and in the caster's own turn a used action / bonus action, take no more spells
+    if (castingTime === 'reaction' || warCast) {
+      if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
+    } else if (ownTurn && (castingTime === 'bonus' ? caster.bonusUsed : castingTime === 'action' && caster.actionUsed && !swaps))
+      throw new UserError(castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
   }
 
   // the targets: one by one (seen, alive, in range) or, for an area spell, whoever stands in the template
@@ -2398,7 +2406,7 @@ function doSwitchWeapons(room: Room, actor: Actor, payload: unknown): void {
     const strict = actor.role !== 'dm';
     if (strict && room.battle.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
     if (strict && t.conditions.some((x) => CANNOT_ACT.includes(x))) throw new UserError(`${t.name} most nem cselekedhet.`);
-    if (strict && t.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+    if ((strict || room.battle.combat.turnTokenId === t.id) && t.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     t.actionUsed = true;
     delete t.attacksLeft; // a started Attack action is over
   }
@@ -2414,11 +2422,12 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
   const t = findToken(room, msg.id);
   if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
   if (!b.combat.active) throw new UserError('A cselekvéseket csak harcban követjük.');
-  const strict = actor.role !== 'dm'; // the DM may bend the economy; a player may not
+  const strict = actor.role !== 'dm'; // the DM may act out of turn; a player may not
   const name = publicName(t);
   const note = cleanStr(msg.note, 80);
   const tail = note ? `: ${note}` : '';
   const ownTurn = b.combat.turnTokenId === t.id;
+  const bound = strict || ownTurn; // in the token's own turn its economy binds the DM too (issue #36); ↺ gives a use back
 
   if (msg.kind === 'refund') {
     const which = msg.which;
@@ -2433,7 +2442,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
     return;
   }
   if (msg.kind === 'reaction') {
-    if (t.reactionUsed && strict) throw new UserError('A reakciód már elhasználtad.');
+    if (t.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
     t.reactionUsed = true;
     addLog(room, `↩ ${name} reakciót használt${tail}`, t.hidden);
     return;
@@ -2443,7 +2452,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
   if (strict && stuck)
     throw new UserError(`${t.name} most nem cselekedhet (${getRuleset(room.rulesetId).conditions.find((c) => c.id === stuck)?.name ?? stuck}).`);
   if (msg.kind === 'bonus') {
-    if (t.bonusUsed && strict) throw new UserError('A bónusz cselekvésed már elhasználtad.');
+    if (t.bonusUsed && bound) throw new UserError('A bónusz cselekvésed már elhasználtad.');
     t.bonusUsed = true;
     addLog(room, `➕ ${name} bónusz cselekvést használt${tail}`, t.hidden);
     return;
@@ -2459,11 +2468,11 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
   const cunning = msg.bonus === true && (msg.kind === 'dash' || msg.kind === 'disengage' || msg.kind === 'hide');
   if (cunning) {
     if (!heroOf(room, t)?.rules.some((r) => r.key === 'cunning-action')) throw new UserError('Ehhez nincs Ravasz akciód.');
-    if (t.bonusUsed && strict) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    if (t.bonusUsed && bound) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
     t.bonusUsed = true;
     addLog(room, `🗡 ${name}: Ravasz akció (bónusz cselekvés).`, t.hidden);
   } else {
-    if (t.actionUsed && strict) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+    if (t.actionUsed && bound) throw new UserError('Az akciód már elhasználtad ebben a körben.');
     t.actionUsed = true;
     delete t.attacksLeft; // a started Attack action is over
   }
@@ -2953,7 +2962,8 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
   if (isWildRule(rule.key) && (p.mode === 'revert' || p.mode === 'heal')) return doInForm(room, actor, t, p);
   const ending = rule.key === 'rage' && !!t.raging; // ending a rage costs nothing
   if (rule.restOnly && inCombat) throw new UserError('Ez csak harcon kívül, pihenőben használható.');
-  if (inCombat && strict && !ending && rule.cost !== 'none') {
+  if (inCombat && (strict || b.combat.turnTokenId === t.id) && !ending && rule.cost !== 'none') {
+    // in the hero's own turn the DM is bound too (issue #36)
     if (b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
     if (costOf(rule, hero) === 'bonus' && t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
     if (costOf(rule, hero) === 'action' && t.actionUsed) throw new UserError('Az akciódat már elhasználtad ebben a körben.');

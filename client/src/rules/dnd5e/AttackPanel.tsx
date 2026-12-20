@@ -172,11 +172,11 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
-    : !isDm && asReaction && token.reactionUsed
+    : asReaction && token.reactionUsed
       ? 'A reakciót már elhasználtad.'
       : forgoing && master!.actionUsed && !master!.attacksLeft
         ? `${master!.name} akciója már elfogyott.`
-        : !isDm && spent
+        : spent // the DM too, in the token's own turn (#36)
           ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
           : stuck
             ? `${token.name} most nem tud támadni.`

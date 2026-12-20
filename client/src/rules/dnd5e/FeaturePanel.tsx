@@ -268,7 +268,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                 ['hide', '🫥 Elbújás'],
               ] as const
             ).map(([kind, label]) => (
-              <button key={kind} disabled={!isDm && (!ownTurn || !!token.bonusUsed || stuck)} onClick={() => cunning(kind)}>
+              <button key={kind} disabled={isDm ? ownTurn && !!token.bonusUsed : !ownTurn || !!token.bonusUsed || stuck} onClick={() => cunning(kind)}>
                 {label}
               </button>
             ))}

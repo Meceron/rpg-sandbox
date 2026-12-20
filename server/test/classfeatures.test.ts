@@ -229,7 +229,7 @@ test('a feature of the built-in Hungarian class and an English "(one use)" name 
   }
 });
 
-test("in combat a feature needs the hero's own turn and a free bonus action; the DM may bend that", () => {
+test("in combat a feature needs the hero's own turn and a free bonus action; the DM bends that with a refund", () => {
   const w = setup('fighter', { str: 16 });
   const { room, player, me, friend, done } = w;
   try {
@@ -239,6 +239,8 @@ test("in combat a feature needs the hero's own turn and a free bonus action; the
     startOn(room, me.id);
     me.bonusUsed = true;
     failsWith(() => use(room, player, me, 'second-wind'), /bónusz cselekvésedet/);
+    failsWith(() => use(room, dm, me, 'second-wind'), /bónusz cselekvésedet/); // in the hero's turn the DM is bound too (#36)
+    handleMessage(room, dm, { type: 'turnAction', id: me.id, kind: 'refund', which: 'bonus' });
     use(room, dm, me, 'second-wind');
     assert.ok(me.hp > 10, 'the DM could');
     me.conditions.push('stunned');
@@ -526,6 +528,7 @@ test('Bardic Inspiration: an ally gets a die that turns a close miss into a hit 
       dmg: [[4]],
     });
     assert.equal(friend.inspiration, 8, 'a natural 1 misses anyway: the die is kept');
+    handleMessage(room, dm, { type: 'turnAction', id: friend.id, kind: 'refund', which: 'action' });
     handleMessage(room, dm, {
       type: 'attack',
       attackerId: friend.id,
@@ -768,6 +771,11 @@ test('Uncanny Dodge: the player is asked first; yes: the reaction halves the hit
   try {
     const answer = (who: Actor, use: boolean) =>
       handleMessage(room, who, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use } });
+    // the ogre swings again and again in its turn: the DM gives its action back each time (#36)
+    const hit = () => {
+      if (room.battle.combat.active) handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+      handleMessage(room, dm, slash(ogre.id, me.id));
+    };
     // out of combat: nothing happens
     const before = me.hp;
     handleMessage(room, dm, slash(ogre.id, me.id));
@@ -776,7 +784,7 @@ test('Uncanny Dodge: the player is asked first; yes: the reaction halves the hit
     me.hp = me.maxHp;
     startOn(room, ogre.id);
     // the hit waits for the player's answer
-    handleMessage(room, dm, slash(ogre.id, me.id));
+    hit();
     assert.equal(me.hp, me.maxHp);
     assert.deepEqual(
       (me as Token).asks?.map((a) => [a.kind, a.text]),
@@ -785,7 +793,7 @@ test('Uncanny Dodge: the player is asked first; yes: the reaction halves the hit
     assert.equal(buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!.asks?.length, 1, 'the player sees it');
     assert.throws(() => answer(mate, true), /nem a te karaktered/);
     // a second hit meanwhile: no second question, the full damage
-    handleMessage(room, dm, slash(ogre.id, me.id));
+    hit();
     assert.equal(me.maxHp - me.hp, 10);
     answer(player, true);
     assert.equal(me.maxHp - me.hp, 15, '10 -> 5');
@@ -794,17 +802,17 @@ test('Uncanny Dodge: the player is asked first; yes: the reaction halves the hit
     assert.ok(log(room).some((l) => l.includes('Rendkívüli kitérése (reakció): a sebzés fele (10 → 5)')));
     assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: 'x', use: true } }), /már nem kell/);
     // no reaction left: no question, the full 10
-    handleMessage(room, dm, slash(ogre.id, me.id));
+    hit();
     assert.equal(me.maxHp - me.hp, 25);
     // the next round: asked again; no: the full damage, the reaction stays
     delete me.reactionUsed;
-    handleMessage(room, dm, slash(ogre.id, me.id));
+    hit();
     answer(player, false);
     assert.equal(me.maxHp - me.hp, 35);
     assert.equal(me.reactionUsed, undefined);
     // the end of the combat answers no
     me.hp = me.maxHp;
-    handleMessage(room, dm, slash(ogre.id, me.id));
+    hit();
     handleMessage(room, dm, { type: 'endCombat' });
     assert.equal(me.maxHp - me.hp, 10);
     assert.equal(me.asks, undefined);
@@ -1733,9 +1741,11 @@ test('Channel Divinity (2024): Turn Undead frightens the undead near, Divine Spa
     assert.equal(zombie.conditionTurns?.frightened, 10);
     assert.ok(!ogre.conditions.includes('frightened'));
     assert.equal(me.featureUsed?.['channel-divinity'], 1);
-    // Divine Spark (the DM's turn rules are looser): 1d8 (5) + 3 necrotic; the ogre's Con save 11 + 3 = 14 meets DC 14: the half
+    // Divine Spark (the DM gives the action back): 1d8 (5) + 3 necrotic; the ogre's Con save 11 + 3 = 14 meets DC 14: the half
+    handleMessage(room, dm, { type: 'turnAction', id: me.id, kind: 'refund', which: 'action' });
     use(room, dm, me, 'divine-spark', { targetId: ogre.id, mode: 'necrotic' });
     assert.equal(ogre.hp, 59 - 4);
+    handleMessage(room, dm, { type: 'turnAction', id: me.id, kind: 'refund', which: 'action' });
     failsWith(() => use(room, dm, me, 'divine-spark', { targetId: ogre.id, mode: 'heal' }), /nincs több használat/);
     // a short rest: one use back, not both
     handleMessage(room, dm, { type: 'endCombat' });

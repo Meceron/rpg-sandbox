@@ -351,11 +351,11 @@ export function SpellPanel({
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
   else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
-  else if (!isDm && combat.active && castingTime === 'action' && !warCast && (!ownTurn || (token.actionUsed && !warSwap)))
+  else if ((!isDm || ownTurn) && combat.active && castingTime === 'action' && !warCast && (!ownTurn || (token.actionUsed && !warSwap)))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
-  else if (!isDm && combat.active && castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
+  else if ((!isDm || ownTurn) && combat.active && castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
     block = ownTurn ? 'A bónusz cselekvést már elhasználtad.' : 'Nem a te köröd.';
-  else if (!isDm && combat.active && castingTime === 'reaction' && token.reactionUsed) block = 'A reakciót már elhasználtad.';
+  else if (combat.active && (castingTime === 'reaction' || warCast) && token.reactionUsed) block = 'A reakciót már elhasználtad.';
   else if (area && needsTarget && !locked) block = `Kattints a térképen (${describeArea(area)}).`;
   else if (aimedFar) block = `Túl messze van (hatótáv ${reach} láb).`;
   else if (!area && pickTargets && !targets.length) block = 'Válassz célpontot.';
