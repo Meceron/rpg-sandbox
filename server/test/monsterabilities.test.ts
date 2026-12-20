@@ -143,14 +143,19 @@ test('legendary actions: off its turn, paid from the pool (an attack and a save)
     handleMessage(room, dm, { type: 'startCombat' });
     // not on its own turn
     assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 }), /más lény körének végén/);
-    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina's turn
+    handleMessage(room, dm, { type: 'nextTurn' }); // the wyrm's turn ends: Jaina's turn
+    assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 }), /saját köre után nem/);
+    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina's turn ends: Thrall's turn
     const before = jaina.hp;
     handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 });
     assert.equal(wyrm.legendaryUsed, 1);
     assert.equal(wyrm.reactionUsed, undefined, 'no reaction spent');
     assert.ok(jaina.hp < before, 'the tail hits (d20 11 + 12 against AC 10)');
     assert.ok(room.log.some((l) => l.text.includes('legendás akció: Tail Attack, 2/3 maradt')));
-    // Wing Attack costs 2: with one left it is refused
+    // one at a turn end
+    assert.throws(() => handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:legendary:1' }), /csak egy legendás akció/);
+    // Wing Attack costs 2: with one left it is refused (a new turn end, by the DM's hand)
+    delete wyrm.legendaryAt;
     wyrm.legendaryUsed = 2;
     assert.throws(() => handleMessage(room, dm, { type: 'cast', casterId: wyrm.id, spellId: 'monster:legendary:1' }), /1 legendás akciója maradt/);
     wyrm.legendaryUsed = 0;
@@ -159,9 +164,34 @@ test('legendary actions: off its turn, paid from the pool (an attack and a save)
     assert.ok(jaina.conditions.includes('prone'));
     // its turn: the pool is full again
     handleMessage(room, dm, { type: 'nextTurn' });
-    handleMessage(room, dm, { type: 'nextTurn' });
     assert.equal(room.battle.combat.turnTokenId, wyrm.id);
     assert.equal(wyrm.legendaryUsed, undefined);
+  } finally {
+    done();
+  }
+});
+
+test("legendary actions (#36): only right after another creature's turn, before the next one moves or acts", () => {
+  const { room, wyrm, jaina, thrall, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' }); // after Jaina's turn, Thrall is up
+    assert.equal(room.battle.combat.afterTurnOf, jaina.id);
+    // Thrall has moved: the turn end is over
+    handleMessage(room, dm, { type: 'moveToken', id: thrall.id, ...offsetToAxial(9, 5) });
+    thrall.movementUsed = 1;
+    assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 }), /ideje elmúlt/);
+    // the next turn end (Thrall's): open again
+    handleMessage(room, dm, { type: 'nextTurn' }); // the wyrm's own turn
+    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina, right after the wyrm: no
+    assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 }), /saját köre után nem/);
+    handleMessage(room, dm, { type: 'nextTurn' }); // Thrall, after Jaina
+    handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 });
+    assert.equal(wyrm.legendaryUsed, 1);
+    // out of combat the DM is free
+    handleMessage(room, dm, { type: 'endCombat' });
+    handleMessage(room, dm, { type: 'attack', attackerId: wyrm.id, targetId: jaina.id, legendary: 0 });
   } finally {
     done();
   }

@@ -6,6 +6,7 @@ import type { Ability, Trait } from './character';
 import { monsterAttacks, parseDamageExpr, parseMonsterAttack, type DamagePart } from './attack';
 import type { MonsterDef } from './monster';
 import type { SpellArea, SpellDef } from './spell';
+import type { Combat, Token } from './types';
 
 /** The parts of a stat block whose entries a monster uses (the traits are not used: they just are). */
 export type AbilitySection = 'actions' | 'bonus' | 'reactions' | 'legendary';
@@ -310,4 +311,28 @@ export function legendaryOf(m: MonsterDef): LegendaryInfo | null {
     });
   });
   return options.length ? { uses: Math.max(1, Math.min(9, uses)), options } : null;
+}
+
+/** The turn end a legendary action belongs to: the turn that comes next, by round and token. */
+export const legendaryKey = (combat: Combat): string => `${combat.round}:${combat.turnTokenId}`;
+
+/**
+ * Why a monster cannot take a legendary action now ('' = it can). In combat one goes only right after another creature's turn ends:
+ * not in its own turn, not right after its own turn, one at a turn end, and before the creature whose turn comes next moves or acts.
+ * Out of combat the DM is free.
+ */
+export function legendaryWindow(
+  combat: Combat,
+  tokens: Pick<Token, 'id' | 'actionUsed' | 'bonusUsed' | 'movementUsed' | 'attacksLeft'>[],
+  t: Pick<Token, 'id' | 'legendaryAt'>,
+): string {
+  if (!combat.active) return '';
+  if (combat.turnTokenId === t.id) return 'Legendás akció más lény körének végén jár, nem a sajátjában.';
+  if (!combat.afterTurnOf) return 'Legendás akció csak egy másik lény körének végén jár (a harc első köre előtt nincs ilyen).';
+  if (combat.afterTurnOf === t.id) return 'Legendás akció más lény körének végén jár, a saját köre után nem.';
+  if (t.legendaryAt === legendaryKey(combat)) return 'Egy kör végén csak egy legendás akció jár.';
+  const now = tokens.find((x) => x.id === combat.turnTokenId);
+  if (now && (now.actionUsed || now.bonusUsed || now.movementUsed > 0 || now.attacksLeft))
+    return 'A legendás akció ideje elmúlt: a soron lévő lény már cselekedett (a kör vége előtt kellett volna).';
+  return '';
 }

@@ -6,6 +6,7 @@ import {
   abilityLimitLabel as limitLabel,
   abilitySpent,
   legendaryOf,
+  legendaryWindow,
   legendaryResistanceOf,
   monsterAbilitySpell,
   parseMonsterAttack,
@@ -41,7 +42,8 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
     send({ type: 'rule', action: 'monsterUses', payload: { id: token.id, ...change } });
 
   const combat = view.battle.combat;
-  const ownTurn = combat.active && combat.turnTokenId === token.id;
+  // a legendary action goes right after another creature's turn (#36)
+  const legendWhy = legendaryWindow(combat, view.battle.tokens, token);
   const legendLeft = legend ? Math.max(0, legend.uses - (token.legendaryUsed ?? 0)) : 0;
   const target = view.battle.tokens.find((t) => t.id === targetId && t.id !== token.id && !t.dead);
   const setUses = (key: string, used: number) => send({ type: 'rule', action: 'monsterUses', payload: { id: token.id, key, used } });
@@ -143,11 +145,11 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
               </button>
             )}
           </div>
-          {ownTurn && <p className="small muted">A saját körében nem; más lény körének végén használható.</p>}
+          {legendWhy && <p className="small muted">{legendWhy}</p>}
           <ul className="plain">
             {legend.options.map((o) => {
               const entry = monster.legendary[o.index];
-              const afford = o.cost <= legendLeft && !ownTurn;
+              const afford = o.cost <= legendLeft && !legendWhy;
               const attack = o.ownAttack || !!o.attack;
               return (
                 <li key={o.index} title={entry?.text}>
