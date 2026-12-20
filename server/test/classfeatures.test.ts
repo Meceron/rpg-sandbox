@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   coinValue,
+  distance,
+  masteryCount,
+  masteryFits,
+  neighbors,
+  speedOf,
   emptyScene,
   emptyShop,
   historyLine,
@@ -98,6 +103,130 @@ const CLASSES = [
   cls('bard', 'Bárd', 8, ['Bardic Inspiration']),
   cls('fighter-en', 'Fighter', 10, ['Second Wind', 'Action Surge (one use)']),
   cls('warlock', 'Warlock', 8, [], { spellcasting: 'cha' }),
+  {
+    ...cls('fighter-bm', 'Fighter', 10, []),
+    subclasses: [{ id: 'bm', name: 'Battle Master', source: 'builtin', features: [{ level: 3, name: 'Combat Superiority', text: 'superiority dice' }] }],
+  },
+  {
+    ...cls('paladin-oath', 'Paladin', 10, [], { spellcasting: 'cha' }),
+    subclasses: [
+      {
+        id: 'devotion',
+        name: 'Oath of Devotion',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Sacred Weapon', text: 'When you take the Attack action ...' }],
+      },
+      {
+        id: 'vengeance',
+        name: 'Oath of Vengeance',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Vow of Enmity', text: 'When you take the Attack action ...' }],
+      },
+      {
+        id: 'ancients14',
+        name: 'Oath of the Ancients',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Channel Divinity',
+            text: "Nature's Wrath. You can use your Channel Divinity to invoke primeval forces ... Turn the Faithless ...",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('cleric-life', 'Cleric', 8, [], { spellcasting: 'wis', caster: 'full' }),
+    subclasses: [
+      {
+        id: 'life',
+        name: 'Life Domain',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Disciple of Life',
+            text: 'When a spell you cast with a spell slot restores Hit Points to a creature, that creature regains additional Hit Points.',
+          },
+          { level: 3, name: 'Preserve Life', text: 'As a Magic action, you present your Holy Symbol and expend a use of your Channel Divinity ...' },
+          { level: 6, name: 'Blessed Healer', text: 'The healing spells you cast on others heal you as well.' },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('wizard-evo', 'Wizard', 6, [], { spellcasting: 'int', caster: 'full', saves: ['int', 'wis'] }),
+    subclasses: [
+      {
+        id: 'evo',
+        name: 'Evoker',
+        source: 'builtin',
+        features: [
+          {
+            level: 6,
+            name: 'Potent Cantrip',
+            text: 'When you cast a cantrip at a creature and you miss with the attack roll or the target succeeds on a saving throw against the cantrip, the target takes half the cantrip’s damage (if any) but suffers no additional effect from the cantrip.',
+          },
+          {
+            level: 10,
+            name: 'Empowered Evocation',
+            text: 'Whenever you cast a Wizard spell from the Evocation school, you can add your Intelligence modifier to one damage roll of that spell.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('fighter-ch', 'Fighter', 10, []),
+    subclasses: [
+      {
+        id: 'champion',
+        name: 'Champion',
+        source: 'builtin',
+        features: [
+          { level: 3, name: 'Remarkable Athlete', text: 'Thanks to your athleticism, you have Advantage on Initiative rolls and Strength (Athletics) checks.' },
+          {
+            level: 18,
+            name: 'Survivor',
+            text: 'Defy Death. You have Advantage on Death Saving Throws ... Heroic Rally. At the start of each of your turns, you regain Hit Points ...',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('warlock-fiend', 'Warlock', 8, [], { spellcasting: 'cha' }),
+    subclasses: [
+      {
+        id: 'fiend',
+        name: 'Fiend Patron',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Dark One’s Blessing', text: 'When you reduce an enemy to 0 Hit Points, you gain Temporary Hit Points ...' }],
+      },
+    ],
+  },
+  {
+    ...cls('rogue-as', 'Rogue', 8, ['Sneak Attack']),
+    subclasses: [
+      {
+        id: 'assassin',
+        name: 'Assassin',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Assassinate',
+            text: 'Initiative. You have Advantage on Initiative rolls. Surprising Strikes. During the first round of each combat, you have Advantage on attack rolls against any creature that hasn’t taken a turn.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('fighter-wm', 'Fighter', 10, []),
+    features: [{ level: 1, name: 'Weapon Mastery', text: 'You can use the mastery properties of three kinds of Simple or Martial weapons of your choice.' }],
+  },
 ];
 const RACES: RaceDef[] = [
   { id: 'halforc', name: 'Félork', source: 'builtin', speed: 30, abilityBonus: {}, traits: [{ name: 'Relentless Endurance' }, { name: 'Savage Attacks' }] },
@@ -107,6 +236,14 @@ const ITEMS = [
   weapon('greatsword-t', 'Greatsword', '2d6 slashing', ['Heavy', 'Two-Handed']),
   weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
+  weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
+  weapon('glaive-t', 'Glaive', '1d10 slashing', ['Heavy', 'Reach', 'Two-Handed']),
+  { ...weapon('warhammer-t', 'Warhammer', '1d8 bludgeoning', ['Versatile (1d10)']), mastery: ['Push'] },
+  { ...weapon('mace-t', 'Mace', '1d6 bludgeoning'), mastery: ['Sap'] },
+  { ...weapon('sickle-t', 'Sickle', '1d4 slashing', ['Light']), mastery: ['Nick'] },
+  { ...weapon('greataxe-t', 'Greataxe', '1d12 slashing', ['Heavy', 'Two-Handed']), mastery: ['Cleave'] },
+  { ...weapon('shortsword-t', 'Shortsword', '1d6 piercing', ['Finesse', 'Light']), mastery: ['Vex'] },
+  { ...weapon('slowclub-t', 'Greatclub', '1d8 bludgeoning', ['Two-Handed']), mastery: ['Slow'] },
 ];
 
 /**
@@ -1523,9 +1660,9 @@ test('Shillelagh: the club rolls the spell die of the caster level, with the spe
     // 2024: a Force damage option beside it
     const force = attackOptionsForActor(room, player, me.id).find((o) => o.id === `${club().id}f`)!;
     assert.deepEqual([force.name, force.damage[0].type, force.damage[0].dice], ['club-t (Shillelagh, force)', 'force', '1d10']);
-    // the greatsword is not touched
+    // the greatsword is not touched (a warlock is not trained with it: no proficiency bonus)
     const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
-    assert.deepEqual([sword.bonus, sword.damage[0].dice], [3, '2d6']);
+    assert.deepEqual([sword.bonus, sword.damage[0].dice, sword.untrained], [0, '2d6', true]);
   } finally {
     done();
   }
@@ -1705,6 +1842,412 @@ test('Great Weapon Fighting: a 1 or 2 of the two-handed weapon dice counts as 3 
   }
 });
 
+const COMBAT_FEATS = [
+  {
+    id: 'gwm14',
+    name: 'Great Weapon Master',
+    source: 'builtin',
+    text: "Before you make a melee attack with a heavy weapon that you are proficient with, you can choose to take a -5 penalty to the attack roll. If the attack hits, you add +10 to the attack's damage.",
+  },
+  {
+    id: 'gwm24',
+    name: 'Great Weapon Master',
+    source: 'builtin',
+    text: 'Heavy Weapon Mastery. When you hit a creature with a weapon that has the Heavy property as part of the Attack action on your turn, you can cause the weapon to deal extra damage to the target. The extra damage equals your Proficiency Bonus.',
+  },
+  {
+    id: 'ss14',
+    name: 'Sharpshooter',
+    source: 'builtin',
+    text: "Attacking at long range doesn't impose disadvantage on your ranged weapon attack rolls. Before you make an attack with a ranged weapon that you are proficient with, you can choose to take a -5 penalty to the attack roll. If the attack hits, you add +10 to the attack's damage.",
+  },
+  {
+    id: 'savage24',
+    name: 'Savage Attacker',
+    source: 'builtin',
+    text: "Once per turn when you hit a target with a weapon, you can roll the weapon's damage dice twice and use either roll against the target.",
+  },
+];
+COMBAT_FEATS.push(
+  {
+    id: 'sentinel14',
+    name: 'Sentinel',
+    source: 'builtin',
+    text: "When you hit a creature with an opportunity attack, the creature's speed becomes 0 for the rest of the turn. Creatures provoke opportunity attacks from you even if they take the Disengage action before leaving your reach. When a creature within 5 feet of you makes an attack against a target other than you (and that target doesn't have this feat), you can use your reaction to make a melee weapon attack against the attacking creature.",
+  },
+  {
+    id: 'sentinel24',
+    name: 'Sentinel',
+    source: 'builtin',
+    text: "Guardian. Immediately after a creature within 5 feet of you takes the Disengage action or hits a target other than you with an attack, you can make an Opportunity Attack against that creature. Halt. When you hit a creature with an Opportunity Attack, the creature's Speed becomes 0 for the rest of the current turn.",
+  },
+  {
+    id: 'pam24',
+    name: 'Polearm Master',
+    source: 'builtin',
+    text: 'Pole Strike. Immediately after you take the Attack action and attack with a Quarterstaff, a Spear, or a weapon that has the Heavy and Reach properties, you can use a Bonus Action to make a melee attack with the opposite end of the weapon. Reactive Strike. While you are holding a Quarterstaff, a Spear, or a weapon that has the Heavy and Reach properties, you can take a Reaction to make one melee attack against a creature that enters the reach you have with that weapon.',
+  },
+);
+const offeredTo = (t: Token, id: string): boolean => !!t.opportunity?.some((o) => o.id === id);
+const toOgre = (w: Ctx) => {
+  handleMessage(w.room, dm, { type: 'startCombat' });
+  while (w.room.battle.combat.turnTokenId !== w.ogre.id) handleMessage(w.room, dm, { type: 'nextTurn' });
+};
+
+test('Sentinel (2014): Disengage does not save from it; its opportunity hit stops the creature where it was struck; another target attacked next to it', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['sentinel14']);
+    ogre.hp = ogre.maxHp = 500;
+    toOgre(w);
+    // the ogre attacks the mate next to the sentinel (a miss counts too in 2014)
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.ok(offeredTo(me, ogre.id));
+    assert.ok(log(room).some((l) => l.includes('Sentinel, támadás reakcióval')));
+    delete me.opportunity;
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'disengage' });
+    const start = { q: ogre.q, r: ogre.r };
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: ogre.q, r: ogre.r + 3 });
+    assert.ok(offeredTo(me, ogre.id), 'Disengage does not stop it');
+    handleMessage(room, player, swing(w, 'w0', { reaction: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 11);
+    assert.deepEqual({ q: ogre.q, r: ogre.r }, start, 'back where it was struck');
+    assert.equal(ogre.halted, true);
+    assert.ok(log(room).some((l) => l.includes('Sentinel: Ogre megáll')));
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.halted, undefined, 'only for that turn');
+  } finally {
+    done();
+  }
+});
+
+test('Sentinel (2024): a hit on another creature next to it or a Disengage there draws its opportunity attack; a miss does not', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['sentinel24']);
+    toOgre(w);
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.equal(me.opportunity, undefined, 'a miss: nothing');
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: friend.id, custom: { name: 'Bunkó', bonus: 20, damage: '1' }, d20: [12] });
+    assert.ok(offeredTo(me, ogre.id));
+    delete me.opportunity;
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'disengage' });
+    assert.ok(offeredTo(me, ogre.id), 'a Disengage next to it');
+  } finally {
+    done();
+  }
+});
+
+test('Polearm Master: a creature stepping into the reach of the held glaive draws the attack; the butt end is a bonus action after the Attack action', () => {
+  const w = setup('fighter-en', { str: 16 }, ['glaive-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withFeats(w, ['pam24']);
+    friend.q += 10;
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: me.q + 4, r: me.r });
+    toOgre(w);
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, q: me.q + 1, r: me.r });
+    assert.ok(me.opportunity?.some((o) => o.id === ogre.id && o.q === me.q + 1));
+    assert.ok(log(room).some((l) => l.includes('belépett Hős rúdfegyverének hatókörébe')));
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    const pole = attackOptionsForActor(room, player, me.id).find((o) => o.id === 'pole')!;
+    assert.deepEqual(pole.damage[0], { dice: '1d4', flat: 3, type: 'bludgeoning' });
+    failsWith(() => handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] })), /Előbb támadj az Attack akcióval/);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[5]] }));
+    handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] }));
+    assert.equal(ogre.hp, 500 - 8 - 5);
+    assert.equal(me.bonusUsed, true);
+    failsWith(() => handleMessage(room, player, swing(w, 'pole', { dmg: [[2]] })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});
+
+const withFeats = (w: Ctx, feats: string[]) => {
+  setCatalog(mergeCatalogs(getCatalog(), { feats: COMBAT_FEATS } as never));
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, backgroundId: undefined, feats });
+};
+
+const withMasteries = (w: Ctx, masteries: string[]) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, masteries });
+};
+const optionOf = (w: Ctx, item: string) => attackOptionsForActor(w.room, w.player, w.me.id).find((o) => o.name.startsWith(item))!;
+
+test('Weapon Mastery: as many kinds as the class gives; only the chosen kinds use their mastery (none chosen: every weapon)', () => {
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'three kinds of Simple or Martial weapons' }], 'fighter', 'Fighter', 5), 4);
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'two kinds of Simple or Martial Melee weapons' }], 'barbarian', 'Barbarian', 10), 4);
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'two kinds of weapons' }], 'rogue', 'Rogue', 20), 2);
+  assert.equal(masteryCount([], 'fighter', 'Fighter', 5), 0);
+  assert.ok(masteryFits(['Longsword'], '+1 Longsword'));
+  assert.ok(!masteryFits(['Longsword'], 'Shortsword'));
+  const w = setup('fighter-wm', { str: 16 }, ['warhammer-t', 'mace-t']);
+  try {
+    assert.equal(optionOf(w, 'warhammer-t').mastery, 'Push');
+    assert.equal(optionOf(w, 'mace-t').mastery, 'Sap', 'none chosen yet: every weapon');
+    withMasteries(w, ['Warhammer']);
+    assert.equal(optionOf(w, 'warhammer-t').mastery, 'Push');
+    assert.equal(optionOf(w, 'mace-t').mastery, undefined, 'a kind not chosen has no mastery');
+  } finally {
+    w.done();
+  }
+});
+
+test('Push: a hit pushes the creature 10 ft straight away (not when the attacker declines)', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['warhammer-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    friend.q += 10; // out of the way
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, player, swing(w, optionOf(w, 'warhammer-t').id, { dmg: [[4]], noPush: true }));
+    assert.equal(distance(me, ogre), 1, 'declined: it stays');
+    handleMessage(room, player, swing(w, optionOf(w, 'warhammer-t').id, { dmg: [[4]] }));
+    assert.equal(distance(me, ogre), 3, '10 ft = 2 hexes further');
+    assert.ok(log(room).some((l) => l.includes('Push: Ogre 10 lábbal hátrébb kerül')));
+  } finally {
+    done();
+  }
+});
+
+test("Slow: the hit creature has 10 ft less Speed until the attacker's next turn starts; two Slows do not add up", () => {
+  const w = setup('fighter-wm', { str: 16 }, ['slowclub-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, optionOf(w, 'slowclub-t').id, { dmg: [[4]] }));
+    assert.equal(speedOf(ogre), 30);
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, optionOf(w, 'slowclub-t').id, { dmg: [[4]] }));
+    assert.equal(speedOf(ogre), 30, 'not 20');
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(speedOf(ogre), 30, "still in the others' turns");
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(speedOf(ogre), 40, "over when the attacker's turn starts");
+  } finally {
+    done();
+  }
+});
+
+test('Cleave: after a hit, one free attack at a creature next to the first, without the ability modifier; once a turn', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['greataxe-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    // the mate stands next to both
+    const spot = neighbors({ q: me.q, r: me.r }).find((h) => distance(h, ogre) === 1)!;
+    friend.q = spot.q;
+    friend.r = spot.r;
+    friend.hp = friend.maxHp = 100;
+    startOn(room, me.id);
+    const axe = optionOf(w, 'greataxe-t').id;
+    failsWith(() => handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] })), /nincs Cleave/);
+    handleMessage(room, player, swing(w, axe, { dmg: [[6]] }));
+    assert.equal(ogre.hp, 500 - 9);
+    assert.equal(me.actionUsed, true);
+    failsWith(() => handleMessage(room, player, swing(w, axe, { cleave: true, dmg: [[6]] })), /másik lény/);
+    handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] }));
+    assert.equal(friend.hp, 100 - 6, 'no Strength on the damage');
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, axe, { dmg: [[6]] }));
+    failsWith(() => handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] })), /nincs Cleave/);
+  } finally {
+    done();
+  }
+});
+
+test('Light: the extra attack with the other Light weapon is a bonus action, with Nick part of the Attack action; once a turn', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['shortsword-t', 'sickle-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    const sword = optionOf(w, 'shortsword-t').id;
+    const sickle = optionOf(w, 'sickle-t').id;
+    failsWith(() => handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] })), /Előbb támadj/);
+    handleMessage(room, player, swing(w, sword, { dmg: [[4]] }));
+    failsWith(() => handleMessage(room, player, swing(w, sword, { offhand: true, dmg: [[4]] })), /másik könnyű/);
+    // the sickle has Nick: no bonus action; 1d4 [3], no Strength
+    handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] }));
+    assert.equal(ogre.hp, 500 - 7 - 3);
+    assert.ok(!me.bonusUsed, 'Nick: part of the Attack action');
+    failsWith(() => handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] })), /már megtetted/);
+    // next turn the other way round: the shortsword (Vex, no Nick) takes the bonus action
+    handleMessage(room, dm, { type: 'nextTurn' });
+    while (room.battle.combat.turnTokenId !== me.id || !me.actionUsed) {
+      if (room.battle.combat.turnTokenId === me.id) handleMessage(room, player, swing(w, sickle, { dmg: [[3]] }));
+      else handleMessage(room, dm, { type: 'nextTurn' });
+    }
+    handleMessage(room, player, swing(w, sword, { offhand: true, dmg: [[4]] }));
+    assert.equal(me.bonusUsed, true);
+  } finally {
+    done();
+  }
+});
+
+const withSubclass = (w: Ctx, subclassId: string) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, subclassId });
+};
+const featureOf = (w: Ctx, key: string) =>
+  buildView(w.room, w.player, new Set())
+    .battle.tokens.find((t) => t.id === w.me.id)!
+    .features?.find((f) => f.key === key);
+
+test('Battle Master: superiority dice (4 d8 at the 5th level) on the maneuvers: Trip, Precision only on a miss, Feinting with the bonus action', () => {
+  const w = setup('fighter-bm', { str: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'trip', dmg: [[4, 4]] })), /fölénykockáid/);
+    withSubclass(w, 'bm');
+    assert.equal(featureOf(w, 'superiority')?.left, 4);
+    ogre.hp = ogre.maxHp = 500;
+    // +8 to hit, 12 -> 20 vs AC 11; 2d6 [4, 4] +5 + d8 (5); the ogre's Str save 11 +4 = 15 vs DC 8 +3 +5 = 16: prone
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'trip', dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.ok(ogre.conditions.includes('prone'));
+    assert.ok(log(room).some((l) => l.includes('Trip Attack: Ogre STR-mentője') && l.includes('a földre kerül')));
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    ogre.conditions = ogre.conditions.filter((c) => c !== 'prone');
+    // Precision on a hit: nothing spent; on a miss (AC 25: 20) the d8 (5) makes it 25, a hit
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'precision', dmg: [[1, 1]] }));
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    ogre.ac = 25;
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'precision', dmg: [[1, 1]] }));
+    assert.equal(featureOf(w, 'superiority')?.left, 2);
+    assert.ok(log(room).some((l) => l.includes('Precision Attack: +5 a találatra (fölénykocka), célba talált')));
+    // Feinting: advantage, the bonus action in a fight
+    ogre.ac = 11;
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'feinting', d20: [3, 12], dmg: [[1, 1]] }));
+    assert.equal(me.bonusUsed, true);
+    assert.equal(featureOf(w, 'superiority')?.left, 1);
+    assert.ok(log(room).some((l) => l.includes('előny: Feinting Attack')));
+    me.attacksLeft = 1;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'feinting', d20: [3, 12], dmg: [[1, 1]] })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});
+
+test("Paladin oaths: Sacred Weapon adds Charisma to the weapon attacks, Vow of Enmity gives advantage, Nature's Wrath (2014) restrains", () => {
+  const w = setup('paladin-oath', { str: 16, cha: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSubclass(w, 'devotion');
+    ogre.hp = ogre.maxHp = 500;
+    use(room, player, me, 'sacred-weapon');
+    assert.equal(featureOf(w, 'sacred-weapon')?.left, 1, 'two uses at the 5th level (2024)');
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => l.includes('Sacred Weapon [5]')));
+    withSubclass(w, 'vengeance');
+    use(room, player, me, 'vow-of-enmity', { targetId: ogre.id });
+    assert.deepEqual(me.vow, { targetId: ogre.id, rounds: 10 });
+    handleMessage(room, player, swing(w, 'w0', { d20: [3, 12], dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => l.includes('előny: Vow of Enmity')));
+    // the 2014 Ancients: one creature, Strength (or Dexterity, the better) 11 +4 = 15 vs DC 8 +3 +5 = 16
+    withSubclass(w, 'ancients14');
+    me.featureUsed = {};
+    use(room, player, me, 'natures-wrath-2014', { targetId: ogre.id });
+    assert.ok(ogre.conditions.includes('restrained'));
+    assert.equal(ogre.spellHolds?.[0]?.spell, "Nature's Wrath");
+    failsWith(() => use(room, player, me, 'natures-wrath-2014', { targetId: ogre.id }), /nincs több használat/);
+  } finally {
+    done();
+  }
+});
+
+test('Great Weapon Master (2014): -5 to hit for +10 damage with a heavy melee weapon only; a critical hit tells of the bonus attack', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t', 'club-t']);
+  const { room, player, ogre, done } = w;
+  try {
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] })), /nincs Great Weapon Master/);
+    withFeats(w, ['gwm14']);
+    ogre.hp = ogre.maxHp = 500;
+    // +3 Str +3 prof -5 = +1; d20 12 -> 13 vs AC 11; 2d6 [4, 4] +3 +10
+    handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 21);
+    assert.ok(log(room).some((l) => l.includes('Great Weapon Master') && l.includes('−5 a találatra, +10 sebzés')));
+    assert.ok(
+      log(room).some((l) => l.includes('d20 [12] + AB [6] - Great Weapon Master [5] = 13')),
+      'the to-hit names the -5',
+    );
+    const club = attackOptionsForActor(room, player, w.me.id).find((o) => o.name.startsWith('club-t'))!;
+    failsWith(() => handleMessage(room, player, swing(w, club.id, { power: true, dmg: [[2]] })), /nehéz közelharci fegyverrel/);
+    // a natural 20: the bonus-action attack is told
+    handleMessage(room, player, swing(w, 'w0', { d20: [20], dmg: [[1, 1]] }));
+    assert.ok(log(room).some((l) => l.includes('bónusz cselekvésként még egyszer támadhat')));
+  } finally {
+    done();
+  }
+});
+
+test('Great Weapon Master (2024): a heavy weapon hit in the own turn adds the proficiency bonus, not as a reaction; no -5 / +10', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['gwm24']);
+    ogre.hp = ogre.maxHp = 500;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[4, 4]] })), /nincs Great Weapon Master/);
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - (8 + 3 + 3), '2d6 +3 Str +3 proficiency');
+    assert.ok(log(room).some((l) => l.includes('Great Weapon Master: +3 sebzés')));
+    // out of its turn (an opportunity attack): no extra
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]], reaction: true }));
+    assert.equal(ogre.hp, 500 - 14 - 11);
+  } finally {
+    done();
+  }
+});
+
+test('Sharpshooter (2014): no disadvantage at long range, -5 / +10 with a ranged weapon', () => {
+  const w = setup('fighter-en', { dex: 16 }, ['longbow-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ss14']);
+    room.battle.cols = 80;
+    ogre.hp = ogre.maxHp = 500;
+    ogre.q = me.q + 40; // 200 ft: beyond the longbow's 150
+    ogre.r = me.r;
+    // one d20 is enough (a disadvantage would want two); +3 Dex +3 prof -5 = +1, 12 -> 13 vs 11; 1d8 [5] +3 +10
+    handleMessage(room, player, swing(w, 'w0', { power: true, dmg: [[5]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.ok(log(room).some((l) => l.includes('Sharpshooter: a nagy távolság nem ad hátrányt')));
+    assert.ok(!log(room).some((l) => l.includes('hátrány: nagy távolság')));
+  } finally {
+    done();
+  }
+});
+
+test('Savage Attacker (2024): once a turn the weapon dice of a hit are rolled again, the better counts', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['savage24']);
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    // [1, 1] rolled again -> [4, 4] (the d6 gives 4 here)
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[1, 1]] }));
+    assert.equal(ogre.hp, 500 - 11);
+    assert.ok(log(room).some((l) => l.includes('Savage Attacker: újradobva [4, 4], ez a jobb')));
+    // a second hit in the same turn: as rolled
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[1, 1]] }));
+    assert.equal(ogre.hp, 500 - 11 - 5);
+  } finally {
+    done();
+  }
+});
+
 test('Channel Divinity (2024): Turn Undead frightens the undead near, Divine Spark heals or hurts; a short rest gives one use back', () => {
   const cleric = {
     ...cls('cleric-t', 'Cleric', 8, [], { spellcasting: 'wis' }),
@@ -1875,5 +2418,294 @@ test('Font of Magic: a slot turns into sorcery points (2024: no action), points 
   } finally {
     done();
     setCatalog(prev);
+  }
+});
+
+test('weapon and armor training: no proficiency bonus with an untrained weapon; untrained armor gives disadvantage and stops spellcasting', () => {
+  const w = setup('warlock', { cha: 16, str: 14, dex: 12 }, ['club-t', 'greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const flame = spellOf(
+      'flame-t',
+      'Sacred Flame',
+      0,
+      'Flame-like radiance descends on a creature that you can see within range. The target must succeed on a Dexterity saving throw or take 1d8 Radiant damage.',
+      { save: { ability: 'dex', half: false }, damage: [{ dice: '1d8', flat: 0, type: 'radiant' }], duration: 'Azonnali' },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [flame] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['flame-t'] });
+    const opt = (name: string) => attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith(name))!;
+    // a warlock is trained with simple weapons (the club: Str +2, proficiency +3), not with a greatsword (Str +2 only)
+    assert.deepEqual([opt('club-t').bonus, opt('club-t').untrained], [5, undefined]);
+    assert.deepEqual([opt('greatsword-t').bonus, opt('greatsword-t').untrained], [2, true]);
+    // light armor is fine
+    const wear = (name: string, ac: number, dexCap: number | null) =>
+      book.put({
+        ...book.get(me.characterId!)!,
+        equipment: [
+          ...book.get(me.characterId!)!.equipment.filter((e) => e.kind === 'item'),
+          { id: 'arm', name, qty: 1, kind: 'armor', equipped: true, ac, dexCap },
+        ],
+      });
+    wear('Leather Armor', 11, null);
+    startOn(room, me.id);
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
+    // chain mail: no spell, disadvantage on the attack and on a Dexterity save
+    wear('Chain Mail', 16, 0);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    startOn(room, me.id);
+    failsWith(
+      () => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] }),
+      /nem jártas ebben a páncélban \(Chain Mail\)/,
+    );
+    handleMessage(room, player, swing(w, opt('club-t').id, { d20: [12, 3] }));
+    assert.ok(
+      log(room).some((l) => l.includes('páncél jártasság nélkül')),
+      log(room).slice(-3).join('\n'),
+    );
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'flame-t', targetIds: [me.id] });
+    assert.ok(
+      log(room).some((l) => /DEX mentő d20 \[\d+\] \(hátrány: \d+, \d+\)/.test(l)),
+      log(room).slice(-3).join('\n'),
+    );
+  } finally {
+    done();
+  }
+});
+
+const withSub = (w: Ctx, subclassId: string, extra: Partial<Character> = {}) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, subclassId, ...extra });
+};
+
+test('Life Domain: Disciple of Life and Blessed Healer add to a slot heal; Preserve Life shares 5 × level up to half the maximum', () => {
+  const w = setup('cleric-life', { wis: 16 }, [], 6);
+  const { room, player, me, friend, done } = w;
+  try {
+    const cure = spellOf('cure-t', 'Cure Wounds', 1, 'A creature you touch regains a number of Hit Points.', {
+      range: 'Érintés',
+      heal: { dice: '2d8', addMod: true },
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [cure] } as never));
+    withSub(w, 'life', { spells: ['cure-t'] });
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(5, 6) });
+    friend.hp = 5;
+    me.hp = 10;
+    // 2d8 [5, 5] + Wis 3 + Disciple of Life (2 + 1) = 16; the cleric heals 2 + 1 too
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'cure-t', targetIds: [friend.id], slot: 1 });
+    assert.deepEqual([friend.hp, me.hp], [21, 13]);
+    assert.ok(log(room).some((l) => l.includes('Disciple of Life: +3')));
+    // Preserve Life: 30 HP; the mate first (2/40 -> 20), then the cleric (13 -> half of the maximum)
+    friend.hp = 2;
+    use(room, player, me, 'preserve-life');
+    assert.deepEqual([friend.hp, me.hp, me.maxHp], [20, 22, 45]);
+    failsWith(() => use(room, player, me, 'preserve-life'), /fele alatt/);
+  } finally {
+    done();
+  }
+});
+
+test('Evocation: Potent Cantrip halves a saved or (2024) missed cantrip; Empowered Evocation adds Intelligence to an evocation spell', () => {
+  const w = setup('wizard-evo', { int: 16 }, [], 10);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const bolt = spellOf('bolt-t', 'Fire Bolt', 0, 'Make a ranged spell attack.', {
+      attack: 'ranged',
+      damage: [{ dice: '1d10', flat: 0, type: 'fire' }],
+      duration: 'Azonnali',
+      school: 'V',
+    });
+    const flame = spellOf('flame-t', 'Sacred Flame', 0, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: false },
+      damage: [{ dice: '1d8', flat: 0, type: 'radiant' }],
+      duration: 'Azonnali',
+    });
+    const burn = spellOf('burn-t', 'Burning Hands', 1, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: true },
+      damage: [{ dice: '2d6', flat: 0, type: 'fire' }],
+      duration: 'Azonnali',
+      school: 'V',
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [bolt, flame, burn] } as never));
+    withSub(w, 'evo', { spells: ['bolt-t', 'flame-t', 'burn-t'] });
+    // a failed save: 2d6 [4, 4] + Int 3 = 11
+    let hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'burn-t', targetIds: [ogre.id], slot: 1 });
+    assert.equal(hp - ogre.hp, 11);
+    // a saved cantrip: the 2d8 [8, 8] of level 10 halves to 8
+    setAttackRng(() => 0.99);
+    hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
+    assert.equal(hp - ogre.hp, 8);
+    assert.ok(log(room).some((l) => l.includes('(a fele: Potent Cantrip)')));
+    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9
+    const seq = [0, 0.99];
+    setAttackRng(() => seq.shift() ?? 0.5);
+    hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'bolt-t', targetIds: [ogre.id] });
+    assert.equal(hp - ogre.hp, 9);
+    assert.ok(log(room).some((l) => l.includes('Potent Cantrip:')));
+  } finally {
+    done();
+  }
+});
+
+test('Champion: Remarkable Athlete rolls initiative with advantage; Survivor heals a bloodied hero at the turn start, Defy Death', () => {
+  const w = setup('fighter-ch', { con: 14 }, [], 18);
+  const { room, me, done } = w;
+  try {
+    withSub(w, 'champion');
+    // Defy Death: advantage (18 and the server's 11), the 18 counts as a 20
+    me.hp = 0;
+    me.deathSaves = { successes: 0, failures: 0 };
+    handleMessage(room, dm, { type: 'deathSave', id: me.id, d20: 18 });
+    assert.equal(me.hp, 1);
+    assert.ok(log(room).some((l) => l.includes('Defy Death: előny (18, 11), a 18 20-nak számít')));
+    me.initiative = null;
+    handleMessage(room, w.player, { type: 'rollInitiative', ids: [me.id] });
+    assert.ok(log(room).some((l) => l.includes('Kezdeményezés') && l.includes('Remarkable Athlete')));
+    me.hp = 10;
+    handleMessage(room, dm, { type: 'startCombat' });
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(me.hp, 17); // 5 + Con 2
+  } finally {
+    done();
+  }
+});
+
+test('Fiend: Dark One’s Blessing gives temporary hit points for a dropped enemy; Assassin: advantage and the level on a first-round Sneak Attack', () => {
+  const f = setup('warlock-fiend', { cha: 16 }, ['club-t']);
+  try {
+    withSub(f, 'fiend');
+    f.ogre.hp = 1;
+    const club = attackOptionsForActor(f.room, f.player, f.me.id).find((o) => o.name.startsWith('club-t'))!;
+    handleMessage(f.room, f.player, swing(f, club.id));
+    assert.equal(f.ogre.hp, 0);
+    assert.equal(f.me.tempHp, 8); // Cha 3 + level 5
+  } finally {
+    f.done();
+  }
+  const w = setup('rogue-as', { dex: 16 }, ['dagger-t']);
+  const { room, player, me, done } = w;
+  try {
+    withSub(w, 'assassin');
+    startOn(room, me.id);
+    const dagger = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('dagger-t'))!;
+    handleMessage(room, player, swing(w, dagger.id, { d20: [12, 3] }));
+    const lines = log(room).slice(-8).join('\n');
+    assert.match(lines, /előny: Assassinate/);
+    assert.match(lines, /\+5: Assassinate, első kör/);
+  } finally {
+    done();
+  }
+});
+
+test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magic Resistance, Regeneration, Undead Fortitude', () => {
+  const w = setup('fighter-en', {}, []);
+  const { room, me, friend, ogre, done } = w;
+  try {
+    const beast = {
+      ...OGRE,
+      traits: [
+        {
+          name: 'Pack Tactics',
+          text: 'The ogre has advantage on an attack roll against a creature if at least one of its allies is within 5 feet of the creature.',
+        },
+        { name: 'Magic Resistance', text: 'The ogre has advantage on saving throws against spells and other magical effects.' },
+        {
+          name: 'Regeneration',
+          text: "The ogre regains 10 hit points at the start of its turn. If the ogre takes acid or fire damage, this trait doesn't function at the start of the ogre's next turn.",
+        },
+        {
+          name: 'Undead Fortitude',
+          text: 'If damage reduces the ogre to 0 hit points, it must make a Constitution saving throw with a DC of 5 + the damage taken ...',
+        },
+      ],
+      actions: [
+        {
+          name: 'Constrict',
+          text: 'Melee Weapon Attack: +6 to hit, reach 5 ft., one creature. Hit: 13 (2d8 + 4) bludgeoning damage, and the target is grappled (escape DC 16). Until this grapple ends, the creature is restrained.',
+        },
+        {
+          name: 'Bite',
+          text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. On a failed save, the target is poisoned for 1 minute.',
+        },
+      ],
+    };
+    setCatalog(mergeCatalogs(getCatalog(), { monsters: [beast] } as never));
+    me.hp = me.maxHp = 60;
+    // a pc ally next to the hero is no pack mate of the ogre; a second ogre is
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, attackId: 'm0', d20: [15] });
+    assert.ok(
+      !log(room)
+        .slice(-6)
+        .some((l) => l.includes('Pack Tactics')),
+    );
+    assert.ok(me.conditions.includes('grappled') && me.conditions.includes('restrained'));
+    assert.ok(log(room).some((l) => l.includes('megragadva (szabadulás DC 16)')));
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ogre' });
+    const mate = room.battle.tokens.filter((t) => t.monsterId === 'ogre').find((t) => t.id !== ogre.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: mate.id, ...offsetToAxial(4, 5) });
+    // the bite (1d8 [5] + 3): the hero's Con save (d20 11 + 5) beats DC 11: half of 2d8 [5, 5], not poisoned
+    const hp = me.hp;
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, attackId: 'm1', d20: [15, 3] });
+    assert.ok(log(room).some((l) => /előny: .*Pack Tactics/.test(l)));
+    assert.ok(
+      log(room).some((l) => l.includes('CON-mentője') && l.includes('sikeres, 5 sebzés (a fele)')),
+      log(room).slice(-5).join('\n'),
+    );
+    assert.equal(hp - me.hp, 8 + 5);
+    assert.ok(!me.conditions.includes('poisoned'));
+    // Regeneration: +10 at its turn start, not after fire
+    ogre.hp = 30;
+    friend.initiative = null;
+    mate.initiative = null;
+    handleMessage(room, dm, { type: 'startCombat' });
+    while (room.battle.combat.turnTokenId !== ogre.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.hp, 40);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Fáklya', bonus: 20, damage: '5', type: 'fire', rangeFt: 5 },
+      d20: [15],
+    });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    while (room.battle.combat.turnTokenId !== ogre.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.hp, 35);
+    assert.ok(log(room).some((l) => l.includes('a Regeneration most nem működik')));
+    // Undead Fortitude: 5 slashing from 5 HP: DC 10, d20 11 + Con 3 = 14 -> 1 HP; radiant drops it
+    ogre.hp = 5;
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 20, damage: '5', type: 'slashing', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.equal(ogre.hp, 1);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Fény', bonus: 20, damage: '5', type: 'radiant', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.ok(ogre.dead);
+    // Magic Resistance: the mate saves against a spell with advantage
+    const flame = spellOf('flame-t', 'Sacred Flame', 0, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: false },
+      damage: [{ dice: '1d8', flat: 0, type: 'radiant' }],
+      duration: 'Azonnali',
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [flame] } as never));
+    handleMessage(room, dm, { type: 'cast', casterId: friend.id, spellId: 'flame-t', targetIds: [mate.id] });
+    assert.ok(
+      log(room).some((l) => l.includes('előny – Magic Resistance')),
+      log(room).slice(-4).join('\n'),
+    );
+  } finally {
+    done();
   }
 });

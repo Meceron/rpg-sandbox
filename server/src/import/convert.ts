@@ -34,6 +34,36 @@ const ABILITY_IDS = new Set(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 
 // ---------- text ----------
 
+/**
+ * A class's armor and weapon training from its starting proficiencies: ["light", "{@item shield|phb|shields}"], ["simple",
+ * "{@item rapier|phb|rapiers}"], 2024: { proficiency: "martial", full: "Martial weapons that have the Finesse or Light property" }.
+ */
+export function convertTraining(p: J | undefined): { armorTraining: string[]; weaponTraining: string[] } | undefined {
+  if (!p || (!Array.isArray(p.armor) && !Array.isArray(p.weapons))) return undefined;
+  const words = (list: unknown): string[] =>
+    (Array.isArray(list) ? list : []).map((x: J) => {
+      if (typeof x === 'string') return x;
+      const full = typeof x?.full === 'string' ? x.full : '';
+      if (/finesse or light/i.test(full)) return 'martial-finesse-light';
+      if (/light property/i.test(full)) return 'martial-light';
+      return String(x?.proficiency ?? full ?? '');
+    });
+  // "{@item shield|phb|shields}" -> "shield"; "hand crossbows" -> "hand crossbow"
+  const name = (w: string) => {
+    const tag = /^\{@\w+ ([^|}]+)/.exec(w.trim());
+    return (tag ? tag[1] : stripTags(w))
+      .trim()
+      .toLowerCase()
+      .replace(/ (armor|weapons?)$/, '')
+      .replace(/s$/, '');
+  };
+  const armor = words(p.armor)
+    .map(name)
+    .filter((a) => ['light', 'medium', 'heavy', 'shield'].includes(a));
+  const weapons = words(p.weapons).map((w) => (w.startsWith('martial-') ? w : name(w)));
+  return { armorTraining: [...new Set(armor)], weaponTraining: [...new Set(weapons.filter(Boolean))] };
+}
+
 /** "{@variantrule Bonus Action|XPHB}" -> "Bonus Action", "{@dice 1d10}" -> "1d10" */
 export function stripTags(s: string): string {
   // Combat shorthand first, otherwise "{@atkr m} {@hit 9}" would degrade to "m 9".
@@ -594,11 +624,13 @@ export function convertClasses(files: J[], opts: ConvertOptions, report: Convert
 
     const subclasses = convertSubclasses(files, c, opts, report);
     const startingEquipment = convertClassGear(full);
+    const training = convertTraining(full.startingProficiencies);
     out.push({
       id: makeId(c.name, c.source, opts),
       name: c.name,
       source: c.source,
       ...(startingEquipment.length ? { startingEquipment } : {}),
+      ...(training ?? {}),
       ...(subclasses.length ? { subclasses } : {}),
       hitDie: faces,
       saves,

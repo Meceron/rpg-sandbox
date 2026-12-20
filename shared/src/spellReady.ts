@@ -1,5 +1,6 @@
 // Which spells a hero has ready (5e), by the class's spell table (spellPrep): the ones always ready (race, subclass, feats), the class's
 // cantrips, and the spells prepared. A change of the prepared ones a player makes waits for the next long rest (or the DM's yes).
+import { chosenOrder } from './classOrder';
 import { deriveStats, type Catalog, type Character } from './character';
 import { coinValue } from './money';
 import { spellGrants } from './spellGrants';
@@ -44,6 +45,8 @@ export function spellReadiness(c: Character, catalog: Catalog): SpellReadiness |
   const leveled = own.filter((id) => levelOf.get(id) !== 0);
   const stats = deriveStats(c, catalog);
   const limits = { ...prepLimits(prep, c.level, stats.mods), ...(prep.book ? { book: bookSize(prep, c.level) } : {}) };
+  // the 2024 Thaumaturge / Magician knows one more cantrip
+  if (limits.cantrips !== undefined && chosenOrder(stats.features, c.order)?.cantrip) limits.cantrips += 1;
   const maxLevel = stats.spellSlots.reduce((max, n, i) => (n > 0 ? i + 1 : max), 0);
   const keeps = prep.mode !== 'known';
   const prepared = new Set(keeps && c.prepared ? leveled.filter((id) => c.prepared!.includes(id)) : leveled);

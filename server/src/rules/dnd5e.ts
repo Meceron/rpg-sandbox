@@ -3,6 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   pushAway,
+  MANEUVERS,
+  superiorityDie,
+  type Maneuver,
   pushCells,
   pushableSize,
   sanitizeCharacter,
@@ -92,6 +95,7 @@ import {
   resistancePerDay,
   type LegendaryResistance,
   monsterAbilitySpell,
+  monsterHitEffect,
   monsterSpellRef,
   type AbilityLimit,
   type AbilitySection,
@@ -342,12 +346,14 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       // Extra Attack: each weapon also as a whole action
       return [
         ...singles,
-        ...singles.map((o): AttackOption => ({
-          ...o,
-          id: `${o.id}*`,
-          name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name),
-          steps: Array(n).fill(o.id),
-        })),
+        ...singles
+          .filter((o) => !o.bonusAction)
+          .map((o): AttackOption => ({
+            ...o,
+            id: `${o.id}*`,
+            name: `Extra Attack ×${n}: ${o.name}`.slice(0, ATTACK_LIMITS.name),
+            steps: Array(n).fill(o.id),
+          })),
       ];
     }
   }
@@ -420,7 +426,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
-  if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
+  const free = !!msg.cleave || !!msg.offhand || msg.attackId === 'pole';
+  if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
   const offer = asReaction && !master ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
@@ -469,6 +477,61 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     melee = true; // at least the next hex, also on a map of 10 ft hexes
   else if (opt.range && ft <= opt.range[1]) farShot = ft > opt.range[0];
   else throw new UserError(`Túl messze van (${ft} láb, a támadás ${opt.range ? `max ${opt.range[1]}` : `hatótávja ${opt.reach ?? 0}`} láb).`);
+  // the class features and feats that shape this attack
+  const hero = msg.custom ? null : heroOf(room, att);
+  const heroHas = (key: string) => !!hero?.rules.some((r) => r.key === key);
+  // Sharpshooter: a shot at long range has no disadvantage
+  const sharpshooter = farShot && opt.source === 'weapon' && (heroHas('sharpshooter') || heroHas('sharpshooter-power'));
+  if (sharpshooter) farShot = false;
+  // the turn an once-a-turn thing is counted by (none out of combat)
+  const turnKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  // Polearm Master: the strike with the butt end is the bonus action after the Attack action
+  if (opt.bonusAction && b.combat.active && !legend) {
+    if (asReaction) throw new UserError('A nyél végével bónusz cselekvésként ütsz, nem reakcióval.');
+    if (!ownTurn) throw new UserError('A nyél végével a saját körödben üthetsz.');
+    if (!att.actionUsed) throw new UserError('Előbb támadj az Attack akcióval a rúdfegyverrel.');
+    if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+  }
+  if (msg.cleave && msg.offhand) throw new UserError('Egy támadás vagy Cleave, vagy a könnyű fegyver plusz támadása.');
+  // Cleave (weapon mastery): after a hit, one more melee attack with the same weapon at a creature next to the first, without the
+  // ability modifier on its damage (a negative one stays)
+  if (msg.cleave) {
+    const c = att.cleave;
+    if (!c || c.turn !== turnKey) throw new UserError('Most nincs Cleave-támadásod (egy Cleave-fegyveres találat után jár, ugyanabban a körben).');
+    if (opt.id !== c.attackId) throw new UserError('A Cleave ugyanazzal a fegyverrel támad.');
+    if (tgt.id === c.from) throw new UserError('A Cleave második célpontja egy másik lény.');
+    const first = b.tokens.find((o) => o.id === c.from);
+    if (!first || distance({ q: first.q, r: first.r }, { q: tgt.q, r: tgt.r }) > 1)
+      throw new UserError('A Cleave második célpontjának az első mellett kell állnia (5 láb).');
+    if (!melee) throw new UserError('A Cleave közelharci támadás: a második célpont legyen a hatókörödben.');
+    opt = withoutAbilityMod(opt);
+  }
+  // the extra attack of the Light property: with the other Light weapon after an Attack action with a Light one; a bonus action, or part
+  // of the Attack action with Nick (once a turn); no ability modifier on the damage unless Two-Weapon Fighting (a negative one stays)
+  let nick = false;
+  if (msg.offhand) {
+    if (!hero || opt.source !== 'weapon' || !opt.light) throw new UserError('A plusz támadás egy könnyű (Light) fegyverrel jár.');
+    if (b.combat.active) {
+      if (!ownTurn) throw new UserError('A könnyű fegyver plusz támadása a saját körödben jár.');
+      if (att.lightOn?.turn !== turnKey) throw new UserError('Előbb támadj az Attack akcióval egy könnyű fegyverrel.');
+      if (att.lightOn.equipmentId === opt.equipmentId) throw new UserError('A plusz támadás a másik könnyű fegyvereddel jár.');
+      if (att.offhandOn === turnKey) throw new UserError('A könnyű fegyver plusz támadását ebben a körben már megtetted.');
+      nick = (opt.mastery ?? '').toLowerCase() === 'nick';
+      if (!nick && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    }
+    if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim()))) opt = withoutAbilityMod(opt);
+  }
+  // a Battle Master's maneuver: a superiority die on this attack (checked now, spent when it is used)
+  const maneuver = msg.maneuver ? MANEUVERS.find((m) => m.key === msg.maneuver) : undefined;
+  if (msg.maneuver && !maneuver) throw new UserError('Ismeretlen manőver.');
+  const supRule = maneuver ? hero?.rules.find((r) => r.key === 'superiority') : undefined;
+  const supDie = supRule ? superiorityDie(hero!.ctx.level) : 0;
+  if (maneuver) {
+    if (!supRule) throw new UserError('Ehhez nincsenek fölénykockáid (Battle Master).');
+    if (opt.source !== 'weapon' && opt.source !== 'unarmed') throw new UserError('A manőver fegyveres (vagy pusztakezes) támadásra jár.');
+    if ((usesLeft(att, supRule, hero!.ctx) ?? 1) <= 0) throw new UserError('Elfogytak a fölénykockáid (rövid pihenőig).');
+    if (maneuver.when === 'bonus' && b.combat.active && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad (a csel az).');
+  }
 
   const mods = attackModifiers(
     att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
@@ -478,7 +541,31 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   ); // next door counts as 5 ft whatever the hex size
   // weapon mastery left on the tokens by an earlier hit
   if (att.vexes === tgt.id) mods.adv.push('vex');
+  // a feint (Battle Master), a Vow of Enmity on this target, a Distracting Strike of another creature
+  if (maneuver?.when === 'bonus') mods.adv.push('Feinting Attack');
+  if (att.vow?.targetId === tgt.id) mods.adv.push('Vow of Enmity');
+  if (tgt.distracted && tgt.distracted !== att.id) mods.adv.push('Distracting Strike');
+  // Pack Tactics: an ally of the monster (not incapacitated) next to the target
+  if (opt.source === 'monster' && hasTrait(room, att, /^pack tactics\b/i)) {
+    const packMate = b.tokens.some(
+      (o) =>
+        o.id !== att.id &&
+        o.id !== tgt.id &&
+        o.kind === att.kind &&
+        !o.dead &&
+        o.hp > 0 &&
+        !o.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+        distance({ q: o.q, r: o.r }, { q: tgt.q, r: tgt.r }) <= 1,
+    );
+    if (packMate) mods.adv.push('Pack Tactics');
+  }
+  // Assassinate: a creature that has not had a turn in this fight yet is attacked with advantage (2024: in the first round)
+  const assassin = !!hero && heroHas('assassinate');
+  const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
+  if (assassin && b.combat.active && !tgt.hadTurn && (!assassin24 || b.combat.round === 1)) mods.adv.push('Assassinate');
   if (att.sapped) mods.dis.push('sap');
+  // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
+  if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -498,10 +585,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   } catch (e) {
     throw new UserError((e as Error).message);
   }
-  // the class features that shape this attack
-  const hero = msg.custom ? null : heroOf(room, att);
   const fist = opt.source === 'unarmed' && !!att.flurry; // a strike of the Flurry of Blows: no action
-  if (ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  if (ownTurn && !att.attacksLeft && !fist && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
   // Divine Smite: a spell slot on a melee weapon hit (checked now, spent only if the attack hits)
   let smite = 0;
   if (msg.smite !== undefined && msg.smite !== null) {
@@ -512,6 +597,18 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       const slots = maxSlotsOf(att) ?? [];
       if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
     }
+  }
+  // Great Weapon Master / Sharpshooter (2014): -5 to hit for +10 damage, with a heavy melee weapon / a ranged weapon
+  let power: 'Great Weapon Master' | 'Sharpshooter' | null = null;
+  if (msg.power) {
+    if (heroHas('gwm-power') && opt.source === 'weapon' && melee && opt.heavy) power = 'Great Weapon Master';
+    else if (heroHas('sharpshooter-power') && opt.source === 'weapon' && !melee && opt.rangedWeapon) power = 'Sharpshooter';
+    else
+      throw new UserError(
+        heroHas('gwm-power') || heroHas('sharpshooter-power')
+          ? 'A −5 / +10 nehéz közelharci fegyverrel (Great Weapon Master) vagy távolsági fegyverrel (Sharpshooter) jár.'
+          : 'Ehhez nincs Great Weapon Master vagy Sharpshooter (2014) feated.',
+      );
   }
   // a smite spell (Searing Smite, Shining Smite ...): cast with this hit; the slot and the bonus action go only if it hits
   let smiteSpell: SpellDef | null = null;
@@ -546,8 +643,22 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
+  if (tgt.distracted && tgt.distracted !== att.id) delete tgt.distracted; // used by this attack
+  if (maneuver?.when === 'bonus') {
+    spendUses(att, supRule!, 1);
+    if (b.combat.active) att.bonusUsed = true;
+  }
   if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(room, att, legend)}.`, att.hidden);
-  else if (ownTurn) {
+  else if (msg.cleave) {
+    delete att.cleave;
+    if (turnKey) att.cleaveOn = turnKey;
+  } else if (opt.bonusAction) {
+    if (b.combat.active) att.bonusUsed = true;
+  } else if (msg.offhand) {
+    if (turnKey) att.offhandOn = turnKey;
+    if (b.combat.active && !nick) att.bonusUsed = true;
+  } else if (ownTurn) {
+    if (opt.source === 'weapon' && opt.light && opt.equipmentId && turnKey) att.lightOn = { turn: turnKey, equipmentId: opt.equipmentId };
     if (fist) {
       att.flurry! -= 1;
       if (att.flurry! <= 0) delete att.flurry;
@@ -582,6 +693,13 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (hero && att.raging && melee && (opt.source === 'weapon' || opt.source === 'unarmed'))
     damage = [...damage, { dice: '', flat: rageDamage(hero.ctx.level), type: kind0 }];
   const sneakKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  if (power) damage = [...damage, { dice: '', flat: 10, type: kind0 }];
+  // a maneuver's superiority die on the damage of a hit
+  if (maneuver && maneuver.when !== 'miss') damage = [...damage, { dice: `1d${supDie}`, flat: 0, type: kind0 }];
+  // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
+  const heavyHit =
+    hero && heroHas('gwm-heavy') && opt.source === 'weapon' && opt.heavy && !legend && !asReaction && (ownTurn || !b.combat.active) ? hero.d.proficiency : 0;
+  if (heavyHit) damage = [...damage, { dice: '', flat: heavyHit, type: kind0 }];
   const ally = (o: Token): boolean =>
     o.id !== att.id &&
     o.id !== tgt.id &&
@@ -599,6 +717,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     !(sneakKey && att.sneakOn === sneakKey) &&
     (mode === 'adv' || b.tokens.some(ally));
   if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
+  // Assassinate (2024): a Sneak Attack in the first round of a fight adds the rogue's level
+  const surprising = sneak && assassin24 && b.combat.active && b.combat.round === 1 ? hero!.ctx.level : 0;
+  if (surprising) damage = [...damage, { dice: '', flat: surprising, type: kind0 }];
   const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
   if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
   // the smite spell's first damage (a higher slot adds its dice); a later burn (Searing Smite) is the DM's
@@ -618,23 +739,58 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     resolveAttack({ bonus, ac: acOf(tgt), mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
-  let res = attackWith(opt.bonus + blessed.add + riderHit);
+  const powerHit = power ? -5 : 0;
+  let res = attackWith(opt.bonus + blessed.add + riderHit + powerHit);
   // the parts of the bonus, by name in the log (#20): the weapon's attack bonus, Bless's d4, a buff's own bonus
   const terms: ToHitTerm[] = [
     { name: 'AB', value: opt.bonus },
+    ...(power ? [{ name: power, value: powerHit }] : []),
     ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
     ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
   ];
+  // Precision Attack: a missed roll gets the superiority die (spent, hit or not)
+  let precise = 0;
+  if (maneuver?.when === 'miss' && !res.hit && !res.fumble) {
+    precise = 1 + Math.floor(attackRng() * supDie);
+    spendUses(att, supRule!, 1);
+    res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise, res.d20);
+    terms.push({ name: 'Precision Attack', die: `1d${supDie}`, value: precise });
+  }
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= acOf(tgt)) {
-      res = attackWith(opt.bonus + blessed.add + riderHit + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise + roll, res.d20);
       terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
       delete att.inspiration;
     }
+  }
+  // Savage Attacker: once a turn, the weapon's dice of a hit are rolled again and the better roll counts (2014: a melee weapon)
+  let savageNote = '';
+  const savager =
+    res.hit &&
+    opt.source === 'weapon' &&
+    heroHas('savage-attacker') &&
+    (melee || !savageMeleeOnly(hero!)) &&
+    !(sneakKey && att.savageOn === sneakKey) &&
+    res.damage[0]?.part.dice
+      ? res.damage[0]
+      : undefined;
+  if (savager) {
+    if (sneakKey) att.savageOn = sneakKey;
+    const sides = parseDice(savager.part.dice)?.sides ?? 0;
+    const again = (a: number[]) => a.map(() => 1 + Math.floor(attackRng() * sides));
+    const values = again(savager.values);
+    const extra = again(savager.extra);
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    const total = Math.max(0, sum(values) + sum(extra) + savager.part.flat);
+    const first = [...savager.values, ...savager.extra];
+    if (total > savager.total) {
+      res = { ...res, damage: [{ ...savager, values, extra, total }, ...res.damage.slice(1)], total: res.total - savager.total + total };
+      savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], ez a jobb (az első: [${first.join(', ')}]).`;
+    } else savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], az első dobás marad.`;
   }
   // Great Weapon Fighting: the weapon's 1s and 2s count as 3 (2014 wording: rerolled once, the new roll stands)
   let greatNote = '';
@@ -708,14 +864,22 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   addLog(room, shown, secret);
   if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
-  if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
+  if (res.hit && sneak)
+    addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés${surprising ? ` (+${surprising}: Assassinate, első kör)` : ''}.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
   if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
   if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
   for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
+  if (savageNote) addLog(room, savageNote, secret);
   if (greatNote) addLog(room, greatNote, secret);
+  if (res.hit && power) addLog(room, `   💪 ${power}: −5 a találatra, +10 sebzés.`, secret);
+  if (res.hit && heavyHit) addLog(room, `   💪 Great Weapon Master: +${heavyHit} sebzés a nehéz fegyverrel.`, secret);
+  if (sharpshooter) addLog(room, '   🏹 Sharpshooter: a nagy távolság nem ad hátrányt.', secret);
+  // Great Weapon Master: a critical hit or a creature dropped by a melee weapon gives a bonus-action attack (the player makes it)
+  if (res.hit && melee && opt.source === 'weapon' && (heroHas('gwm-power') || heroHas('gwm-heavy')) && (res.crit || h.dropped))
+    addLog(room, `   🪓 Great Weapon Master: ${A} bónusz cselekvésként még egyszer támadhat közelharcban.`, secret);
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
   if (res.hit && taken.note) resistLine(room, tgt, res.total, taken, secret);
@@ -730,7 +894,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
     true,
   );
-  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit);
+  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit, att);
   if (dodging) {
     const full = dealt;
     const crit = res.crit;
@@ -746,10 +910,22 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
           : `nem tér ki: ${taken} sebzés`;
       addLog(room, `   🤸 ${T} ${why}.`, secret);
       addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
-      afterHurt(room, tgt, hh, taken, crit);
+      afterHurt(room, tgt, hh, taken, crit, att);
     });
   }
-  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret);
+  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+  // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
+  if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
+  // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
+  if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
+  if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
+  if (precise) addLog(room, `   ⚔ Precision Attack: +${precise} a találatra (fölénykocka)${res.hit ? ', célba talált' : ', így sem talált'}.`, secret);
+  if (maneuver && maneuver.when === 'hit' && res.hit) applyManeuver(room, att, tgt, maneuver, hero!, secret);
+  // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
+  if (offer && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
+  // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
+  if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
+  if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
   room.rollSeq += 1;
@@ -767,7 +943,16 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 }
 
 /** The mastery of a weapon (2024). Vex, Sap, Topple and Graze are applied; the others move tokens or add attacks, so the table is told. */
-function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit: boolean, dealt: number, secret: boolean): void {
+function applyMastery(
+  room: Room,
+  att: Token,
+  tgt: Token,
+  opt: AttackOption,
+  hit: boolean,
+  dealt: number,
+  secret: boolean,
+  how: { noPush: boolean; turnKey: string | null; cleaving: boolean },
+): void {
   const A = publicName(att);
   const T = publicName(tgt);
   const kind = (opt.mastery ?? '').toLowerCase();
@@ -777,7 +962,7 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
     if (hit || mod <= 0 || tgt.dead) return;
     const h = hurt(tgt, mod);
     say(`${T} mellé is kap ${mod} sebzést.`);
-    afterHurt(room, tgt, h, mod, false);
+    afterHurt(room, tgt, h, mod, false, att);
     return;
   }
   if (!hit || tgt.dead) return;
@@ -797,13 +982,118 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
       if (total < dc) addCondition(tgt, 'prone');
       say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
     });
-  } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
-  else if (kind === 'push') say(`${A} legfeljebb 10 lábra ellökheti ${T} tokenjét (ha Nagy vagy kisebb).`);
-  else if (kind === 'cleave') say(`${A} egy második, szomszédos ellenfelet is megtámadhat (körönként egyszer).`);
-  else if (kind === 'nick') say('a könnyű fegyveres plusz támadás az Akció része.');
+  } else if (kind === 'slow') {
+    // the Speed is 10 ft less until the attacker's next turn starts; two Slows do not add up
+    if (dealt <= 0) return;
+    dropRiders(tgt, (r) => r.spell === 'Slow' && r.untilTurnStart === true);
+    tgt.riders = [...(tgt.riders ?? []), { spell: 'Slow', by: att.id, dice: '', type: '', speed: -10, untilTurnStart: true }];
+    say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig.`);
+  } else if (kind === 'push') {
+    if (how.noPush) return;
+    repel(room, att, tgt, { pushFt: 10, pushMaxSize: 'L' }, `⚒ ${opt.mastery}`);
+  } else if (kind === 'cleave') {
+    // once a turn: the next attack may go at a creature next to this one (the player picks it)
+    if (how.cleaving || (how.turnKey && att.cleaveOn === how.turnKey) || opt.reach === null) return;
+    att.cleave = { from: tgt.id, turn: how.turnKey, attackId: opt.id };
+    say(`${A} még egyszer támadhat (akció nélkül) egy ${T} melletti lényre a hatókörében; a sebzéshez nem jár a képességmódosító.`);
+  }
+}
+
+/** The weapon's damage without its ability modifier (a negative one stays): Cleave's second attack, the Light property's extra attack. */
+function withoutAbilityMod(opt: AttackOption): AttackOption {
+  const mod = Math.max(0, opt.abilityMod ?? 0);
+  if (!mod || !opt.damage.length) return opt;
+  return { ...opt, damage: [{ ...opt.damage[0], flat: opt.damage[0].flat - mod }, ...opt.damage.slice(1)] };
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
+
+/** The effect of a Battle Master's maneuver on a hit: a save against the maneuver DC (8 + proficiency + Strength or Dexterity). */
+function applyManeuver(room: Room, att: Token, tgt: Token, m: Maneuver, hero: Hero, secret: boolean): void {
+  const A = publicName(att);
+  const T = publicName(tgt);
+  const say = (text: string) => addLog(room, `   ⚔ ${m.name}: ${text}`, secret);
+  if (tgt.dead) return;
+  if (m.key === 'distracting') {
+    tgt.distracted = att.id;
+    return say(`a következő támadás ${T} ellen (nem ${A} részéről, ${A} következő köréig) előnnyel megy.`);
+  }
+  if (!m.save) return;
+  if (m.maxSize && !pushableSize(sizeOf(room, tgt), m.maxSize)) return say(`${T} túl nagy ehhez.`);
+  const ability = m.save;
+  const dc = 8 + hero.d.proficiency + Math.max(hero.d.mods.str, hero.d.mods.dex);
+  const blessed = blessDie(tgt);
+  const { d20, note } = saveD20(tgt, ability);
+  saveThen(room, tgt, ability, dc, d20 + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
+    const fail = total < dc;
+    let what = 'ellenáll';
+    if (fail && m.key === 'trip') {
+      if (!tgt.conditions.includes('prone')) addCondition(tgt, 'prone');
+      what = 'a földre kerül';
+    } else if (fail && m.key === 'pushing') what = '15 lábbal hátrébb lökik';
+    else if (fail && m.key === 'menacing') {
+      if (immuneTo(tgt, 'frightened')) what = 'nem rémíthető meg';
+      else {
+        addCondition(tgt, 'frightened');
+        (tgt.conditionTurns ??= {}).frightened = 1;
+        what = `megrémül (${A} elől) a következő köre végéig`;
+      }
+    } else if (fail && m.key === 'disarming') what = 'elejti, amit a kezében tart (a DM teszi le a lába elé)';
+    else if (fail && m.key === 'goading') what = `hátránnyal támad mindenkit, aki nem ${A}, ${A} következő körének végéig (a DM tartja számon)`;
+    say(`${T} ${ability.toUpperCase()}-mentője ${d20}${note} → ${total}${blessed.note} (DC ${dc}): ${what}.`);
+    if (fail && m.key === 'pushing') repel(room, att, tgt, { pushFt: 15, pushMaxSize: 'L' }, m.name);
+  });
+}
+
+/** Sentinel's Halt: the creature's Speed is 0 for the rest of the turn; it stands where the opportunity attack struck it (if that cell is free). */
+function halt(room: Room, att: Token, t: Token, at: { q: number; r: number }, secret: boolean): void {
+  t.halted = true;
+  if ((t.q !== at.q || t.r !== at.r) && !room.battle.tokens.some((o) => o.id !== t.id && o.q === at.q && o.r === at.r)) {
+    fxMove(t, 'push', [{ q: t.q, r: t.r }, at]);
+    t.q = at.q;
+    t.r = at.r;
+  }
+  addLog(room, `   🛑 Sentinel: ${publicName(t)} megáll ${publicName(att)} mellett, ebben a körben már nem mozoghat.`, secret);
+}
+
+/** Whether a token can take a reaction now (alive, able to act, its reaction free). */
+const canReact = (t: Token): boolean => !t.dead && t.hp > 0 && !t.reactionUsed && !t.conditions.some((c) => CANNOT_ACT.includes(c));
+
+/**
+ * Sentinel: after a creature within 5 ft of a sentinel attacks a target other than it (2014; not a target with Sentinel) or hits one
+ * (2024), the sentinel is offered an attack at it with its reaction.
+ */
+function sentinelWatch(room: Room, att: Token, tgt: Token, hit: boolean): void {
+  if (att.hidden) return;
+  const guarded = heroOf(room, tgt)?.rules.some((r) => r.key === 'sentinel' || r.key === 'sentinel-2014');
+  for (const e of room.battle.tokens) {
+    if (e.id === att.id || e.id === tgt.id || e.kind === att.kind || !canReact(e) || distance(e, att) > 1) continue;
+    const rules = heroOf(room, e)?.rules ?? [];
+    const old = rules.some((r) => r.key === 'sentinel-2014') && !guarded;
+    if (!old && !(hit && rules.some((r) => r.key === 'sentinel'))) continue;
+    offerOpportunity(room, e, att, `${publicName(att)} ${hit ? 'eltalálta' : 'megtámadta'} ${publicName(tgt)} lényt ${publicName(e)} mellett: Sentinel`);
+  }
+}
+
+/** Sentinel (2024): a creature next to the sentinel takes the Disengage action: the sentinel is offered an opportunity attack at it. */
+function sentinelDisengage(room: Room, t: Token): void {
+  if (t.hidden || !room.battle.combat.active) return;
+  for (const e of room.battle.tokens)
+    if (e.kind !== t.kind && canReact(e) && distance(e, t) <= 1 && heroOf(room, e)?.rules.some((r) => r.key === 'sentinel'))
+      offerOpportunity(room, e, t, `${publicName(t)} kitér ${publicName(e)} mellett: Sentinel`);
+}
+
+/** An offer of a reaction attack, struck where the creature stands now (it lasts until the turn ends). */
+function offerOpportunity(room: Room, e: Token, t: Token, why: string): void {
+  e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: t.q, r: t.r }];
+  addLog(room, `⚠ ${why}, támadás reakcióval!`, t.hidden);
+}
+
+/** Savage Attacker of the 2014 book: "a melee weapon attack" (the 2024 one: any weapon hit). */
+function savageMeleeOnly(hero: Hero): boolean {
+  const feat = heroFeats(hero.c, catalogOf(hero.c.rulesetId, hero.c.worldId)).find((f) => featKey(f.name) === 'savageattacker');
+  return /melee weapon attack/i.test(feat?.text ?? '');
+}
 
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
@@ -896,6 +1186,9 @@ function damageModsOf(room: Room, t: Token): DamageMods {
  * The damage as the creature takes it, part by part: an immune type does nothing, a resisted one half (rounded down), a vulnerable one
  * double. `half`: a successful save's half comes first. Unchanged parts keep the total as it was given (the Reduce spell's shrink ...).
  */
+/** The kinds of the damage a creature took last (Undead Fortitude asks whether it was radiant). */
+let lastTaken: { id: string; types: string[] } = { id: '', types: [] };
+
 function damageTaken(
   room: Room,
   t: Token,
@@ -904,6 +1197,13 @@ function damageTaken(
   { magical = false, half = false }: { magical?: boolean; half?: boolean } = {},
 ): { total: number; note: string } {
   const mods = damageModsOf(room, t);
+  lastTaken = { id: t.id, types: parts.filter((p) => p.total > 0).map((p) => p.type.toLowerCase()) };
+  // Regeneration stops for the creature's next turn when it takes the damage its trait names ("acid or fire")
+  if (t.monsterId && total > 0) {
+    const regen = traitText(room, t, /^regeneration\b/i);
+    const stop = regen ? /takes ([a-z ,]+?) damage,? this trait doesn['’]t function/i.exec(regen) : null;
+    if (stop && lastTaken.types.some((ty) => new RegExp(`\\b${ty}\\b`, 'i').test(stop[1]))) t.regenOff = true;
+  }
   const notes: string[] = [];
   let changed = false;
   const sum = parts.reduce((acc, p) => {
@@ -947,14 +1247,116 @@ function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRid
   return !!m?.traits.some((tr) => /weapon attacks are magical/i.test(tr.text ?? ''));
 }
 
+/**
+ * Undead Fortitude: damage that drops the creature to 0 asks a Constitution save, DC 5 + the damage; a success leaves it at 1 hit point.
+ * Not against radiant damage or a critical hit. True: it stays up.
+ */
+function undeadFortitude(room: Room, t: Token, total: number, crit: boolean): boolean {
+  if (!t.monsterId || crit || !hasTrait(room, t, /^undead fortitude\b/i)) return false;
+  if (lastTaken.id === t.id && lastTaken.types.includes('radiant')) return false;
+  const dc = 5 + total;
+  const { d20, note } = saveD20(t, 'con');
+  const got = d20 + saveBonusOf(room, t, 'con');
+  const ok = got >= dc;
+  addLog(room, `   🧟 ${publicName(t)} Undead Fortitude: CON-mentő ${d20}${note} → ${got} (DC ${dc}) – ${ok ? 'talpon marad 1 HP-val' : 'elesik'}.`, t.hidden);
+  if (ok) t.hp = 1;
+  return ok;
+}
+
+/** Regeneration: the monster regains its hit points at the start of its turn, unless the damage its trait names stopped it. */
+function regenAtTurnStart(room: Room, t: Token): void {
+  if (!t.monsterId) return;
+  const off = t.regenOff;
+  delete t.regenOff;
+  const text = traitText(room, t, /^regeneration\b/i);
+  const n = text ? /regains (\d+) hit points/i.exec(text) : null;
+  if (!n || t.dead || t.hp <= 0) return;
+  if (off) return addLog(room, `🔥 ${publicName(t)}: a Regeneration most nem működik.`, t.hidden);
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + Number(n[1]));
+  if (t.hp > before) addLog(room, `💚 ${publicName(t)}: Regeneration, +${t.hp - before} HP.`, t.hidden);
+}
+
+/** Magic Resistance: a monster with it saves against spells with advantage (the reason for the log, or ''). */
+function magicResistance(room: Room, t: Token): string {
+  return hasTrait(room, t, /^magic resistance\b/i) ? 'Magic Resistance' : '';
+}
+
+/** Whether a monster's statblock has a trait by this name (Pack Tactics, Magic Resistance ...). */
+function hasTrait(room: Room, t: Token, name: RegExp): boolean {
+  return !!monsterOf(room, t)?.traits.some((tr) => name.test(tr.name.trim()));
+}
+
+/** The text of a monster's trait (Regeneration ...), or undefined. */
+function traitText(room: Room, t: Token, name: RegExp): string | undefined {
+  return monsterOf(room, t)?.traits.find((tr) => name.test(tr.name.trim()))?.text ?? undefined;
+}
+
+/** What a monster's hit does besides its damage: a grapple (escape DC), a condition with no save, a saving throw with damage and conditions. */
+function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: AttackOption, secret: boolean): void {
+  const m = monsterOf(room, att);
+  const index = /^m(\d+)$/.exec(opt.id);
+  const action = m && index ? m.actions[Number(index[1])] : undefined;
+  const fx = monsterHitEffect(action?.text);
+  if (!fx || tgt.dead) return;
+  const T = publicName(tgt);
+  const say = (text: string) => addLog(room, `   ↳ ${opt.name}: ${text}`, secret);
+  if (fx.maxSize && !pushableSize(sizeOf(room, tgt), fx.maxSize)) return say(`${T} túl nagy a hatáshoz.`);
+  const give = (c: string, rounds?: number) => {
+    if (immuneTo(tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
+    addCondition(tgt, c);
+    if (rounds) (tgt.conditionTurns ??= {})[c] = rounds;
+    return true;
+  };
+  if (fx.grapple && give('grappled')) {
+    if (fx.grapple.restrained) give('restrained');
+    say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Megkötözött, amíg a fogás tart' : ''}.`);
+  }
+  const free = fx.conditions.filter((c) => give(c));
+  if (free.length) say(`${T}: ${free.map((c) => conditionName(room, c)).join(', ')}.`);
+  incapacitatedEndsConcentration(room, tgt);
+  const sv = fx.save;
+  if (!sv || tgt.dead) return;
+  const blessed = blessDie(tgt);
+  const { d20, note } = saveD20(tgt, sv.ability);
+  saveThen(room, tgt, sv.ability, sv.dc, d20 + saveBonusOf(room, tgt, sv.ability) + blessed.add, (total) => {
+    const ok = total >= sv.dc;
+    const rolled = sv.damage.length ? rollDamage(sv.damage, undefined, attackRng) : { damage: [], total: 0 };
+    const taken = ok && !sv.half ? { total: 0, note: '' } : damageTaken(room, tgt, partsOf(rolled.damage), rolled.total, { half: ok });
+    const got = ok ? [] : sv.conditions.filter((c) => give(c, sv.conditionRounds));
+    say(
+      `${T} ${sv.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${sv.dc}) – ${ok ? 'sikeres' : 'sikertelen'}${taken.total ? `, ${taken.total} sebzés${ok ? ' (a fele)' : ''} (${describeParts(rolled.damage)})` : ''}${got.length ? `; ${got.map((c) => conditionName(room, c)).join(', ')}${sv.conditionRounds ? ` (${sv.conditionRounds} kör)` : ''}` : ''}.`,
+    );
+    if (taken.total > 0) {
+      const h = hurt(tgt, taken.total);
+      addLog(room, `   ↳ ${T}: ${h.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+      afterHurt(room, tgt, h, taken.total, false, att);
+    }
+    if (got.length) incapacitatedEndsConcentration(room, tgt);
+  });
+}
+
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
-function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean): void {
+function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
+  if (h.dropped && undeadFortitude(room, t, total, crit)) return;
   if (h.dropped) {
     fallToZero(room, t, total - h.before);
     breakConcentration(room, t, 'elesett');
+    if (by) darkOnesBlessing(room, by, t);
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
   else if (total > 0) concentrationCheck(room, t, total);
+}
+
+/** Dark One's Blessing (Fiend warlock): a hostile creature dropped to 0 gives Charisma + the warlock's level temporary hit points (at least 1). */
+function darkOnesBlessing(room: Room, by: Token, t: Token): void {
+  if (by.id === t.id || by.kind === t.kind || by.dead) return;
+  const hero = heroOf(room, by);
+  if (!hero?.rules.some((r) => r.key === 'dark-ones-blessing')) return;
+  const gain = Math.max(1, hero.d.mods.cha + hero.ctx.level);
+  if ((by.tempHp ?? 0) >= gain) return; // temporary hit points do not add up: the bigger stays
+  by.tempHp = gain;
+  addLog(room, `😈 ${publicName(by)}: Dark One's Blessing, ${gain} ideiglenes HP.`, by.hidden);
 }
 
 /** An incapacitated creature (paralyzed, stunned ...) cannot keep a spell going. */
@@ -1022,7 +1424,7 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
     if (!h.save) continue;
     const { ability, dc } = h.save;
     const blessed = blessDie(t);
-    const { d20, note } = saveD20(t, ability);
+    const { d20, note } = saveD20(t, ability, false, magicResistance(room, t));
     const bonus = saveBonusOf(room, t, ability) + blessed.add;
     saveThen(room, t, ability, dc, d20 + bonus, (got) => {
       const ok = got >= dc;
@@ -1361,16 +1763,24 @@ function touchedWeapon(room: Room, t: Token, asked: unknown): Pick<TokenRider, '
   return { weaponId: w.id, ...(e?.itemId ? { weaponItemId: e.itemId } : {}), weaponName: w.name };
 }
 
+/** The worn armor (or shield) a hero is not trained with: disadvantage on Str/Dex saves and attacks, no spells. Not in a wild shape. */
+function untrainedArmorOf(t: Token): string | undefined {
+  if (t.kind !== 'pc' || !t.characterId || t.wild) return undefined;
+  const c = getCharacterBook().get(t.characterId);
+  return c ? deriveStats(c, catalogOf(c.rulesetId, c.worldId)).untrainedArmor : undefined;
+}
+
 /** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
-function saveD20(t: Token, ability: Ability, heightened = false): { d20: number; note: string } {
+function saveD20(t: Token, ability: Ability, heightened = false, advWhy = ''): { d20: number; note: string } {
   const one = () => 1 + Math.floor(attackRng() * 20);
-  if (ability !== 'str' && !heightened) return { d20: one(), note: '' };
-  const adv = ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv');
-  const dis = heightened || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
+  const armor = ability === 'str' || ability === 'dex' ? untrainedArmorOf(t) : undefined;
+  if (ability !== 'str' && !heightened && !armor && !advWhy) return { d20: one(), note: '' };
+  const adv = !!advWhy || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv'));
+  const dis = heightened || !!armor || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
   if (adv === dis) return { d20: one(), note: '' };
   const a = one();
   const b = one();
-  return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? 'előny' : 'hátrány'}: ${a}, ${b})` };
+  return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? `előny${advWhy ? ` – ${advWhy}` : ''}` : 'hátrány'}: ${a}, ${b})` };
 }
 
 const riderLine = (r: TokenRider): string =>
@@ -1789,6 +2199,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  // armor the hero is not trained with: no spell can be cast in it (the DM too: take it off on the sheet)
+  const badArmor = ability ? undefined : untrainedArmorOf(caster);
+  if (badArmor) throw new UserError(`${caster.name} nem tud varázsolni: nem jártas ebben a páncélban (${badArmor}).`);
   if (!isDm && caster.wild) {
     const hero = heroOf(room, caster);
     if (hero && !castsInForm(caster, hero, spell.name)) throw new UserError(`Állatalakban nem tudod elmondani: ${spell.name}. Előbb alakulj vissza.`);
@@ -1941,6 +2354,18 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const mod = info.mod;
   const healDice = spell.heal ? spellHealDice(spell, slot) : null;
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
+  // the subclass features of a caster: Disciple of Life (2 + the slot's level more healing from a spell of 1st level or higher),
+  // Empowered Evocation (+ Intelligence to the damage of an evocation spell)
+  const casterHero = info.kind === 'pc' && !ability ? heroOf(room, caster) : null;
+  const casterHas = (key: string) => !!casterHero?.rules.some((r) => r.key === key);
+  const disciple = healDice && slot >= 1 && casterHas('disciple-of-life') ? 2 + slot : 0;
+  if (disciple) parts[0] = { ...parts[0], flat: parts[0].flat + disciple };
+  const evoke = !healDice && parts.length && spell.school === 'V' && casterHas('empowered-evocation') ? Math.max(0, casterHero!.d.mods.int) : 0;
+  if (evoke) parts[0] = { ...parts[0], flat: parts[0].flat + evoke };
+  // Potent Cantrip: a damage cantrip does half on a saved throw (2024: on a missed attack too)
+  const potentText =
+    spell.level === 0 && casterHas('potent-cantrip') ? (casterHero!.d.features.find((f) => /^potent cantrip$/i.test(f.name.trim()))?.text ?? ' ') : '';
+  const potentMiss = !!potentText && /\bmiss/i.test(potentText);
   if (boost?.flat && !healDice && parts.length) parts[0] = { ...parts[0], flat: parts[0].flat + boost.flat };
   // Transmuted Spell: the damage of the six kinds becomes the chosen one
   if (mm === 'transmuted') parts.forEach((p, i) => TRANSMUTABLE.includes(p.type.toLowerCase()) && (parts[i] = { ...p, type: meta!.to }));
@@ -2051,7 +2476,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
     const h = hurt(t, total);
-    afterHurt(room, t, h, total, crit);
+    afterHurt(room, t, h, total, crit, caster);
     return { before: h.before };
   };
   // the conditions a spell holds a creature with (Hold Person) end with the caster's concentration or a save made again at the end of the
@@ -2178,10 +2603,24 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (taken.note) resistLine(room, t, res.total, taken, secretOf(t));
       addLog(room, `   ↳ AC ${acOf(t)}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
-        afterHurt(room, t, h, taken.total, res.crit);
+        afterHurt(room, t, h, taken.total, res.crit, caster);
         applyConditions(t);
         dealt += taken.total;
         if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
+      } else if (potentMiss && parts.length) {
+        // Potent Cantrip (2024): a missed cantrip still does half its damage, with no other effect
+        const rolledMiss = rollDamage(parts, undefined, attackRng);
+        const half = damageTaken(room, t, partsOf(rolledMiss.damage), rolledMiss.total, { magical: true, half: true });
+        if (half.total > 0) {
+          const hm = hurt(t, half.total);
+          addLog(
+            room,
+            `   ✨ Potent Cantrip: ${describeParts(rolledMiss.damage)} → a fele, ${half.total} sebzés; ${publicName(t)}: ${hm.before} → ${t.hp}/${t.maxHp} HP`,
+            secretOf(t),
+          );
+          afterHurt(room, t, hm, half.total, false, caster);
+          dealt += half.total;
+        }
       }
       summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${taken.total})` : ''}`);
     });
@@ -2211,19 +2650,20 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened);
+      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, ability ? '' : magicResistance(room, t));
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
         const ok = got >= dc;
-        const taken = ok && !save.half ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
+        const halves = save.half || !!potentText; // Potent Cantrip: half on a saved throw
+        const taken = ok && !halves ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
         const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
         else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
         const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
         if (total > 0) {
           const h = inflictOn(t, total, false);
-          addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
+          addLog(room, `${line}, ${total} sebzés${ok ? (save.half ? ' (a fele)' : ' (a fele: Potent Cantrip)') : ''}`, secretOf(t));
           if (taken.note) addLog(room, `   🛡 ${publicName(t)}${taken.note}.`, true);
           addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
           dealt += total;
@@ -2235,6 +2675,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   } else if (spell.heal) {
     const rolled = rollDamage(parts, firstDice.dmg, attackRng);
+    if (disciple) addLog(room, `   🌿 Disciple of Life: +${disciple} HP minden célpontnak (benne a fenti összegben).`, caster.hidden);
     for (const t of targets) {
       const before = t.hp;
       t.hp = Math.min(t.maxHp, t.hp + rolled.total);
@@ -2243,6 +2684,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
       summary.push(`${publicName(t)}: +${t.hp - before} HP`);
       dealt += t.hp - before;
+    }
+    // Blessed Healer: healing another with a slot heals the caster too (2 + the slot's level)
+    if (slot >= 1 && targets.some((t) => t.id !== caster.id) && casterHas('blessed-healer') && !caster.dead && caster.hp > 0) {
+      const before = caster.hp;
+      caster.hp = Math.min(caster.maxHp, caster.hp + 2 + slot);
+      addLog(room, `💚 ${publicName(caster)}: Blessed Healer, +${caster.hp - before} HP.`, caster.hidden);
     }
   } else if (spell.damage && darts) {
     // Magic Missile: every dart is damage of its own (a concentrating target saves for each), the darts strike at once
@@ -2495,6 +2942,7 @@ function resetEconomy(t: Token): void {
   delete t.dodging;
   delete t.disengaged;
   delete t.opportunity;
+  delete t.halted;
 }
 
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
@@ -2511,11 +2959,13 @@ function attacksPerAction(room: Room, t: Token): number {
 }
 
 /** Whether a token's walk now can draw opportunity attacks: in a fight, in the turn it acts in, without Disengage. */
-const provokes = (room: Room, t: Token): boolean => {
+const provokes = (room: Room, t: Token): boolean => movesInTurn(room, t) && !t.disengaged;
+
+/** A token walks in a fight, in the turn it acts in (a summon in its caster's, a follower with no turn of its own in its leader's). */
+const movesInTurn = (room: Room, t: Token): boolean => {
   const { combat } = room.battle;
-  // a summon moves in its caster's turn, and so does a follower with no turn of its own
   const acting = combat.turnTokenId === t.id || combat.turnTokenId === t.summon?.by || (!!t.follows && t.initiative === null);
-  return combat.active && acting && !t.disengaged;
+  return combat.active && acting;
 };
 
 /** The enemies that could strike a token leaving their reach, with that reach in hexes. */
@@ -2533,20 +2983,39 @@ function watchersOf(room: Room, t: Token): { e: Token; reach: number }[] {
  * struck where it stood when it left.
  */
 function warnOpportunity(room: Room, t: Token, from: { q: number; r: number }, path: { q: number; r: number }[]): void {
-  if (!provokes(room, t)) return;
+  if (!movesInTurn(room, t)) return;
   const steps = [from, ...path];
   const who: Token[] = [];
   const monsters: Token[] = [];
+  const entered: Token[] = [];
   for (const { e, reach } of watchersOf(room, t)) {
+    const rules = heroOf(room, e)?.rules ?? [];
+    // Disengage keeps the mover safe, but not from a 2014 Sentinel
+    if (t.disengaged && !rules.some((r) => r.key === 'sentinel-2014')) continue;
     const i = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
-    if (i < 0) continue;
-    if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: steps[i].q, r: steps[i].r }]; // the offer lasts until the turn ends
+    let at = i >= 0 ? steps[i] : undefined;
+    // Polearm Master: stepping into the reach of a held polearm draws the attack too, struck where it came in
+    if (!at && rules.some((r) => r.key === 'polearm-master') && attackOptionsFor(room, e).some((o) => o.polearm)) {
+      const j = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) > reach && distance(e, steps[n + 1]) <= reach);
+      if (j >= 0) at = steps[j + 1];
+    }
+    if (!at) continue;
+    if (i < 0) entered.push(e);
+    if (!t.hidden) e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: at.q, r: at.r }]; // the offer lasts until the turn ends
     // a monster does not wait to be told: it takes the attack at once; the others are offered it
     if (e.kind === 'npc' && e.opportunity?.some((o) => o.id === t.id)) monsters.push(e);
     else who.push(e);
   }
   for (const e of monsters) if (!takeOpportunity(room, e, t)) who.push(e);
-  if (who.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${who.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+  const left = who.filter((e) => !entered.includes(e));
+  const came = who.filter((e) => entered.includes(e));
+  if (left.length) addLog(room, `⚠ ${publicName(t)} elhagyta ${left.map(publicName).join(', ')} hatókörét: lehetőségi támadás (reakció)!`, t.hidden);
+  if (came.length)
+    addLog(
+      room,
+      `⚠ ${publicName(t)} belépett ${came.map(publicName).join(', ')} rúdfegyverének hatókörébe (Polearm Master): lehetőségi támadás (reakció)!`,
+      t.hidden,
+    );
 }
 
 /**
@@ -2591,7 +3060,10 @@ const hasWarCaster = (room: Room, t: Token): boolean => {
 
 /** The offers are over: at the end of the turn they were made in, and when the combat starts or ends. */
 function clearOpportunities(room: Room): void {
-  for (const e of room.battle.tokens) delete e.opportunity;
+  for (const e of room.battle.tokens) {
+    delete e.opportunity;
+    delete e.halted; // Sentinel's stop lasts for the turn
+  }
 }
 
 const TURN_ACTION_TEXT: Record<string, string> = {
@@ -2700,6 +3172,7 @@ function doTurnAction(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 
     case 'disengage':
       t.disengaged = true;
       addLog(room, `🛡 ${name} kitér (Disengage): mozgása nem von lehetőségi támadást.`, t.hidden);
+      sentinelDisengage(room, t);
       break;
     case 'dodge':
       t.dodging = true;
@@ -2967,7 +3440,14 @@ function doDeathSave(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: '
   if (t.stable) throw new UserError(`${t.name} stabil, nem kell halálmentőt dobnia.`);
   if (b.combat.active && t.deathSaveRound === b.combat.round) throw new UserError('Ebben a körben már dobtál halálmentőt.');
   const given = Number(msg.d20);
-  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  const first = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  // Defy Death (2024 Champion's Survivor): advantage, and an 18 or 19 counts as a 20
+  const hero = heroOf(room, t);
+  const defy = !!hero?.rules.some((r) => r.key === 'survivor') && /defy death/i.test(featureTextOf(hero, 'survivor'));
+  const second = defy ? 1 + Math.floor(attackRng() * 20) : 0;
+  const best = Math.max(first, second);
+  const d20 = defy && best >= 18 ? 20 : best;
+  if (defy) addLog(room, `   💪 Defy Death: előny (${first}, ${second})${best >= 18 && best < 20 ? `, a ${best} 20-nak számít` : ''}.`, t.hidden);
   const r = rollDeathSave(t.deathSaves ?? noDeathSaves(), d20);
   const name = publicName(t);
   if (b.combat.active) t.deathSaveRound = b.combat.round;
@@ -3029,6 +3509,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     delete t.raging;
     delete t.inspiration;
     delete t.sneakOn;
+    delete t.savageOn;
     // a 2024 Human's Resourceful: its own point with every long rest, apart from the DM's Heroic Inspiration (one of each at most)
     const hero = heroOf(room, t);
     if (hero?.d.features.some((f) => /^resourceful$/i.test(f.name.trim())) && !t.resourceful) {
@@ -3263,6 +3744,95 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       }
       return;
     }
+    // Preserve Life (Life Domain): 5 × the cleric's level shared among the hurt creatures of the hero's side within 30 feet, the worst hurt
+    // first, none healed above half its hit point maximum (not the undead or the constructs)
+    case 'preserve-life':
+    case 'preserve-life-2014': {
+      const near = b.tokens
+        .filter(
+          (o) =>
+            !o.dead &&
+            o.kind === t.kind &&
+            !(strict && o.hidden) &&
+            o.hp < Math.floor(o.maxHp / 2) &&
+            distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= 30 &&
+            !/\b(undead|construct)\b/i.test(monsterOf(room, o)?.type ?? ''),
+        )
+        .sort((a, c) => a.hp / a.maxHp - c.hp / c.maxHp);
+      if (!near.length) throw new UserError('Nincs 30 lábon belül olyan szövetséges, aki a HP-ja fele alatt van.');
+      settle(1);
+      let pool = 5 * level;
+      const healed: string[] = [];
+      for (const o of near) {
+        if (pool <= 0) break;
+        const give = Math.min(pool, Math.floor(o.maxHp / 2) - o.hp);
+        if (give <= 0) continue;
+        const before = o.hp;
+        o.hp += give;
+        pool -= give;
+        if (before === 0) wakeUp(room, o);
+        healed.push(`${publicName(o)} +${give} (${o.hp}/${o.maxHp})`);
+      }
+      addLog(room, `💚 ${name}: Channel Divinity – Preserve Life (${5 * level} HP): ${healed.join(', ')}.`, t.hidden);
+      return;
+    }
+    // the paladin's oaths (Channel Divinity): Sacred Weapon, Vow of Enmity, Nature's Wrath
+    case 'sacred-weapon':
+    case 'sacred-weapon-2014': {
+      const cha = Math.max(1, hero.d.mods.cha);
+      settle(1);
+      dropRiders(t, (r) => r.spell === 'Sacred Weapon' && r.by === t.id);
+      t.riders = [...(t.riders ?? []), { spell: 'Sacred Weapon', by: t.id, dice: '', type: '', attackBonus: cha, weaponOnly: true, rounds: 10 }];
+      addLog(room, `✨ ${name} megszenteli a fegyverét (Sacred Weapon): +${cha} a fegyveres támadásaira 1 percig (10 kör), és fényt áraszt.`, t.hidden);
+      return;
+    }
+    case 'vow-of-enmity':
+    case 'vow-of-enmity-2014': {
+      const who = target();
+      const reach = rule.key === 'vow-of-enmity' ? 30 : 10;
+      if (who.id === t.id) throw new UserError('Egy másik lényre fogadsz bosszút.');
+      if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > reach) throw new UserError(`A célpont túl messze van (${reach} láb).`);
+      settle(1);
+      t.vow = { targetId: who.id, rounds: 10 };
+      addLog(room, `⚔ ${name} bosszút esküszik ${publicName(who)} ellen (Vow of Enmity): 1 percig előnnyel támadja.`, t.hidden || who.hidden);
+      return;
+    }
+    case 'natures-wrath':
+    case 'natures-wrath-2014': {
+      const reach = rule.key === 'natures-wrath' ? 15 : 10;
+      const foes =
+        rule.key === 'natures-wrath'
+          ? b.tokens.filter(
+              (o) => !o.dead && o.hp > 0 && o.kind !== t.kind && !(strict && o.hidden) && distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= reach,
+            )
+          : [target()];
+      if (!foes.length) throw new UserError(`Nincs ellenség ${reach} lábon belül.`);
+      for (const o of foes)
+        if (o.id === t.id || distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet > reach) throw new UserError(`A célpont túl messze van (${reach} láb).`);
+      const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.cha;
+      settle(1);
+      addLog(room, `🌿 ${name} a természet haragját hívja (Nature's Wrath, DC ${dc}):`, t.hidden);
+      for (const o of foes) {
+        // the 2014 wording lets the creature pick Strength or Dexterity: the better one
+        const ability: Ability = rule.key === 'natures-wrath-2014' && saveBonusOf(room, o, 'dex') > saveBonusOf(room, o, 'str') ? 'dex' : 'str';
+        const blessed = blessDie(o);
+        const { d20, note } = saveD20(o, ability);
+        saveThen(room, o, ability, dc, d20 + saveBonusOf(room, o, ability) + blessed.add, (total) => {
+          const failed = total < dc && !immuneTo(o, 'restrained');
+          if (failed) {
+            addCondition(o, 'restrained');
+            (o.conditionTurns ??= {}).restrained = 10;
+            addHold(o, { by: t.id, spell: "Nature's Wrath", conditions: ['restrained'], save: { ability, dc } });
+          }
+          addLog(
+            room,
+            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Megkötözött (a köre végén újra ment)' : 'kiszabadul'}.`,
+            t.hidden || o.hidden,
+          );
+        });
+      }
+      return;
+    }
     case 'divine-spark': {
       const who = target();
       if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > 30) throw new UserError('A célpont túl messze van (30 láb).');
@@ -3398,6 +3968,7 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       } else {
         t.disengaged = true;
         addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
+        sentinelDisengage(room, t);
       }
       return;
     }
@@ -3528,7 +4099,40 @@ function maxSlotsOf(t: Token): number[] | null {
   return slots.some((n) => n > 0) ? slots : null;
 }
 
+/** Survivor (Champion, Heroic Rally): bloodied but up, the hero regains 5 + Constitution at the start of the turn. */
+function survivorAtTurnStart(room: Room, t: Token): void {
+  if (t.dead || t.hp <= 0 || t.hp > t.maxHp / 2) return;
+  const hero = heroOf(room, t);
+  if (!hero?.rules.some((r) => r.key === 'survivor')) return;
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + Math.max(0, 5 + hero.d.mods.con));
+  if (t.hp > before) addLog(room, `💪 ${publicName(t)}: Survivor, +${t.hp - before} HP (${t.hp}/${t.maxHp}).`, t.hidden);
+}
+
+/** Initiative with advantage (2024 Champion's Remarkable Athlete, 2024 Assassin): two d20s, the higher + the bonus. Others: the core's roll. */
+function rollInitiative5e(room: Room, t: Token): { value: number; text: string } | undefined {
+  const hero = heroOf(room, t);
+  if (!hero) return undefined;
+  const why = hero.rules.some((r) => r.key === 'remarkable-athlete')
+    ? 'Remarkable Athlete'
+    : hero.rules.some((r) => r.key === 'assassinate') && /\binitiative\b/i.test(featureTextOf(hero, 'assassinate'))
+      ? 'Assassinate'
+      : '';
+  if (!why) return undefined;
+  const a = 1 + Math.floor(Math.random() * 20);
+  const b = 1 + Math.floor(Math.random() * 20);
+  const value = Math.max(a, b) + t.initBonus;
+  return { value, text: `előny – ${why}: d20 ${a}, ${b} ${t.initBonus >= 0 ? '+' : ''}${t.initBonus}` };
+}
+
+/** The sheet's text of a feature a rule is about (by the feature's name). */
+function featureTextOf(hero: { d: { features: { name: string; text?: string }[] } }, key: string): string {
+  const name = key.replace(/-/g, ' ');
+  return hero.d.features.find((f) => normalizeFeatureName(f.name).replace(/['’]/g, ' ').replace(/\s+/g, ' ') === name)?.text ?? '';
+}
+
 export const dnd5e: RulesEngine = {
+  rollInitiative: rollInitiative5e,
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
   actions: {
@@ -3552,7 +4156,12 @@ export const dnd5e: RulesEngine = {
     return stuck ? `${t.name} most nem mozoghat (${conditionName(room, stuck)}).` : null;
   },
   // in combat the turn's remaining movement is the budget; each Dash adds the base speed again
-  moveBudget: (room, t) => (room.battle.combat.active ? Math.floor((speedOf(t) * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed : Infinity),
+  moveBudget: (room, t) =>
+    room.battle.combat.active && t.halted
+      ? 0
+      : room.battle.combat.active
+        ? Math.floor((speedOf(t) * (1 + (t.dashes ?? 0))) / feetPerHex(room)) - t.movementUsed
+        : Infinity,
   stepPenalty: reachPenalty,
   afterMove(room, t, from, path) {
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);
@@ -3574,14 +4183,25 @@ export const dnd5e: RulesEngine = {
       delete t.rageFed;
       delete t.inspiration;
       delete t.sneakOn;
+      delete t.savageOn;
+      delete t.savageOn;
       delete t.vexes;
       delete t.sapped;
-      dropRiders(t, (r) => !!r.rounds); // a minute (Divine Favor), a turn (Ebon Might) is over with the fight
+      dropRiders(t, (r) => !!r.rounds || !!r.untilTurnStart); // a minute (Divine Favor), a turn (Ebon Might), a Slow is over with the fight
+      delete t.cleave;
+      delete t.vow;
+      delete t.distracted;
+      delete t.hadTurn;
       delete t.burning;
     }
   },
   turnEnded(room, t) {
     clearOpportunities(room); // the offers of this turn (its own moves, its summons') are over
+    // a Vow of Enmity counts the paladin's turns (1 minute)
+    if (t.vow && --t.vow.rounds <= 0) {
+      addLog(room, `⚔ ${publicName(t)}: a Vow of Enmity véget ért.`, t.hidden);
+      delete t.vow;
+    }
     // a buff with a duration (the 2024 Divine Favor: 1 minute, Ebon Might: the caster's next turn) counts down its caster's turns
     for (const o of room.battle.tokens)
       for (const r of o.riders ?? [])
@@ -3607,6 +4227,12 @@ export const dnd5e: RulesEngine = {
   },
   turnStarted(room, t) {
     resetEconomy(t);
+    t.hadTurn = true;
+    survivorAtTurnStart(room, t);
+    regenAtTurnStart(room, t);
+    for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
+    for (const o of room.battle.tokens) if (o.distracted === t.id) delete o.distracted; // a Distracting Strike: until the striker's next turn
+    delete t.cleave;
     rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);

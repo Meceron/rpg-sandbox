@@ -33,6 +33,9 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
 
+import { sanitizeMasteries } from './mastery';
+import { heroTraining, untrainedArmor, type Training } from './training';
+import { CLASS_ORDERS, chosenOrder, orderFeatureOf, sanitizeOrder } from './classOrder';
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
@@ -124,6 +127,10 @@ export interface ClassDef {
   spellPrep?: SpellPrep;
   /** What a new hero of the class starts with. */
   startingEquipment?: ClassGearGroup[];
+  /** The armor the class is trained with (light, medium, heavy, shield), from the book; absent: looked up by the class's name. */
+  armorTraining?: string[];
+  /** The weapons the class is trained with (simple, martial, or a weapon's name), from the book; absent: looked up by name. */
+  weaponTraining?: string[];
 }
 
 export interface GrantedSpells {
@@ -320,6 +327,10 @@ export interface Character {
   bookCopies?: string[];
   /** The languages picked besides the base language (catalog ids); no rule effect. */
   languages?: string[];
+  /** Weapon Mastery (2024): the kinds of weapons ("Longsword") whose mastery property the hero uses; none chosen yet: every weapon's. */
+  masteries?: string[];
+  /** The 2024 cleric's Divine Order or druid's Primal Order: protector / thaumaturge, warden / magician (classOrder.ts). */
+  order?: string;
   /** The base language of a WoW hero of no side (Pandaren, Dracthyr ...): Common or Orcish; the others have their side's. */
   baseLanguage?: BaseLanguage;
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -399,6 +410,10 @@ export interface Derived {
   /** Spell slots by spell level (index 0 = 1st level): empty (all 0) for a non-caster. */
   spellSlots: number[];
   features: { source: string; name: string; text?: string; level?: number }[];
+  /** The weapons and armor the hero is trained with; absent: a class the books do not know, trained with everything. */
+  training?: Training;
+  /** The worn armor or shield the hero is not trained with: disadvantage on Str/Dex rolls and attacks, no spellcasting. */
+  untrainedArmor?: string;
   /** With no armor on: the base the AC is built on (10, or a better natural armor), which Mage Armor's 13 replaces. */
   bareBase?: number;
 }
@@ -479,6 +494,26 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
       });
   }
 
+  // the class's training, with what the subclass, the race and the feats grant (the class's own features are left out: the 2024
+  // Divine Order's choice is not kept, and the class tables already count with it)
+  const plainNames = new Set((plain?.features ?? []).map((f) => f.name));
+  // the 2024 Divine / Primal Order: the chosen one's training; none chosen yet: the martial order's (no armor taken away)
+  const orderFeature = orderFeatureOf(features);
+  const order = orderFeature && (chosenOrder(features, c.order) ?? CLASS_ORDERS.find((o) => o.feature === orderFeature && o.armor.length));
+  const training = heroTraining(
+    plain,
+    [
+      ...(cls?.features ?? []).filter((f) => f.level <= level && !plainNames.has(f.name)).map((f) => f.text),
+      ...(race?.traits ?? []).map((t) => t.text),
+      ...features.filter((f) => f.source !== 'Háttér' && f.source !== race?.name && f.source !== cls?.name).map((f) => f.text),
+    ],
+    order,
+  );
+  const untrained = untrainedArmor(training, c.equipment);
+  // a chosen Thaumaturge / Magician adds its Wisdom (at least +1) to its two skills
+  const chosen = orderFeature ? chosenOrder(features, c.order) : undefined;
+  if (chosen) for (const sk of skills) if (chosen.wisSkills.includes(sk.id)) sk.total += Math.max(1, mods.wis);
+
   const tools = Object.values(c.featChoices ?? {}).flatMap((choice) => toolPicks(choice));
   if (tools.length) features.push({ source: 'Feat', name: 'Szerszám-jártasság', text: tools.join(', ') });
 
@@ -500,6 +535,8 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
     critFrom: sx.critFrom,
     features,
+    ...(training ? { training } : {}),
+    ...(untrained ? { untrainedArmor: untrained } : {}),
     ...(armor ? {} : { bareBase: base }),
   };
 }
@@ -577,6 +614,8 @@ export function sanitizeCharacter(
     ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)).length
       ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)) }
       : {}),
+    ...(sanitizeMasteries(i.masteries).length ? { masteries: sanitizeMasteries(i.masteries) } : {}),
+    ...(sanitizeOrder(i.order) ? { order: sanitizeOrder(i.order) } : {}),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };

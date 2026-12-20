@@ -1,6 +1,8 @@
 // Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
+import { masteryFits } from './mastery';
+import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
 import { magicPlus } from './magic';
@@ -28,13 +30,26 @@ export interface AttackOption {
   source: 'monster' | 'weapon' | 'unarmed' | 'custom';
   /** A weapon with the finesse property (a Sneak Attack may use it). */
   finesse?: boolean;
-  /** The weapon's mastery property (2024), when the hero has Weapon Mastery; with the ability modifier it uses. */
+  /** The weapon's mastery property (2024), when the hero has Weapon Mastery for this kind of weapon. */
   mastery?: string;
+  /** The ability modifier of a weapon's attack (Graze's damage; taken off a Cleave or a Light extra attack). */
   abilityMod?: number;
   /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
   steps?: string[];
   /** Great Weapon Fighting on a two-handed (or versatile) melee weapon: a 1 or 2 of the weapon's dice counts as 3 (2014 wording: rerolled once). */
   gwf?: 'min3' | 'reroll';
+  /** A weapon Polearm Master works with (glaive, halberd, pike, quarterstaff, spear, a heavy reach weapon), held. */
+  polearm?: boolean;
+  /** An attack made with the bonus action after the Attack action (Polearm Master's strike with the butt end). */
+  bonusAction?: boolean;
+  /** A weapon with the light property: its extra attack (two-weapon fighting, Nick). */
+  light?: boolean;
+  /** A weapon with the heavy property (Great Weapon Master). */
+  heavy?: boolean;
+  /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
+  rangedWeapon?: boolean;
+  /** A weapon the hero is not trained with (proficient in): no proficiency bonus to hit, no mastery. */
+  untrained?: boolean;
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
   style?: string;
   /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
@@ -75,7 +90,7 @@ export function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
  */
 export function withRiders(o: AttackOption, riders: TokenRider[] | undefined): { bonus: number; damage: DamagePart[]; spells: string[] } {
   const melee = o.reach !== null;
-  const counted = (riders ?? []).filter((r) => r.within === undefined && !r.minus && riderFits(r, o.source, melee, o));
+  const counted = (riders ?? []).filter((r) => r.within === undefined && !r.minus && (r.attackBonus || r.dice || r.flat) && riderFits(r, o.source, melee, o));
   // a Multiattack of different attacks: its first one's numbers are no measure of the rest
   if (!counted.length || new Set(o.steps).size > 1) return { bonus: o.bonus, damage: o.damage, spells: [] };
   return {
@@ -100,9 +115,10 @@ export function parseDice(dice: string): { count: number; sides: number } | null
 
 /** "1d8 + 3", "2d6-1", "4d8", "5" -> one damage part; null when it is not a damage expression. */
 export function parseDamageExpr(expr: string, type = ''): DamagePart | null {
-  const bare = /^\s*(\d+)\s*$/.exec(expr); // a flat amount
+  const e = expr.replace(/\s+/g, ''); // without spaces, the patterns below have one way to match (no slow backtracking)
+  const bare = /^(\d+)$/.exec(e); // a flat amount
   if (bare) return { dice: '', flat: Number(bare[1]), type: type.trim().slice(0, 20) };
-  const m = /^\s*(?:(\d+d\d+))?\s*(?:([+-])\s*(\d+))?\s*$/i.exec(expr);
+  const m = /^(\d+d\d+)?(?:([+-])(\d+))?$/i.exec(e);
   if (!m || (!m[1] && !m[3])) return null;
   if (m[1] && !parseDice(m[1])) return null;
   const flat = m[3] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0;
@@ -184,6 +200,9 @@ const modOf = (d: Derived, a: Ability): number => d.mods[a];
  * Everything a character can hit with: the weapons in the equipment (catalog items with a damage die) and a bare fist, the weapons in hand
  * first. `heldOnly` (in a fight): the carried ones are left out, unless the hero holds no weapon at all (a sheet that never marked one).
  */
+/** The weapons of Polearm Master by name (2014: glaive, halberd, pike, quarterstaff, spear; 2024 also any heavy reach weapon). */
+const POLEARMS = /\b(glaive|halberd|pike|quarterstaff|spear)\b/i;
+
 export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { heldOnly = false } = {}): AttackOption[] {
   const out: AttackOption[] = [];
   const str = modOf(d, 'str');
@@ -212,7 +231,13 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
     const thrown = has('thrown');
     const finesse = has('finesse');
     const plus = magicPlus(item.bonus, e.name, item.name);
-    const mastery = d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) ? item.mastery?.[0]?.split('|')[0] : undefined;
+    // a weapon the hero is not trained with: no proficiency bonus to hit, and its mastery cannot be used
+    const trained = weaponTrained(d.training ?? null, item.name, props);
+    // Weapon Mastery: only the kinds of weapons the hero chose (none chosen yet: every weapon)
+    const mastery =
+      trained && d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) && masteryFits(c.masteries, item.name, e.name)
+        ? item.mastery?.[0]?.split('|')[0]
+        : undefined;
     const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => {
       // Archery: +2 to hit with a ranged weapon; Dueling: +2 damage with a one-handed melee weapon and no other weapon; Thrown Weapon
       // Fighting: +2 damage on a throw; Great Weapon Fighting: the weapon's low dice count as 3 with a two-handed (versatile) melee weapon
@@ -225,7 +250,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
       return {
         id: `w${out.length}`,
         name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
-        bonus: mod + d.proficiency + plus + hit,
+        bonus: mod + (trained ? d.proficiency : 0) + plus + hit,
         damage: [{ dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() }],
         reach,
         range,
@@ -233,7 +258,13 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         equipmentId: e.id,
         itemId: item.id,
         ...(finesse ? { finesse: true } : {}),
-        ...(mastery ? { mastery, abilityMod: mod } : {}),
+        ...(has('heavy') ? { heavy: true } : {}),
+        ...(has('light') ? { light: true } : {}),
+        ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
+        ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
+        abilityMod: mod,
+        ...(mastery ? { mastery } : {}),
+        ...(trained ? {} : { untrained: true }),
         ...(great ? { gwf: great } : {}),
         ...(styleName ? { style: styleName } : {}),
       };
@@ -247,6 +278,18 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
       if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
     }
   }
+  // Polearm Master: a bonus-action strike with the other end of the polearm in hand (1d4 bludgeoning, the weapon's modifiers)
+  const pole = d.features.some((f) => /^polearm master\b/i.test(f.name.trim())) ? out.find((o) => o.polearm) : undefined;
+  if (pole)
+    out.push({
+      ...pole,
+      id: 'pole',
+      name: `${pole.name} – nyél vége`.slice(0, ATTACK_LIMITS.name),
+      damage: [{ dice: '1d4', flat: pole.damage[0]?.flat ?? 0, type: 'bludgeoning' }],
+      bonusAction: true,
+      mastery: undefined,
+      style: 'Polearm Master',
+    });
   // a monk's Martial Arts: the Dexterity or Strength modifier, and a die that grows with the level instead of a flat 1
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;

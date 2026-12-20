@@ -3,6 +3,8 @@ import { PortraitEditor } from '../../Portrait';
 import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
+import { MasteryField } from './MasteryField';
+import { OrderField } from './OrderField';
 import {
   acOf,
   offered,
@@ -254,6 +256,8 @@ export function CharacterSheet({
 
       <BackgroundField catalog={catalog} draft={draft} onChange={patch} fixed={kept?.background} />
       <LanguageField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
+      <MasteryField draft={draft} d={d} items={items ?? []} onChange={patch} dm={dm} />
+      <OrderField draft={draft} d={d} onChange={patch} />
 
       <h4>Képességek</h4>
       <div className="abilities">
@@ -343,6 +347,14 @@ export function CharacterSheet({
           {onMap && onMap.ac !== undefined && acOf(onMap) !== onMap.ac && (
             <span className="chip small" title="A pályán, a rajta lévő varázslatokkal (Shield of Faith, Mage Armor, Haste …)">
               most {acOf(onMap)}
+            </span>
+          )}
+          {d.untrainedArmor && (
+            <span
+              className="chip small warn"
+              title="Nem vagy jártas ebben a páncélban: hátrány az Erő és Ügyesség próbákon, mentőkön és támadásokon, és nem tudsz varázsolni."
+            >
+              ⚠ nem jártas: {d.untrainedArmor}
             </span>
           )}
           <span className="row small">

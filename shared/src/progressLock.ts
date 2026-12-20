@@ -21,6 +21,8 @@ export function lockProgress(before: Character, after: Character, catalog: Catal
     )
   )
     delete out.subclassId;
+  // the Divine / Primal Order is chosen once (the DM may change it)
+  if (before.order && before.classId === out.classId) out.order = before.order;
   return lockSpells(before, out, catalog);
 }
 

@@ -100,7 +100,7 @@ export interface MonsterSaveEffect {
 function damageParts(text: string): DamagePart[] {
   const out: DamagePart[] = [];
   // the type may be missing ("40 (9d8) damage of the type chosen ...")
-  for (const m of text.matchAll(/(\d+)\s*\(([^)]*)\)\s*(?:([a-z]+)\s+)?damage/gi)) {
+  for (const m of text.matchAll(/(?<!\d)(\d{1,5}) ?\(([^)]{0,60})\) ?(?:([a-z]+) )?damage/gi)) {
     const p = parseDamageExpr(m[2].replace(/\s+/g, ' '), (m[3] ?? '').toLowerCase());
     if (p) out.push(p);
     if (out.length >= 4) break;
@@ -144,6 +144,15 @@ function areaOfText(text: string): { area?: SpellArea; rangeFt?: number } {
   return rangeFt !== undefined ? { rangeFt } : {};
 }
 
+/** The 2024 "Failure:" part of a text, up to the next "Success:" (or the like); null when there is none. Found by index, not one regex. */
+function failurePart(text: string): string | null {
+  const start = /(?:Failure|Sikertelen):/i.exec(text);
+  if (!start) return null;
+  const after = text.slice(start.index + start[0].length);
+  const stop = /(?:Success|Sikeres|Failure or Success|First Failure|Second Failure):/i.exec(after);
+  return (stop ? after.slice(0, stop.index) : after).trim();
+}
+
 /** The saving throw an entry asks for, and what a failure costs; null for an entry with no save, or a save that changes nothing we can apply. */
 export function monsterSaveEffect(text: string | undefined): MonsterSaveEffect | null {
   if (!text) return null;
@@ -160,9 +169,9 @@ export function monsterSaveEffect(text: string | undefined): MonsterSaveEffect |
   if (!head) return null;
   const ability = ABILITY_WORDS[head.word.toLowerCase()];
   // what a failure does: 2024 has a "Failure:" part (up to "Success:"), 2014 says it after the save (up to the successful one)
-  const fail24 = /(?:Failure|Sikertelen):\s*([\s\S]*?)(?=(?:Success|Sikeres|Failure or Success|First Failure|Second Failure):|$)/i.exec(text);
+  const fail24 = failurePart(text);
   const rest = text.slice(head.at);
-  const failText = fail24 ? fail24[1] : rest.split(/\bon a successful save\b|\bsuccessful one\b|\bOn a success\b/i)[0];
+  const failText = fail24 !== null ? fail24 : rest.split(/\bon a successful save\b|\bsuccessful one\b|\bOn a success\b/i)[0];
   const damage = damageParts(failText);
   const half = /\bhalf as much damage\b/i.test(rest) || /(?:Success|Sikeres):\s*Half (?:the )?damage/i.test(text) || /\bhalf damage on a success/i.test(text);
   const conditions = CONDITION_WORDS.filter((c) =>
@@ -335,4 +344,49 @@ export function legendaryWindow(
   if (now && (now.actionUsed || now.bonusUsed || now.movementUsed > 0 || now.attacksLeft))
     return 'A legendás akció ideje elmúlt: a soron lévő lény már cselekedett (a kör vége előtt kellett volna).';
   return '';
+}
+
+// ---------- what a monster's hit does beyond its damage ----------
+
+/** What a monster's attack does to the creature it hits, besides the damage: a grapple, a condition, a saving throw. */
+export interface MonsterHitEffect {
+  /** A grapple and its escape DC ("the target is grappled (escape DC 13)"); `restrained` when the grapple restrains too. */
+  grapple?: { escape: number; restrained: boolean };
+  /** Conditions the hit gives with no saving throw ("it has the Prone condition"). */
+  conditions: string[];
+  /** The biggest size the effect works on ("If the target is a Medium or smaller creature"), as a size letter. */
+  maxSize?: string;
+  /** A saving throw the hit asks for: its damage on a failure (half on a success) and its conditions. */
+  save?: MonsterSaveEffect;
+}
+
+/** "Until this grapple ends, the target is restrained": the sentence after the words, read by index (no backtracking regex). */
+function grappleRestrains(hit: string): boolean {
+  const at = hit.toLowerCase().indexOf('until this grapple ends');
+  if (at < 0) return false;
+  const sentence = hit.slice(at).split('.')[0];
+  return /\brestrained\b/i.test(sentence);
+}
+
+const SIZE_LETTER: Record<string, string> = { tiny: 'T', small: 'S', medium: 'M', large: 'L', huge: 'H', gargantuan: 'G' };
+
+/** The effect of a monster attack's hit, read from its text after "Hit:"; null when it only deals damage. */
+export function monsterHitEffect(text: string | undefined): MonsterHitEffect | null {
+  const at = /(?:Hit|Találat):\s*/i.exec(text ?? '');
+  if (!at) return null;
+  const hit = text!.slice(at.index + at[0].length);
+  const save = monsterSaveEffect(hit) ?? undefined;
+  const escape = /grappled\b[^.]{0,40}?\(escape DC (\d+)\)|Grappled condition \(escape DC (\d+)\)/i.exec(hit);
+  const grapple = escape ? { escape: Number(escape[1] ?? escape[2]), restrained: grappleRestrains(hit) } : undefined;
+  // a condition with no save: "has the Prone condition", "is knocked prone" outside the save's sentence
+  const free = save ? '' : hit;
+  const conditions = ['prone', 'poisoned', 'blinded', 'restrained', 'frightened', 'deafened'].filter(
+    (c) =>
+      c !== 'grappled' &&
+      new RegExp(`\\b(?:is knocked|knocked|has the|is)\\s+${c}\\b|\\b${c} condition\\b`, 'i').test(free) &&
+      !(grapple?.restrained && c === 'restrained'),
+  );
+  const size = /\bif the target is (?:a |an )?(Tiny|Small|Medium|Large|Huge)(?: creature)? or smaller\b/i.exec(hit);
+  if (!grapple && !conditions.length && !save) return null;
+  return { ...(grapple ? { grapple } : {}), conditions, ...(size ? { maxSize: SIZE_LETTER[size[1].toLowerCase()] } : {}), ...(save ? { save } : {}) };
 }

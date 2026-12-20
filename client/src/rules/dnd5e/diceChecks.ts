@@ -33,6 +33,8 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
   const riders = hero ? view.battle.tokens.find((t) => t.characterId === hero.id)?.riders : undefined;
   const d = hero && catalog ? deriveStats(hero, catalog) : undefined;
   const itemChecks = hero ? magicTotals(hero.equipment).checks : 0; // skills and saves already hold theirs
+  // armor the hero is not trained with: Strength and Dexterity rolls (and the weapon attacks) go with disadvantage
+  const armorDis = (ability: string) => (d?.untrainedArmor && (ability === 'str' || ability === 'dex') ? ' (hátrány: páncél)' : '');
   return [
     { label: 'Kezdeményezés', mod: d?.initiative },
     ...attacks.flatMap((a) => {
@@ -40,13 +42,13 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
       const w = withRiders(a, riders);
       const flat = w.damage.slice(a.damage.length).reduce((n, p) => n + (p.dice ? 0 : p.flat), a.damage[0]?.flat ?? 0);
       return [
-        { label: `Támadás: ${a.name}`, mod: w.bonus },
+        { label: `Támadás: ${a.name}${armorDis('str')}`, mod: w.bonus },
         { label: `Sebzés: ${a.name}`, mod: flat },
       ];
     }),
     ...(d?.spellAttack === undefined ? [] : [{ label: 'Varázstámadás', mod: d.spellAttack }]),
-    ...SKILLS.map((s) => ({ label: s.name, mod: d?.skills.find((x) => x.id === s.id)?.total })),
-    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} mentődobás`, mod: d?.saves[a].total })),
-    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} próba`, mod: d && d.mods[a] + itemChecks })),
+    ...SKILLS.map((s) => ({ label: `${s.name}${armorDis(s.ability)}`, mod: d?.skills.find((x) => x.id === s.id)?.total })),
+    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} mentődobás${armorDis(a)}`, mod: d?.saves[a].total })),
+    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} próba${armorDis(a)}`, mod: d && d.mods[a] + itemChecks })),
   ];
 }
