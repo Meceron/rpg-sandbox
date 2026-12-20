@@ -345,6 +345,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
               <option key={o.id} value={o.id}>
                 {o.name} ({sign(w.bonus)}; {w.damage.map(partText).join(' + ')}
                 {o.style ? `; ${o.style}` : ''}
+                {o.untrained ? '; nem jártas' : ''}
                 {w.spells.length ? `; ✨ ${w.spells.join(', ')}` : ''})
               </option>
             );

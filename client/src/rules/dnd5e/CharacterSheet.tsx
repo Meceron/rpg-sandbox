@@ -347,6 +347,14 @@ export function CharacterSheet({
               most {acOf(onMap)}
             </span>
           )}
+          {d.untrainedArmor && (
+            <span
+              className="chip small warn"
+              title="Nem vagy jártas ebben a páncélban: hátrány az Erő és Ügyesség próbákon, mentőkön és támadásokon, és nem tudsz varázsolni."
+            >
+              ⚠ nem jártas: {d.untrainedArmor}
+            </span>
+          )}
           <span className="row small">
             bónusz <Num width={44} value={draft.acBonus} onChange={(n) => patch({ acBonus: n })} />
           </span>

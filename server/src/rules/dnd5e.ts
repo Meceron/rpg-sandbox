@@ -545,6 +545,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.vow?.targetId === tgt.id) mods.adv.push('Vow of Enmity');
   if (tgt.distracted && tgt.distracted !== att.id) mods.adv.push('Distracting Strike');
   if (att.sapped) mods.dis.push('sap');
+  // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
+  if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -1624,12 +1626,20 @@ function touchedWeapon(room: Room, t: Token, asked: unknown): Pick<TokenRider, '
   return { weaponId: w.id, ...(e?.itemId ? { weaponItemId: e.itemId } : {}), weaponName: w.name };
 }
 
+/** The worn armor (or shield) a hero is not trained with: disadvantage on Str/Dex saves and attacks, no spells. Not in a wild shape. */
+function untrainedArmorOf(t: Token): string | undefined {
+  if (t.kind !== 'pc' || !t.characterId || t.wild) return undefined;
+  const c = getCharacterBook().get(t.characterId);
+  return c ? deriveStats(c, catalogOf(c.rulesetId, c.worldId)).untrainedArmor : undefined;
+}
+
 /** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
 function saveD20(t: Token, ability: Ability, heightened = false): { d20: number; note: string } {
   const one = () => 1 + Math.floor(attackRng() * 20);
-  if (ability !== 'str' && !heightened) return { d20: one(), note: '' };
+  const armor = ability === 'str' || ability === 'dex' ? untrainedArmorOf(t) : undefined;
+  if (ability !== 'str' && !heightened && !armor) return { d20: one(), note: '' };
   const adv = ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv');
-  const dis = heightened || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
+  const dis = heightened || !!armor || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
   if (adv === dis) return { d20: one(), note: '' };
   const a = one();
   const b = one();
@@ -2052,6 +2062,9 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  // armor the hero is not trained with: no spell can be cast in it (the DM too: take it off on the sheet)
+  const badArmor = ability ? undefined : untrainedArmorOf(caster);
+  if (badArmor) throw new UserError(`${caster.name} nem tud varázsolni: nem jártas ebben a páncélban (${badArmor}).`);
   if (!isDm && caster.wild) {
     const hero = heroOf(room, caster);
     if (hero && !castsInForm(caster, hero, spell.name)) throw new UserError(`Állatalakban nem tudod elmondani: ${spell.name}. Előbb alakulj vissza.`);

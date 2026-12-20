@@ -34,6 +34,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 ];
 
 import { sanitizeMasteries } from './mastery';
+import { heroTraining, untrainedArmor, type Training } from './training';
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
@@ -125,6 +126,10 @@ export interface ClassDef {
   spellPrep?: SpellPrep;
   /** What a new hero of the class starts with. */
   startingEquipment?: ClassGearGroup[];
+  /** The armor the class is trained with (light, medium, heavy, shield), from the book; absent: looked up by the class's name. */
+  armorTraining?: string[];
+  /** The weapons the class is trained with (simple, martial, or a weapon's name), from the book; absent: looked up by name. */
+  weaponTraining?: string[];
 }
 
 export interface GrantedSpells {
@@ -402,6 +407,10 @@ export interface Derived {
   /** Spell slots by spell level (index 0 = 1st level): empty (all 0) for a non-caster. */
   spellSlots: number[];
   features: { source: string; name: string; text?: string; level?: number }[];
+  /** The weapons and armor the hero is trained with; absent: a class the books do not know, trained with everything. */
+  training?: Training;
+  /** The worn armor or shield the hero is not trained with: disadvantage on Str/Dex rolls and attacks, no spellcasting. */
+  untrainedArmor?: string;
   /** With no armor on: the base the AC is built on (10, or a better natural armor), which Mage Armor's 13 replaces. */
   bareBase?: number;
 }
@@ -482,6 +491,16 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
       });
   }
 
+  // the class's training, with what the subclass, the race and the feats grant (the class's own features are left out: the 2024
+  // Divine Order's choice is not kept, and the class tables already count with it)
+  const plainNames = new Set((plain?.features ?? []).map((f) => f.name));
+  const training = heroTraining(plain, [
+    ...(cls?.features ?? []).filter((f) => f.level <= level && !plainNames.has(f.name)).map((f) => f.text),
+    ...(race?.traits ?? []).map((t) => t.text),
+    ...features.filter((f) => f.source !== 'Háttér' && f.source !== race?.name && f.source !== cls?.name).map((f) => f.text),
+  ]);
+  const untrained = untrainedArmor(training, c.equipment);
+
   const tools = Object.values(c.featChoices ?? {}).flatMap((choice) => toolPicks(choice));
   if (tools.length) features.push({ source: 'Feat', name: 'Szerszám-jártasság', text: tools.join(', ') });
 
@@ -503,6 +522,8 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),
     critFrom: sx.critFrom,
     features,
+    ...(training ? { training } : {}),
+    ...(untrained ? { untrainedArmor: untrained } : {}),
     ...(armor ? {} : { bareBase: base }),
   };
 }

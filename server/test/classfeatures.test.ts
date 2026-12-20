@@ -1573,9 +1573,9 @@ test('Shillelagh: the club rolls the spell die of the caster level, with the spe
     // 2024: a Force damage option beside it
     const force = attackOptionsForActor(room, player, me.id).find((o) => o.id === `${club().id}f`)!;
     assert.deepEqual([force.name, force.damage[0].type, force.damage[0].dice], ['club-t (Shillelagh, force)', 'force', '1d10']);
-    // the greatsword is not touched
+    // the greatsword is not touched (a warlock is not trained with it: no proficiency bonus)
     const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
-    assert.deepEqual([sword.bonus, sword.damage[0].dice], [3, '2d6']);
+    assert.deepEqual([sword.bonus, sword.damage[0].dice, sword.untrained], [0, '2d6', true]);
   } finally {
     done();
   }
@@ -2331,5 +2331,58 @@ test('Font of Magic: a slot turns into sorcery points (2024: no action), points 
   } finally {
     done();
     setCatalog(prev);
+  }
+});
+
+test('weapon and armor training: no proficiency bonus with an untrained weapon; untrained armor gives disadvantage and stops spellcasting', () => {
+  const w = setup('warlock', { cha: 16, str: 14, dex: 12 }, ['club-t', 'greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const flame = spellOf(
+      'flame-t',
+      'Sacred Flame',
+      0,
+      'Flame-like radiance descends on a creature that you can see within range. The target must succeed on a Dexterity saving throw or take 1d8 Radiant damage.',
+      { save: { ability: 'dex', half: false }, damage: [{ dice: '1d8', flat: 0, type: 'radiant' }], duration: 'Azonnali' },
+    );
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [flame] } as never));
+    const book = getCharacterBook();
+    book.put({ ...book.get(me.characterId!)!, spells: ['flame-t'] });
+    const opt = (name: string) => attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith(name))!;
+    // a warlock is trained with simple weapons (the club: Str +2, proficiency +3), not with a greatsword (Str +2 only)
+    assert.deepEqual([opt('club-t').bonus, opt('club-t').untrained], [5, undefined]);
+    assert.deepEqual([opt('greatsword-t').bonus, opt('greatsword-t').untrained], [2, true]);
+    // light armor is fine
+    const wear = (name: string, ac: number, dexCap: number | null) =>
+      book.put({
+        ...book.get(me.characterId!)!,
+        equipment: [
+          ...book.get(me.characterId!)!.equipment.filter((e) => e.kind === 'item'),
+          { id: 'arm', name, qty: 1, kind: 'armor', equipped: true, ac, dexCap },
+        ],
+      });
+    wear('Leather Armor', 11, null);
+    startOn(room, me.id);
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
+    // chain mail: no spell, disadvantage on the attack and on a Dexterity save
+    wear('Chain Mail', 16, 0);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    startOn(room, me.id);
+    failsWith(
+      () => handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] }),
+      /nem jártas ebben a páncélban \(Chain Mail\)/,
+    );
+    handleMessage(room, player, swing(w, opt('club-t').id, { d20: [12, 3] }));
+    assert.ok(
+      log(room).some((l) => l.includes('páncél jártasság nélkül')),
+      log(room).slice(-3).join('\n'),
+    );
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'flame-t', targetIds: [me.id] });
+    assert.ok(
+      log(room).some((l) => /DEX mentő d20 \[\d+\] \(hátrány: \d+, \d+\)/.test(l)),
+      log(room).slice(-3).join('\n'),
+    );
+  } finally {
+    done();
   }
 });

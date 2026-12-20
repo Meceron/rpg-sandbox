@@ -2,6 +2,7 @@
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
 import { masteryFits } from './mastery';
+import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
 import { magicPlus } from './magic';
@@ -47,6 +48,8 @@ export interface AttackOption {
   heavy?: boolean;
   /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
   rangedWeapon?: boolean;
+  /** A weapon the hero is not trained with (proficient in): no proficiency bonus to hit, no mastery. */
+  untrained?: boolean;
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
   style?: string;
   /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
@@ -227,9 +230,11 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
     const thrown = has('thrown');
     const finesse = has('finesse');
     const plus = magicPlus(item.bonus, e.name, item.name);
+    // a weapon the hero is not trained with: no proficiency bonus to hit, and its mastery cannot be used
+    const trained = weaponTrained(d.training ?? null, item.name, props);
     // Weapon Mastery: only the kinds of weapons the hero chose (none chosen yet: every weapon)
     const mastery =
-      d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) && masteryFits(c.masteries, item.name, e.name)
+      trained && d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) && masteryFits(c.masteries, item.name, e.name)
         ? item.mastery?.[0]?.split('|')[0]
         : undefined;
     const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => {
@@ -244,7 +249,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
       return {
         id: `w${out.length}`,
         name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
-        bonus: mod + d.proficiency + plus + hit,
+        bonus: mod + (trained ? d.proficiency : 0) + plus + hit,
         damage: [{ dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() }],
         reach,
         range,
@@ -258,6 +263,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
         abilityMod: mod,
         ...(mastery ? { mastery } : {}),
+        ...(trained ? {} : { untrained: true }),
         ...(great ? { gwf: great } : {}),
         ...(styleName ? { style: styleName } : {}),
       };
