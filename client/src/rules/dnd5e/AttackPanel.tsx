@@ -60,6 +60,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [smiteSpell, setSmiteSpell] = useState('');
   const [smiteSlot, setSmiteSlot] = useState(0);
   const [power, setPower] = useState(false); // Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage
+  const [push, setPush] = useState(true); // the Push mastery: the hit pushes the creature 10 ft
+  // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
+  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand'>('');
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
@@ -175,7 +178,16 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   // out of turn an attack is a reaction (an opportunity attack): the player has to say so
   const asReaction = inCombat && !ownTurn && (reaction || forgoing);
   const fist = !!token.flurry && opt?.source === 'unarmed'; // a strike of the Flurry of Blows costs no action
-  const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed;
+  const turnKey = inCombat ? `${view.battle.combat.round}:${view.battle.combat.turnTokenId}` : null;
+  // Cleave: after a hit with a Cleave weapon, its second attack at a creature next to the first (same turn)
+  const cleaveOpen = !!token.cleave && token.cleave.turn === turnKey;
+  // the Light property: after an Attack action with a Light weapon, the extra attack with the other one (once a turn)
+  const lightOpen =
+    !!opt?.light &&
+    opt.source === 'weapon' &&
+    (!inCombat || (ownTurn && token.lightOn?.turn === turnKey && token.lightOn.equipmentId !== opt.equipmentId && token.offhandOn !== turnKey));
+  const extraOn = (extra === 'cleave' && cleaveOpen) || (extra === 'offhand' && lightOpen);
+  const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn;
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
@@ -226,6 +238,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(asReact && forgoing ? { forgo: true } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       ...(power && powerFits(o, r.melee) ? { power: true } : {}),
+      ...((o.mastery ?? '').toLowerCase() === 'push' && !push ? { noPush: true } : {}),
+      ...(extra === 'cleave' && cleaveOpen ? { cleave: true } : {}),
+      ...(extra === 'offhand' && lightOpen ? { offhand: true } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
         : {}),
@@ -233,6 +248,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       dmg,
     });
     if (smite) setSmite(0); // it belongs to this one attack
+    if (extra) setExtra(''); // so does a Cleave or the extra attack
     if (sSpell) setSmiteSpell(''); // so does a smite spell (spent on a hit; on a miss it may be chosen again)
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
     for (let i = 0; i < 40; i++) {
@@ -254,7 +270,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       // a whole action (Multiattack, Extra Attack): every attack of the plan in turn, against the same target
       const plan = (opt.steps ?? [opt.id]).map((id) => (id === opt.id ? opt : options.find((o) => o.id === id))).filter((o): o is AttackOption => !!o);
       // out of turn it is one attack, a reaction; in a started action only what is left of it
-      const steps = asReaction ? plan.slice(0, 1) : ownTurn && token.attacksLeft ? plan.slice(0, token.attacksLeft) : plan;
+      const steps = asReaction || extraOn ? plan.slice(0, 1) : ownTurn && token.attacksLeft ? plan.slice(0, token.attacksLeft) : plan;
       for (let i = 0; i < steps.length; i++) {
         const tg = viewRef.current.battle.tokens.find((x) => x.id === target.id);
         if (!tg || tg.dead) {
@@ -412,6 +428,36 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           {power && opt && rules && !powerFits(opt, rules.melee) && <span className="muted"> (ennél a támadásnál nem jár)</span>}
         </label>
       )}
+      {(opt?.mastery ?? '').toLowerCase() === 'push' && (
+        <label className="inline small" title="Push: találatnál 10 lábbal egyenesen hátralöki a lényt (Nagy vagy kisebb)">
+          <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} /> ⚒ ellöki (Push)
+        </label>
+      )}
+      {cleaveOpen && (
+        <label
+          className="inline small"
+          title="Cleave: egy második támadás ugyanazzal a fegyverrel egy lényre, amely az első célpont mellett áll; akció nélkül, a sebzéshez nem jár a képességmódosító"
+        >
+          <input
+            type="checkbox"
+            checked={extra === 'cleave'}
+            onChange={(e) => {
+              setExtra(e.target.checked ? 'cleave' : '');
+              if (e.target.checked) setAttackId(token.cleave!.attackId);
+            }}
+          />{' '}
+          ⚒ Cleave-támadás
+        </label>
+      )}
+      {lightOpen && inCombat && (
+        <label
+          className="inline small"
+          title="A könnyű fegyver plusz támadása a másik könnyű fegyverrel: bónusz cselekvés (Nick-kel az Attack akció része); a sebzéshez csak Two-Weapon Fightinggal jár a képességmódosító"
+        >
+          <input type="checkbox" checked={extra === 'offhand'} onChange={(e) => setExtra(e.target.checked ? 'offhand' : '')} /> 🗡 plusz támadás a másik könnyű
+          fegyverrel{(opt?.mastery ?? '').toLowerCase() === 'nick' ? ' (Nick: nem bónusz cselekvés)' : ' (bónusz cselekvés)'}
+        </label>
+      )}
       {token.smiteReady && (
         <p className="muted small" title="Az előre elmondott (2014-es) sújtás: a következő fegyveres találatod viszi">
           ✨ {token.smiteReady.spell} vár a következő találatra ({token.smiteReady.slot}. szintű hely).
@@ -461,7 +507,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
           {busy
             ? 'Gurul…'
-            : `${opt?.steps ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
+            : `${opt?.steps && !extraOn ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : extraOn ? (extra === 'cleave' ? ' (Cleave)' : ' (plusz támadás)') : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
         {master && (
           <label

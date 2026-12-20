@@ -3,6 +3,7 @@ import { PortraitEditor } from '../../Portrait';
 import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
+import { MasteryField } from './MasteryField';
 import {
   acOf,
   offered,
@@ -254,6 +255,7 @@ export function CharacterSheet({
 
       <BackgroundField catalog={catalog} draft={draft} onChange={patch} fixed={kept?.background} />
       <LanguageField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
+      <MasteryField draft={draft} d={d} items={items ?? []} onChange={patch} dm={dm} />
 
       <h4>Képességek</h4>
       <div className="abilities">

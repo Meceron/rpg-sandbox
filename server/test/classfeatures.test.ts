@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   coinValue,
+  distance,
+  masteryCount,
+  masteryFits,
+  neighbors,
+  speedOf,
   emptyScene,
   emptyShop,
   historyLine,
@@ -98,6 +103,10 @@ const CLASSES = [
   cls('bard', 'Bárd', 8, ['Bardic Inspiration']),
   cls('fighter-en', 'Fighter', 10, ['Second Wind', 'Action Surge (one use)']),
   cls('warlock', 'Warlock', 8, [], { spellcasting: 'cha' }),
+  {
+    ...cls('fighter-wm', 'Fighter', 10, []),
+    features: [{ level: 1, name: 'Weapon Mastery', text: 'You can use the mastery properties of three kinds of Simple or Martial weapons of your choice.' }],
+  },
 ];
 const RACES: RaceDef[] = [
   { id: 'halforc', name: 'Félork', source: 'builtin', speed: 30, abilityBonus: {}, traits: [{ name: 'Relentless Endurance' }, { name: 'Savage Attacks' }] },
@@ -108,6 +117,12 @@ const ITEMS = [
   weapon('dagger-t', 'Dagger', '1d4 piercing', ['Finesse', 'Light', 'Thrown']),
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
   weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
+  { ...weapon('warhammer-t', 'Warhammer', '1d8 bludgeoning', ['Versatile (1d10)']), mastery: ['Push'] },
+  { ...weapon('mace-t', 'Mace', '1d6 bludgeoning'), mastery: ['Sap'] },
+  { ...weapon('sickle-t', 'Sickle', '1d4 slashing', ['Light']), mastery: ['Nick'] },
+  { ...weapon('greataxe-t', 'Greataxe', '1d12 slashing', ['Heavy', 'Two-Handed']), mastery: ['Cleave'] },
+  { ...weapon('shortsword-t', 'Shortsword', '1d6 piercing', ['Finesse', 'Light']), mastery: ['Vex'] },
+  { ...weapon('slowclub-t', 'Greatclub', '1d8 bludgeoning', ['Two-Handed']), mastery: ['Slow'] },
 ];
 
 /**
@@ -1737,6 +1752,123 @@ const withFeats = (w: Ctx, feats: string[]) => {
   const book = getCharacterBook();
   book.put({ ...book.get(w.me.characterId!)!, backgroundId: undefined, feats });
 };
+
+const withMasteries = (w: Ctx, masteries: string[]) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, masteries });
+};
+const optionOf = (w: Ctx, item: string) => attackOptionsForActor(w.room, w.player, w.me.id).find((o) => o.name.startsWith(item))!;
+
+test('Weapon Mastery: as many kinds as the class gives; only the chosen kinds use their mastery (none chosen: every weapon)', () => {
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'three kinds of Simple or Martial weapons' }], 'fighter', 'Fighter', 5), 4);
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'two kinds of Simple or Martial Melee weapons' }], 'barbarian', 'Barbarian', 10), 4);
+  assert.equal(masteryCount([{ name: 'Weapon Mastery', text: 'two kinds of weapons' }], 'rogue', 'Rogue', 20), 2);
+  assert.equal(masteryCount([], 'fighter', 'Fighter', 5), 0);
+  assert.ok(masteryFits(['Longsword'], '+1 Longsword'));
+  assert.ok(!masteryFits(['Longsword'], 'Shortsword'));
+  const w = setup('fighter-wm', { str: 16 }, ['warhammer-t', 'mace-t']);
+  try {
+    assert.equal(optionOf(w, 'warhammer-t').mastery, 'Push');
+    assert.equal(optionOf(w, 'mace-t').mastery, 'Sap', 'none chosen yet: every weapon');
+    withMasteries(w, ['Warhammer']);
+    assert.equal(optionOf(w, 'warhammer-t').mastery, 'Push');
+    assert.equal(optionOf(w, 'mace-t').mastery, undefined, 'a kind not chosen has no mastery');
+  } finally {
+    w.done();
+  }
+});
+
+test('Push: a hit pushes the creature 10 ft straight away (not when the attacker declines)', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['warhammer-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    friend.q += 10; // out of the way
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, player, swing(w, optionOf(w, 'warhammer-t').id, { dmg: [[4]], noPush: true }));
+    assert.equal(distance(me, ogre), 1, 'declined: it stays');
+    handleMessage(room, player, swing(w, optionOf(w, 'warhammer-t').id, { dmg: [[4]] }));
+    assert.equal(distance(me, ogre), 3, '10 ft = 2 hexes further');
+    assert.ok(log(room).some((l) => l.includes('Push: Ogre 10 lábbal hátrébb kerül')));
+  } finally {
+    done();
+  }
+});
+
+test("Slow: the hit creature has 10 ft less Speed until the attacker's next turn starts; two Slows do not add up", () => {
+  const w = setup('fighter-wm', { str: 16 }, ['slowclub-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, optionOf(w, 'slowclub-t').id, { dmg: [[4]] }));
+    assert.equal(speedOf(ogre), 30);
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, optionOf(w, 'slowclub-t').id, { dmg: [[4]] }));
+    assert.equal(speedOf(ogre), 30, 'not 20');
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(speedOf(ogre), 30, "still in the others' turns");
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(speedOf(ogre), 40, "over when the attacker's turn starts");
+  } finally {
+    done();
+  }
+});
+
+test('Cleave: after a hit, one free attack at a creature next to the first, without the ability modifier; once a turn', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['greataxe-t']);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    // the mate stands next to both
+    const spot = neighbors({ q: me.q, r: me.r }).find((h) => distance(h, ogre) === 1)!;
+    friend.q = spot.q;
+    friend.r = spot.r;
+    friend.hp = friend.maxHp = 100;
+    startOn(room, me.id);
+    const axe = optionOf(w, 'greataxe-t').id;
+    failsWith(() => handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] })), /nincs Cleave/);
+    handleMessage(room, player, swing(w, axe, { dmg: [[6]] }));
+    assert.equal(ogre.hp, 500 - 9);
+    assert.equal(me.actionUsed, true);
+    failsWith(() => handleMessage(room, player, swing(w, axe, { cleave: true, dmg: [[6]] })), /másik lény/);
+    handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] }));
+    assert.equal(friend.hp, 100 - 6, 'no Strength on the damage');
+    me.attacksLeft = 1;
+    handleMessage(room, player, swing(w, axe, { dmg: [[6]] }));
+    failsWith(() => handleMessage(room, player, swing(w, axe, { targetId: friend.id, cleave: true, dmg: [[6]] })), /nincs Cleave/);
+  } finally {
+    done();
+  }
+});
+
+test('Light: the extra attack with the other Light weapon is a bonus action, with Nick part of the Attack action; once a turn', () => {
+  const w = setup('fighter-wm', { str: 16 }, ['shortsword-t', 'sickle-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    startOn(room, me.id);
+    const sword = optionOf(w, 'shortsword-t').id;
+    const sickle = optionOf(w, 'sickle-t').id;
+    failsWith(() => handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] })), /Előbb támadj/);
+    handleMessage(room, player, swing(w, sword, { dmg: [[4]] }));
+    failsWith(() => handleMessage(room, player, swing(w, sword, { offhand: true, dmg: [[4]] })), /másik könnyű/);
+    // the sickle has Nick: no bonus action; 1d4 [3], no Strength
+    handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] }));
+    assert.equal(ogre.hp, 500 - 7 - 3);
+    assert.ok(!me.bonusUsed, 'Nick: part of the Attack action');
+    failsWith(() => handleMessage(room, player, swing(w, sickle, { offhand: true, dmg: [[3]] })), /már megtetted/);
+    // next turn the other way round: the shortsword (Vex, no Nick) takes the bonus action
+    handleMessage(room, dm, { type: 'nextTurn' });
+    while (room.battle.combat.turnTokenId !== me.id || !me.actionUsed) {
+      if (room.battle.combat.turnTokenId === me.id) handleMessage(room, player, swing(w, sickle, { dmg: [[3]] }));
+      else handleMessage(room, dm, { type: 'nextTurn' });
+    }
+    handleMessage(room, player, swing(w, sword, { offhand: true, dmg: [[4]] }));
+    assert.equal(me.bonusUsed, true);
+  } finally {
+    done();
+  }
+});
 
 test('Great Weapon Master (2014): -5 to hit for +10 damage with a heavy melee weapon only; a critical hit tells of the bonus attack', () => {
   const w = setup('fighter-en', { str: 16 }, ['greatsword-t', 'club-t']);

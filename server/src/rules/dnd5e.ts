@@ -420,7 +420,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
-  if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
+  const free = !!msg.cleave || !!msg.offhand;
+  if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
   const offer = asReaction && !master ? att.opportunity?.find((o) => o.id === tgt.id) : undefined;
@@ -475,6 +477,37 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // Sharpshooter: a shot at long range has no disadvantage
   const sharpshooter = farShot && opt.source === 'weapon' && (heroHas('sharpshooter') || heroHas('sharpshooter-power'));
   if (sharpshooter) farShot = false;
+  // the turn an once-a-turn thing is counted by (none out of combat)
+  const turnKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  if (msg.cleave && msg.offhand) throw new UserError('Egy támadás vagy Cleave, vagy a könnyű fegyver plusz támadása.');
+  // Cleave (weapon mastery): after a hit, one more melee attack with the same weapon at a creature next to the first, without the
+  // ability modifier on its damage (a negative one stays)
+  if (msg.cleave) {
+    const c = att.cleave;
+    if (!c || c.turn !== turnKey) throw new UserError('Most nincs Cleave-támadásod (egy Cleave-fegyveres találat után jár, ugyanabban a körben).');
+    if (opt.id !== c.attackId) throw new UserError('A Cleave ugyanazzal a fegyverrel támad.');
+    if (tgt.id === c.from) throw new UserError('A Cleave második célpontja egy másik lény.');
+    const first = b.tokens.find((o) => o.id === c.from);
+    if (!first || distance({ q: first.q, r: first.r }, { q: tgt.q, r: tgt.r }) > 1)
+      throw new UserError('A Cleave második célpontjának az első mellett kell állnia (5 láb).');
+    if (!melee) throw new UserError('A Cleave közelharci támadás: a második célpont legyen a hatókörödben.');
+    opt = withoutAbilityMod(opt);
+  }
+  // the extra attack of the Light property: with the other Light weapon after an Attack action with a Light one; a bonus action, or part
+  // of the Attack action with Nick (once a turn); no ability modifier on the damage unless Two-Weapon Fighting (a negative one stays)
+  let nick = false;
+  if (msg.offhand) {
+    if (!hero || opt.source !== 'weapon' || !opt.light) throw new UserError('A plusz támadás egy könnyű (Light) fegyverrel jár.');
+    if (b.combat.active) {
+      if (!ownTurn) throw new UserError('A könnyű fegyver plusz támadása a saját körödben jár.');
+      if (att.lightOn?.turn !== turnKey) throw new UserError('Előbb támadj az Attack akcióval egy könnyű fegyverrel.');
+      if (att.lightOn.equipmentId === opt.equipmentId) throw new UserError('A plusz támadás a másik könnyű fegyvereddel jár.');
+      if (att.offhandOn === turnKey) throw new UserError('A könnyű fegyver plusz támadását ebben a körben már megtetted.');
+      nick = (opt.mastery ?? '').toLowerCase() === 'nick';
+      if (!nick && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    }
+    if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim()))) opt = withoutAbilityMod(opt);
+  }
 
   const mods = attackModifiers(
     att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
@@ -505,7 +538,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     throw new UserError((e as Error).message);
   }
   const fist = opt.source === 'unarmed' && !!att.flurry; // a strike of the Flurry of Blows: no action
-  if (ownTurn && !att.attacksLeft && !fist && att.actionUsed) throw new UserError('Az akciód már elhasználtad ebben a körben.');
+  if (ownTurn && !att.attacksLeft && !fist && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
   // Divine Smite: a spell slot on a melee weapon hit (checked now, spent only if the attack hits)
   let smite = 0;
   if (msg.smite !== undefined && msg.smite !== null) {
@@ -563,7 +596,14 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
   if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(room, att, legend)}.`, att.hidden);
-  else if (ownTurn) {
+  else if (msg.cleave) {
+    delete att.cleave;
+    if (turnKey) att.cleaveOn = turnKey;
+  } else if (msg.offhand) {
+    if (turnKey) att.offhandOn = turnKey;
+    if (b.combat.active && !nick) att.bonusUsed = true;
+  } else if (ownTurn) {
+    if (opt.source === 'weapon' && opt.light && opt.equipmentId && turnKey) att.lightOn = { turn: turnKey, equipmentId: opt.equipmentId };
     if (fist) {
       att.flurry! -= 1;
       if (att.flurry! <= 0) delete att.flurry;
@@ -804,7 +844,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
       afterHurt(room, tgt, hh, taken, crit);
     });
   }
-  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret);
+  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+  if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
 
   // the DM is told (a notification), like any throw of the table's dice
   room.rollSeq += 1;
@@ -822,7 +863,16 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
 }
 
 /** The mastery of a weapon (2024). Vex, Sap, Topple and Graze are applied; the others move tokens or add attacks, so the table is told. */
-function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit: boolean, dealt: number, secret: boolean): void {
+function applyMastery(
+  room: Room,
+  att: Token,
+  tgt: Token,
+  opt: AttackOption,
+  hit: boolean,
+  dealt: number,
+  secret: boolean,
+  how: { noPush: boolean; turnKey: string | null; cleaving: boolean },
+): void {
   const A = publicName(att);
   const T = publicName(tgt);
   const kind = (opt.mastery ?? '').toLowerCase();
@@ -852,10 +902,28 @@ function applyMastery(room: Room, att: Token, tgt: Token, opt: AttackOption, hit
       if (total < dc) addCondition(tgt, 'prone');
       say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
     });
-  } else if (kind === 'slow') say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig (a DM tartsa számon).`);
-  else if (kind === 'push') say(`${A} legfeljebb 10 lábra ellökheti ${T} tokenjét (ha Nagy vagy kisebb).`);
-  else if (kind === 'cleave') say(`${A} egy második, szomszédos ellenfelet is megtámadhat (körönként egyszer).`);
-  else if (kind === 'nick') say('a könnyű fegyveres plusz támadás az Akció része.');
+  } else if (kind === 'slow') {
+    // the Speed is 10 ft less until the attacker's next turn starts; two Slows do not add up
+    if (dealt <= 0) return;
+    dropRiders(tgt, (r) => r.spell === 'Slow' && r.untilTurnStart === true);
+    tgt.riders = [...(tgt.riders ?? []), { spell: 'Slow', by: att.id, dice: '', type: '', speed: -10, untilTurnStart: true }];
+    say(`${T} sebessége 10 lábbal kisebb ${A} következő körének elejéig.`);
+  } else if (kind === 'push') {
+    if (how.noPush) return;
+    repel(room, att, tgt, { pushFt: 10, pushMaxSize: 'L' }, `⚒ ${opt.mastery}`);
+  } else if (kind === 'cleave') {
+    // once a turn: the next attack may go at a creature next to this one (the player picks it)
+    if (how.cleaving || (how.turnKey && att.cleaveOn === how.turnKey) || opt.reach === null) return;
+    att.cleave = { from: tgt.id, turn: how.turnKey, attackId: opt.id };
+    say(`${A} még egyszer támadhat (akció nélkül) egy ${T} melletti lényre a hatókörében; a sebzéshez nem jár a képességmódosító.`);
+  }
+}
+
+/** The weapon's damage without its ability modifier (a negative one stays): Cleave's second attack, the Light property's extra attack. */
+function withoutAbilityMod(opt: AttackOption): AttackOption {
+  const mod = Math.max(0, opt.abilityMod ?? 0);
+  if (!mod || !opt.damage.length) return opt;
+  return { ...opt, damage: [{ ...opt.damage[0], flat: opt.damage[0].flat - mod }, ...opt.damage.slice(1)] };
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
@@ -3640,7 +3708,8 @@ export const dnd5e: RulesEngine = {
       delete t.savageOn;
       delete t.vexes;
       delete t.sapped;
-      dropRiders(t, (r) => !!r.rounds); // a minute (Divine Favor), a turn (Ebon Might) is over with the fight
+      dropRiders(t, (r) => !!r.rounds || !!r.untilTurnStart); // a minute (Divine Favor), a turn (Ebon Might), a Slow is over with the fight
+      delete t.cleave;
       delete t.burning;
     }
   },
@@ -3671,6 +3740,8 @@ export const dnd5e: RulesEngine = {
   },
   turnStarted(room, t) {
     resetEconomy(t);
+    for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
+    delete t.cleave;
     rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);

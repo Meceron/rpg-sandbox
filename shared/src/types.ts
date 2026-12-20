@@ -86,7 +86,9 @@ export interface TokenRider {
   force?: boolean;
   /** A spell the game counts nothing for (Shield of Faith, Haste, Mage Armor ...): what its text says, shown on the creature. */
   note?: string;
-  /** Longstrider: the feet its Speed grows by while the spell lasts. */
+  /** Ends when its maker's next turn starts (the Slow mastery). */
+  untilTurnStart?: boolean;
+  /** Longstrider: the feet its Speed grows by while the spell lasts (the Slow mastery: less). */
   speed?: number;
   /** Haste: the Speed is multiplied by this. */
   speedTimes?: number;
@@ -312,6 +314,14 @@ export interface Token {
   resourceful?: boolean;
   /** The turn ("round:token") the Sneak Attack was last used in: once per turn. */
   sneakOn?: string;
+  /** Cleave (weapon mastery): a hit on `from` lets one more melee attack go at a creature next to it, in the same turn (`turn`). */
+  cleave?: { from: string; turn: string | null; attackId: string };
+  /** The turn ("round:token") Cleave was last used in: once per turn. */
+  cleaveOn?: string;
+  /** The Light weapon the hero attacked with in this turn's Attack action ("round:token" and the equipment entry): the extra attack may follow. */
+  lightOn?: { turn: string; equipmentId: string };
+  /** The turn the extra attack of the Light property was made in: once per turn. */
+  offhandOn?: string;
   /** The turn ("round:token") Savage Attacker was last used in: once per turn. */
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
@@ -749,6 +759,12 @@ export type ClientMsg =
       /** A smite spell (Searing Smite, Shining Smite ...) cast with this attack: spent only on a hit, with the slot `smiteSlot`. */
       smiteSpell?: string;
       smiteSlot?: number;
+      /** Cleave: the second attack after a hit (no action; the creature must stand next to the first one). */
+      cleave?: boolean;
+      /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
+      offhand?: boolean;
+      /** Push (weapon mastery): the hit does not push the creature. */
+      noPush?: boolean;
       /** Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage. */
       power?: boolean;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */

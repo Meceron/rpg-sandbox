@@ -1,6 +1,7 @@
 // Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
+import { masteryFits } from './mastery';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
 import { magicPlus } from './magic';
@@ -28,13 +29,16 @@ export interface AttackOption {
   source: 'monster' | 'weapon' | 'unarmed' | 'custom';
   /** A weapon with the finesse property (a Sneak Attack may use it). */
   finesse?: boolean;
-  /** The weapon's mastery property (2024), when the hero has Weapon Mastery; with the ability modifier it uses. */
+  /** The weapon's mastery property (2024), when the hero has Weapon Mastery for this kind of weapon. */
   mastery?: string;
+  /** The ability modifier of a weapon's attack (Graze's damage; taken off a Cleave or a Light extra attack). */
   abilityMod?: number;
   /** A whole attack action in one: the ids of the attacks it is made of, in order (the Multiattack of a monster, the Extra Attack of a hero). */
   steps?: string[];
   /** Great Weapon Fighting on a two-handed (or versatile) melee weapon: a 1 or 2 of the weapon's dice counts as 3 (2014 wording: rerolled once). */
   gwf?: 'min3' | 'reroll';
+  /** A weapon with the light property: its extra attack (two-weapon fighting, Nick). */
+  light?: boolean;
   /** A weapon with the heavy property (Great Weapon Master). */
   heavy?: boolean;
   /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
@@ -79,7 +83,7 @@ export function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
  */
 export function withRiders(o: AttackOption, riders: TokenRider[] | undefined): { bonus: number; damage: DamagePart[]; spells: string[] } {
   const melee = o.reach !== null;
-  const counted = (riders ?? []).filter((r) => r.within === undefined && !r.minus && riderFits(r, o.source, melee, o));
+  const counted = (riders ?? []).filter((r) => r.within === undefined && !r.minus && (r.attackBonus || r.dice || r.flat) && riderFits(r, o.source, melee, o));
   // a Multiattack of different attacks: its first one's numbers are no measure of the rest
   if (!counted.length || new Set(o.steps).size > 1) return { bonus: o.bonus, damage: o.damage, spells: [] };
   return {
@@ -216,7 +220,11 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
     const thrown = has('thrown');
     const finesse = has('finesse');
     const plus = magicPlus(item.bonus, e.name, item.name);
-    const mastery = d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) ? item.mastery?.[0]?.split('|')[0] : undefined;
+    // Weapon Mastery: only the kinds of weapons the hero chose (none chosen yet: every weapon)
+    const mastery =
+      d.features.some((f) => /^weapon mastery\b/i.test(f.name.trim())) && masteryFits(c.masteries, item.name, e.name)
+        ? item.mastery?.[0]?.split('|')[0]
+        : undefined;
     const make = (suffix: string, mod: number, reach: number | null, range: [number, number] | null): AttackOption => {
       // Archery: +2 to hit with a ranged weapon; Dueling: +2 damage with a one-handed melee weapon and no other weapon; Thrown Weapon
       // Fighting: +2 damage on a throw; Great Weapon Fighting: the weapon's low dice count as 3 with a two-handed (versatile) melee weapon
@@ -238,8 +246,10 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         itemId: item.id,
         ...(finesse ? { finesse: true } : {}),
         ...(has('heavy') ? { heavy: true } : {}),
+        ...(has('light') ? { light: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
-        ...(mastery ? { mastery, abilityMod: mod } : {}),
+        abilityMod: mod,
+        ...(mastery ? { mastery } : {}),
         ...(great ? { gwf: great } : {}),
         ...(styleName ? { style: styleName } : {}),
       };

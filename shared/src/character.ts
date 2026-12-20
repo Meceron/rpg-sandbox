@@ -33,6 +33,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
   { id: 'survival', name: 'Túlélés', ability: 'wis' },
 ];
 
+import { sanitizeMasteries } from './mastery';
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
@@ -320,6 +321,8 @@ export interface Character {
   bookCopies?: string[];
   /** The languages picked besides the base language (catalog ids); no rule effect. */
   languages?: string[];
+  /** Weapon Mastery (2024): the kinds of weapons ("Longsword") whose mastery property the hero uses; none chosen yet: every weapon's. */
+  masteries?: string[];
   /** The base language of a WoW hero of no side (Pandaren, Dracthyr ...): Common or Orcish; the others have their side's. */
   baseLanguage?: BaseLanguage;
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -577,6 +580,7 @@ export function sanitizeCharacter(
     ...(sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)).length
       ? { languages: sanitizeLanguages(i.languages, catalog.languages, LANGUAGE_MAX, baseLanguageOf(i, catalog)) }
       : {}),
+    ...(sanitizeMasteries(i.masteries).length ? { masteries: sanitizeMasteries(i.masteries) } : {}),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };

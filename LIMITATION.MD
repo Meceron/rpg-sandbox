@@ -39,7 +39,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Osztályképességek
 
-- A **harcstílusok** közül az Archery, a Dueling, a Thrown Weapon Fighting, a Great Weapon Fighting, az Unarmed Fighting és a Defense gépesített; a reakciósak (Protection, Interception), a Blind Fighting és a Two-Weapon Fighting szöveg. A Dueling a felszerelésben *felvettnek* jelölt fegyvereket számolja (kettő már nem egykezes harc), a sokoldalú fegyver kétkezes kockáját nem kezeljük. A 2014-es könyv harcstílus-választása nincs a katalógusban (ott az osztály-képesség csak a nevét adja), így 2014-es hősnek nem lehet stílust választani.
+- A **harcstílusok** közül az Archery, a Dueling, a Thrown Weapon Fighting, a Great Weapon Fighting, az Unarmed Fighting, a Defense és a Two-Weapon Fighting (a könnyű fegyver plusz támadásához adja a módosítót) gépesített; a reakciósak (Protection, Interception) és a Blind Fighting szöveg. A Dueling a felszerelésben *felvettnek* jelölt fegyvereket számolja (kettő már nem egykezes harc), a sokoldalú fegyver kétkezes kockáját nem kezeljük. A 2014-es könyv harcstílus-választása nincs a katalógusban (ott az osztály-képesség csak a nevét adja), így 2014-es hősnek nem lehet stílust választani.
 - A **Metamágia** egy varázslatra egy opciót tesz. Az **Extended** és a **Subtle** csak naplózza a hatását, az időtartamot a DM tartja számon. A **Seeking** előre választandó: az első célt tévesztett varázslat-támadást dobja újra. Az **Empowered** a több sugaras támadó varázslatnál csak az első célpont kockáit dobja újra, a Magic Missile dartjait nem. A **Careful** a célpontok közül a saját oldalt (a hősöket és a saját idézett lényeidet) kíméli, a felsorolás sorrendjében. A **Heightened** az első célpontra hat. A **Twinned** csak ott ad plusz célpontot, ahol a program a varázslat szövegéből megszámolja a célpontokat. A 2024-es Quickened korlátját (egy körben egy szintes varázslat) nem nézi.
 - A **Metamágia-opciókat** a lapon kell felvenni: a vezetett szintlépés (10. és 17. szint) nem kérdezi meg őket, és a szintenkénti cserét sem kínálja. A Metamagic Adept feat opcióit és pontjait nem számolja.
 - A **Font of Magic** pontokból csak egy elhasznált varázshelyet tölt vissza: a táblázatnál több helyet nem ad (a szabály szerint a pontból kapott hely a hosszú pihenőig a többi fölött is lehet). A Sorcerous Restoration és a Sorcery Incarnate nincs gépesítve.
@@ -176,7 +176,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 ### Harc
 
 - Harci feat-ek: **kész** a Lucky, a Great Weapon Master, a Sharpshooter és a Savage Attacker; a Sentinel, a Polearm Master és a Crossbow Expert nincs.
-- Fegyver-mesterség: **kész** a Vex, Sap, Graze, Topple; a Push, Slow, Cleave, Nick csak naplóbejegyzés. A mesterség minden fegyverre hat, a választott fegyverfajtákat nem követi; a Vex / Sap a következő támadásig (vagy a harc végéig) él, nem kör végéig.
+- Fegyver-mesterség: **kész** mind a nyolc (Vex, Sap, Graze, Topple, Push, Slow, Cleave, Nick) és a választott fegyverfajták. Amíg a lapon nincs választás, minden fegyverre hat (a korábbi hősök miatt); a választás bármikor átírható (a szabály szerint hosszú pihenőnként egy csere), és a darabszámot csak a lap nézi, a szerver nem. A darabszám a Weapon Mastery szövegéből jön, a Fighter és a Barbarian szintenkénti növekedése név szerint (egy más nevű csomag-osztály nem nő). A Vex / Sap a következő támadásig (vagy a harc végéig) él, nem kör végéig. A Push mindig 10 láb (nem választható kevesebb), a Slow a mozgás-keretet csökkenti, a Cleave második célpontját a játékos jelöli ki; a könnyű fegyver plusz támadásához két **különböző** könnyű fegyver kell (két egyforma tőr egy támadás-opció).
 - Mágikus tárgyak: **kész** néhány gyakori tárgy és a +N fegyver. A többi tárgy, a töltetek, a varázstárgyak sebzés-extrái (pl. Flame Tongue) és a +N páncél (a lap AC-mezőjébe kell írni) nincs.
 - Osztályképességek kiadásonként (Düh, Második szél): most egy közös tábla.
 
@@ -195,7 +195,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 1. Monster Manual import (ettől lesznek játszhatók a nem WoW-os asztalok).
 2. Az alosztály-képességek hatása (a vezetett szintlépés és az alosztály-választás kész).
-3. Mágikus tárgyak hatása és a fegyver-mesterség.
+3. Mágikus tárgyak hatása (a fegyver-mesterség kész).
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
 
