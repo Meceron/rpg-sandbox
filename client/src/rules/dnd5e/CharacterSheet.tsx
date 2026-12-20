@@ -4,6 +4,7 @@ import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
 import { MasteryField } from './MasteryField';
+import { OrderField } from './OrderField';
 import {
   acOf,
   offered,
@@ -256,6 +257,7 @@ export function CharacterSheet({
       <BackgroundField catalog={catalog} draft={draft} onChange={patch} fixed={kept?.background} />
       <LanguageField catalog={catalog} draft={draft} onChange={patch} dm={dm} />
       <MasteryField draft={draft} d={d} items={items ?? []} onChange={patch} dm={dm} />
+      <OrderField draft={draft} d={d} onChange={patch} />
 
       <h4>Képességek</h4>
       <div className="abilities">

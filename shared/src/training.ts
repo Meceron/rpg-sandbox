@@ -100,10 +100,8 @@ const T14: Record<string, Training> = {
 const T24: Record<string, Training> = {
   ...T14,
   bard: { armor: LIGHT, weapons: ['simple'] },
-  // the Divine Order (Protector) and the Primal Order (Warden) may add martial weapons and heavy armor: the choice is not kept, so the
-  // more lenient one counts (no hero is punished for what they may be trained with)
-  cleric: { armor: ['light', 'medium', 'heavy', 'shield'], weapons: ['simple', 'martial'] },
-  druid: { armor: MEDIUM, weapons: ['simple', 'martial'] },
+  // the Divine Order (Protector) and the Primal Order (Warden) add martial weapons and heavy (medium) armor: classOrder.ts
+  druid: { armor: MEDIUM, weapons: ['simple'] },
   monk: { armor: [], weapons: ['simple', 'martial-light'] },
   rogue: { armor: LIGHT, weapons: ['simple', 'martial-finesse-light'] },
   sorcerer: { armor: [], weapons: ['simple'] },
@@ -160,9 +158,11 @@ export function trainingFromText(text: string | undefined): Training {
 }
 
 /** The hero's training: the class's, with what the subclass, the race and the feats add; null: anything goes (an unknown class). */
-export function heroTraining(cls: Parameters<typeof classTraining>[0], texts: (string | undefined)[]): Training | null {
+export function heroTraining(cls: Parameters<typeof classTraining>[0], texts: (string | undefined)[], extra?: Partial<Training>): Training | null {
   const base = classTraining(cls);
   if (!base) return null;
+  base.armor.push(...(extra?.armor ?? []));
+  base.weapons.push(...(extra?.weapons ?? []));
   for (const t of texts) {
     const got = trainingFromText(t);
     base.armor.push(...got.armor);

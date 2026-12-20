@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { BUILTIN_CATALOG, deriveStats, sanitizeCharacter, sanitizeClassDef } from '../src';
 import { baseWeapon, classTraining, heroTraining, trainingFromText, untrainedArmor, weaponCategory, weaponTrained } from '../src/training';
 
 test('weapon names: the base weapon and its category, a magic one and a homebrew one', () => {
@@ -42,4 +43,43 @@ test('granted training: a race trait, a subclass feature, a feat; a prerequisite
   const shield = { name: 'Shield', kind: 'shield', dexCap: null, equipped: true };
   assert.equal(untrainedArmor(wizard!, [shield, { ...plate, equipped: false }]), 'Shield');
   assert.equal(untrainedArmor(heroTraining({ name: 'Fighter', source: 'PHB' }, []), [plate, shield]), undefined);
+});
+
+test('the 2024 Divine Order: none chosen keeps heavy armor trained; a Thaumaturge is not, and adds Wisdom to Arcana; a pack keeps the lists', () => {
+  const catalog = {
+    ...BUILTIN_CATALOG,
+    classes: [
+      {
+        id: 'cl',
+        name: 'Cleric',
+        source: 'XPHB',
+        hitDie: 8,
+        saves: ['wis'],
+        skillCount: 2,
+        skillOptions: [],
+        spellcasting: 'wis' as const,
+        features: [{ level: 1, name: 'Divine Order', text: 'Protector or Thaumaturge' }],
+      },
+    ],
+  };
+  const make = (order?: string) =>
+    sanitizeCharacter(
+      {
+        classId: 'cl',
+        abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 14, cha: 10 },
+        equipment: [{ name: 'Plate', kind: 'armor', ac: 18, dexCap: 0, equipped: true }],
+        ...(order ? { order } : {}),
+      },
+      catalog as never,
+      { id: 'c', ownerId: 'p', rulesetId: 'x' },
+      () => 'g',
+    );
+  assert.equal(deriveStats(make(), catalog as never).untrainedArmor, undefined);
+  assert.equal(deriveStats(make('protector'), catalog as never).untrainedArmor, undefined);
+  const thaum = deriveStats(make('thaumaturge'), catalog as never);
+  assert.equal(thaum.untrainedArmor, 'Plate');
+  assert.equal(thaum.skills.find((s) => s.id === 'arcana')?.total, 2);
+  assert.equal(make('warden').order, 'warden', 'kept by the sanitizer (it fits no feature here, so it does nothing)');
+  assert.equal(make('nonsense').order, undefined);
+  assert.deepEqual(sanitizeClassDef({ name: 'X', armorTraining: ['Light', 'shield'], weaponTraining: [] }, 'x', 'S')?.armorTraining, ['light', 'shield']);
 });

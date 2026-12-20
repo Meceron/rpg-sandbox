@@ -2,6 +2,7 @@ export * from './hex';
 export * from './push';
 export * from './mastery';
 export * from './training';
+export * from './classOrder';
 export * from './maneuvers';
 export * from './dice';
 export * from './modules';

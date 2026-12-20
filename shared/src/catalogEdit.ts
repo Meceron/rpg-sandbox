@@ -227,6 +227,19 @@ const choicesOf = (input: unknown): RaceSpellChoice[] =>
   });
 
 /** A class from outside (a data pack) cleaned into a well-formed ClassDef; id and source are set by the caller. Null when it is not a class. */
+/** A class's armor or weapon training list (training.ts): short lower-case words, kept when present (an empty list is a real "none"). */
+const trainingList = (v: unknown): string[] | undefined =>
+  Array.isArray(v)
+    ? [
+        ...new Set(
+          v
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim().toLowerCase().slice(0, 40))
+            .filter(Boolean),
+        ),
+      ].slice(0, 40)
+    : undefined;
+
 export function sanitizeClassDef(input: unknown, id: string, source: string): ClassDef | null {
   const i = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
   if (!i || typeof i.name !== 'string' || !i.name.trim()) return null;
@@ -284,6 +297,8 @@ export function sanitizeClassDef(input: unknown, id: string, source: string): Cl
     features: featureList(i.features),
     ...(subclasses.length ? { subclasses } : {}),
     ...(sanitizeSpellPrep(i.spellPrep) ? { spellPrep: sanitizeSpellPrep(i.spellPrep) } : {}),
+    ...(trainingList(i.armorTraining) ? { armorTraining: trainingList(i.armorTraining) } : {}),
+    ...(trainingList(i.weaponTraining) ? { weaponTraining: trainingList(i.weaponTraining) } : {}),
   };
   const casting = abilityList([i.spellcasting])[0];
   if (casting) {
