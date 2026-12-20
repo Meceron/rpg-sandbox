@@ -1649,6 +1649,20 @@ svg.map.has-bg .hex.t-difficult {
 .action-empty {
   padding: 0 6px;
 }
+/* the name of the creature whose bar it is, before the slots */
+.action-owner {
+  max-width: 96px;
+  padding: 0 4px;
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
 /* the dice button standing first in the bar (when there is no left column for it) */
 .action-bar .dice-toggle {
   width: calc(var(--action-h) - 4px);

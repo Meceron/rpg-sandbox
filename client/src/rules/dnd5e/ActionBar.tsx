@@ -283,6 +283,10 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
       )}
       <div className="action-slots" onDragOver={over} onDrop={(e) => drop(e, null)}>
         {lead}
+        {/* whose actions these are: a player selecting someone else's creature still sees their own hero's bar */}
+        <span className="action-owner" title={`${token.name} akciói`}>
+          {token.name}
+        </span>
         {shown.map((s) => (
           <button
             key={s.key}

@@ -65,6 +65,7 @@ test('a player sees the same table without the DM’s tools, and only their own 
     const bar = jaina.locator('.action-bar');
     await expect(bar).toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
     await expect(bar.locator('.dice-toggle')).toBeVisible();
+    await expect(bar.locator('.action-owner')).toHaveText('Lyra Napfény');
     await expect(jaina.locator('.dice-dock')).toHaveCount(0);
     // its height: 50–75 px, set on its top edge (here by the keyboard)
     const sizer = bar.getByRole('separator', { name: 'Az akciósáv magassága' });
@@ -86,6 +87,9 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await expect(thrall.locator('section.feature-panel')).toHaveCount(0);
     // the bar stays his own hero's, whatever he selected
     await expect(thrall.locator('.action-bar')).not.toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
+    // and it says so: the name of whose bar it is stands at its start (not the selected Lyra's)
+    await expect(thrall.locator('.action-bar .action-owner')).not.toHaveText('Lyra Napfény');
+    await expect(thrall.locator('.action-bar .action-owner')).not.toBeEmpty();
   } finally {
     await jaina.context().close();
     await thrall.context().close();
