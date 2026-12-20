@@ -41,6 +41,7 @@ import {
   abilityLimitLabel,
   abilitySpent,
   legendaryOf,
+  legendaryWindow,
   monsterAbilitySpells,
   monsterSpellRef,
   type ClientMsg,
@@ -339,7 +340,8 @@ export function SpellPanel({
   let abilityBlock = '';
   if (ref && refLimit && abilitySpent(refLimit, token.abilityUsed?.[abilityKey(ref.section, ref.index)]))
     abilityBlock = 'Elhasználva (a Szörnyképességek panelen kézzel feltölthető).';
-  else if (refLegend && ownTurn) abilityBlock = 'Legendás akció más lény körének végén jár.';
+  else if (refLegend && legendaryWindow(view.battle.combat, view.battle.tokens, token))
+    abilityBlock = legendaryWindow(view.battle.combat, view.battle.tokens, token);
   else if (refLegend && refLegend.cost > legendLeft) abilityBlock = `${Math.max(0, legendLeft)} legendás akció maradt, ez ${refLegend.cost}-be kerül.`;
   let block = '';
   if (!spell) block = 'Válassz varázslatot.';

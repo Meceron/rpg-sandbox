@@ -85,7 +85,9 @@ import {
   abilityKey,
   abilityLimit,
   abilitySpent,
+  legendaryKey,
   legendaryOf,
+  legendaryWindow,
   legendaryResistanceOf,
   resistancePerDay,
   type LegendaryResistance,
@@ -212,14 +214,16 @@ function legendaryChoice(room: Room, t: Token, index: unknown): { info: Legendar
   const info = m ? legendaryOf(m) : null;
   const option = info?.options.find((o) => o.index === Number(index));
   if (!info || !option) throw new UserError(`${t.name}: nincs ilyen legendás akciója.`);
-  if (room.battle.combat.active && room.battle.combat.turnTokenId === t.id) throw new UserError('Legendás akció más lény körének végén jár, nem a sajátjában.');
+  const late = legendaryWindow(room.battle.combat, room.battle.tokens, t);
+  if (late) throw new UserError(late);
   const left = info.uses - (t.legendaryUsed ?? 0);
   if (option.cost > left) throw new UserError(`${t.name}: ${left} legendás akciója maradt ebben a körben, a(z) ${option.name} ${option.cost}-be kerül.`);
   return { info, option };
 }
 
-function spendLegendary(t: Token, l: { info: LegendaryInfo; option: LegendaryOption }): string {
+function spendLegendary(room: Room, t: Token, l: { info: LegendaryInfo; option: LegendaryOption }): string {
   t.legendaryUsed = (t.legendaryUsed ?? 0) + l.option.cost;
+  if (room.battle.combat.active) t.legendaryAt = legendaryKey(room.battle.combat);
   return `legendás akció: ${l.option.name}${l.option.cost > 1 ? ` (${l.option.cost} akció)` : ''}, ${Math.max(0, l.info.uses - t.legendaryUsed)}/${l.info.uses} maradt`;
 }
 
@@ -542,7 +546,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
-  if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(att, legend)}.`, att.hidden);
+  if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(room, att, legend)}.`, att.hidden);
   else if (ownTurn) {
     if (fist) {
       att.flurry! -= 1;
@@ -2014,7 +2018,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
-  if (legend) addLog(room, `   ↳ ${spendLegendary(caster, legend)}`, caster.hidden);
+  if (legend) addLog(room, `   ↳ ${spendLegendary(room, caster, legend)}`, caster.hidden);
   if (limited) addLog(room, `   ↳ ${spendUse(caster, limited)}`, true);
   // Careful Spell: the caster's own side (as many as the Charisma modifier) is spared the save
   const careful = new Set(

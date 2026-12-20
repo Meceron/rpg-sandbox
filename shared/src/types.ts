@@ -279,6 +279,8 @@ export interface Token {
   abilityUsed?: Record<string, number>;
   /** Legendary actions taken since the monster's last turn began. */
   legendaryUsed?: number;
+  /** The turn end (`round:turnTokenId` of the turn after it) where the monster took its one legendary action. */
+  legendaryAt?: string;
   /**
    * Decisions waiting on the creature's player (the DM for a creature with no player): Uncanny Dodge before a hit's damage, Indomitable or
    * Legendary Resistance after a failed save. The game goes on; what hangs on the answer happens when it comes (the end of the combat: no).
@@ -359,6 +361,8 @@ export interface Combat {
   active: boolean;
   round: number;
   turnTokenId: string | null;
+  /** The creature whose turn ended last (the turn before turnTokenId's): legendary actions go right after it (see legendaryWindow). */
+  afterTurnOf?: string | null;
 }
 
 export interface BattleState {

@@ -1709,6 +1709,7 @@ function advanceTurn(room: Room, currentId: string | null): void {
   }
   if (next >= order.length) next = 0;
   const t = order[next];
+  b.combat.afterTurnOf = leaving?.id ?? null; // the turn that just ended: legendary actions go right after it
   b.combat.turnTokenId = t.id;
   resetMovement(room, t.id);
   addLog(room, `▶ ${b.combat.round}. kör – ${seenName(t, partySight(room))} jön.`);
@@ -1964,6 +1965,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     combat: {
       ...room.battle.combat,
       turnTokenId: turn && tokens.some((t) => t.id === turn) ? turn : null,
+      afterTurnOf: tokens.some((t) => t.id === room.battle.combat.afterTurnOf) ? room.battle.combat.afterTurnOf : null,
     },
   };
   return {
