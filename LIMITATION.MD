@@ -4,8 +4,8 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 ## Varázslatok és területek
 
-- **Világ több könyvből:** az egyesítés név szerint megy (a lejjebb álló könyv nyer), nem tartalom szerint: egy 2014-es és egy 2024-es osztály azonos néven egymás helyére lép. A karakter a bejegyzés azonosítóját tárolja, ezért ha a világ könyveit megváltoztatod, a kiesett faj, osztály vagy varázslat a lapon eltűnhet. A karakter világa a kalandba lépést nem korlátozza (a szabálykönyv igen), az asztalon a **kaland világának** könyvei számítanak. Új világot a szerkesztőben még nem lehet létrehozni (a meglévőket lehet összerakni; új világ csomagból jön). **Háttér és feat:** a háttér a rögzített képzettségeit és (2024) a képességbónuszát számolja; a „választható egy a ... közül” képzettség, a szerszám, a nyelvek, a felszerelés és a 2014-es háttér-jellemző csak szöveg. A feat-ek előfeltételét nem ellenőrzi; csak az egyszerű számokat számolja (README), a harci feat-eket (Savage Attacker, Great Weapon Master, Sharpshooter, Lucky ...), az Ability Score Improvement feat-et és a Magic Initiate varázslatait nem.
-- A varázslatok osztálylistája a **karakterlapon** szűr (a varázsló csak a saját osztálya listájáról vehet fel varázslatot, a lista a könyvé), de csak ahol a varázslatnak van `classes` mezője: a wiki-importé és a csomagoké igen, az 5e.tools importé nem (az nem szűkül). A nem varázsló osztály (Harcos, Zsivány) nem szűkül, ezért az **alosztály-varázslók** (Eldritch Knight, Arcane Trickster) bármelyik varázslatot felvehetik; a DM kasztolhat bármit a tokenből.
+- **Világ több könyvből:** az egyesítés név szerint megy (a lejjebb álló könyv nyer), nem tartalom szerint: egy 2014-es és egy 2024-es osztály azonos néven egymás helyére lép. A karakter a bejegyzés azonosítóját tárolja, ezért ha a világ könyveit megváltoztatod, a kiesett faj, osztály vagy varázslat a lapon eltűnhet. A karakter világa a kalandba lépést nem korlátozza (a szabálykönyv igen), az asztalon a **kaland világának** könyvei számítanak. Új világot a szerkesztőben még nem lehet létrehozni (a meglévőket lehet összerakni; új világ csomagból jön). **Háttér és feat:** a háttér a rögzített képzettségeit és (2024) a képességbónuszát számolja; a szerszám és a felszerelés (2024: „Choose A or B”) a szövegéből választható; a „választható egy a ... közül” képzettség és a 2014-es háttér-jellemző csak szöveg. A feat-ek előfeltételéből csak az olvasható formákat ellenőrzi (szint, képességérték, varázslás, harcstílus, páncél, faj, invokáció, Eldritch Blast), egy másik feat, jellem vagy kampány-feltétel az asztalé. A feat-ek egyszerű számait (README), a Lucky-t és a feat-ek varázslatait (Magic Initiate, Fey Touched ...) kezeli; a harci feat-eket (Savage Attacker, Great Weapon Master, Sharpshooter ...) nem.
+- A varázslatok osztálylistája a **karakterlapon** szűr (a varázsló csak a saját osztálya listájáról vehet fel varázslatot, a lista a könyvé), de csak ahol a varázslatnak van `classes` mezője: a wiki-importé és a csomagoké igen, az 5e.tools importé nem (az nem szűkül). Az **alosztály-varázslók** (Eldritch Knight, Arcane Trickster) a varázsló listájáról választanak; a DM kasztolhat bármit a tokenből.
 - A hex-rácson a kocka és a kúp közelítés (a kúp félszöge ~27°, a kocka hexa-korongként közelít). A ferde vonal kissé szaggatott lehet.
 - A **fal és a zárt ajtó megállítja a sablont** (és a zónát): egy mező csak akkor kerül a hatásterületbe, ha az eredet-pontból (a kasztoló vagy a kijelölt pont) hozzá húzott egyenes nem megy át falon vagy zárt ajtón; a fal mezője sosem, a zárt ajtó mezője igen. Ez az általános szabály egyenes vonalú kiterjedése: a **Fireball** és a többi, kanyarban is terjedő gömb a falsarkon **nem** kanyarodik át (az 5e szerint igen). A **fedezék** (félfal, bútor) nem áll meg, és az ellenfél nem kap mentő-bónuszt a fedezéktől. A sablonban álló rejtett vagy ködben lévő lényt is eltalálja (ez szándékos).
 - A **Magic Missile** dartjait (3, magasabb helyen szintenként +1) a kasztoló célpontonként osztja szét; mindegyik külön 1d4+1, és külön sebzésnek számít (a koncentráló célpont mindegyikre ment). A dartok számát a program a varázslat szövegéből olvassa („create three … darts”, „one more dart”); a sugaras varázslatoknál (az **Eldritch Blast** nyalábjai a karakterszinttel, a **Scorching Ray** és a hozzá hasonló, „attack for each ray” szövegű varázslatok sugarai a hely szintjével) minden sugár külön támadás, és a kasztoló ugyanígy osztja szét őket. A sugarak számát szintén a szövegből olvassa („create three rays”, „one additional ray”); más megfogalmazású többsugaras varázslat egy támadást ad célpontonként.
@@ -45,7 +45,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A **Font of Magic** pontokból csak egy elhasznált varázshelyet tölt vissza: a táblázatnál több helyet nem ad (a szabály szerint a pontból kapott hely a hosszú pihenőig a többi fölött is lehet). A Sorcerous Restoration és a Sorcery Incarnate nincs gépesítve.
 - Az **Indomitable** és a szörny **Legendary Resistance**-e a sikertelen mentő **után kérdez** (a hős játékosát, a játékos nélküli lényét a DM-et; a térkép fölött jelenik meg): amíg nincs válasz, a mentőtől függő hatás (sebzés, állapot, a koncentráció elvesztése) **vár**, a varázslat többi célpontja nem; a harc vége „nem”-mel zárja le a még nyitott kérdéseket. Előre élesítve kérdés nélkül megy el (mint eddig). A kérdés a szerver memóriájában él: egy újraindítás elfelejti, ekkor a DM kézzel alkalmazza a hatást. Az **égés** (Searing Smite) mentője és az Enlarge/Reduce akaratlan célpontjának mentője nem kérdez, ott csak az élesítés működik. A 2024-es Indomitable bónusza a karakter teljes szintje (több osztálynál nem csak a harcosé). Az „odújában” jelölést a DM teszi ki kézzel.
 - A **Turn Undead** elűzése 10 körig tart: a sérülés nem szünteti meg (a DM leveheti az állapotokat), az elűzött lény menekülését a DM játssza; a 2014-es Destroy Undead (alacsony CR-ű élőholt megsemmisül) nincs gépesítve. Az élőholtat a bestiárium típusa (`undead`) jelöli.
-- Csak a **neve alapján felismert** képességek hatnak (`shared/src/features.ts`): Második szél, Akciólöket, Düh, Gyógyító érintés, Bárdi inspiráció, Arkánus helyreállítás, Settenkedő támadás, Ravasz akció, Isteni sújtás, Rendkívüli kitérés, a szerzetes ki-lépései és Harcművészete, a félork Kitartása és Vad támadása, a pap Channel Divinity-je (Turn Undead, Divine Spark), a harcos Indomitable-je, a varázsló (sorcerer, WoW: evoker) Font of Magic-je. Minden más osztály- és fajtulajdonság (Wild Shape, a paladin és az alosztályok Channel Divinity-je, Metamágia, a többi faji képesség ...) **csak szöveg** a lapon, hatás nélkül; egy új képesség a táblába és a `doFeature`-be kerül.
+- Csak a **neve alapján felismert** képességek hatnak (`shared/src/features.ts`): Második szél, Akciólöket, Düh, Gyógyító érintés, Bárdi inspiráció, Arkánus helyreállítás, Settenkedő támadás, Ravasz akció, Isteni sújtás, Rendkívüli kitérés, a szerzetes ki-lépései és Harcművészete, a félork Kitartása és Vad támadása, a pap Channel Divinity-je (Turn Undead, Divine Spark), a harcos Indomitable-je, a varázsló (sorcerer, WoW: evoker) Font of Magic-je, a druida Wild Shape-je, a Lucky feat, a WoW Health Funnel és a familiáris támadása. A Metamágia és a Warlock invokációi külön táblából hatnak (`metamagic.ts`, `invocations.ts`), az alosztályok néhány számszerű képessége is (`subclassEffects.ts`: Champion, Draconic Resilience, Dance bárd). Minden más osztály- és fajtulajdonság (a paladin és az alosztályok Channel Divinity-je, a többi alosztály-képesség, a többi faji képesség ...) **csak szöveg** a lapon, hatás nélkül; egy új képesség a táblába és a `doFeature`-be kerül.
 - A **Düh** nehéz páncélban (felvett, Ügyesség-bónusz nélküli páncél) nem kapcsol be, de ha dühöngés közben veszi fel, nem szűnik meg; nem ad előnyt az Erő-próbákra és -mentőkre, és véget ér a barbár körének végén, ha az előző köre óta nem támadott és nem sebződött (a dühöngés körét is beleértve), továbbá a harc végén, 0 HP-nál, pihenőnél és kézzel. A 2024-es meghosszabbítás bónusz cselekvéssel nincs gépesítve, és a harcon kívüli düh nem jár le magától. A fele-sebzés csak a **támadásokra** (fegyver) hat, a varázslatok zúzó/szúró/vágó sebzését nem felezi. A közelharci pluszt a motor minden közelharci fegyverre rárakja, nem nézi, hogy az Erő számít-e.
 - A **Settenkedő támadás** a fegyver *finesse* tulajdonságát a katalógusból olvassa (a kézzel gépelt támadás nem kap), a távolsági használat (lőfegyver, dobott fegyver) minden fegyverre jár. A „szövetséges a célpont mellett” feltételt a token helyéből számolja (egy élő, cselekvésre képes szövetséges a célpont szomszédjában), a „körönként egyszer” a kör azonosítójához kötött (egy lehetőségi támadás egy másik kör).
 - A **Bárdi inspiráció** automatikus: a megkapó hős mellé ment támadása, ha a kocka a mellét találattá fordítja, a kockát elhasználja; a próbákra és mentőkre nem használható, és a harc végén elveszik (nincs 10 perces időzítő).
@@ -114,7 +114,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A **wikidot importer** (`import:wikidot`) a wiki oldalait olvassa, nem strukturált adatot: a varázslatok számolása szövegfelismerés (a 2014-es leírásokban a területek és az állapotok kevésbé egységesek, mint a 2024-esben, ezért itt néhány állapot vagy terület hiányozhat, vagy tévesen kerülhet bele; a varázslat szövege mindig olvasható). A mágikus tárgyak általános leírással jönnek (nincs AC-módosító vagy fegyver-bónusz mező, csak a nevében lévő +N), a páncél és a pajzs csak a felszerelés-táblákból (alap AC). Nem importálja a fajokat és osztályokat (a PHB-k fajait és osztályait az 5e.tools importer hozza, lásd README). A PHB-ból való fajok almezői (alfajok, pl. hegyi törpe) nincsenek: a faj alapváltozata jön. A wiki szövege angol, a mezők magyar feliratokkal.
 - A demó jelszava nyilvános (`User1234`), ezért a seedet éles szerveren soha nem szabad futtatni.
 - A demó karakterek varázslatait csak a még könyv nélküli hősök kapják meg, a meglévőket nem frissíti.
-- A fiókok (köztük a tesztfiókok) a felületről nem kezelhetők, a karakterek és a kalandok csak a gazdájuké.
+- A karakterek és a kalandok csak a gazdájuké.
 
 ## Kalandok
 
@@ -147,8 +147,6 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 - A `dicepool` demó rendszernek nincs lexikona (nincs bestiary, tárgy): a tokeneket kézzel kell a pályára tenni, a számaikat a DM a panelen állítja.
 - A bestiary és a tárgyak szerkesztője (CatalogEditor) még 5e statblockot szerkeszt.
 - Kód-modul csak a repóból jöhet (a `DATA_DIR`-be telepítés szándékosan tiltott); a csak-adat csomag (világ, lexikon) telepíthető zipből, lásd a következő részt.
-- Mindkét preset az Azeroth világban játszik (a régi viselkedés), nincs általános világ.
-- Világot a szoba létrehozásakor lehet választani, de csak akkor látszik a választó, ha a szabályrendszernek több világa van (most csak az Azeroth van).
 
 ## Adatcsomagok (.zip)
 
@@ -172,16 +170,12 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 | Hiány | Mit jelent most | Munka |
 | --- | --- | --- |
-| Alosztályok | nincs Eldritch Knight, Champion, Life Domain; 3. szinttől a karakter fél | nagy |
-| Alfajok | nincs hegyi törpe, magaself (főleg 2014) | közepes |
-| Vezetett szintlépés | a szintet kézzel írod át; nincs HP-, ASI- / feat- és varázslat-lépés. A képesség-alapértékek a lapon zárolva vannak, de megerősítéssel feloldhatók (csak a felületen, a szerver nem tiltja): a szintlépéssel a feloldás megszűnik | közepes–nagy |
-| Ismert / előkészített varázslatok száma | a listáról bármennyi felvehető | kicsi–közepes |
-| Kezdő felszerelés | az osztály és a háttér nem ad csomagot | közepes |
-| Jártasságok | fegyver, páncél, szerszám, nyelv nincs számolva | közepes |
+| Alosztály-képességek | az alosztály a vezetett szintlépésben választható, a varázslatait megkapja, de a képességei (néhány számszerű kivétellel) csak szöveg | nagy |
+| Jártasságok | fegyver- és páncéljártasság nincs ellenőrizve | közepes |
 
 ### Harc
 
-- Harci feat-ek: Great Weapon Master, Sharpshooter, Lucky.
+- Harci feat-ek: Great Weapon Master, Sharpshooter, Savage Attacker (a Lucky kész).
 - Fegyver-mesterség: **kész** a Vex, Sap, Graze, Topple; a Push, Slow, Cleave, Nick csak naplóbejegyzés. A mesterség minden fegyverre hat, a választott fegyverfajtákat nem követi; a Vex / Sap a következő támadásig (vagy a harc végéig) él, nem kör végéig.
 - Mágikus tárgyak: **kész** néhány gyakori tárgy és a +N fegyver. A többi tárgy, a töltetek, a varázstárgyak sebzés-extrái (pl. Flame Tongue) és a +N páncél (a lap AC-mezőjébe kell írni) nincs.
 - Osztályképességek kiadásonként (Düh, Második szél): most egy közös tábla.
@@ -200,7 +194,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 ### Javasolt sorrend
 
 1. Monster Manual import (ettől lesznek játszhatók a nem WoW-os asztalok).
-2. Vezetett szintlépés alosztályokkal.
+2. Az alosztály-képességek hatása (a vezetett szintlépés és az alosztály-választás kész).
 3. Mágikus tárgyak hatása és a fegyver-mesterség.
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
