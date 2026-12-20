@@ -1,4 +1,5 @@
-import type { ClientMsg, PendingAsk, RoomView } from '@rpg/shared';
+import type { ClientMsg, PendingAsk, RoomView, TokenView } from '@rpg/shared';
+import { useConcentrationRoll } from './ConcentrationSavePanel';
 
 const ASK_ICON: Record<PendingAsk['kind'], string> = { dodge: '🤸', indomitable: '🛡', legendary: '🐲' };
 const ASK_QUESTION: Record<PendingAsk['kind'], string> = {
@@ -8,8 +9,24 @@ const ASK_QUESTION: Record<PendingAsk['kind'], string> = {
 };
 const ASK_YES: Record<PendingAsk['kind'], string> = { dodge: '🤸 Kitérek', indomitable: '🛡 Újradobom', legendary: '🐲 Használom' };
 
+/** A concentration save the viewer has to roll, whichever creature is selected (the token panel has the same button). */
+function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: ClientMsg) => void }) {
+  const { busy, roll } = useConcentrationRoll(send, token);
+  return (
+    <div className="opportunity-alert">
+      <span>
+        🧠 <b>{token.name}</b>: koncentrációs mentő{token.concentration ? ` (${token.concentration})` : ''}, DC {token.concentrationSaves![0]}.
+      </span>
+      <button className="primary" disabled={busy} onClick={() => void roll()}>
+        {busy ? 'Gurul…' : '🎲 Dobok'}
+      </button>
+    </div>
+  );
+}
+
 /**
- * The decisions waiting on the viewer (Uncanny Dodge before the damage, Indomitable / Legendary Resistance after a failed save), then:
+ * The concentration saves the viewer rolls (a player: their heroes'; the DM: the ones with no player), then
+ * the decisions waiting on the viewer (Uncanny Dodge before the damage, Indomitable / Legendary Resistance after a failed save), then:
  * somebody left the reach of a creature the viewer plays (a player: their own; the DM: the monsters and the unowned heroes): the offer of
  * the opportunity attack, above the map, whatever is selected. "Támadok" selects the attacker and the target; the attack is then made in
  * the Attack panel (or, with War Caster, in the Spells panel).
@@ -26,9 +43,13 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
   );
   // the decisions after the dice (Uncanny Dodge, Indomitable, Legendary Resistance): the player's own; the DM may answer any of them
   const asks = tokens.filter((t) => isDm || t.ownerId === view.you.playerId).flatMap((t) => (t.asks ?? []).map((a) => ({ t, a })));
-  if (!offers.length && !asks.length) return null;
+  const saves = tokens.filter((t) => (isDm ? !t.ownerId : t.ownerId === view.you.playerId) && !!t.concentrationSaves?.length);
+  if (!offers.length && !asks.length && !saves.length) return null;
   return (
     <div className="opportunity-alerts" role="alert">
+      {saves.map((t) => (
+        <ConcentrationAlert key={`conc-${t.id}`} token={t} send={send} />
+      ))}
       {asks.map(({ t, a }) => (
         <div key={a.id} className="opportunity-alert">
           <span>

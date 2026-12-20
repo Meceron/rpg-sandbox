@@ -4,6 +4,7 @@ import {
   isSmiteSpell,
   monsterAbilitySpells,
   smiteWaits,
+  withRiders,
   type FeatureView,
   type SpellDef,
   type SpellIcon,
@@ -196,20 +197,23 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
   };
 
   const slots: Slot[] = [
-    ...options.map((o): Slot => ({
-      // by name, so that the slot stays where it is when the weapons change (the Extra Attack of a weapon is an action of its own)
-      key: `a:${o.name}${o.id.endsWith('*') ? '*' : ''}`,
-      name: o.name,
-      title: `${o.name} (${o.bonus >= 0 ? '+' : ''}${o.bonus})`,
-      icon: attackIcon(o.name),
-      sign: o.range ? '🏹' : '⚔',
-      badge: o.steps ? `×${o.steps.length}` : undefined,
-      run: () => {
-        if (!marked) return noTarget(o.name);
-        if (marked.id === token.id) return refuse(`${o.name}: magadat nem támadhatod, jelölj más célpontot.`);
-        requestAction({ tokenId: token.id, kind: 'attack', id: o.id });
-      },
-    })),
+    ...options.map((o): Slot => {
+      const w = withRiders(o, token.riders); // Magic Weapon on this weapon ...
+      return {
+        // by name, so that the slot stays where it is when the weapons change (the Extra Attack of a weapon is an action of its own)
+        key: `a:${o.name}${o.id.endsWith('*') ? '*' : ''}`,
+        name: o.name,
+        title: `${o.name} (${w.bonus >= 0 ? '+' : ''}${w.bonus}${w.spells.length ? `; ✨ ${w.spells.join(', ')}` : ''})`,
+        icon: attackIcon(o.name),
+        sign: o.range ? '🏹' : '⚔',
+        badge: o.steps ? `×${o.steps.length}` : undefined,
+        run: () => {
+          if (!marked) return noTarget(o.name);
+          if (marked.id === token.id) return refuse(`${o.name}: magadat nem támadhatod, jelölj más célpontot.`);
+          requestAction({ tokenId: token.id, kind: 'attack', id: o.id });
+        },
+      };
+    }),
     ...known.map((s): Slot => ({
       key: `s:${s.id}`,
       name: s.name,

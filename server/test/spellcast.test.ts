@@ -79,6 +79,7 @@ const HOLD = spell({
   save: { ability: 'wis', half: false },
   conditions: ['paralyzed'],
   conditionRounds: 10,
+  text: 'Choose a humanoid that you can see within range. The target must succeed on a Wisdom saving throw or be paralyzed for the duration. At the end of each of its turns, the target can make another Wisdom saving throw. On a success, the spell ends on the target.',
 });
 const BLESS = spell({
   id: 'bless',
@@ -321,7 +322,7 @@ function setup(
         BARKSKIN,
         BLUR,
       ],
-      monsters: [monster('lumbering', 8), monster('agile', 18)],
+      monsters: [monster('lumbering', 8), monster('agile', 18), { ...monster('prowler', 12), type: 'beast' }],
     }),
   );
   setAttackRng(() => 0.5); // a d20 -> 11, a d6 -> 4, a d8 -> 5
@@ -429,6 +430,42 @@ test('attack spell: a cantrip is free and grows with the level; a hit lowers HP,
   }
 });
 
+test("a monster's statblock resistances, immunities and vulnerabilities count: per damage type, after a save's half", () => {
+  const { room, player, me, friend, slow, quick, done } = setup();
+  try {
+    const def = (id: string) => getCatalog().monsters.find((m) => m.id === id)!;
+    def('lumbering').resist = ['fire'];
+    def('agile').immune = ['fire'];
+    // d20 [15] + 6 vs AC 12: a hit; 4 + 6 = 10 fire: the resistant one takes 5, the immune one nothing
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15], dmg: [[4, 6]] }));
+    assert.equal(slow.hp, 35);
+    assert.ok(log(room).some((l) => l.includes('lumbering: 10 → 5 sebzés (fire: ellenálló (fele))')));
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [quick.id], d20: [15], dmg: [[4, 6]] }));
+    assert.equal(quick.hp, 40);
+    // a save spell: 8 dice of 3 = 24; lumbering fails (24, resisted: 12), agile saves (12 half, immune: 0)
+    handleMessage(room, player, cast(me.id, 'fireball', { targetIds: [slow.id, quick.id], dmg: [[3, 3, 3, 3, 3, 3, 3, 3]] }));
+    assert.deepEqual([slow.hp, quick.hp], [35 - 12, 40]);
+    // vulnerable: double; a weapon blow of a kind the monster resists only from nonmagical attacks: half
+    def('lumbering').resist = ["bludgeoning, piercing, and slashing from nonmagical attacks that aren't silvered"];
+    def('lumbering').vulnerable = ['fire'];
+    slow.hp = 40;
+    handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id], d20: [15], dmg: [[4, 6]] }));
+    assert.equal(slow.hp, 20);
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, q: slow.q - 1, r: slow.r });
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: friend.id,
+      targetId: slow.id,
+      custom: { name: 'Kard', bonus: 20, damage: '9', type: 'slashing' },
+      d20: [12],
+    });
+    assert.equal(slow.hp, 16, '9 slashing from a mundane blow: 4');
+    assert.ok(log(room).some((l) => l.includes('Thrall → lumbering (Kard): d20 [12] +20 = 32 – találat, 9 sebzés')));
+  } finally {
+    done();
+  }
+});
+
 test('healing: heals with the casting modifier, wakes a downed hero; a higher slot heals more; never above the maximum', () => {
   const { room, player, me, friend, done } = setup();
   try {
@@ -492,6 +529,8 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     handleMessage(room, player, cast(me.id, 'bless', { targetIds: [slow.id] }));
     assert.equal(me.concentration, 'Bless', 'a new concentration spell replaces the old one');
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Hold Person): új varázslat: Bless')));
+    assert.deepEqual([slow.conditions, slow.conditionTurns, slow.spellHolds], [[], undefined, undefined], 'the paralysis ended with the spell');
+    assert.ok(log(room).some((l) => l.includes('lumbering: Megbénult véget ért (Hold Person)')));
 
     // damage: the player's hero gets a Constitution save to roll (DC 10); the spell goes on until then
     me.hp = me.maxHp;
@@ -531,6 +570,63 @@ test('concentration: one spell at a time, a hit asks for a Constitution save, fa
     handleMessage(room, dm, { type: 'rule', action: 'concentrationSave', payload: { id: me.id, d20: 1 } }); // 1 + 2 = 3 < 10
     assert.deepEqual([me.conditions.includes('concentrating'), me.concentration, me.concentrationSaves], [false, undefined, undefined]);
     assert.ok(log(room).some((l) => l.includes('elvesztette a koncentrációját (Bless): Constitution mentő')));
+  } finally {
+    done();
+  }
+});
+
+test('Hold Person holds only a humanoid: a beast is refused before anything is spent, a hero is a humanoid', () => {
+  const { room, player, me, friend, slow, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'prowler' });
+    const beast = room.battle.tokens.find((t) => t.monsterId === 'prowler')!;
+    handleMessage(room, dm, { type: 'moveToken', id: beast.id, ...offsetToAxial(8, 6) });
+    assert.throws(
+      () => handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [beast.id] })),
+      /Hold Person csak humanoid lényre hat, prowler nem az/,
+    );
+    assert.deepEqual([beast.conditions, me.concentration, me.slotsUsed ?? []], [[], undefined, []]);
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // a humanoid of the bestiary
+    assert.deepEqual(slow.conditions, ['paralyzed']);
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(7, 5) });
+    setAttackRng(() => 0); // a d20 -> 1
+    handleMessage(room, dm, cast(slow.id, 'hold-person', { targetIds: [me.id], free: true })); // a hero: a humanoid
+    assert.ok(me.conditions.includes('paralyzed'));
+  } finally {
+    done();
+  }
+});
+
+test('a held creature (Hold Person) saves again at the end of each of its turns; the paralysis goes with the save or the concentration', () => {
+  const { room, player, me, slow, quick, done } = setup();
+  try {
+    me.initiative = 20;
+    slow.initiative = 15;
+    quick.initiative = 10;
+    handleMessage(room, dm, { type: 'startCombat' });
+    slow.conditions.push('concentrating'); // a spell of its own: the paralysis ends it
+    slow.concentration = 'Bless';
+    handleMessage(room, player, cast(me.id, 'hold-person', { targetIds: [slow.id] })); // Wis 10: d20 11 < DC 14
+    assert.deepEqual([slow.conditions, slow.concentration], [['paralyzed'], undefined]);
+    assert.ok(log(room).some((l) => l.includes('lumbering elvesztette a koncentrációját (Bless): Megbénult')));
+    assert.deepEqual(slow.spellHolds, [{ by: me.id, spell: 'Hold Person', conditions: ['paralyzed'], concentration: true, save: { ability: 'wis', dc: 14 } }]);
+    handleMessage(room, dm, { type: 'nextTurn' }); // the held one's turn
+    handleMessage(room, dm, { type: 'nextTurn' }); // its end: d20 11 + 0 = 11, still held
+    assert.ok(slow.conditions.includes('paralyzed'));
+    assert.ok(log(room).some((l) => l.includes('lumbering újra ment (Hold Person): WIS d20 [11] +0 = 11 vs DC 14 – sikertelen.')));
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' }); // the held one's turn again
+    setAttackRng(() => 0.95); // d20 20
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.deepEqual([slow.conditions, slow.spellHolds], [[], undefined], 'a success ends the spell on it');
+    assert.ok(log(room).some((l) => l.includes('lumbering: Megbénult véget ért (Hold Person: sikeres mentő)')));
+    // a paralysis it had from elsewhere is not the spell's: dropping the concentration leaves it
+    quick.conditions.push('paralyzed');
+    setAttackRng(() => 0.5);
+    handleMessage(room, dm, cast(me.id, 'hold-person', { targetIds: [quick.id], free: true }));
+    assert.equal(quick.spellHolds, undefined);
+    handleMessage(room, dm, { type: 'updateToken', id: me.id, patch: { conditions: me.conditions.filter((c) => c !== 'concentrating') } });
+    assert.ok(quick.conditions.includes('paralyzed'));
   } finally {
     done();
   }
@@ -1350,4 +1446,19 @@ test('War Caster: a spell at the one that left the reach is the reaction, the ac
   } finally {
     done();
   }
+});
+
+import { readDamageEntry } from '../src/rules/dnd5e';
+
+test('a statblock damage entry: plain types, the "from nonmagical attacks" kind, and the ones the game leaves to the DM', () => {
+  assert.deepEqual(readDamageEntry('poison'), { types: ['poison'], mundane: false });
+  assert.deepEqual(readDamageEntry('cold; fire'), { types: ['cold', 'fire'], mundane: false });
+  assert.deepEqual(readDamageEntry('bludgeoning, piercing, slashing from nonmagical attacks'), {
+    types: ['bludgeoning', 'piercing', 'slashing'],
+    mundane: true,
+  });
+  assert.deepEqual(readDamageEntry("bludgeoning, piercing, and slashing from nonmagical attacks that aren't adamantine")?.mundane, true);
+  assert.equal(readDamageEntry('bludgeoning, piercing, slashing while in dim light or darkness'), null);
+  assert.equal(readDamageEntry('damage from spells'), null);
+  assert.equal(readDamageEntry('fire (Fire only)'), null);
 });

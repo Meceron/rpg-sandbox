@@ -389,6 +389,45 @@ export function asCast<T extends Pick<SpellDef, 'text' | 'save' | 'damage'> & Fx
   return spell.save && !spell.damage && !ASKS_SAVE.test(spell.text ?? '') ? { ...spell, save: undefined } : spell;
 }
 
+const ABILITY_WORDS: Record<string, Ability> = {
+  strength: 'str',
+  dexterity: 'dex',
+  constitution: 'con',
+  intelligence: 'int',
+  wisdom: 'wis',
+  charisma: 'cha',
+};
+
+/**
+ * The saving throw a creature held by the spell makes again at the end of each of its turns, a success ending the spell on it (Hold Person:
+ * "At the end of each of its turns, the target can make another Wisdom saving throw"; 2024: "repeats the save at the end of each of its
+ * turns"). Null: the spell says nothing of it.
+ */
+export function repeatSaveOf(spell: Pick<SpellDef, 'text' | 'save'>): Ability | null {
+  const text = spell.text ?? '';
+  const named =
+    /at the end of each of its turns,[^.]*?\b(?:the|that|an affected|each) (?:target|creature)[^.]*?\b(strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw/i.exec(
+      text,
+    );
+  if (named) return ABILITY_WORDS[named[1].toLowerCase()];
+  if (/\brepeats? the sav(?:e|ing throw) at the end of each of its turns/i.test(text)) return spell.save?.ability ?? null;
+  return null;
+}
+
+const CREATURE_TYPES = 'aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead';
+
+/**
+ * The creature type a spell may be cast on, as its text names the target ("Choose a humanoid that you can see within range": Hold Person,
+ * Charm Person; "a beast": Animal Friendship, Dominate Beast). Null: any creature (or the text names no target).
+ */
+export function spellTargetType(text: string): string | null {
+  const m = new RegExp(`\\b(?:a|an|one) (?:willing )?(${CREATURE_TYPES})\\b[^.]*?\\b(?:you can see|within range|you touch)\\b`, 'i').exec(text);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** Whether a creature of this type (bestiary text: "humanoid (goblinoid)", "celestial or fiend") is of the kind asked for. */
+export const isCreatureType = (typeText: string, wanted: string): boolean => new RegExp(`\\b${wanted}\\b`, 'i').test(typeText);
+
 /** How a lasting spell's effect is told on the creature it is on: the start of its text. */
 export function effectNote(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();

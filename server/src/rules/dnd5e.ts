@@ -43,6 +43,11 @@ import {
   statBuffOf,
   dieAtLevel,
   spellTargetCount,
+  spellTargetType,
+  riderFits,
+  riderParts,
+  isCreatureType,
+  creatureTypeText,
   splitDarts,
   spellBeams,
   spellHealDice,
@@ -93,7 +98,6 @@ import {
   type LegendaryInfo,
   type LegendaryOption,
   type AttackOption,
-  type AttackResult,
   type DamagePart,
   type RollMode,
   type TokenView,
@@ -136,6 +140,8 @@ import {
   sneakDice,
   usageKey,
   type FeatureRule,
+  repeatSaveOf,
+  type SpellHold,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
 import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft, type Hero } from './features5e';
@@ -667,9 +673,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   }
   if (res.hit && smiteSpell && !armed && b.combat.active) att.bonusUsed = true;
 
-  // the damage: a raging target takes half of the weapon kinds, a half-orc's critical hit adds a die, a rogue may dodge the half of a hit
-  const resisted = res.hit ? resistedTotal(tgt, res) : 0;
-  let dealt = resisted;
+  // the damage: resistances (a raging target: the weapon kinds; a monster's statblock), a half-orc's critical hit adds a die, a rogue may
+  // dodge the half of a hit
+  const taken = res.hit ? damageTaken(room, tgt, partsOf(res.damage), res.total, { magical: magicalBlow(room, att, opt, riders) }) : { total: 0, note: '' };
+  let dealt = taken.total;
   let savage = 0;
   const weaponDie = opt.damage[0]?.dice ? parseDice(opt.damage[0].dice) : null;
   if (res.hit && res.crit && melee && opt.source === 'weapon' && weaponDie && hero?.rules.some((r) => r.key === 'savage-attacks')) {
@@ -711,7 +718,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (greatNote) addLog(room, greatNote, secret);
   if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
   if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
-  if (res.hit && resisted < res.total) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${res.total} → ${resisted}).`, secret);
+  if (res.hit && taken.note) resistLine(room, tgt, res.total, taken, secret);
 
   const notes = [
     ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
@@ -821,10 +828,123 @@ function hurt(t: Token, total: number): { before: number; dropped: boolean; down
   return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
 }
 
-/** The damage of a hit as the target takes it: a raging hero takes half of the bludgeoning, piercing and slashing parts. */
-function resistedTotal(t: Token, res: AttackResult): number {
-  if (!t.raging) return res.total;
-  return res.damage.reduce((sum, d) => sum + (RAGE_RESISTED.includes(d.part.type.toLowerCase()) ? Math.floor(d.total / 2) : d.total), 0);
+// ---------- damage resistance, immunity, vulnerability ----------
+
+const DAMAGE_TYPES = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+];
+/** What may follow the types of a statblock entry that only holds against mundane blows ("from nonmagical attacks that aren't silvered"). */
+const MUNDANE_ONLY =
+  /^(?:from )?non-?magical attacks?(?: that aren't (?:silvered|adamantine)| not made with silvered weapons)?$|^that (?:is|are) non-?magical$/;
+
+/** The damage types of one statblock entry, and whether it only holds against nonmagical blows; null: a condition the game does not judge. */
+export function readDamageEntry(entry: string): { types: string[]; mundane: boolean } | null {
+  const text = entry.toLowerCase().replace(/[;,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const types = DAMAGE_TYPES.filter((d) => new RegExp(`\\b${d}\\b`).test(text));
+  if (!types.length) return null;
+  const rest = text
+    .replace(new RegExp(`\\b(?:${DAMAGE_TYPES.join('|')}|and|damage)\\b`, 'g'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!rest) return { types, mundane: false };
+  return MUNDANE_ONLY.test(rest) ? { types, mundane: true } : null; // silvered / adamantine weapons count as nonmagical ones here
+}
+
+interface DamageMods {
+  resist: string[];
+  immune: string[];
+  vulnerable: string[];
+  /** The types resisted / ignored only when the blow is not magical. */
+  resistMundane: string[];
+  immuneMundane: string[];
+}
+
+/** A creature's damage resistances, immunities and vulnerabilities: a monster's statblock, and a raging hero's resistance to the weapon kinds. */
+function damageModsOf(room: Room, t: Token): DamageMods {
+  const out: DamageMods = { resist: [], immune: [], vulnerable: [], resistMundane: [], immuneMundane: [] };
+  const m = t.monsterId && !t.wild ? monsterOf(room, t) : undefined;
+  const take = (entries: string[] | undefined, all: string[], mundane: string[] | null) => {
+    for (const e of entries ?? []) {
+      const r = readDamageEntry(e);
+      if (!r) continue;
+      if (r.mundane && mundane) mundane.push(...r.types);
+      else if (!r.mundane) all.push(...r.types);
+    }
+  };
+  if (m) {
+    take(m.resist, out.resist, out.resistMundane);
+    take(m.immune, out.immune, out.immuneMundane);
+    take(m.vulnerable, out.vulnerable, null);
+  }
+  if (t.raging) out.resist.push(...RAGE_RESISTED);
+  return out;
+}
+
+/**
+ * The damage as the creature takes it, part by part: an immune type does nothing, a resisted one half (rounded down), a vulnerable one
+ * double. `half`: a successful save's half comes first. Unchanged parts keep the total as it was given (the Reduce spell's shrink ...).
+ */
+function damageTaken(
+  room: Room,
+  t: Token,
+  parts: { type: string; total: number }[],
+  total: number,
+  { magical = false, half = false }: { magical?: boolean; half?: boolean } = {},
+): { total: number; note: string } {
+  const mods = damageModsOf(room, t);
+  const notes: string[] = [];
+  let changed = false;
+  const sum = parts.reduce((acc, p) => {
+    const type = p.type.toLowerCase();
+    const base = half ? Math.floor(p.total / 2) : p.total;
+    if (mods.immune.includes(type) || (!magical && mods.immuneMundane.includes(type))) {
+      changed = true;
+      notes.push(`${type}: immunis`);
+      return acc;
+    }
+    const resisted = mods.resist.includes(type) || (!magical && mods.resistMundane.includes(type));
+    const vulnerable = mods.vulnerable.includes(type);
+    if (resisted === vulnerable) return acc + base; // both: they cancel out
+    changed = true;
+    notes.push(`${type}: ${resisted ? 'ellenálló (fele)' : 'sérülékeny (dupla)'}`);
+    return acc + (resisted ? Math.floor(base / 2) : base * 2);
+  }, 0);
+  if (!changed) return { total: half ? Math.floor(total / 2) : total, note: '' };
+  return { total: sum, note: ` (${[...new Set(notes)].join(', ')})` };
+}
+
+/** The log of a resisted / ignored / doubled damage: a raging hero's for everybody, a monster's statblock only for the DM. */
+function resistLine(room: Room, t: Token, rolled: number, taken: { total: number; note: string }, secret: boolean): void {
+  const T = publicName(t);
+  if (t.raging && !t.monsterId) addLog(room, `   🛡 ${T} dühöng: a fizikai sebzés fele (${rolled} → ${taken.total}).`, secret);
+  else addLog(room, `   🛡 ${T}: ${rolled} → ${taken.total} sebzés${taken.note}.`, true);
+}
+
+/** The parts of a roll, as damageTaken takes them. */
+const partsOf = (damage: { part: DamagePart; total: number }[]) => damage.map((d) => ({ type: d.part.type, total: d.total }));
+
+/** A weapon blow that counts as magical: a magic item, a spell on the weapon (Magic Weapon, Elemental Weapon, Shillelagh), or a monster whose weapon attacks are magical. */
+function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRider[]): boolean {
+  if (riders.some((r) => r.weaponId || r.weaponDie || (r.weaponOnly && r.attackBonus))) return true;
+  if (opt.itemId) {
+    const hero = heroOf(room, att);
+    const item = hero ? catalogOf(hero.c.rulesetId, hero.c.worldId).items.find((i) => i.id === opt.itemId) : undefined;
+    if (item?.rarity) return true;
+  }
+  const m = att.monsterId ? monsterOf(room, att) : undefined;
+  return !!m?.traits.some((tr) => /weapon attacks are magical/i.test(tr.text ?? ''));
 }
 
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
@@ -835,6 +955,12 @@ function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: numb
     breakConcentration(room, t, 'elesett');
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
   else if (total > 0) concentrationCheck(room, t, total);
+}
+
+/** An incapacitated creature (paralyzed, stunned ...) cannot keep a spell going. */
+function incapacitatedEndsConcentration(room: Room, t: Token): void {
+  const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
+  if (stuck && (t.conditions.includes('concentrating') || t.concentration)) breakConcentration(room, t, conditionName(room, stuck));
 }
 
 function breakConcentration(room: Room, t: Token, why: string): void {
@@ -854,8 +980,60 @@ function breakConcentration(room: Room, t: Token, why: string): void {
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   for (const o of room.battle.tokens) if (o.heroism?.by === t.id) endHeroism(o);
   addLog(room, `🧠 ${publicName(t)} elvesztette a koncentrációját${spell ? ` (${spell})` : ''}: ${why}.`, t.hidden);
+  for (const o of room.battle.tokens) releaseHolds(room, o, (h) => h.by === t.id && !!h.concentration); // Hold Person's paralysis
   dropZones(room, t.id, true);
   dismissSummons(room, t.id, (s) => !!s.concentration);
+}
+
+// ---------- conditions held by a spell: Hold Person, Hold Monster, Blindness/Deafness ... ----------
+
+/** Tie conditions to the spell that put them on (a cast again on the same creature replaces the old tie). */
+function addHold(t: Token, h: SpellHold): void {
+  const holds = (t.spellHolds ?? []).filter((o) => !(o.by === h.by && o.spell === h.spell));
+  t.spellHolds = [...holds, h];
+}
+
+/** End the holds `which` picks: their conditions go, unless another spell still holds the creature with one of them. */
+function releaseHolds(room: Room, t: Token, which: (h: SpellHold) => boolean, why = ''): void {
+  const gone = (t.spellHolds ?? []).filter(which);
+  if (!gone.length) return;
+  const kept = (t.spellHolds ?? []).filter((h) => !which(h));
+  if (kept.length) t.spellHolds = kept;
+  else delete t.spellHolds;
+  for (const h of gone) {
+    const ended = h.conditions.filter((c) => t.conditions.includes(c) && !kept.some((k) => k.conditions.includes(c)));
+    if (!ended.length) continue;
+    t.conditions = t.conditions.filter((c) => !ended.includes(c));
+    if (t.conditionTurns) {
+      for (const c of ended) delete t.conditionTurns[c];
+      if (!Object.keys(t.conditionTurns).length) delete t.conditionTurns;
+    }
+    addLog(room, `   ↳ ${publicName(t)}: ${ended.map((c) => conditionName(room, c)).join(', ')} véget ért (${h.spell}${why}).`, t.hidden);
+  }
+}
+
+/** The end of a held creature's turn: the saving throw again (Hold Person: Wisdom); a success ends the spell on it. */
+function holdSavesAtTurnEnd(room: Room, t: Token): void {
+  // a condition the DM took off, or that ran out, holds nothing any more
+  for (const h of t.spellHolds ?? []) h.conditions = h.conditions.filter((c) => t.conditions.includes(c));
+  releaseHolds(room, t, (h) => !h.conditions.length);
+  if (t.dead) return;
+  for (const h of [...(t.spellHolds ?? [])]) {
+    if (!h.save) continue;
+    const { ability, dc } = h.save;
+    const blessed = blessDie(t);
+    const { d20, note } = saveD20(t, ability);
+    const bonus = saveBonusOf(room, t, ability) + blessed.add;
+    saveThen(room, t, ability, dc, d20 + bonus, (got) => {
+      const ok = got >= dc;
+      addLog(
+        room,
+        `🎲 ${publicName(t)} újra ment (${h.spell}): ${ability.toUpperCase()} d20 [${d20}]${note} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}.`,
+        t.hidden,
+      );
+      if (ok) releaseHolds(room, t, (x) => x === h, ': sikeres mentő');
+    });
+  }
 }
 
 // ---------- summons: Mage Hand, Find Steed, Summon Beast, Spiritual Weapon ... ----------
@@ -1003,7 +1181,8 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   const secret = !!(caster?.hidden || t.hidden);
   const rolled = rollDamage(z.parts, undefined, attackRng);
   const line0 = `🌀 ${publicName(t)} a(z) ${z.name} területén: ${describeParts(rolled.damage)}`;
-  if (!z.save) return zoneLands(room, z, t, line0, rolled.total, false, secret);
+  const land = (half: boolean) => damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half });
+  if (!z.save) return zoneLands(room, z, t, line0, land(false), false, secret);
   const save = z.save;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, save.ability) + blessed.add;
@@ -1011,15 +1190,17 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   saveThen(room, t, save.ability, save.dc, d20 + bonus, (got) => {
     const saved = got >= save.dc;
     const line = `${line0} – ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
-    zoneLands(room, z, t, line, saved ? (save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total, saved, secret);
+    zoneLands(room, z, t, line, saved && !save.half ? { total: 0, note: '' } : land(saved), saved, secret);
   });
 }
 
 /** What a zone does to a creature once its save (if any) is decided: the damage, and the conditions on a failed save. */
-function zoneLands(room: Room, z: Zone, t: Token, line: string, total: number, saved: boolean, secret: boolean): void {
+function zoneLands(room: Room, z: Zone, t: Token, line: string, taken: { total: number; note: string }, saved: boolean, secret: boolean): void {
+  const total = taken.total;
   if (total > 0) {
     const h = hurt(t, total);
     addLog(room, `${line}, ${total} sebzés`, secret);
+    if (taken.note) addLog(room, `   🛡 ${publicName(t)}${taken.note}.`, true);
     addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
     afterHurt(room, t, h, total, false);
   } else addLog(room, line, secret);
@@ -1039,6 +1220,7 @@ function zoneConditionsOn(room: Room, z: Zone, t: Token, secret: boolean): void 
     if (z.conditionRounds) (t.conditionTurns ??= {})[c] = z.conditionRounds;
     if (fresh) addLog(room, `   ↳ ${publicName(t)}: ${def.name}${z.conditionRounds ? ` (${z.conditionRounds} kör)` : ''} (${z.name})`, secret);
   }
+  incapacitatedEndsConcentration(room, t);
 }
 
 /** The cells of the zones that are difficult terrain for this token (it is not spared, and not the caster of an aura). */
@@ -1148,20 +1330,20 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
   }
 }
 
+/** The creature type a token is of: its bestiary entry's (a shaped druid: the beast's), a hero is a humanoid; null: unknown (a plain token). */
+function creatureTypeOf(room: Room, t: Token): string | null {
+  const m = formOf(room, t) ?? monsterOf(room, t);
+  if (m) return creatureTypeText(m.type);
+  return heroOf(room, t) ? 'humanoid' : null;
+}
+
+/** The creature types a spell's target is limited to, in Hungarian. */
+const TYPE_NAMES: Record<string, string> = { humanoid: 'humanoid', beast: 'állat (beast)', undead: 'élőhalott (undead)', plant: 'növény (plant)' };
+
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 /** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
 function ridersFor(t: Token, source: string, melee: boolean, ft: number, opt?: Pick<AttackOption, 'equipmentId' | 'itemId'>): TokenRider[] {
-  const weapon = source === 'weapon';
-  return (t.riders ?? []).filter(
-    (r) =>
-      !r.weaponDie && // Shillelagh is in the weapon's own option
-      // a touched weapon (Magic Weapon ...): only that one (two of the same weapon are one attack option, so the catalog item counts too)
-      (!r.weaponId || (!!opt && (opt.equipmentId === r.weaponId || (!!r.weaponItemId && opt.itemId === r.weaponItemId)))) &&
-      (!r.weaponOnly || weapon) &&
-      (!r.strike || weapon || source === 'unarmed') &&
-      (!r.meleeOnly || melee) &&
-      (r.within === undefined || ft <= r.within),
-  );
+  return (t.riders ?? []).filter((r) => riderFits(r, source, melee, opt) && (r.within === undefined || ft <= r.within));
 }
 
 /**
@@ -1189,14 +1371,6 @@ function saveD20(t: Token, ability: Ability, heightened = false): { d20: number;
   const a = one();
   const b = one();
   return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? 'előny' : 'hátrány'}: ${a}, ${b})` };
-}
-
-/** The damage parts of the buffs: their dice (of their type, else the attack's) and a flat bonus. */
-function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
-  return riders.flatMap((r) => [
-    ...(r.dice ? [{ dice: r.dice, flat: 0, type: r.type || kind }] : []),
-    ...(r.flat ? [{ dice: '', flat: r.flat, type: kind }] : []),
-  ]);
 }
 
 const riderLine = (r: TokenRider): string =>
@@ -1710,6 +1884,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       .slice(0, 40);
   } else {
     const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
+    const wanted = spellTargetType(spell.text ?? '');
     targets = ids.map((id) => findToken(room, id));
     if (needsTarget && !targets.length) throw new UserError(area ? `Jelöld ki a területet a térképen (${describeArea(area)}).` : 'Válassz célpontot.');
     const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
@@ -1720,6 +1895,10 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const d = distance(from, warCast && t.id === offer!.id ? offer! : { q: t.q, r: t.r }) * feet;
       if (reachFt === 0 && t.id !== caster.id) throw new UserError('Ez a varázslat csak magadra hat.');
       if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+      // Hold Person, Charm Person: only a humanoid; Animal Friendship: only a beast
+      const kind = wanted ? creatureTypeOf(room, t) : null;
+      if (wanted && kind !== null && !isCreatureType(kind, wanted))
+        throw new UserError(`${spell.name} csak ${TYPE_NAMES[wanted] ?? wanted} lényre hat, ${publicName(t)} nem az.`);
     }
   }
 
@@ -1875,13 +2054,32 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     afterHurt(room, t, h, total, crit);
     return { before: h.before };
   };
-  const applyConditions = (t: Token): void => {
+  // the conditions a spell holds a creature with (Hold Person) end with the caster's concentration or a save made again at the end of the
+  // creature's turns; they are tied to the spell once its concentration has started (a new concentration first ends the old one's)
+  const repeat = repeatSaveOf(spell);
+  let holdsSettled = !spell.concentration;
+  const pendingHolds: [Token, SpellHold][] = [];
+  const hold = (t: Token, h: SpellHold) => (holdsSettled ? addHold(t, h) : pendingHolds.push([t, h]));
+  const applyConditions = (t: Token, dc = info.saveDc): void => {
+    const held: string[] = [];
     for (const c of spell.conditions ?? []) {
       if (!ruleset.conditions.some((x) => x.id === c) || immuneTo(t, c)) continue;
+      // a condition the creature had from something else is not this spell's to end
       if (!t.conditions.includes(c)) t.conditions.push(c);
+      else if (!(t.spellHolds ?? []).some((h) => h.conditions.includes(c))) continue;
+      held.push(c);
       if (spell.conditionRounds) (t.conditionTurns ??= {})[c] = spell.conditionRounds;
       addLog(room, `   ↳ ${publicName(t)}: ${condName(c)}${spell.conditionRounds ? ` (${spell.conditionRounds} kör)` : ''}`, secretOf(t));
     }
+    incapacitatedEndsConcentration(room, t);
+    if (held.length && (spell.concentration || repeat))
+      hold(t, {
+        by: caster.id,
+        spell: spell.name,
+        conditions: held,
+        ...(spell.concentration ? { concentration: true } : {}),
+        ...(repeat ? { save: { ability: repeat, dc } } : {}),
+      });
   };
 
   let newZone: Zone | null = null;
@@ -1966,7 +2164,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
       fxStrike(caster, t, spell.attack === 'melee' ? 'melee' : 'magic', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', parts[0]?.type);
-      const h = res.hit ? hurt(t, res.total) : { before: t.hp, dropped: false, downHit: false };
+      const taken = res.hit ? damageTaken(room, t, partsOf(res.damage), res.total, { magical: true }) : { total: 0, note: '' };
+      const h = res.hit ? hurt(t, taken.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
         `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res, terms)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
@@ -1976,14 +2175,15 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (res.hit && marked)
         addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
       for (const r of riders) if ((res.hit && (r.dice || r.flat)) || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
+      if (taken.note) resistLine(room, t, res.total, taken, secretOf(t));
       addLog(room, `   ↳ AC ${acOf(t)}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
-        afterHurt(room, t, h, res.total, res.crit);
+        afterHurt(room, t, h, taken.total, res.crit);
         applyConditions(t);
-        dealt += res.total;
+        dealt += taken.total;
         if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
       }
-      summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${res.total})` : ''}`);
+      summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${taken.total})` : ''}`);
     });
   } else if (spell.save) {
     // one damage roll for everybody; every target makes its own saving throw
@@ -1995,7 +2195,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     for (const t of targets) {
       if (careful.has(t.id)) {
         // Careful Spell: an automatic success; the 2024 one takes no damage either (the 2014 one the half)
-        const total = spell.save.half && meta!.o.old ? Math.floor(rolled.total / 2) : 0;
+        const total = spell.save.half && meta!.o.old ? damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: true }).total : 0;
         if (!areaHexes) fxStrike(caster, t, 'magic', total > 0 ? 'hit' : 'saved', parts[0]?.type);
         else if (!total) fxPulse(t, 'saved', parts[0]?.type);
         if (total > 0) {
@@ -2016,17 +2216,19 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
         const ok = got >= dc;
-        const total = ok ? (save.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
+        const taken = ok && !save.half ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
+        const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
         else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
         const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
         if (total > 0) {
           const h = inflictOn(t, total, false);
           addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
+          if (taken.note) addLog(room, `   🛡 ${publicName(t)}${taken.note}.`, true);
           addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
           dealt += total;
         } else addLog(room, line, secretOf(t));
-        if (!ok) applyConditions(t);
+        if (!ok) applyConditions(t, dc);
         summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
       });
       if (t.asks?.length && !summary.some((x) => x.startsWith(`${publicName(t)}:`))) summary.push(`${publicName(t)}: sikertelen mentő, döntésre vár`);
@@ -2052,13 +2254,19 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
         die += 1;
         return rollDamage(parts, v !== undefined ? [[v]] : undefined, attackRng).total;
       });
-      const total = rolls.reduce((a, n) => a + n, 0);
+      const lands = rolls.map((r) => damageTaken(room, t, [{ type: parts[0]?.type ?? '', total: r }], r, { magical: true }));
+      const total = lands.reduce((a, n) => a + n.total, 0);
       const each = parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ');
-      addLog(room, `✨ ${publicName(t)}: ${darts![i]} dart (${each} egyenként): ${rolls.join(' + ')} = ${total} sebzés`, secretOf(t));
+      addLog(
+        room,
+        `✨ ${publicName(t)}: ${darts![i]} dart (${each} egyenként): ${rolls.join(' + ')} = ${rolls.reduce((a, n) => a + n, 0)} sebzés`,
+        secretOf(t),
+      );
+      if (lands[0]?.note) addLog(room, `   🛡 ${publicName(t)}${lands[0].note}: ${total} sebzés.`, true);
       const before = t.hp;
-      for (const r of rolls) {
+      for (const r of lands) {
         fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
-        inflictOn(t, r, false);
+        inflictOn(t, r.total, false);
       }
       addLog(room, `   ↳ ${publicName(t)}: ${before} → ${t.hp}/${t.maxHp} HP`, true);
       applyConditions(t);
@@ -2072,12 +2280,14 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const empowered = mm === 'empowered' && t === targets[0] ? empowerDamage(rolled, meta!.n, attackRng) : '';
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, secretOf(t));
       if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
-      const h = inflictOn(t, rolled.total, false);
+      const taken = damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true });
+      const h = inflictOn(t, taken.total, false);
       addLog(room, `✨ ${publicName(t)}: ${rolled.total} sebzés (${describeParts(rolled.damage)})`, secretOf(t));
+      if (taken.note) resistLine(room, t, rolled.total, taken, secretOf(t));
       addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
       applyConditions(t);
-      dealt += rolled.total;
-      summary.push(`${publicName(t)}: ${rolled.total}`);
+      dealt += taken.total;
+      summary.push(`${publicName(t)}: ${taken.total}`);
     }
   } else {
     // a spell with no numbers (a buff, a utility, a condition): the text is the rule; a listed condition lands on the targets
@@ -2091,6 +2301,8 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     caster.concentration = spell.name;
     addLog(room, `🧠 ${A} koncentrál: ${spell.name}.`, caster.hidden);
   }
+  holdsSettled = true;
+  for (const [t, h] of pendingHolds) addHold(t, h);
   // Bless: the targets add a d4 to their attack rolls and saves while the caster concentrates
   if (isBlessSpell(spell) && targets.length) {
     for (const t of targets) t.blessed = { by: caster.id, spell: spell.name };
@@ -2644,6 +2856,7 @@ function smiteLands(
         addCondition(tgt, c);
         if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
       }
+      incapacitatedEndsConcentration(room, tgt);
     }
     const names = conditions.map((c) => ruleset.conditions.find((x) => x.id === c)?.name ?? c).join(', ');
     addLog(room, `   ↳ ${T} ${ability.toUpperCase()}-mentője: ${roll} → ${total} (DC ${info.saveDc}) – ${failed ? names : 'sikerült'}.`, secret);
@@ -3390,6 +3603,7 @@ export const dnd5e: RulesEngine = {
     delete t.rageFed;
     zonesAtTurnEnd(room, t);
     tickConditionTimers(room, t);
+    holdSavesAtTurnEnd(room, t);
   },
   turnStarted(room, t) {
     resetEconomy(t);
@@ -3406,7 +3620,7 @@ export const dnd5e: RulesEngine = {
       // the same as any lost concentration: its zones, mark, rider, blessings and summons end too
       if (t.concentration) breakConcentration(room, t, 'a DM levette');
       else dropZones(room, t.id, true);
-    }
+    } else if (t.conditions.some((c) => CANNOT_ACT.includes(c) && !before.includes(c))) incapacitatedEndsConcentration(room, t);
   },
   hpChanged(room, t, before) {
     // a 2014 form set to 0 by hand: the hero is back with the hit points they had

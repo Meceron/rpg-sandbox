@@ -14,6 +14,8 @@ import {
   smiteWaits,
   durationRounds,
   spellTargetCount,
+  spellTargetType,
+  isCreatureType,
   spellHealDice,
   splitDarts,
   spellOnClassList,
@@ -254,4 +256,16 @@ test('the 2014 smites wait for the next hit; Thunderous Smite pushes', () => {
   });
   assert.deepEqual(smitePush({ text: 'or be pushed 10 feet away from you and have the Prone condition.' }), { ft: 10, prone: true });
   assert.equal(smitePush({ text: 'Wrathful' }), null);
+});
+
+test('spellTargetType: the creature type a spell is cast on, as its text names it (Hold Person, Charm Person, Animal Friendship)', () => {
+  assert.equal(spellTargetType('Choose a humanoid that you can see within range. The target must succeed on a Wisdom saving throw'), 'humanoid');
+  assert.equal(spellTargetType('Choose a Humanoid that you can see within range. The target must succeed on a Wisdom saving throw'), 'humanoid');
+  assert.equal(spellTargetType('You attempt to charm a humanoid you can see within range.'), 'humanoid');
+  assert.equal(spellTargetType('Target a Beast that you can see within range.'), 'beast');
+  assert.equal(spellTargetType('Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw'), null);
+  assert.equal(spellTargetType('Choose a pile of bones or a corpse of a Medium or Small humanoid within range.'), null);
+  assert.equal(isCreatureType('humanoid (goblinoid)', 'humanoid'), true);
+  assert.equal(isCreatureType('celestial or fiend', 'fiend'), true);
+  assert.equal(isCreatureType('beast', 'humanoid'), false);
 });
