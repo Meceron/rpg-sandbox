@@ -544,6 +544,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (maneuver?.when === 'bonus') mods.adv.push('Feinting Attack');
   if (att.vow?.targetId === tgt.id) mods.adv.push('Vow of Enmity');
   if (tgt.distracted && tgt.distracted !== att.id) mods.adv.push('Distracting Strike');
+  // Assassinate: a creature that has not had a turn in this fight yet is attacked with advantage (2024: in the first round)
+  const assassin = !!hero && heroHas('assassinate');
+  const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
+  if (assassin && b.combat.active && !tgt.hadTurn && (!assassin24 || b.combat.round === 1)) mods.adv.push('Assassinate');
   if (att.sapped) mods.dis.push('sap');
   // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
   if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
@@ -698,6 +702,9 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     !(sneakKey && att.sneakOn === sneakKey) &&
     (mode === 'adv' || b.tokens.some(ally));
   if (sneak) damage = [...damage, { dice: sneakDice(hero!.ctx.level), flat: 0, type: kind0 }];
+  // Assassinate (2024): a Sneak Attack in the first round of a fight adds the rogue's level
+  const surprising = sneak && assassin24 && b.combat.active && b.combat.round === 1 ? hero!.ctx.level : 0;
+  if (surprising) damage = [...damage, { dice: '', flat: surprising, type: kind0 }];
   const smiteDice = smite ? `${Math.min(5, smite + 1)}d8` : '';
   if (smite) damage = [...damage, { dice: smiteDice, flat: 0, type: 'radiant' }];
   // the smite spell's first damage (a higher slot adds its dice); a later burn (Searing Smite) is the DM's
@@ -842,7 +849,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   addLog(room, shown, secret);
   if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
-  if (res.hit && sneak) addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés.`, secret);
+  if (res.hit && sneak)
+    addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés${surprising ? ` (+${surprising}: Assassinate, első kör)` : ''}.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
   if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
   if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
@@ -871,7 +879,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
     true,
   );
-  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit);
+  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit, att);
   if (dodging) {
     const full = dealt;
     const crit = res.crit;
@@ -887,7 +895,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
           : `nem tér ki: ${taken} sebzés`;
       addLog(room, `   🤸 ${T} ${why}.`, secret);
       addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
-      afterHurt(room, tgt, hh, taken, crit);
+      afterHurt(room, tgt, hh, taken, crit, att);
     });
   }
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
@@ -937,7 +945,7 @@ function applyMastery(
     if (hit || mod <= 0 || tgt.dead) return;
     const h = hurt(tgt, mod);
     say(`${T} mellé is kap ${mod} sebzést.`);
-    afterHurt(room, tgt, h, mod, false);
+    afterHurt(room, tgt, h, mod, false, att);
     return;
   }
   if (!hit || tgt.dead) return;
@@ -1213,13 +1221,25 @@ function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRid
 }
 
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
-function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean): void {
+function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
   if (h.dropped) {
     fallToZero(room, t, total - h.before);
     breakConcentration(room, t, 'elesett');
+    if (by) darkOnesBlessing(room, by, t);
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
   else if (total > 0) concentrationCheck(room, t, total);
+}
+
+/** Dark One's Blessing (Fiend warlock): a hostile creature dropped to 0 gives Charisma + the warlock's level temporary hit points (at least 1). */
+function darkOnesBlessing(room: Room, by: Token, t: Token): void {
+  if (by.id === t.id || by.kind === t.kind || by.dead) return;
+  const hero = heroOf(room, by);
+  if (!hero?.rules.some((r) => r.key === 'dark-ones-blessing')) return;
+  const gain = Math.max(1, hero.d.mods.cha + hero.ctx.level);
+  if ((by.tempHp ?? 0) >= gain) return; // temporary hit points do not add up: the bigger stays
+  by.tempHp = gain;
+  addLog(room, `😈 ${publicName(by)}: Dark One's Blessing, ${gain} ideiglenes HP.`, by.hidden);
 }
 
 /** An incapacitated creature (paralyzed, stunned ...) cannot keep a spell going. */
@@ -2217,6 +2237,18 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const mod = info.mod;
   const healDice = spell.heal ? spellHealDice(spell, slot) : null;
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
+  // the subclass features of a caster: Disciple of Life (2 + the slot's level more healing from a spell of 1st level or higher),
+  // Empowered Evocation (+ Intelligence to the damage of an evocation spell)
+  const casterHero = info.kind === 'pc' && !ability ? heroOf(room, caster) : null;
+  const casterHas = (key: string) => !!casterHero?.rules.some((r) => r.key === key);
+  const disciple = healDice && slot >= 1 && casterHas('disciple-of-life') ? 2 + slot : 0;
+  if (disciple) parts[0] = { ...parts[0], flat: parts[0].flat + disciple };
+  const evoke = !healDice && parts.length && spell.school === 'V' && casterHas('empowered-evocation') ? Math.max(0, casterHero!.d.mods.int) : 0;
+  if (evoke) parts[0] = { ...parts[0], flat: parts[0].flat + evoke };
+  // Potent Cantrip: a damage cantrip does half on a saved throw (2024: on a missed attack too)
+  const potentText =
+    spell.level === 0 && casterHas('potent-cantrip') ? (casterHero!.d.features.find((f) => /^potent cantrip$/i.test(f.name.trim()))?.text ?? ' ') : '';
+  const potentMiss = !!potentText && /\bmiss/i.test(potentText);
   if (boost?.flat && !healDice && parts.length) parts[0] = { ...parts[0], flat: parts[0].flat + boost.flat };
   // Transmuted Spell: the damage of the six kinds becomes the chosen one
   if (mm === 'transmuted') parts.forEach((p, i) => TRANSMUTABLE.includes(p.type.toLowerCase()) && (parts[i] = { ...p, type: meta!.to }));
@@ -2327,7 +2359,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
 
   const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
     const h = hurt(t, total);
-    afterHurt(room, t, h, total, crit);
+    afterHurt(room, t, h, total, crit, caster);
     return { before: h.before };
   };
   // the conditions a spell holds a creature with (Hold Person) end with the caster's concentration or a save made again at the end of the
@@ -2454,10 +2486,24 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       if (taken.note) resistLine(room, t, res.total, taken, secretOf(t));
       addLog(room, `   ↳ AC ${acOf(t)}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
       if (res.hit) {
-        afterHurt(room, t, h, taken.total, res.crit);
+        afterHurt(room, t, h, taken.total, res.crit, caster);
         applyConditions(t);
         dealt += taken.total;
         if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
+      } else if (potentMiss && parts.length) {
+        // Potent Cantrip (2024): a missed cantrip still does half its damage, with no other effect
+        const rolledMiss = rollDamage(parts, undefined, attackRng);
+        const half = damageTaken(room, t, partsOf(rolledMiss.damage), rolledMiss.total, { magical: true, half: true });
+        if (half.total > 0) {
+          const hm = hurt(t, half.total);
+          addLog(
+            room,
+            `   ✨ Potent Cantrip: ${describeParts(rolledMiss.damage)} → a fele, ${half.total} sebzés; ${publicName(t)}: ${hm.before} → ${t.hp}/${t.maxHp} HP`,
+            secretOf(t),
+          );
+          afterHurt(room, t, hm, half.total, false, caster);
+          dealt += half.total;
+        }
       }
       summary.push(`${publicName(t)}: ${verdict}${res.hit ? ` (${taken.total})` : ''}`);
     });
@@ -2492,14 +2538,15 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
         const ok = got >= dc;
-        const taken = ok && !save.half ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
+        const halves = save.half || !!potentText; // Potent Cantrip: half on a saved throw
+        const taken = ok && !halves ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
         const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
         else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
         const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
         if (total > 0) {
           const h = inflictOn(t, total, false);
-          addLog(room, `${line}, ${total} sebzés${ok ? ' (a fele)' : ''}`, secretOf(t));
+          addLog(room, `${line}, ${total} sebzés${ok ? (save.half ? ' (a fele)' : ' (a fele: Potent Cantrip)') : ''}`, secretOf(t));
           if (taken.note) addLog(room, `   🛡 ${publicName(t)}${taken.note}.`, true);
           addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
           dealt += total;
@@ -2511,6 +2558,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     }
   } else if (spell.heal) {
     const rolled = rollDamage(parts, firstDice.dmg, attackRng);
+    if (disciple) addLog(room, `   🌿 Disciple of Life: +${disciple} HP minden célpontnak (benne a fenti összegben).`, caster.hidden);
     for (const t of targets) {
       const before = t.hp;
       t.hp = Math.min(t.maxHp, t.hp + rolled.total);
@@ -2519,6 +2567,12 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
       summary.push(`${publicName(t)}: +${t.hp - before} HP`);
       dealt += t.hp - before;
+    }
+    // Blessed Healer: healing another with a slot heals the caster too (2 + the slot's level)
+    if (slot >= 1 && targets.some((t) => t.id !== caster.id) && casterHas('blessed-healer') && !caster.dead && caster.hp > 0) {
+      const before = caster.hp;
+      caster.hp = Math.min(caster.maxHp, caster.hp + 2 + slot);
+      addLog(room, `💚 ${publicName(caster)}: Blessed Healer, +${caster.hp - before} HP.`, caster.hidden);
     }
   } else if (spell.damage && darts) {
     // Magic Missile: every dart is damage of its own (a concentrating target saves for each), the darts strike at once
@@ -3269,7 +3323,14 @@ function doDeathSave(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: '
   if (t.stable) throw new UserError(`${t.name} stabil, nem kell halálmentőt dobnia.`);
   if (b.combat.active && t.deathSaveRound === b.combat.round) throw new UserError('Ebben a körben már dobtál halálmentőt.');
   const given = Number(msg.d20);
-  const d20 = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  const first = Number.isInteger(given) && given >= 1 && given <= 20 ? given : 1 + Math.floor(attackRng() * 20);
+  // Defy Death (2024 Champion's Survivor): advantage, and an 18 or 19 counts as a 20
+  const hero = heroOf(room, t);
+  const defy = !!hero?.rules.some((r) => r.key === 'survivor') && /defy death/i.test(featureTextOf(hero, 'survivor'));
+  const second = defy ? 1 + Math.floor(attackRng() * 20) : 0;
+  const best = Math.max(first, second);
+  const d20 = defy && best >= 18 ? 20 : best;
+  if (defy) addLog(room, `   💪 Defy Death: előny (${first}, ${second})${best >= 18 && best < 20 ? `, a ${best} 20-nak számít` : ''}.`, t.hidden);
   const r = rollDeathSave(t.deathSaves ?? noDeathSaves(), d20);
   const name = publicName(t);
   if (b.combat.active) t.deathSaveRound = b.combat.round;
@@ -3564,6 +3625,38 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
           );
         });
       }
+      return;
+    }
+    // Preserve Life (Life Domain): 5 × the cleric's level shared among the hurt creatures of the hero's side within 30 feet, the worst hurt
+    // first, none healed above half its hit point maximum (not the undead or the constructs)
+    case 'preserve-life':
+    case 'preserve-life-2014': {
+      const near = b.tokens
+        .filter(
+          (o) =>
+            !o.dead &&
+            o.kind === t.kind &&
+            !(strict && o.hidden) &&
+            o.hp < Math.floor(o.maxHp / 2) &&
+            distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= 30 &&
+            !/\b(undead|construct)\b/i.test(monsterOf(room, o)?.type ?? ''),
+        )
+        .sort((a, c) => a.hp / a.maxHp - c.hp / c.maxHp);
+      if (!near.length) throw new UserError('Nincs 30 lábon belül olyan szövetséges, aki a HP-ja fele alatt van.');
+      settle(1);
+      let pool = 5 * level;
+      const healed: string[] = [];
+      for (const o of near) {
+        if (pool <= 0) break;
+        const give = Math.min(pool, Math.floor(o.maxHp / 2) - o.hp);
+        if (give <= 0) continue;
+        const before = o.hp;
+        o.hp += give;
+        pool -= give;
+        if (before === 0) wakeUp(room, o);
+        healed.push(`${publicName(o)} +${give} (${o.hp}/${o.maxHp})`);
+      }
+      addLog(room, `💚 ${name}: Channel Divinity – Preserve Life (${5 * level} HP): ${healed.join(', ')}.`, t.hidden);
       return;
     }
     // the paladin's oaths (Channel Divinity): Sacred Weapon, Vow of Enmity, Nature's Wrath
@@ -3889,7 +3982,40 @@ function maxSlotsOf(t: Token): number[] | null {
   return slots.some((n) => n > 0) ? slots : null;
 }
 
+/** Survivor (Champion, Heroic Rally): bloodied but up, the hero regains 5 + Constitution at the start of the turn. */
+function survivorAtTurnStart(room: Room, t: Token): void {
+  if (t.dead || t.hp <= 0 || t.hp > t.maxHp / 2) return;
+  const hero = heroOf(room, t);
+  if (!hero?.rules.some((r) => r.key === 'survivor')) return;
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + Math.max(0, 5 + hero.d.mods.con));
+  if (t.hp > before) addLog(room, `💪 ${publicName(t)}: Survivor, +${t.hp - before} HP (${t.hp}/${t.maxHp}).`, t.hidden);
+}
+
+/** Initiative with advantage (2024 Champion's Remarkable Athlete, 2024 Assassin): two d20s, the higher + the bonus. Others: the core's roll. */
+function rollInitiative5e(room: Room, t: Token): { value: number; text: string } | undefined {
+  const hero = heroOf(room, t);
+  if (!hero) return undefined;
+  const why = hero.rules.some((r) => r.key === 'remarkable-athlete')
+    ? 'Remarkable Athlete'
+    : hero.rules.some((r) => r.key === 'assassinate') && /\binitiative\b/i.test(featureTextOf(hero, 'assassinate'))
+      ? 'Assassinate'
+      : '';
+  if (!why) return undefined;
+  const a = 1 + Math.floor(Math.random() * 20);
+  const b = 1 + Math.floor(Math.random() * 20);
+  const value = Math.max(a, b) + t.initBonus;
+  return { value, text: `előny – ${why}: d20 ${a}, ${b} ${t.initBonus >= 0 ? '+' : ''}${t.initBonus}` };
+}
+
+/** The sheet's text of a feature a rule is about (by the feature's name). */
+function featureTextOf(hero: { d: { features: { name: string; text?: string }[] } }, key: string): string {
+  const name = key.replace(/-/g, ' ');
+  return hero.d.features.find((f) => normalizeFeatureName(f.name).replace(/['’]/g, ' ').replace(/\s+/g, ' ') === name)?.text ?? '';
+}
+
 export const dnd5e: RulesEngine = {
+  rollInitiative: rollInitiative5e,
   id: '5e',
   messages: { attack: doAttack, deathSave: doDeathSave, turnAction: doTurnAction, cast: doCast, longRest: doLongRest },
   actions: {
@@ -3948,6 +4074,7 @@ export const dnd5e: RulesEngine = {
       delete t.cleave;
       delete t.vow;
       delete t.distracted;
+      delete t.hadTurn;
       delete t.burning;
     }
   },
@@ -3983,6 +4110,8 @@ export const dnd5e: RulesEngine = {
   },
   turnStarted(room, t) {
     resetEconomy(t);
+    t.hadTurn = true;
+    survivorAtTurnStart(room, t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
     for (const o of room.battle.tokens) if (o.distracted === t.id) delete o.distracted; // a Distracting Strike: until the striker's next turn
     delete t.cleave;

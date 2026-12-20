@@ -137,6 +137,93 @@ const CLASSES = [
     ],
   },
   {
+    ...cls('cleric-life', 'Cleric', 8, [], { spellcasting: 'wis', caster: 'full' }),
+    subclasses: [
+      {
+        id: 'life',
+        name: 'Life Domain',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Disciple of Life',
+            text: 'When a spell you cast with a spell slot restores Hit Points to a creature, that creature regains additional Hit Points.',
+          },
+          { level: 3, name: 'Preserve Life', text: 'As a Magic action, you present your Holy Symbol and expend a use of your Channel Divinity ...' },
+          { level: 6, name: 'Blessed Healer', text: 'The healing spells you cast on others heal you as well.' },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('wizard-evo', 'Wizard', 6, [], { spellcasting: 'int', caster: 'full', saves: ['int', 'wis'] }),
+    subclasses: [
+      {
+        id: 'evo',
+        name: 'Evoker',
+        source: 'builtin',
+        features: [
+          {
+            level: 6,
+            name: 'Potent Cantrip',
+            text: 'When you cast a cantrip at a creature and you miss with the attack roll or the target succeeds on a saving throw against the cantrip, the target takes half the cantrip’s damage (if any) but suffers no additional effect from the cantrip.',
+          },
+          {
+            level: 10,
+            name: 'Empowered Evocation',
+            text: 'Whenever you cast a Wizard spell from the Evocation school, you can add your Intelligence modifier to one damage roll of that spell.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('fighter-ch', 'Fighter', 10, []),
+    subclasses: [
+      {
+        id: 'champion',
+        name: 'Champion',
+        source: 'builtin',
+        features: [
+          { level: 3, name: 'Remarkable Athlete', text: 'Thanks to your athleticism, you have Advantage on Initiative rolls and Strength (Athletics) checks.' },
+          {
+            level: 18,
+            name: 'Survivor',
+            text: 'Defy Death. You have Advantage on Death Saving Throws ... Heroic Rally. At the start of each of your turns, you regain Hit Points ...',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('warlock-fiend', 'Warlock', 8, [], { spellcasting: 'cha' }),
+    subclasses: [
+      {
+        id: 'fiend',
+        name: 'Fiend Patron',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Dark One’s Blessing', text: 'When you reduce an enemy to 0 Hit Points, you gain Temporary Hit Points ...' }],
+      },
+    ],
+  },
+  {
+    ...cls('rogue-as', 'Rogue', 8, ['Sneak Attack']),
+    subclasses: [
+      {
+        id: 'assassin',
+        name: 'Assassin',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Assassinate',
+            text: 'Initiative. You have Advantage on Initiative rolls. Surprising Strikes. During the first round of each combat, you have Advantage on attack rolls against any creature that hasn’t taken a turn.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     ...cls('fighter-wm', 'Fighter', 10, []),
     features: [{ level: 1, name: 'Weapon Mastery', text: 'You can use the mastery properties of three kinds of Simple or Martial weapons of your choice.' }],
   },
@@ -2382,6 +2469,133 @@ test('weapon and armor training: no proficiency bonus with an untrained weapon; 
       log(room).some((l) => /DEX mentő d20 \[\d+\] \(hátrány: \d+, \d+\)/.test(l)),
       log(room).slice(-3).join('\n'),
     );
+  } finally {
+    done();
+  }
+});
+
+const withSub = (w: Ctx, subclassId: string, extra: Partial<Character> = {}) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, subclassId, ...extra });
+};
+
+test('Life Domain: Disciple of Life and Blessed Healer add to a slot heal; Preserve Life shares 5 × level up to half the maximum', () => {
+  const w = setup('cleric-life', { wis: 16 }, [], 6);
+  const { room, player, me, friend, done } = w;
+  try {
+    const cure = spellOf('cure-t', 'Cure Wounds', 1, 'A creature you touch regains a number of Hit Points.', {
+      range: 'Érintés',
+      heal: { dice: '2d8', addMod: true },
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [cure] } as never));
+    withSub(w, 'life', { spells: ['cure-t'] });
+    handleMessage(room, dm, { type: 'moveToken', id: friend.id, ...offsetToAxial(5, 6) });
+    friend.hp = 5;
+    me.hp = 10;
+    // 2d8 [5, 5] + Wis 3 + Disciple of Life (2 + 1) = 16; the cleric heals 2 + 1 too
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'cure-t', targetIds: [friend.id], slot: 1 });
+    assert.deepEqual([friend.hp, me.hp], [21, 13]);
+    assert.ok(log(room).some((l) => l.includes('Disciple of Life: +3')));
+    // Preserve Life: 30 HP; the mate first (2/40 -> 20), then the cleric (13 -> half of the maximum)
+    friend.hp = 2;
+    use(room, player, me, 'preserve-life');
+    assert.deepEqual([friend.hp, me.hp, me.maxHp], [20, 22, 45]);
+    failsWith(() => use(room, player, me, 'preserve-life'), /fele alatt/);
+  } finally {
+    done();
+  }
+});
+
+test('Evocation: Potent Cantrip halves a saved or (2024) missed cantrip; Empowered Evocation adds Intelligence to an evocation spell', () => {
+  const w = setup('wizard-evo', { int: 16 }, [], 10);
+  const { room, player, me, ogre, done } = w;
+  try {
+    const bolt = spellOf('bolt-t', 'Fire Bolt', 0, 'Make a ranged spell attack.', {
+      attack: 'ranged',
+      damage: [{ dice: '1d10', flat: 0, type: 'fire' }],
+      duration: 'Azonnali',
+      school: 'V',
+    });
+    const flame = spellOf('flame-t', 'Sacred Flame', 0, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: false },
+      damage: [{ dice: '1d8', flat: 0, type: 'radiant' }],
+      duration: 'Azonnali',
+    });
+    const burn = spellOf('burn-t', 'Burning Hands', 1, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: true },
+      damage: [{ dice: '2d6', flat: 0, type: 'fire' }],
+      duration: 'Azonnali',
+      school: 'V',
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [bolt, flame, burn] } as never));
+    withSub(w, 'evo', { spells: ['bolt-t', 'flame-t', 'burn-t'] });
+    // a failed save: 2d6 [4, 4] + Int 3 = 11
+    let hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'burn-t', targetIds: [ogre.id], slot: 1 });
+    assert.equal(hp - ogre.hp, 11);
+    // a saved cantrip: the 2d8 [8, 8] of level 10 halves to 8
+    setAttackRng(() => 0.99);
+    hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
+    assert.equal(hp - ogre.hp, 8);
+    assert.ok(log(room).some((l) => l.includes('(a fele: Potent Cantrip)')));
+    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9
+    const seq = [0, 0.99];
+    setAttackRng(() => seq.shift() ?? 0.5);
+    hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'bolt-t', targetIds: [ogre.id] });
+    assert.equal(hp - ogre.hp, 9);
+    assert.ok(log(room).some((l) => l.includes('Potent Cantrip:')));
+  } finally {
+    done();
+  }
+});
+
+test('Champion: Remarkable Athlete rolls initiative with advantage; Survivor heals a bloodied hero at the turn start, Defy Death', () => {
+  const w = setup('fighter-ch', { con: 14 }, [], 18);
+  const { room, me, done } = w;
+  try {
+    withSub(w, 'champion');
+    // Defy Death: advantage (18 and the server's 11), the 18 counts as a 20
+    me.hp = 0;
+    me.deathSaves = { successes: 0, failures: 0 };
+    handleMessage(room, dm, { type: 'deathSave', id: me.id, d20: 18 });
+    assert.equal(me.hp, 1);
+    assert.ok(log(room).some((l) => l.includes('Defy Death: előny (18, 11), a 18 20-nak számít')));
+    me.initiative = null;
+    handleMessage(room, w.player, { type: 'rollInitiative', ids: [me.id] });
+    assert.ok(log(room).some((l) => l.includes('Kezdeményezés') && l.includes('Remarkable Athlete')));
+    me.hp = 10;
+    handleMessage(room, dm, { type: 'startCombat' });
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(me.hp, 17); // 5 + Con 2
+  } finally {
+    done();
+  }
+});
+
+test('Fiend: Dark One’s Blessing gives temporary hit points for a dropped enemy; Assassin: advantage and the level on a first-round Sneak Attack', () => {
+  const f = setup('warlock-fiend', { cha: 16 }, ['club-t']);
+  try {
+    withSub(f, 'fiend');
+    f.ogre.hp = 1;
+    const club = attackOptionsForActor(f.room, f.player, f.me.id).find((o) => o.name.startsWith('club-t'))!;
+    handleMessage(f.room, f.player, swing(f, club.id));
+    assert.equal(f.ogre.hp, 0);
+    assert.equal(f.me.tempHp, 8); // Cha 3 + level 5
+  } finally {
+    f.done();
+  }
+  const w = setup('rogue-as', { dex: 16 }, ['dagger-t']);
+  const { room, player, me, done } = w;
+  try {
+    withSub(w, 'assassin');
+    startOn(room, me.id);
+    const dagger = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('dagger-t'))!;
+    handleMessage(room, player, swing(w, dagger.id, { d20: [12, 3] }));
+    const lines = log(room).slice(-8).join('\n');
+    assert.match(lines, /előny: Assassinate/);
+    assert.match(lines, /\+5: Assassinate, első kör/);
   } finally {
     done();
   }

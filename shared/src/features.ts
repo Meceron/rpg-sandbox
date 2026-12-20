@@ -324,6 +324,102 @@ export const FEATURE_RULES: FeatureRule[] = [
     recharge: 'short',
     summary: 'Akció: egy lény 10 lábon belül Erő- vagy Ügyesség-mentőt dob (a jobbikat); ha nem sikerül, Megkötözött (a köre végén újra ment).',
   },
+  // the Life Domain: Preserve Life (2014: the subclass's "Channel Divinity: Preserve Life"; 2024: a feature of its own name)
+  {
+    key: 'preserve-life',
+    label: 'Channel Divinity: Preserve Life',
+    pool: 'channel-divinity',
+    names: ['preserve life'],
+    cost: 'action',
+    uses: (c) => (c.level >= 18 ? 4 : c.level >= 6 ? 3 : 2),
+    recharge: 'long',
+    shortRegain: 1,
+    summary:
+      'Akció: 5 × szint HP gyógyítás a 30 lábon belüli szövetségeseid (és magad) közt elosztva, a legsúlyosabban sérülttel kezdve; senki sem kerül a maximuma fele fölé.',
+  },
+  {
+    key: 'preserve-life-2014',
+    label: 'Channel Divinity: Preserve Life',
+    pool: 'channel-divinity',
+    names: ['channel divinity: preserve life', 'channel divinity'],
+    text: /\bPreserve Life\b|restore a number of hit points equal to five times/i,
+    cost: 'action',
+    uses: (c) => (c.level >= 18 ? 3 : c.level >= 6 ? 2 : 1),
+    recharge: 'short',
+    summary:
+      'Akció: 5 × szint HP gyógyítás a 30 lábon belüli szövetségeseid (és magad) közt elosztva, a legsúlyosabban sérülttel kezdve; senki sem kerül a maximuma fele fölé.',
+  },
+  {
+    key: 'disciple-of-life',
+    names: ['disciple of life'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A varázshellyel elmondott gyógyító varázslataid 2 + a hely szintje HP-val többet gyógyítanak.',
+  },
+  {
+    key: 'blessed-healer',
+    names: ['blessed healer'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Ha varázshellyel mást gyógyítasz, te is visszanyersz 2 + a hely szintje HP-t.',
+  },
+  // the School of Evocation
+  {
+    key: 'potent-cantrip',
+    names: ['potent cantrip'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A sebző cantripjeid sikeres mentőnél is a sebzés felét okozzák (2024: mellé ment támadásnál is), más hatás nélkül.',
+  },
+  {
+    key: 'empowered-evocation',
+    names: ['empowered evocation'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A varázsló evokációs varázslatai sebzéséhez hozzáadódik az Intelligencia-módosító (egy dobásnál).',
+  },
+  // the Champion
+  {
+    key: 'remarkable-athlete',
+    names: ['remarkable athlete'],
+    text: /advantage on initiative/i,
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Előnnyel dobsz kezdeményezést (és Erő (Atlétika) próbát).',
+  },
+  {
+    key: 'survivor',
+    names: ['survivor'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A köröd elején, ha legfeljebb a HP-d felén (de legalább 1 HP-n) vagy, visszanyersz 5 + Állóképesség-módosító HP-t. 2024: a halálmentőt előnnyel dobod, és 18–20 már 20-nak számít.',
+  },
+  // the Fiend patron
+  {
+    key: 'dark-ones-blessing',
+    names: ["dark one's blessing", 'dark one’s blessing'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Ha egy ellenséges lényt 0 HP-ra juttatsz, Karizma-módosító + warlock-szint (legalább 1) ideiglenes HP-t kapsz.',
+  },
+  // the Assassin
+  {
+    key: 'assassinate',
+    names: ['assassinate'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'Előnnyel támadod azt, aki ebben a harcban még nem került sorra. 2024: a kezdeményezést is előnnyel dobod, és az első körben a Settenkedő támadás + zsiványszintnyi sebzést ad.',
+  },
   // Indomitable (a fighter, from level 9): armed in advance, it rolls the next failed saving throw again (the save happens in another's turn)
   {
     key: 'indomitable',

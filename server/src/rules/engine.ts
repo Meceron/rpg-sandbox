@@ -45,7 +45,7 @@ export interface RulesEngine {
     base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; previousFeats?: string[]; dm?: boolean },
   ): Character;
   /** The initiative roll of a token, when the system does not use the core's "d<die> + bonus" (a dice pool, a card ...). The core logs `text`. */
-  rollInitiative?(room: Room, t: Token): { value: number; text: string };
+  rollInitiative?(room: Room, t: Token): { value: number; text: string } | undefined;
   /** Someone set a token's conditions by hand (the list before is given): a lost concentration, ... */
   conditionsChanged?(room: Room, t: Token, before: string[]): void;
   /** The combat numbers a character sheet gives its token. */

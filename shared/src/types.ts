@@ -326,6 +326,8 @@ export interface Token {
   vow?: { targetId: string; rounds: number };
   /** Distracting Strike: the next attack at this token by another creature than this one has advantage (until its next turn). */
   distracted?: string;
+  /** The creature has had a turn in this fight (Assassinate: before it, it is attacked with advantage). */
+  hadTurn?: boolean;
   /** Sentinel: hit by its opportunity attack, the creature's Speed is 0 for the rest of the turn. */
   halted?: boolean;
   /** The turn ("round:token") Savage Attacker was last used in: once per turn. */

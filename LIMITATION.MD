@@ -170,7 +170,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 | Hiány | Mit jelent most | Munka |
 | --- | --- | --- |
-| Alosztály-képességek | az alosztály a vezetett szintlépésben választható, a varázslatait megkapja; a Battle Master manőverei és a paladin esküvők Channel Divinity-je hat, a többi képesség (néhány számszerű kivétellel) csak szöveg | nagy |
+| Alosztály-képességek | az alosztály a vezetett szintlépésben választható, a varázslatait megkapja; a Battle Master manőverei, a paladin esküvők Channel Divinity-je, a Life Domain, az Evocation, a Champion, a Fiend és az Assassin fő képességei hatnak; a többi képesség (néhány számszerű kivétellel) csak szöveg. Kimaradt: a Hunter (a Hunter's Prey választását a lap nem tárolja), a Draconic Sorcerer Elemental Affinity-je (a sárkányős nincs a lapon), a Berserker Frenzy-je (a Reckless Attack nincs gépesítve), a Thief (tárgyhasználat, mászás nincs a motorban), a 2014-es Remarkable Athlete (fél jártasság a próbákra) és az Assassin meglepetés-kritikusa (meglepetés nincs). A kezdeményezés-előny csak a szerver dobásánál (a 🎲 Kezdeményezés gomb) számít, a kézzel beírt értéknél nem. | nagy |
 
 ### Harc
 
