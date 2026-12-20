@@ -4,6 +4,7 @@
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
 import { magicPlus } from './magic';
+import type { TokenRider } from './types';
 
 export interface DamagePart {
   /** "2d6", or "" for a flat amount. */
@@ -39,6 +40,49 @@ export interface AttackOption {
   /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
   equipmentId?: string;
   itemId?: string;
+}
+
+// ---------- buffs on the hits (Token.riders) ----------
+
+/**
+ * Whether a buff on a creature's hits counts for an attack: a weapon / melee one, a touched weapon (Magic Weapon ...) only with that
+ * weapon (two of the same weapon are one attack option, so the catalog item counts too). How near the target is (`within`) is the
+ * caller's; no `opt` (a spell attack): no touched weapon counts.
+ */
+export function riderFits(r: TokenRider, source: string, melee: boolean, opt?: Pick<AttackOption, 'equipmentId' | 'itemId'>): boolean {
+  const weapon = source === 'weapon';
+  return (
+    !r.weaponDie && // Shillelagh is in the weapon's own option
+    (!r.weaponId || (!!opt && (opt.equipmentId === r.weaponId || (!!r.weaponItemId && opt.itemId === r.weaponItemId)))) &&
+    (!r.weaponOnly || weapon) &&
+    (!r.strike || weapon || source === 'unarmed') &&
+    (!r.meleeOnly || melee)
+  );
+}
+
+/** The damage parts of the buffs: their dice (of their type, else the attack's `kind`) and a flat bonus. */
+export function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
+  return riders.flatMap((r) => [
+    ...(r.dice ? [{ dice: r.dice, flat: 0, type: r.type || kind }] : []),
+    ...(r.flat ? [{ dice: '', flat: r.flat, type: kind }] : []),
+  ]);
+}
+
+/**
+ * An attack option as the attack list shows it: with the buffs that count for it wherever the target stands (Magic Weapon's +1 on its
+ * weapon, Divine Favor's 1d4 ...). A buff that hangs on the distance (Spirit Shroud) or takes dice off (Reduce) is left to the attack's log.
+ * An Extra Attack (the same weapon again) gets them too. `spells`: the buffs' names. The option the server resolves stays as it is (the buffs are added there).
+ */
+export function withRiders(o: AttackOption, riders: TokenRider[] | undefined): { bonus: number; damage: DamagePart[]; spells: string[] } {
+  const melee = o.reach !== null;
+  const counted = (riders ?? []).filter((r) => r.within === undefined && !r.minus && riderFits(r, o.source, melee, o));
+  // a Multiattack of different attacks: its first one's numbers are no measure of the rest
+  if (!counted.length || new Set(o.steps).size > 1) return { bonus: o.bonus, damage: o.damage, spells: [] };
+  return {
+    bonus: o.bonus + counted.reduce((n, r) => n + (r.attackBonus ?? 0), 0),
+    damage: [...o.damage, ...riderParts(counted, o.damage[0]?.type ?? '')],
+    spells: [...new Set(counted.map((r) => r.spell))],
+  };
 }
 
 export const ATTACK_LIMITS = { name: 60, bonus: 30, parts: 4, dice: 30 } as const;

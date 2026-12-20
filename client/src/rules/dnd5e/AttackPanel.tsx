@@ -15,6 +15,7 @@ import {
   parseDice,
   smiteAllowsRanged,
   spellDamage,
+  withRiders,
   type AttackOption,
   type ClientMsg,
   type DamagePart,
@@ -308,12 +309,17 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       <label>
         Mivel? <span className="muted small">({token.name})</span>
         <select value={attackId} onChange={(e) => setAttackId(e.target.value)}>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name} ({sign(o.bonus)}; {o.damage.map(partText).join(' + ')}
-              {o.style ? `; ${o.style}` : ''})
-            </option>
-          ))}
+          {options.map((o) => {
+            // with the buffs on the hits (Magic Weapon on this weapon, Divine Favor ...)
+            const w = withRiders(o, token.riders);
+            return (
+              <option key={o.id} value={o.id}>
+                {o.name} ({sign(w.bonus)}; {w.damage.map(partText).join(' + ')}
+                {o.style ? `; ${o.style}` : ''}
+                {w.spells.length ? `; ✨ ${w.spells.join(', ')}` : ''})
+              </option>
+            );
+          })}
           <option value="custom">Egyedi támadás…</option>
         </select>
       </label>

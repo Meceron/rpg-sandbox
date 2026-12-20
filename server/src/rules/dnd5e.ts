@@ -43,6 +43,8 @@ import {
   statBuffOf,
   dieAtLevel,
   spellTargetCount,
+  riderFits,
+  riderParts,
   splitDarts,
   spellBeams,
   spellHealDice,
@@ -1322,17 +1324,7 @@ function zonesAtTurnEnd(room: Room, t: Token): void {
 /** The saving throw bonus of a token: the sheet's for a hero, the statblock's for a monster, 0 for a plain token. */
 /** The buffs on a creature's hits that count for this attack: a weapon / melee one, against a creature near enough. */
 function ridersFor(t: Token, source: string, melee: boolean, ft: number, opt?: Pick<AttackOption, 'equipmentId' | 'itemId'>): TokenRider[] {
-  const weapon = source === 'weapon';
-  return (t.riders ?? []).filter(
-    (r) =>
-      !r.weaponDie && // Shillelagh is in the weapon's own option
-      // a touched weapon (Magic Weapon ...): only that one (two of the same weapon are one attack option, so the catalog item counts too)
-      (!r.weaponId || (!!opt && (opt.equipmentId === r.weaponId || (!!r.weaponItemId && opt.itemId === r.weaponItemId)))) &&
-      (!r.weaponOnly || weapon) &&
-      (!r.strike || weapon || source === 'unarmed') &&
-      (!r.meleeOnly || melee) &&
-      (r.within === undefined || ft <= r.within),
-  );
+  return (t.riders ?? []).filter((r) => riderFits(r, source, melee, opt) && (r.within === undefined || ft <= r.within));
 }
 
 /**
@@ -1360,14 +1352,6 @@ function saveD20(t: Token, ability: Ability, heightened = false): { d20: number;
   const a = one();
   const b = one();
   return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? 'előny' : 'hátrány'}: ${a}, ${b})` };
-}
-
-/** The damage parts of the buffs: their dice (of their type, else the attack's) and a flat bonus. */
-function riderParts(riders: TokenRider[], kind: string): DamagePart[] {
-  return riders.flatMap((r) => [
-    ...(r.dice ? [{ dice: r.dice, flat: 0, type: r.type || kind }] : []),
-    ...(r.flat ? [{ dice: '', flat: r.flat, type: kind }] : []),
-  ]);
 }
 
 const riderLine = (r: TokenRider): string =>
