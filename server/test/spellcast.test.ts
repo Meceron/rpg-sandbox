@@ -655,6 +655,9 @@ test('the turn: a spell takes the action, a bonus action spell the bonus, a reac
     handleMessage(room, player, cast(me.id, 'healing-word', { targetIds: [friend.id], dmg: [[2]] }));
     assert.equal(me.bonusUsed, true);
     assert.throws(() => handleMessage(room, player, cast(me.id, 'healing-word', { targetIds: [friend.id] })), /bónusz cselekvésedet már/);
+    // #36: the DM casting for the hero in its own turn is bound the same way
+    assert.throws(() => handleMessage(room, dm, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /akciódat már elhasználtad/);
+    assert.throws(() => handleMessage(room, dm, cast(me.id, 'healing-word', { targetIds: [friend.id] })), /bónusz cselekvésedet már/);
     handleMessage(room, dm, { type: 'nextTurn' }); // the friend's turn
     assert.throws(() => handleMessage(room, player, cast(me.id, 'fire-bolt', { targetIds: [slow.id] })), /Nem a te köröd/);
     handleMessage(room, player, cast(me.id, 'shield')); // a reaction: any time, once

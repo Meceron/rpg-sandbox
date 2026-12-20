@@ -240,7 +240,7 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
           title: `${name}: ${title} (akció)`,
           icon: TURN_ICONS[kind],
           sign: '⏱',
-          dim: !isDm && (!state.ownTurn || state.actionUsed || state.stuck),
+          dim: isDm ? state.ownTurn && state.actionUsed : !state.ownTurn || state.actionUsed || state.stuck,
           run: () => {
             if (kind === 'help' && !marked) return noTarget(name);
             if (kind === 'help' && (marked!.kind !== token.kind || marked!.id === token.id)) return refuse(`${name}: egy szövetségest jelölj meg.`);

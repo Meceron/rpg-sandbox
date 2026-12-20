@@ -90,7 +90,10 @@ test('action: the Attack action is spent by the first attack; a second is refuse
     handleMessage(room, player, sword(pc.id, ogre.id));
     assert.equal(pc.actionUsed, true);
     assert.throws(() => handleMessage(room, player, sword(pc.id, ogre.id)), /akciód már elhasználtad/);
-    handleMessage(room, dm, sword(pc.id, ogre.id)); // the DM may bend the economy
+    // the DM is bound too in the hero's own turn (#36); the ↺ refund gives the action back
+    assert.throws(() => handleMessage(room, dm, sword(pc.id, ogre.id)), /akciód már elhasználtad/);
+    handleMessage(room, dm, { type: 'turnAction', id: pc.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, sword(pc.id, ogre.id));
     handleMessage(room, dm, { type: 'nextTurn' });
     handleMessage(room, dm, { type: 'nextTurn' });
     handleMessage(room, dm, { type: 'nextTurn' });
@@ -441,6 +444,29 @@ test('opportunity attack: a monster that is down or cannot act does not strike; 
     assert.equal(ogre.hp, 59);
     void mate;
     void friend;
+  } finally {
+    done();
+  }
+});
+
+test("#36: the DM is bound by the economy in the token's own turn: Multiattack, then no more attacks, actions or bonus actions; out of turn the DM is free", () => {
+  const { room, pc, ogre, done } = setup();
+  try {
+    handleMessage(room, dm, { type: 'moveToken', id: ogre.id, ...offsetToAxial(6, 5) }); // next to the hero
+    startOn(room, ogre.id);
+    const club = { type: 'attack' as const, attackerId: ogre.id, targetId: pc.id, attackId: 'm1', d20: [12], dmg: [[4, 4]] };
+    handleMessage(room, dm, club);
+    handleMessage(room, dm, club);
+    assert.throws(() => handleMessage(room, dm, club), /akciód már elhasználtad/, 'a third attack is refused');
+    assert.throws(() => handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'dash' }), /akciód már elhasználtad/);
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'bonus' });
+    assert.throws(() => handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'bonus' }), /bónusz cselekvésed már/);
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'reaction' });
+    assert.throws(() => handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'reaction' }), /reakciód már/);
+    // the hero's turn: the DM may still act for the ogre out of turn (nothing of its turn is spent)
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, pc.id);
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'dash' });
   } finally {
     done();
   }

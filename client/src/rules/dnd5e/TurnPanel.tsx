@@ -25,7 +25,13 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
     send({ type: 'turnAction', id: token.id, kind, ...(note.trim() ? { note: note.trim() } : {}), ...extra });
   // players act on their own turn; the DM any time
   const canAct = isDm || (ownTurn && !stuck);
-  const actionBlock = !canAct ? (stuck ? 'Most nem cselekedhet.' : 'Nem a te köröd.') : token.actionUsed && !isDm ? 'Az akciót már elhasználtad.' : '';
+  const actionBlock = !canAct
+    ? stuck
+      ? 'Most nem cselekedhet.'
+      : 'Nem a te köröd.'
+    : token.actionUsed && (!isDm || ownTurn)
+      ? 'Az akciót már elhasználtad.'
+      : ''; // the DM is bound in the token's own turn (#36)
 
   const pip = (label: string, used: boolean, which: 'action' | 'bonus' | 'reaction', cls: string) => (
     <span className={`eco-pip ${cls} ${used ? 'used' : ''}`} title={used ? `${label}: elhasználva` : `${label}: még megvan`}>
@@ -104,10 +110,10 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
         />
       )}
       <div className="btn-row">
-        <button disabled={!isDm && (!ownTurn || !!token.bonusUsed || stuck)} onClick={() => act('bonus')}>
+        <button disabled={isDm ? ownTurn && !!token.bonusUsed : !ownTurn || !!token.bonusUsed || stuck} onClick={() => act('bonus')}>
           ➕ Bónusz cselekvés
         </button>
-        <button disabled={!isDm && (!!token.reactionUsed || stuck)} onClick={() => act('reaction')}>
+        <button disabled={!!token.reactionUsed || stuck} onClick={() => act('reaction')}>
           ↩ Reakció
         </button>
       </div>
