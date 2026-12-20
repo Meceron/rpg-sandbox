@@ -182,7 +182,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### DM
 
-- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration és az Undead Fortitude **kész**. Nincs gépesítve: a szörny **Spellcasting** blokkja (a varázslatait a DM a katalógusból mondja el), a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az aurák, az alakváltás, a lair actionök, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), és a több célpontra ható, támadásban rejlő speciális hatások.
+- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration és az Undead Fortitude **kész**. Nincs gépesítve: a szörny **Spellcasting** blokkja (a varázslatait a DM a katalógusból mondja el), a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az aurák, az alakváltás, a lair actionök, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le).
 - Találkozó-nehézség számítása.
 
 ### Könyvek kezelése

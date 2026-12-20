@@ -1273,7 +1273,7 @@ function regenAtTurnStart(room: Room, t: Token): void {
   if (!n || t.dead || t.hp <= 0) return;
   if (off) return addLog(room, `🔥 ${publicName(t)}: a Regeneration most nem működik.`, t.hidden);
   const before = t.hp;
-  t.hp = Math.min(t.maxHp, t.hp + Number(n[1]));
+  t.hp = Math.max(t.hp, Math.min(t.maxHp, t.hp + Number(n[1])));
   if (t.hp > before) addLog(room, `💚 ${publicName(t)}: Regeneration, +${t.hp - before} HP.`, t.hidden);
 }
 
@@ -1333,6 +1333,9 @@ function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: AttackOption
       afterHurt(room, tgt, h, taken.total, false, att);
     }
     if (got.length) incapacitatedEndsConcentration(room, tgt);
+    // "The target can repeat the saving throw at the end of each of its turns": the server rolls it, a success ends the conditions
+    if (got.length && /repeat the saving throw at the end of each of its turns/i.test(action?.text ?? ''))
+      addHold(tgt, { by: att.id, spell: opt.name, conditions: got, save: { ability: sv.ability, dc: sv.dc } });
   });
 }
 
@@ -2678,7 +2681,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     if (disciple) addLog(room, `   🌿 Disciple of Life: +${disciple} HP minden célpontnak (benne a fenti összegben).`, caster.hidden);
     for (const t of targets) {
       const before = t.hp;
-      t.hp = Math.min(t.maxHp, t.hp + rolled.total);
+      t.hp = Math.max(t.hp, Math.min(t.maxHp, t.hp + rolled.total));
       if (before === 0 && t.hp > 0) wakeUp(room, t);
       if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', 'healing');
       addLog(room, `💚 ${publicName(t)}: +${t.hp - before} HP (${describeParts(rolled.damage)})`, secretOf(t));
@@ -2688,7 +2691,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
     // Blessed Healer: healing another with a slot heals the caster too (2 + the slot's level)
     if (slot >= 1 && targets.some((t) => t.id !== caster.id) && casterHas('blessed-healer') && !caster.dead && caster.hp > 0) {
       const before = caster.hp;
-      caster.hp = Math.min(caster.maxHp, caster.hp + 2 + slot);
+      caster.hp = Math.max(caster.hp, Math.min(caster.maxHp, caster.hp + 2 + slot));
       addLog(room, `💚 ${publicName(caster)}: Blessed Healer, +${caster.hp - before} HP.`, caster.hidden);
     }
   } else if (spell.damage && darts) {
@@ -3588,7 +3591,7 @@ function heroForUse(room: Room, actor: Actor, payload: unknown) {
 /** Hit points back: a hero at 0 who gets above it wakes up. Says how many were really gained. */
 function healToken(room: Room, t: Token, amount: number): number {
   const before = t.hp;
-  t.hp = Math.min(t.maxHp, t.hp + Math.max(0, amount));
+  t.hp = Math.max(t.hp, Math.min(t.maxHp, t.hp + Math.max(0, amount)));
   if (before === 0 && t.hp > 0) wakeUp(room, t);
   return t.hp - before;
 }
@@ -4105,7 +4108,7 @@ function survivorAtTurnStart(room: Room, t: Token): void {
   const hero = heroOf(room, t);
   if (!hero?.rules.some((r) => r.key === 'survivor')) return;
   const before = t.hp;
-  t.hp = Math.min(t.maxHp, t.hp + Math.max(0, 5 + hero.d.mods.con));
+  t.hp = Math.max(t.hp, Math.min(t.maxHp, t.hp + Math.max(0, 5 + hero.d.mods.con)));
   if (t.hp > before) addLog(room, `💪 ${publicName(t)}: Survivor, +${t.hp - before} HP (${t.hp}/${t.maxHp}).`, t.hidden);
 }
 

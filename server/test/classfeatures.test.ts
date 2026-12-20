@@ -2631,6 +2631,10 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
           name: 'Bite',
           text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. On a failed save, the target is poisoned for 1 minute.',
         },
+        {
+          name: 'Claws',
+          text: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) slashing damage. If the target is a creature other than an elf or undead, it must succeed on a DC 10 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.',
+        },
       ],
     };
     setCatalog(mergeCatalogs(getCatalog(), { monsters: [beast] } as never));
@@ -2705,6 +2709,14 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
       log(room).some((l) => l.includes('előny – Magic Resistance')),
       log(room).slice(-4).join('\n'),
     );
+    // the ghoul's claws: a failed save paralyzes, and the hero repeats it at the end of each of its turns
+    setAttackRng(() => 0);
+    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15, 15] });
+    assert.ok(me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
+    setAttackRng(() => 0.99);
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.ok(!me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
   } finally {
     done();
   }
