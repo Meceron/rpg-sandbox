@@ -24,8 +24,15 @@ export function masteryCount(features: readonly { name: string; text?: string }[
 
 /** The kind of a weapon by its name: "+1 Longsword" / "Longsword +1" / "Longsword (silvered)" -> "longsword". */
 export function weaponKind(name: string): string {
-  return name
-    .replace(/\(.*?\)/g, ' ')
+  // the bracketed parts are cut without a regular expression (a name is data from a book: no slow pattern on it)
+  let plain = '';
+  let depth = 0;
+  for (const ch of name.slice(0, 80)) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (!depth) plain += ch;
+  }
+  return plain
     .replace(/[+-]\s*\d+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
