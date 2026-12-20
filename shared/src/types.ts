@@ -326,6 +326,8 @@ export interface Token {
   vow?: { targetId: string; rounds: number };
   /** Distracting Strike: the next attack at this token by another creature than this one has advantage (until its next turn). */
   distracted?: string;
+  /** Regeneration is off at the start of the creature's next turn (it took acid or fire damage, as its trait says). */
+  regenOff?: boolean;
   /** The creature has had a turn in this fight (Assassinate: before it, it is attacked with advantage). */
   hadTurn?: boolean;
   /** Sentinel: hit by its opportunity attack, the creature's Speed is 0 for the rest of the turn. */

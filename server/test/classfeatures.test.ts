@@ -2600,3 +2600,112 @@ test('Fiend: Dark One’s Blessing gives temporary hit points for a dropped enem
     done();
   }
 });
+
+test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magic Resistance, Regeneration, Undead Fortitude', () => {
+  const w = setup('fighter-en', {}, []);
+  const { room, me, friend, ogre, done } = w;
+  try {
+    const beast = {
+      ...OGRE,
+      traits: [
+        {
+          name: 'Pack Tactics',
+          text: 'The ogre has advantage on an attack roll against a creature if at least one of its allies is within 5 feet of the creature.',
+        },
+        { name: 'Magic Resistance', text: 'The ogre has advantage on saving throws against spells and other magical effects.' },
+        {
+          name: 'Regeneration',
+          text: "The ogre regains 10 hit points at the start of its turn. If the ogre takes acid or fire damage, this trait doesn't function at the start of the ogre's next turn.",
+        },
+        {
+          name: 'Undead Fortitude',
+          text: 'If damage reduces the ogre to 0 hit points, it must make a Constitution saving throw with a DC of 5 + the damage taken ...',
+        },
+      ],
+      actions: [
+        {
+          name: 'Constrict',
+          text: 'Melee Weapon Attack: +6 to hit, reach 5 ft., one creature. Hit: 13 (2d8 + 4) bludgeoning damage, and the target is grappled (escape DC 16). Until this grapple ends, the creature is restrained.',
+        },
+        {
+          name: 'Bite',
+          text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. On a failed save, the target is poisoned for 1 minute.',
+        },
+      ],
+    };
+    setCatalog(mergeCatalogs(getCatalog(), { monsters: [beast] } as never));
+    me.hp = me.maxHp = 60;
+    // a pc ally next to the hero is no pack mate of the ogre; a second ogre is
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, attackId: 'm0', d20: [15] });
+    assert.ok(
+      !log(room)
+        .slice(-6)
+        .some((l) => l.includes('Pack Tactics')),
+    );
+    assert.ok(me.conditions.includes('grappled') && me.conditions.includes('restrained'));
+    assert.ok(log(room).some((l) => l.includes('megragadva (szabadulás DC 16)')));
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ogre' });
+    const mate = room.battle.tokens.filter((t) => t.monsterId === 'ogre').find((t) => t.id !== ogre.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: mate.id, ...offsetToAxial(4, 5) });
+    // the bite (1d8 [5] + 3): the hero's Con save (d20 11 + 5) beats DC 11: half of 2d8 [5, 5], not poisoned
+    const hp = me.hp;
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, attackId: 'm1', d20: [15, 3] });
+    assert.ok(log(room).some((l) => /előny: .*Pack Tactics/.test(l)));
+    assert.ok(
+      log(room).some((l) => l.includes('CON-mentője') && l.includes('sikeres, 5 sebzés (a fele)')),
+      log(room).slice(-5).join('\n'),
+    );
+    assert.equal(hp - me.hp, 8 + 5);
+    assert.ok(!me.conditions.includes('poisoned'));
+    // Regeneration: +10 at its turn start, not after fire
+    ogre.hp = 30;
+    friend.initiative = null;
+    mate.initiative = null;
+    handleMessage(room, dm, { type: 'startCombat' });
+    while (room.battle.combat.turnTokenId !== ogre.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.hp, 40);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Fáklya', bonus: 20, damage: '5', type: 'fire', rangeFt: 5 },
+      d20: [15],
+    });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    while (room.battle.combat.turnTokenId !== ogre.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(ogre.hp, 35);
+    assert.ok(log(room).some((l) => l.includes('a Regeneration most nem működik')));
+    // Undead Fortitude: 5 slashing from 5 HP: DC 10, d20 11 + Con 3 = 14 -> 1 HP; radiant drops it
+    ogre.hp = 5;
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Kard', bonus: 20, damage: '5', type: 'slashing', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.equal(ogre.hp, 1);
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: me.id,
+      targetId: ogre.id,
+      custom: { name: 'Fény', bonus: 20, damage: '5', type: 'radiant', rangeFt: 5 },
+      d20: [15],
+    });
+    assert.ok(ogre.dead);
+    // Magic Resistance: the mate saves against a spell with advantage
+    const flame = spellOf('flame-t', 'Sacred Flame', 0, 'Dexterity saving throw.', {
+      save: { ability: 'dex', half: false },
+      damage: [{ dice: '1d8', flat: 0, type: 'radiant' }],
+      duration: 'Azonnali',
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [flame] } as never));
+    handleMessage(room, dm, { type: 'cast', casterId: friend.id, spellId: 'flame-t', targetIds: [mate.id] });
+    assert.ok(
+      log(room).some((l) => l.includes('előny – Magic Resistance')),
+      log(room).slice(-4).join('\n'),
+    );
+  } finally {
+    done();
+  }
+});

@@ -95,6 +95,7 @@ import {
   resistancePerDay,
   type LegendaryResistance,
   monsterAbilitySpell,
+  monsterHitEffect,
   monsterSpellRef,
   type AbilityLimit,
   type AbilitySection,
@@ -544,6 +545,20 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (maneuver?.when === 'bonus') mods.adv.push('Feinting Attack');
   if (att.vow?.targetId === tgt.id) mods.adv.push('Vow of Enmity');
   if (tgt.distracted && tgt.distracted !== att.id) mods.adv.push('Distracting Strike');
+  // Pack Tactics: an ally of the monster (not incapacitated) next to the target
+  if (opt.source === 'monster' && hasTrait(room, att, /^pack tactics\b/i)) {
+    const packMate = b.tokens.some(
+      (o) =>
+        o.id !== att.id &&
+        o.id !== tgt.id &&
+        o.kind === att.kind &&
+        !o.dead &&
+        o.hp > 0 &&
+        !o.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+        distance({ q: o.q, r: o.r }, { q: tgt.q, r: tgt.r }) <= 1,
+    );
+    if (packMate) mods.adv.push('Pack Tactics');
+  }
   // Assassinate: a creature that has not had a turn in this fight yet is attacked with advantage (2024: in the first round)
   const assassin = !!hero && heroHas('assassinate');
   const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
@@ -899,6 +914,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     });
   }
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+  // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
+  if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
   // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
   if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
   if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
@@ -1169,6 +1186,9 @@ function damageModsOf(room: Room, t: Token): DamageMods {
  * The damage as the creature takes it, part by part: an immune type does nothing, a resisted one half (rounded down), a vulnerable one
  * double. `half`: a successful save's half comes first. Unchanged parts keep the total as it was given (the Reduce spell's shrink ...).
  */
+/** The kinds of the damage a creature took last (Undead Fortitude asks whether it was radiant). */
+let lastTaken: { id: string; types: string[] } = { id: '', types: [] };
+
 function damageTaken(
   room: Room,
   t: Token,
@@ -1177,6 +1197,13 @@ function damageTaken(
   { magical = false, half = false }: { magical?: boolean; half?: boolean } = {},
 ): { total: number; note: string } {
   const mods = damageModsOf(room, t);
+  lastTaken = { id: t.id, types: parts.filter((p) => p.total > 0).map((p) => p.type.toLowerCase()) };
+  // Regeneration stops for the creature's next turn when it takes the damage its trait names ("acid or fire")
+  if (t.monsterId && total > 0) {
+    const regen = traitText(room, t, /^regeneration\b/i);
+    const stop = regen ? /takes ([a-z ,]+?) damage,? this trait doesn['’]t function/i.exec(regen) : null;
+    if (stop && lastTaken.types.some((ty) => new RegExp(`\\b${ty}\\b`, 'i').test(stop[1]))) t.regenOff = true;
+  }
   const notes: string[] = [];
   let changed = false;
   const sum = parts.reduce((acc, p) => {
@@ -1220,9 +1247,99 @@ function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRid
   return !!m?.traits.some((tr) => /weapon attacks are magical/i.test(tr.text ?? ''));
 }
 
+/**
+ * Undead Fortitude: damage that drops the creature to 0 asks a Constitution save, DC 5 + the damage; a success leaves it at 1 hit point.
+ * Not against radiant damage or a critical hit. True: it stays up.
+ */
+function undeadFortitude(room: Room, t: Token, total: number, crit: boolean): boolean {
+  if (!t.monsterId || crit || !hasTrait(room, t, /^undead fortitude\b/i)) return false;
+  if (lastTaken.id === t.id && lastTaken.types.includes('radiant')) return false;
+  const dc = 5 + total;
+  const { d20, note } = saveD20(t, 'con');
+  const got = d20 + saveBonusOf(room, t, 'con');
+  const ok = got >= dc;
+  addLog(room, `   🧟 ${publicName(t)} Undead Fortitude: CON-mentő ${d20}${note} → ${got} (DC ${dc}) – ${ok ? 'talpon marad 1 HP-val' : 'elesik'}.`, t.hidden);
+  if (ok) t.hp = 1;
+  return ok;
+}
+
+/** Regeneration: the monster regains its hit points at the start of its turn, unless the damage its trait names stopped it. */
+function regenAtTurnStart(room: Room, t: Token): void {
+  if (!t.monsterId) return;
+  const off = t.regenOff;
+  delete t.regenOff;
+  const text = traitText(room, t, /^regeneration\b/i);
+  const n = text ? /regains (\d+) hit points/i.exec(text) : null;
+  if (!n || t.dead || t.hp <= 0) return;
+  if (off) return addLog(room, `🔥 ${publicName(t)}: a Regeneration most nem működik.`, t.hidden);
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + Number(n[1]));
+  if (t.hp > before) addLog(room, `💚 ${publicName(t)}: Regeneration, +${t.hp - before} HP.`, t.hidden);
+}
+
+/** Magic Resistance: a monster with it saves against spells with advantage (the reason for the log, or ''). */
+function magicResistance(room: Room, t: Token): string {
+  return hasTrait(room, t, /^magic resistance\b/i) ? 'Magic Resistance' : '';
+}
+
+/** Whether a monster's statblock has a trait by this name (Pack Tactics, Magic Resistance ...). */
+function hasTrait(room: Room, t: Token, name: RegExp): boolean {
+  return !!monsterOf(room, t)?.traits.some((tr) => name.test(tr.name.trim()));
+}
+
+/** The text of a monster's trait (Regeneration ...), or undefined. */
+function traitText(room: Room, t: Token, name: RegExp): string | undefined {
+  return monsterOf(room, t)?.traits.find((tr) => name.test(tr.name.trim()))?.text ?? undefined;
+}
+
+/** What a monster's hit does besides its damage: a grapple (escape DC), a condition with no save, a saving throw with damage and conditions. */
+function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: AttackOption, secret: boolean): void {
+  const m = monsterOf(room, att);
+  const index = /^m(\d+)$/.exec(opt.id);
+  const action = m && index ? m.actions[Number(index[1])] : undefined;
+  const fx = monsterHitEffect(action?.text);
+  if (!fx || tgt.dead) return;
+  const T = publicName(tgt);
+  const say = (text: string) => addLog(room, `   ↳ ${opt.name}: ${text}`, secret);
+  if (fx.maxSize && !pushableSize(sizeOf(room, tgt), fx.maxSize)) return say(`${T} túl nagy a hatáshoz.`);
+  const give = (c: string, rounds?: number) => {
+    if (immuneTo(tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
+    addCondition(tgt, c);
+    if (rounds) (tgt.conditionTurns ??= {})[c] = rounds;
+    return true;
+  };
+  if (fx.grapple && give('grappled')) {
+    if (fx.grapple.restrained) give('restrained');
+    say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Megkötözött, amíg a fogás tart' : ''}.`);
+  }
+  const free = fx.conditions.filter((c) => give(c));
+  if (free.length) say(`${T}: ${free.map((c) => conditionName(room, c)).join(', ')}.`);
+  incapacitatedEndsConcentration(room, tgt);
+  const sv = fx.save;
+  if (!sv || tgt.dead) return;
+  const blessed = blessDie(tgt);
+  const { d20, note } = saveD20(tgt, sv.ability);
+  saveThen(room, tgt, sv.ability, sv.dc, d20 + saveBonusOf(room, tgt, sv.ability) + blessed.add, (total) => {
+    const ok = total >= sv.dc;
+    const rolled = sv.damage.length ? rollDamage(sv.damage, undefined, attackRng) : { damage: [], total: 0 };
+    const taken = ok && !sv.half ? { total: 0, note: '' } : damageTaken(room, tgt, partsOf(rolled.damage), rolled.total, { half: ok });
+    const got = ok ? [] : sv.conditions.filter((c) => give(c, sv.conditionRounds));
+    say(
+      `${T} ${sv.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${sv.dc}) – ${ok ? 'sikeres' : 'sikertelen'}${taken.total ? `, ${taken.total} sebzés${ok ? ' (a fele)' : ''} (${describeParts(rolled.damage)})` : ''}${got.length ? `; ${got.map((c) => conditionName(room, c)).join(', ')}${sv.conditionRounds ? ` (${sv.conditionRounds} kör)` : ''}` : ''}.`,
+    );
+    if (taken.total > 0) {
+      const h = hurt(tgt, taken.total);
+      addLog(room, `   ↳ ${T}: ${h.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+      afterHurt(room, tgt, h, taken.total, false, att);
+    }
+    if (got.length) incapacitatedEndsConcentration(room, tgt);
+  });
+}
+
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
 function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
+  if (h.dropped && undeadFortitude(room, t, total, crit)) return;
   if (h.dropped) {
     fallToZero(room, t, total - h.before);
     breakConcentration(room, t, 'elesett');
@@ -1307,7 +1424,7 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
     if (!h.save) continue;
     const { ability, dc } = h.save;
     const blessed = blessDie(t);
-    const { d20, note } = saveD20(t, ability);
+    const { d20, note } = saveD20(t, ability, false, magicResistance(room, t));
     const bonus = saveBonusOf(room, t, ability) + blessed.add;
     saveThen(room, t, ability, dc, d20 + bonus, (got) => {
       const ok = got >= dc;
@@ -1654,16 +1771,16 @@ function untrainedArmorOf(t: Token): string | undefined {
 }
 
 /** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
-function saveD20(t: Token, ability: Ability, heightened = false): { d20: number; note: string } {
+function saveD20(t: Token, ability: Ability, heightened = false, advWhy = ''): { d20: number; note: string } {
   const one = () => 1 + Math.floor(attackRng() * 20);
   const armor = ability === 'str' || ability === 'dex' ? untrainedArmorOf(t) : undefined;
-  if (ability !== 'str' && !heightened && !armor) return { d20: one(), note: '' };
-  const adv = ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv');
+  if (ability !== 'str' && !heightened && !armor && !advWhy) return { d20: one(), note: '' };
+  const adv = !!advWhy || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv'));
   const dis = heightened || !!armor || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
   if (adv === dis) return { d20: one(), note: '' };
   const a = one();
   const b = one();
-  return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? 'előny' : 'hátrány'}: ${a}, ${b})` };
+  return { d20: adv ? Math.max(a, b) : Math.min(a, b), note: ` (${adv ? `előny${advWhy ? ` – ${advWhy}` : ''}` : 'hátrány'}: ${a}, ${b})` };
 }
 
 const riderLine = (r: TokenRider): string =>
@@ -2533,7 +2650,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened);
+      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, ability ? '' : magicResistance(room, t));
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
@@ -4112,6 +4229,7 @@ export const dnd5e: RulesEngine = {
     resetEconomy(t);
     t.hadTurn = true;
     survivorAtTurnStart(room, t);
+    regenAtTurnStart(room, t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
     for (const o of room.battle.tokens) if (o.distracted === t.id) delete o.distracted; // a Distracting Strike: until the striker's next turn
     delete t.cleave;

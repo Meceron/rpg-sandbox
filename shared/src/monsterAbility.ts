@@ -336,3 +336,42 @@ export function legendaryWindow(
     return 'A legendás akció ideje elmúlt: a soron lévő lény már cselekedett (a kör vége előtt kellett volna).';
   return '';
 }
+
+// ---------- what a monster's hit does beyond its damage ----------
+
+/** What a monster's attack does to the creature it hits, besides the damage: a grapple, a condition, a saving throw. */
+export interface MonsterHitEffect {
+  /** A grapple and its escape DC ("the target is grappled (escape DC 13)"); `restrained` when the grapple restrains too. */
+  grapple?: { escape: number; restrained: boolean };
+  /** Conditions the hit gives with no saving throw ("it has the Prone condition"). */
+  conditions: string[];
+  /** The biggest size the effect works on ("If the target is a Medium or smaller creature"), as a size letter. */
+  maxSize?: string;
+  /** A saving throw the hit asks for: its damage on a failure (half on a success) and its conditions. */
+  save?: MonsterSaveEffect;
+}
+
+const SIZE_LETTER: Record<string, string> = { tiny: 'T', small: 'S', medium: 'M', large: 'L', huge: 'H', gargantuan: 'G' };
+
+/** The effect of a monster attack's hit, read from its text after "Hit:"; null when it only deals damage. */
+export function monsterHitEffect(text: string | undefined): MonsterHitEffect | null {
+  const at = /(?:Hit|Találat):\s*/i.exec(text ?? '');
+  if (!at) return null;
+  const hit = text!.slice(at.index + at[0].length);
+  const save = monsterSaveEffect(hit) ?? undefined;
+  const escape = /grappled\b[^.]{0,40}?\(escape DC (\d+)\)|Grappled condition \(escape DC (\d+)\)/i.exec(hit);
+  const grapple = escape
+    ? { escape: Number(escape[1] ?? escape[2]), restrained: /until this grapple ends,[^.]*\b(?:restrained|Restrained condition)/i.test(hit) }
+    : undefined;
+  // a condition with no save: "has the Prone condition", "is knocked prone" outside the save's sentence
+  const free = save ? '' : hit;
+  const conditions = ['prone', 'poisoned', 'blinded', 'restrained', 'frightened', 'deafened'].filter(
+    (c) =>
+      c !== 'grappled' &&
+      new RegExp(`\\b(?:is knocked|knocked|has the|is)\\s+${c}\\b|\\b${c} condition\\b`, 'i').test(free) &&
+      !(grapple?.restrained && c === 'restrained'),
+  );
+  const size = /\bif the target is (?:a |an )?(Tiny|Small|Medium|Large|Huge)(?: creature)? or smaller\b/i.exec(hit);
+  if (!grapple && !conditions.length && !save) return null;
+  return { ...(grapple ? { grapple } : {}), conditions, ...(size ? { maxSize: SIZE_LETTER[size[1].toLowerCase()] } : {}), ...(save ? { save } : {}) };
+}
