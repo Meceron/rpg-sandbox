@@ -322,6 +322,10 @@ export interface Token {
   lightOn?: { turn: string; equipmentId: string };
   /** The turn the extra attack of the Light property was made in: once per turn. */
   offhandOn?: string;
+  /** Vow of Enmity: the creature this token attacks with advantage, for as many more of its turns. */
+  vow?: { targetId: string; rounds: number };
+  /** Distracting Strike: the next attack at this token by another creature than this one has advantage (until its next turn). */
+  distracted?: string;
   /** Sentinel: hit by its opportunity attack, the creature's Speed is 0 for the rest of the turn. */
   halted?: boolean;
   /** The turn ("round:token") Savage Attacker was last used in: once per turn. */
@@ -767,6 +771,8 @@ export type ClientMsg =
       offhand?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */
       noPush?: boolean;
+      /** A Battle Master's maneuver (MANEUVERS key): a superiority die on this attack. */
+      maneuver?: string;
       /** Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage. */
       power?: boolean;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */

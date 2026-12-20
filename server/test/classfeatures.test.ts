@@ -104,6 +104,39 @@ const CLASSES = [
   cls('fighter-en', 'Fighter', 10, ['Second Wind', 'Action Surge (one use)']),
   cls('warlock', 'Warlock', 8, [], { spellcasting: 'cha' }),
   {
+    ...cls('fighter-bm', 'Fighter', 10, []),
+    subclasses: [{ id: 'bm', name: 'Battle Master', source: 'builtin', features: [{ level: 3, name: 'Combat Superiority', text: 'superiority dice' }] }],
+  },
+  {
+    ...cls('paladin-oath', 'Paladin', 10, [], { spellcasting: 'cha' }),
+    subclasses: [
+      {
+        id: 'devotion',
+        name: 'Oath of Devotion',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Sacred Weapon', text: 'When you take the Attack action ...' }],
+      },
+      {
+        id: 'vengeance',
+        name: 'Oath of Vengeance',
+        source: 'builtin',
+        features: [{ level: 3, name: 'Vow of Enmity', text: 'When you take the Attack action ...' }],
+      },
+      {
+        id: 'ancients14',
+        name: 'Oath of the Ancients',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Channel Divinity',
+            text: "Nature's Wrath. You can use your Channel Divinity to invoke primeval forces ... Turn the Faithless ...",
+          },
+        ],
+      },
+    ],
+  },
+  {
     ...cls('fighter-wm', 'Fighter', 10, []),
     features: [{ level: 1, name: 'Weapon Mastery', text: 'You can use the mastery properties of three kinds of Simple or Martial weapons of your choice.' }],
   },
@@ -1967,6 +2000,78 @@ test('Light: the extra attack with the other Light weapon is a bonus action, wit
     }
     handleMessage(room, player, swing(w, sword, { offhand: true, dmg: [[4]] }));
     assert.equal(me.bonusUsed, true);
+  } finally {
+    done();
+  }
+});
+
+const withSubclass = (w: Ctx, subclassId: string) => {
+  const book = getCharacterBook();
+  book.put({ ...book.get(w.me.characterId!)!, subclassId });
+};
+const featureOf = (w: Ctx, key: string) =>
+  buildView(w.room, w.player, new Set())
+    .battle.tokens.find((t) => t.id === w.me.id)!
+    .features?.find((f) => f.key === key);
+
+test('Battle Master: superiority dice (4 d8 at the 5th level) on the maneuvers: Trip, Precision only on a miss, Feinting with the bonus action', () => {
+  const w = setup('fighter-bm', { str: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'trip', dmg: [[4, 4]] })), /fölénykockáid/);
+    withSubclass(w, 'bm');
+    assert.equal(featureOf(w, 'superiority')?.left, 4);
+    ogre.hp = ogre.maxHp = 500;
+    // +8 to hit, 12 -> 20 vs AC 11; 2d6 [4, 4] +5 + d8 (5); the ogre's Str save 11 +4 = 15 vs DC 8 +3 +5 = 16: prone
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'trip', dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.ok(ogre.conditions.includes('prone'));
+    assert.ok(log(room).some((l) => l.includes('Trip Attack: Ogre STR-mentője') && l.includes('a földre kerül')));
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    ogre.conditions = ogre.conditions.filter((c) => c !== 'prone');
+    // Precision on a hit: nothing spent; on a miss (AC 25: 20) the d8 (5) makes it 25, a hit
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'precision', dmg: [[1, 1]] }));
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    ogre.ac = 25;
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'precision', dmg: [[1, 1]] }));
+    assert.equal(featureOf(w, 'superiority')?.left, 2);
+    assert.ok(log(room).some((l) => l.includes('Precision Attack: +5 a találatra (fölénykocka), célba talált')));
+    // Feinting: advantage, the bonus action in a fight
+    ogre.ac = 11;
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, 'w0', { maneuver: 'feinting', d20: [3, 12], dmg: [[1, 1]] }));
+    assert.equal(me.bonusUsed, true);
+    assert.equal(featureOf(w, 'superiority')?.left, 1);
+    assert.ok(log(room).some((l) => l.includes('előny: Feinting Attack')));
+    me.attacksLeft = 1;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'feinting', d20: [3, 12], dmg: [[1, 1]] })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});
+
+test("Paladin oaths: Sacred Weapon adds Charisma to the weapon attacks, Vow of Enmity gives advantage, Nature's Wrath (2014) restrains", () => {
+  const w = setup('paladin-oath', { str: 16, cha: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSubclass(w, 'devotion');
+    ogre.hp = ogre.maxHp = 500;
+    use(room, player, me, 'sacred-weapon');
+    assert.equal(featureOf(w, 'sacred-weapon')?.left, 1, 'two uses at the 5th level (2024)');
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => l.includes('Sacred Weapon [5]')));
+    withSubclass(w, 'vengeance');
+    use(room, player, me, 'vow-of-enmity', { targetId: ogre.id });
+    assert.deepEqual(me.vow, { targetId: ogre.id, rounds: 10 });
+    handleMessage(room, player, swing(w, 'w0', { d20: [3, 12], dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => l.includes('előny: Vow of Enmity')));
+    // the 2014 Ancients: one creature, Strength (or Dexterity, the better) 11 +4 = 15 vs DC 8 +3 +5 = 16
+    withSubclass(w, 'ancients14');
+    me.featureUsed = {};
+    use(room, player, me, 'natures-wrath-2014', { targetId: ogre.id });
+    assert.ok(ogre.conditions.includes('restrained'));
+    assert.equal(ogre.spellHolds?.[0]?.spell, "Nature's Wrath");
+    failsWith(() => use(room, player, me, 'natures-wrath-2014', { targetId: ogre.id }), /nincs több használat/);
   } finally {
     done();
   }

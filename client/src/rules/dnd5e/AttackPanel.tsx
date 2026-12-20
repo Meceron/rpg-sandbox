@@ -10,6 +10,8 @@ import {
   distance,
   getRuleset,
   isSmiteSpell,
+  MANEUVERS,
+  superiorityDie,
   smiteWaits,
   parseDamageExpr,
   parseDice,
@@ -60,6 +62,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [smiteSpell, setSmiteSpell] = useState('');
   const [smiteSlot, setSmiteSlot] = useState(0);
   const [power, setPower] = useState(false); // Great Weapon Master / Sharpshooter (2014): -5 to hit, +10 damage
+  const [maneuver, setManeuver] = useState(''); // a Battle Master's maneuver on the next attack
   const [push, setPush] = useState(true); // the Push mastery: the hit pushes the creature 10 ft
   // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
   const [extra, setExtra] = useState<'' | 'cleave' | 'offhand'>('');
@@ -127,6 +130,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
 
   const hasFeature = (key: string) => !!token?.features?.some((f) => f.key === key);
   const sharp = hasFeature('sharpshooter') || hasFeature('sharpshooter-power');
+  const superiority = token?.features?.find((f) => f.key === 'superiority');
   /** The -5 / +10 of Great Weapon Master (a heavy melee weapon) or Sharpshooter (a ranged weapon), 2014: may this attack take it? */
   const powerFits = (o: AttackOption, melee: boolean): boolean =>
     o.source === 'weapon' && (melee ? hasFeature('gwm-power') && !!o.heavy : hasFeature('sharpshooter-power') && !!o.rangedWeapon);
@@ -238,6 +242,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(asReact && forgoing ? { forgo: true } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       ...(power && powerFits(o, r.melee) ? { power: true } : {}),
+      ...(maneuver && (o.source === 'weapon' || o.source === 'unarmed') ? { maneuver } : {}),
       ...((o.mastery ?? '').toLowerCase() === 'push' && !push ? { noPush: true } : {}),
       ...(extra === 'cleave' && cleaveOpen ? { cleave: true } : {}),
       ...(extra === 'offhand' && lightOpen ? { offhand: true } : {}),
@@ -249,6 +254,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     });
     if (smite) setSmite(0); // it belongs to this one attack
     if (extra) setExtra(''); // so does a Cleave or the extra attack
+    if (maneuver) setManeuver(''); // and a maneuver
     if (sSpell) setSmiteSpell(''); // so does a smite spell (spent on a hit; on a miss it may be chosen again)
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
     for (let i = 0; i < 40; i++) {
@@ -426,6 +432,21 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         >
           <input type="checkbox" checked={power} onChange={(e) => setPower(e.target.checked)} /> 💪 −5 / +10
           {power && opt && rules && !powerFits(opt, rules.melee) && <span className="muted"> (ennél a támadásnál nem jár)</span>}
+        </label>
+      )}
+      {superiority && (
+        <label className="inline small" title="Battle Master: egy fölénykocka erre a támadásra (a Precision csak mellé-dobásnál fogy, a többi találatnál)">
+          ⚔ Manőver:{' '}
+          <select value={maneuver} aria-label="Manőver" onChange={(e) => setManeuver(e.target.value)} disabled={!superiority.left}>
+            <option value="">
+              nincs ({superiority.left ?? 0} kocka, d{superiorityDie(sheet?.level ?? 1)})
+            </option>
+            {MANEUVERS.map((m) => (
+              <option key={m.key} value={m.key} title={m.summary}>
+                {m.name} – {m.summary}
+              </option>
+            ))}
+          </select>
         </label>
       )}
       {(opt?.mastery ?? '').toLowerCase() === 'push' && (

@@ -3,6 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   pushAway,
+  MANEUVERS,
+  superiorityDie,
+  type Maneuver,
   pushCells,
   pushableSize,
   sanitizeCharacter,
@@ -517,6 +520,17 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     }
     if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim()))) opt = withoutAbilityMod(opt);
   }
+  // a Battle Master's maneuver: a superiority die on this attack (checked now, spent when it is used)
+  const maneuver = msg.maneuver ? MANEUVERS.find((m) => m.key === msg.maneuver) : undefined;
+  if (msg.maneuver && !maneuver) throw new UserError('Ismeretlen manőver.');
+  const supRule = maneuver ? hero?.rules.find((r) => r.key === 'superiority') : undefined;
+  const supDie = supRule ? superiorityDie(hero!.ctx.level) : 0;
+  if (maneuver) {
+    if (!supRule) throw new UserError('Ehhez nincsenek fölénykockáid (Battle Master).');
+    if (opt.source !== 'weapon' && opt.source !== 'unarmed') throw new UserError('A manőver fegyveres (vagy pusztakezes) támadásra jár.');
+    if ((usesLeft(att, supRule, hero!.ctx) ?? 1) <= 0) throw new UserError('Elfogytak a fölénykockáid (rövid pihenőig).');
+    if (maneuver.when === 'bonus' && b.combat.active && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad (a csel az).');
+  }
 
   const mods = attackModifiers(
     att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
@@ -526,6 +540,10 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   ); // next door counts as 5 ft whatever the hex size
   // weapon mastery left on the tokens by an earlier hit
   if (att.vexes === tgt.id) mods.adv.push('vex');
+  // a feint (Battle Master), a Vow of Enmity on this target, a Distracting Strike of another creature
+  if (maneuver?.when === 'bonus') mods.adv.push('Feinting Attack');
+  if (att.vow?.targetId === tgt.id) mods.adv.push('Vow of Enmity');
+  if (tgt.distracted && tgt.distracted !== att.id) mods.adv.push('Distracting Strike');
   if (att.sapped) mods.dis.push('sap');
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
@@ -604,6 +622,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
+  if (tgt.distracted && tgt.distracted !== att.id) delete tgt.distracted; // used by this attack
+  if (maneuver?.when === 'bonus') {
+    spendUses(att, supRule!, 1);
+    if (b.combat.active) att.bonusUsed = true;
+  }
   if (legend) addLog(room, `👑 ${publicName(att)}: ${spendLegendary(room, att, legend)}.`, att.hidden);
   else if (msg.cleave) {
     delete att.cleave;
@@ -650,6 +673,8 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     damage = [...damage, { dice: '', flat: rageDamage(hero.ctx.level), type: kind0 }];
   const sneakKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
   if (power) damage = [...damage, { dice: '', flat: 10, type: kind0 }];
+  // a maneuver's superiority die on the damage of a hit
+  if (maneuver && maneuver.when !== 'miss') damage = [...damage, { dice: `1d${supDie}`, flat: 0, type: kind0 }];
   // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
   const heavyHit =
     hero && heroHas('gwm-heavy') && opt.source === 'weapon' && opt.heavy && !legend && !asReaction && (ownTurn || !b.combat.active) ? hero.d.proficiency : 0;
@@ -699,12 +724,20 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
     ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
   ];
+  // Precision Attack: a missed roll gets the superiority die (spent, hit or not)
+  let precise = 0;
+  if (maneuver?.when === 'miss' && !res.hit && !res.fumble) {
+    precise = 1 + Math.floor(attackRng() * supDie);
+    spendUses(att, supRule!, 1);
+    res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise, res.d20);
+    terms.push({ name: 'Precision Attack', die: `1d${supDie}`, value: precise });
+  }
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= acOf(tgt)) {
-      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise + roll, res.d20);
       terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
       delete att.inspiration;
@@ -856,6 +889,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     });
   }
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+  // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
+  if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
+  if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
+  if (precise) addLog(room, `   ⚔ Precision Attack: +${precise} a találatra (fölénykocka)${res.hit ? ', célba talált' : ', így sem talált'}.`, secret);
+  if (maneuver && maneuver.when === 'hit' && res.hit) applyManeuver(room, att, tgt, maneuver, hero!, secret);
   // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
   if (offer && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
   // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
@@ -942,6 +980,43 @@ function withoutAbilityMod(opt: AttackOption): AttackOption {
 }
 
 // ---------- damage in general: HP, the dying state, concentration ----------
+
+/** The effect of a Battle Master's maneuver on a hit: a save against the maneuver DC (8 + proficiency + Strength or Dexterity). */
+function applyManeuver(room: Room, att: Token, tgt: Token, m: Maneuver, hero: Hero, secret: boolean): void {
+  const A = publicName(att);
+  const T = publicName(tgt);
+  const say = (text: string) => addLog(room, `   ⚔ ${m.name}: ${text}`, secret);
+  if (tgt.dead) return;
+  if (m.key === 'distracting') {
+    tgt.distracted = att.id;
+    return say(`a következő támadás ${T} ellen (nem ${A} részéről, ${A} következő köréig) előnnyel megy.`);
+  }
+  if (!m.save) return;
+  if (m.maxSize && !pushableSize(sizeOf(room, tgt), m.maxSize)) return say(`${T} túl nagy ehhez.`);
+  const ability = m.save;
+  const dc = 8 + hero.d.proficiency + Math.max(hero.d.mods.str, hero.d.mods.dex);
+  const blessed = blessDie(tgt);
+  const { d20, note } = saveD20(tgt, ability);
+  saveThen(room, tgt, ability, dc, d20 + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
+    const fail = total < dc;
+    let what = 'ellenáll';
+    if (fail && m.key === 'trip') {
+      if (!tgt.conditions.includes('prone')) addCondition(tgt, 'prone');
+      what = 'a földre kerül';
+    } else if (fail && m.key === 'pushing') what = '15 lábbal hátrébb lökik';
+    else if (fail && m.key === 'menacing') {
+      if (immuneTo(tgt, 'frightened')) what = 'nem rémíthető meg';
+      else {
+        addCondition(tgt, 'frightened');
+        (tgt.conditionTurns ??= {}).frightened = 1;
+        what = `megrémül (${A} elől) a következő köre végéig`;
+      }
+    } else if (fail && m.key === 'disarming') what = 'elejti, amit a kezében tart (a DM teszi le a lába elé)';
+    else if (fail && m.key === 'goading') what = `hátránnyal támad mindenkit, aki nem ${A}, ${A} következő körének végéig (a DM tartja számon)`;
+    say(`${T} ${ability.toUpperCase()}-mentője ${d20}${note} → ${total}${blessed.note} (DC ${dc}): ${what}.`);
+    if (fail && m.key === 'pushing') repel(room, att, tgt, { pushFt: 15, pushMaxSize: 'L' }, m.name);
+  });
+}
 
 /** Sentinel's Halt: the creature's Speed is 0 for the rest of the turn; it stands where the opportunity attack struck it (if that cell is free). */
 function halt(room: Room, att: Token, t: Token, at: { q: number; r: number }, secret: boolean): void {
@@ -3478,6 +3553,63 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       }
       return;
     }
+    // the paladin's oaths (Channel Divinity): Sacred Weapon, Vow of Enmity, Nature's Wrath
+    case 'sacred-weapon':
+    case 'sacred-weapon-2014': {
+      const cha = Math.max(1, hero.d.mods.cha);
+      settle(1);
+      dropRiders(t, (r) => r.spell === 'Sacred Weapon' && r.by === t.id);
+      t.riders = [...(t.riders ?? []), { spell: 'Sacred Weapon', by: t.id, dice: '', type: '', attackBonus: cha, weaponOnly: true, rounds: 10 }];
+      addLog(room, `✨ ${name} megszenteli a fegyverét (Sacred Weapon): +${cha} a fegyveres támadásaira 1 percig (10 kör), és fényt áraszt.`, t.hidden);
+      return;
+    }
+    case 'vow-of-enmity':
+    case 'vow-of-enmity-2014': {
+      const who = target();
+      const reach = rule.key === 'vow-of-enmity' ? 30 : 10;
+      if (who.id === t.id) throw new UserError('Egy másik lényre fogadsz bosszút.');
+      if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > reach) throw new UserError(`A célpont túl messze van (${reach} láb).`);
+      settle(1);
+      t.vow = { targetId: who.id, rounds: 10 };
+      addLog(room, `⚔ ${name} bosszút esküszik ${publicName(who)} ellen (Vow of Enmity): 1 percig előnnyel támadja.`, t.hidden || who.hidden);
+      return;
+    }
+    case 'natures-wrath':
+    case 'natures-wrath-2014': {
+      const reach = rule.key === 'natures-wrath' ? 15 : 10;
+      const foes =
+        rule.key === 'natures-wrath'
+          ? b.tokens.filter(
+              (o) => !o.dead && o.hp > 0 && o.kind !== t.kind && !(strict && o.hidden) && distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= reach,
+            )
+          : [target()];
+      if (!foes.length) throw new UserError(`Nincs ellenség ${reach} lábon belül.`);
+      for (const o of foes)
+        if (o.id === t.id || distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet > reach) throw new UserError(`A célpont túl messze van (${reach} láb).`);
+      const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.cha;
+      settle(1);
+      addLog(room, `🌿 ${name} a természet haragját hívja (Nature's Wrath, DC ${dc}):`, t.hidden);
+      for (const o of foes) {
+        // the 2014 wording lets the creature pick Strength or Dexterity: the better one
+        const ability: Ability = rule.key === 'natures-wrath-2014' && saveBonusOf(room, o, 'dex') > saveBonusOf(room, o, 'str') ? 'dex' : 'str';
+        const blessed = blessDie(o);
+        const { d20, note } = saveD20(o, ability);
+        saveThen(room, o, ability, dc, d20 + saveBonusOf(room, o, ability) + blessed.add, (total) => {
+          const failed = total < dc && !immuneTo(o, 'restrained');
+          if (failed) {
+            addCondition(o, 'restrained');
+            (o.conditionTurns ??= {}).restrained = 10;
+            addHold(o, { by: t.id, spell: "Nature's Wrath", conditions: ['restrained'], save: { ability, dc } });
+          }
+          addLog(
+            room,
+            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Megkötözött (a köre végén újra ment)' : 'kiszabadul'}.`,
+            t.hidden || o.hidden,
+          );
+        });
+      }
+      return;
+    }
     case 'divine-spark': {
       const who = target();
       if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > 30) throw new UserError('A célpont túl messze van (30 láb).');
@@ -3801,11 +3933,18 @@ export const dnd5e: RulesEngine = {
       delete t.sapped;
       dropRiders(t, (r) => !!r.rounds || !!r.untilTurnStart); // a minute (Divine Favor), a turn (Ebon Might), a Slow is over with the fight
       delete t.cleave;
+      delete t.vow;
+      delete t.distracted;
       delete t.burning;
     }
   },
   turnEnded(room, t) {
     clearOpportunities(room); // the offers of this turn (its own moves, its summons') are over
+    // a Vow of Enmity counts the paladin's turns (1 minute)
+    if (t.vow && --t.vow.rounds <= 0) {
+      addLog(room, `⚔ ${publicName(t)}: a Vow of Enmity véget ért.`, t.hidden);
+      delete t.vow;
+    }
     // a buff with a duration (the 2024 Divine Favor: 1 minute, Ebon Might: the caster's next turn) counts down its caster's turns
     for (const o of room.battle.tokens)
       for (const r of o.riders ?? [])
@@ -3832,6 +3971,7 @@ export const dnd5e: RulesEngine = {
   turnStarted(room, t) {
     resetEconomy(t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
+    for (const o of room.battle.tokens) if (o.distracted === t.id) delete o.distracted; // a Distracting Strike: until the striker's next turn
     delete t.cleave;
     rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
