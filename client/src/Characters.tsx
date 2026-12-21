@@ -62,7 +62,7 @@ export function CharactersModal({
   useEffect(() => {
     if (open && view.characters.some((c) => c.id === open) && open !== selected) pick(open);
     else if (selected === null && view.characters.length) pick(view.characters[0].id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the asked sheet or the list changes, a pick by hand stays
   }, [view.characters.length, open]);
 
   // Pull in server-side changes (DM edits, loot, a sale). With unsaved edits the draft takes over what happened to equipment, purse and XP,
@@ -74,7 +74,7 @@ export function CharactersModal({
     base.current = live;
     if (!dirty) setDraft(structuredClone(live));
     else if (from?.id === live.id) setDraft((d) => (d && d.id === live.id ? { ...mergeSheet(from, d, live), history: live.history } : d));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- merged once per new server version of the sheet, not on every edit
   }, [view.characters]);
 
   const tokenOf = (id: string) => view.battle.tokens.find((t) => t.characterId === id);

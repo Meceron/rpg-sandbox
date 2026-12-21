@@ -91,7 +91,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
     setSelected(null);
     setDraft(null);
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loaded again only when the edited kind or world changes
   }, [kind]);
 
   const shown = useMemo(() => {

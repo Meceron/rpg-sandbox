@@ -11,10 +11,11 @@ function useHeroAttacks(view: RoomView, session: Session, hero: Character | null
   // asked for again only when the sheet or the token's weapon effects change, not on every state of the room
   const key = token ? `${token.id}|${token.riders?.find((r) => r.weaponDie)?.weaponDie ?? ''}|${JSON.stringify(hero)}` : '';
   const [got, setGot] = useState<{ key: string; list: AttackOption[] }>({ key: '', list: [] });
+  const tokenId = token?.id;
   useEffect(() => {
-    if (!token) return;
+    if (!tokenId) return;
     let live = true;
-    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(token.id)}/attacks`, {
+    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(tokenId)}/attacks`, {
       headers: { Authorization: `Bearer ${session.token}` },
     })
       .then((r) => (r.ok ? r.json() : []))
@@ -23,7 +24,7 @@ function useHeroAttacks(view: RoomView, session: Session, hero: Character | null
     return () => {
       live = false;
     };
-  }, [key, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, tokenId, session.code, session.token]);
   return got.key === key ? got.list : [];
 }
 

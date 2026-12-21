@@ -16,7 +16,11 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
 
   const ext = token?.ext ?? {};
   const stats = { pool: num(ext.pool, 6), defense: num(ext.defense, 3), reaction: num(ext.reaction, 2) };
-  useEffect(() => setForm(stats), [token?.id, stats.pool, stats.defense, stats.reaction]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { pool, defense, reaction } = stats;
+  const tokenId = token?.id;
+  useEffect(() => {
+    if (tokenId !== undefined) setForm({ pool, defense, reaction });
+  }, [tokenId, pool, defense, reaction]);
 
   // the result of a strike comes back as the notification entry: show it on the table
   useEffect(() => {

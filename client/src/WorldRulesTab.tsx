@@ -62,7 +62,7 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
       .worldBooks()
       .then(show)
       .catch((e: Error) => setError(e.message));
-  }, [worldId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [worldId]); // eslint-disable-line react-hooks/exhaustive-deps -- loaded again only for another world
 
   const world = data?.worlds.find((w) => w.id === worldId);
   if (!data)

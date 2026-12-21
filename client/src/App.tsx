@@ -148,12 +148,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
   // a player's own hero is selected by itself: once when it appears on the map (a click elsewhere may still clear it)
   const ownHero = view && view.you.role !== 'dm' ? ownHeroOf(view) : null;
+  const ownHeroId = ownHero?.id ?? null;
   const autoPicked = useRef<string | null>(null);
   useEffect(() => {
-    if (!ownHero || autoPicked.current === ownHero.id) return;
-    autoPicked.current = ownHero.id;
-    if (selectedId === null) setSelectedId(ownHero.id);
-  }, [ownHero?.id, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!ownHeroId || autoPicked.current === ownHeroId) return;
+    autoPicked.current = ownHeroId;
+    if (selectedId === null) setSelectedId(ownHeroId);
+  }, [ownHeroId, selectedId]);
 
   // the dice button: in the left column's corner when there is one, else first in the action bar
   const [hasLeft, setHasLeft] = useState(false);
