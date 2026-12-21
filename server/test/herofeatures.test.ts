@@ -577,3 +577,39 @@ test('2024 Elemental Affinity: the chosen type is resisted, and its spells add t
     done();
   }
 });
+
+test('magic weapons by name: Flame Tongue adds 2d6 fire when attuned; a Giant Slayer is +1 and adds 2d6 to a giant; both count as magical', () => {
+  const w = setup('fighter-x', {
+    equipment: [
+      { itemId: 'longsword-t', name: 'Flame Tongue Longsword', attuned: true },
+      { itemId: 'greatsword-t', name: 'Greatsword (Giant Slayer)', equipped: false },
+    ],
+  });
+  const { room, player, me, done } = w;
+  try {
+    const flame = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('Flame Tongue'))!;
+    assert.deepEqual(
+      flame.damage.map((p) => `${p.dice} ${p.type}`),
+      ['1d8 slashing', '2d6 fire'],
+    );
+    assert.ok(flame.magical);
+    // the other weapon in hand
+    const swap = () =>
+      getCharacterBook()
+        .get(me.characterId!)!
+        .equipment.map((e) => ({ ...e, equipped: !e.equipped }));
+    w.edit({ equipment: swap() });
+    const slayer = attackOptionsForActor(room, player, me.id).find((o) => o.name.includes('Giant Slayer'))!;
+    assert.equal(slayer.bonus, 3 + 3 + 1, 'Str +3, proficiency +3, +1');
+    assert.equal(slayer.slayer?.vs[0], 'giant');
+    startOn(room, me.id);
+    handleMessage(room, player, swing(w, slayer.id));
+    assert.match(log(room).slice(-8).join('\n'), /Giant Slayer\): \+2d6 slashing sebzés \(giant\)/);
+    // not attuned: a plain longsword
+    w.edit({ equipment: swap().map((e) => ({ ...e, attuned: false })) });
+    const plain = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('Flame Tongue'))!;
+    assert.equal(plain.damage.length, 1);
+  } finally {
+    done();
+  }
+});

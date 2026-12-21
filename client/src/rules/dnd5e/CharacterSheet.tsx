@@ -13,7 +13,7 @@ import {
   ABILITIES,
   ABILITY_NAMES,
   ATTUNE_MAX,
-  magicEffect,
+  itemMagicInfo,
   magicPlus,
   type Ability,
   type Catalog,
@@ -498,7 +498,7 @@ export function CharacterSheet({
                 <option value="0">Ügy: nincs</option>
               </select>
             )}
-            {(e.kind !== 'item' || magicEffect(e.name) || hands.some((h) => h.id === e.id)) && (
+            {(e.kind !== 'item' || itemMagicInfo(e.name) || hands.some((h) => h.id === e.id)) && (
               <label
                 className="inline"
                 title={handsLocked && hands.some((h) => h.id === e.id) ? 'Harcban a Cselekvések panelen cserélhetsz fegyvert' : undefined}
@@ -512,7 +512,7 @@ export function CharacterSheet({
                 {hands.some((h) => h.id === e.id && !h.shield) ? 'kézben' : 'viselve'}
               </label>
             )}
-            {magicEffect(e.name)?.attune && (
+            {itemMagicInfo(e.name)?.attune && (
               <label className="inline" title={`Egyszerre legfeljebb ${ATTUNE_MAX} tárgyra hangolhatsz`}>
                 <input
                   type="checkbox"
@@ -523,7 +523,7 @@ export function CharacterSheet({
                 hangolva
               </label>
             )}
-            {magicEffect(e.name) && <span className="muted small">{magicEffect(e.name)!.note}</span>}
+            {itemMagicInfo(e.name) && <span className="muted small">{itemMagicInfo(e.name)!.note}</span>}
             {e.itemId && items?.some((i) => i.id === e.itemId) && (
               <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === e.id ? null : e.id)}>
                 ⓘ

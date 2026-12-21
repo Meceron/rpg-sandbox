@@ -57,6 +57,7 @@ import {
   type LegendaryOption,
   type AttackOption,
   type DamagePart,
+  isCreatureType,
   type RollMode,
   type TokenView,
   normalizeFeatureName,
@@ -135,6 +136,7 @@ import {
   zonesAtTurnEnd,
   heroismAtTurnStart,
   zonesAtTurnStart,
+  creatureTypeOf,
 } from './zones5e';
 import { ask, saveThen, doConcentrationSave, doAnswerAsk, doDropConcentration, doMoveMark, declineAsks, concentrationEdge } from './decisions5e';
 import {
@@ -792,6 +794,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // the subclasses' once-a-turn extra damage of a weapon hit (added to the roll; spent only if it hits)
   const strikes = hero ? subclassStrikes(room, att, tgt, hero, opt, kind0, turnKey, ownTurn || !b.combat.active) : [];
   for (const s of strikes) damage = [...damage, s.part];
+  // a slayer weapon (Dragon Slayer, Sun Blade, Holy Avenger, Mace of Disruption): its dice against the creature types it names
+  const slayKind = opt.slayer ? creatureTypeOf(room, tgt) : null;
+  const slaying = opt.slayer && slayKind && opt.slayer.vs.some((v) => isCreatureType(slayKind, v)) ? opt.slayer : null;
+  if (slaying) damage = [...damage, { dice: slaying.dice, flat: 0, type: slaying.type || kind0 }];
   // a maneuver's superiority die on the damage of a hit
   if (maneuver && maneuver.when !== 'miss') damage = [...damage, { dice: `1d${supDie}`, flat: 0, type: kind0 }];
   // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
@@ -1043,6 +1049,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (turnKey) att.preyOn = turnKey;
     addLog(room, `   🏹 Colossus Slayer: +1d8 sebzés a sebesült célpontnak.`, secret);
   }
+  if (res.hit && slaying) addLog(room, `   🗡 ${slaying.name}: +${slaying.dice}${slaying.type ? ` ${slaying.type}` : ''} sebzés (${slayKind}).`, secret);
   if (res.hit)
     for (const s of strikes) {
       s.spend();

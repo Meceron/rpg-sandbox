@@ -256,6 +256,7 @@ export const partsOf = (damage: { part: DamagePart; total: number }[]) => damage
 /** A weapon blow that counts as magical: a magic item, a spell on the weapon (Magic Weapon, Elemental Weapon, Shillelagh), or a monster whose weapon attacks are magical. */
 export function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRider[]): boolean {
   if (riders.some((r) => r.weaponId || r.weaponDie || (r.weaponOnly && r.attackBonus))) return true;
+  if (opt.magical) return true; // a "+1" or a known magic weapon by its name
   if (opt.itemId) {
     const hero = heroOf(room, att);
     const item = hero ? catalogOf(hero.c.rulesetId, hero.c.worldId).items.find((i) => i.id === opt.itemId) : undefined;

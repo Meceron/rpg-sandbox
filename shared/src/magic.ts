@@ -98,3 +98,51 @@ export function magicTotals(equipment: { name: string; equipped: boolean; attune
   }
   return total;
 }
+
+// ---------- magic weapons: the extra damage of a weapon by its name ----------
+
+/** What a magic weapon adds to its attacks: a bonus, a die of damage on every hit, dice against some kinds of creatures. */
+export interface WeaponMagic {
+  attune: boolean;
+  /** The weapon's own +N (a Sun Blade is +2); the "+1" of the name counts too, the bigger one. */
+  plus?: number;
+  /** Extra damage on every hit (Flame Tongue: 2d6 fire). */
+  extra?: { dice: string; type: string };
+  /** Extra damage against these creature types (Dragon Slayer: 3d6 to a dragon); no type: the weapon's own. */
+  slayer?: { dice: string; type?: string; vs: string[] };
+  note: string;
+}
+
+const WEAPONS: Record<string, WeaponMagic> = {
+  flametongue: { attune: true, extra: { dice: '2d6', type: 'fire' }, note: '+2d6 tűz sebzés (lángra lobbantva)' },
+  frostbrand: { attune: true, extra: { dice: '1d6', type: 'cold' }, note: '+1d6 hideg sebzés' },
+  sunblade: { attune: true, plus: 2, slayer: { dice: '1d8', type: 'radiant', vs: ['undead'] }, note: '+2, élőholtnak +1d8 sugárzó' },
+  holyavenger: { attune: true, plus: 3, slayer: { dice: '2d10', type: 'radiant', vs: ['fiend', 'undead'] }, note: '+3, ördögnek és élőholtnak +2d10 sugárzó' },
+  maceofdisruption: { attune: true, slayer: { dice: '2d6', type: 'radiant', vs: ['fiend', 'undead'] }, note: 'ördögnek és élőholtnak +2d6 sugárzó' },
+  dragonslayer: { attune: false, plus: 1, slayer: { dice: '3d6', vs: ['dragon'] }, note: '+1, sárkánynak +3d6' },
+  giantslayer: { attune: false, plus: 1, slayer: { dice: '2d6', vs: ['giant'] }, note: '+1, óriásnak +2d6' },
+  dwarventhrower: { attune: true, plus: 3, note: '+3 fegyver' },
+  defender: { attune: true, plus: 3, note: '+3 fegyver' },
+  vorpalsword: { attune: true, plus: 3, note: '+3 fegyver' },
+  luckblade: { attune: true, plus: 1, note: '+1 fegyver' },
+  ninelivesstealer: { attune: true, plus: 2, note: '+2 fegyver' },
+  scimitarofspeed: { attune: true, plus: 2, note: '+2 fegyver' },
+  berserkeraxe: { attune: true, plus: 1, note: '+1 fegyver' },
+  daggerofvenom: { attune: false, plus: 1, note: '+1 fegyver' },
+};
+
+/** The magic weapon a name holds ("Flame Tongue Longsword", "Longsword (Frost Brand)"), if any. */
+export function weaponMagic(...names: (string | undefined)[]): WeaponMagic | undefined {
+  for (const n of names) {
+    const key = keyOf(n ?? '');
+    const hit = Object.keys(WEAPONS).find((k) => key.includes(k));
+    if (hit) return WEAPONS[hit];
+  }
+  return undefined;
+}
+
+/** What the sheet shows of an item by its name: whether it needs attunement, and its note. */
+export function itemMagicInfo(name: string): { attune: boolean; note: string } | undefined {
+  const m = magicEffect(name) ?? weaponMagic(name);
+  return m && { attune: m.attune, note: m.note };
+}
