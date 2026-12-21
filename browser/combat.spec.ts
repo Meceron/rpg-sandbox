@@ -28,7 +28,11 @@ test('a fight on the table: the DM starts it, the mage casts Magic Missile in he
     const spells = jaina.locator('section.spell-panel'); // the panel of the selected hero: Lyra's spells
 
     // Magic Missile on a creature in range: one target, a slot is spent, the log tells the table
-    await spells.getByLabel('Varázslat').selectOption({ label: 'Magic Missile' });
+    await spells
+      .locator('label', { hasText: /^Varázslat/ })
+      .locator('select')
+      .first()
+      .selectOption({ label: 'Magic Missile' });
     await spells.locator('.spell-targets label', { hasText: 'Grommak Vasököl' }).getByRole('checkbox').check();
     const firstLevel = spells.locator('.slot-lvl').first();
     const before = (await firstLevel.getAttribute('aria-label'))!;
