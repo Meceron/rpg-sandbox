@@ -1541,6 +1541,9 @@ function writeSheetStats(room: Room, t: Token, c: Character): void {
 
 function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   const ruleset = getRuleset(room.rulesetId);
+  if (p.follows !== undefined) setFollows(room, t, p.follows, isDm);
+  // players: only the pinning of their own token. HP, max HP and AC change by the rules (hits, spells, rests) or by the DM.
+  if (!isDm) return;
   if (p.hp !== undefined) {
     const before = t.hp;
     t.hp = clampInt(p.hp, 0, 9999, t.hp);
@@ -1556,8 +1559,6 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
   if (p.ac !== undefined) t.ac = clampInt(p.ac, 0, 50, t.ac);
   if (p.initBonus !== undefined) t.initBonus = clampInt(p.initBonus, -10, 30, t.initBonus);
-  if (p.follows !== undefined) setFollows(room, t, p.follows, isDm);
-  if (!isDm) return; // players: only hp/maxHp/ac and the pinning of their own token
   if (p.initiative !== undefined) t.initiative = p.initiative === null ? null : clampInt(p.initiative, -20, 60, 0);
   if (p.name !== undefined) t.name = cleanStr(p.name, 40, t.name);
   if (p.kind !== undefined) {

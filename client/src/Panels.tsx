@@ -256,23 +256,23 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         <>
           <div className="hp-row">
             <span className="muted">HP</span>
-            {canEdit ? <NumInput value={token.hp!} min={0} onCommit={(n) => patch({ hp: n })} /> : <b>{token.hp}</b>}
+            {isDm ? <NumInput value={token.hp!} min={0} onCommit={(n) => patch({ hp: n })} /> : <b>{token.hp}</b>}
             <span>/</span>
-            {canEdit ? <NumInput value={token.maxHp!} min={1} onCommit={(n) => patch({ maxHp: n })} /> : <b>{token.maxHp}</b>}
+            {isDm ? <NumInput value={token.maxHp!} min={1} onCommit={(n) => patch({ maxHp: n })} /> : <b>{token.maxHp}</b>}
             {!!token.tempHp && (
               <span className="chip small" title="Ideiglenes HP: a sebzés előbb ezt viszi el; hosszú pihenő megszünteti">
                 +{token.tempHp} ideiglenes
               </span>
             )}
             <span className="muted">AC</span>
-            {canEdit ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
+            {isDm ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
             {token.ac !== undefined && acOf(token) !== token.ac && (
               <span className="chip small" title="A rajta lévő varázslatokkal (Shield of Faith, Mage Armor, Haste …); a mező a saját értéke">
                 → {acOf(token)} varázslattal
               </span>
             )}
           </div>
-          {canEdit && (
+          {isDm && (
             <div className="btn-row">
               {[-10, -5, -1, 1, 5, 10].map((d) => (
                 <button key={d} className={d < 0 ? 'dmg' : 'heal'} onClick={() => patch({ hp: Math.max(0, token.hp! + d) })}>
