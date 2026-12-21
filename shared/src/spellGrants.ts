@@ -69,9 +69,21 @@ export function spellsInText(text: string, spells: readonly Spell[]): string[] {
 export function alwaysPreparedIn(text: string, spells: readonly Spell[]): string[] {
   const names = new Set(spells.map((s) => s.name.toLowerCase()));
   const out: string[] = [];
-  for (const m of text.matchAll(/\balways have\s+(?:the\s+)?([A-Za-z'’ /]+?)\s+spells?\s+prepared\b/gi)) {
-    const name = m[1].replace(/’/g, "'").trim().toLowerCase();
-    if (names.has(name) && !out.includes(name)) out.push(name);
+  // read word by word (no backtracking regex on the book's text): "always have [the] <name …> spell(s) prepared"
+  const words = text
+    .replace(/’/g, "'")
+    .toLowerCase()
+    .split(/[^a-z'/-]+/);
+  for (let i = 0; i + 1 < words.length; i++) {
+    if (words[i] !== 'always' || words[i + 1] !== 'have') continue;
+    let j = i + 2;
+    if (words[j] === 'the') j++;
+    const start = j;
+    while (j < words.length && j - start < 8 && words[j] !== 'spell' && words[j] !== 'spells') j++;
+    if (j > start && j - start < 8 && words[j + 1] === 'prepared') {
+      const name = words.slice(start, j).join(' ');
+      if (names.has(name) && !out.includes(name)) out.push(name);
+    }
   }
   return out;
 }
