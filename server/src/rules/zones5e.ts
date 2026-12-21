@@ -23,6 +23,8 @@ import {
   resistancePerDay,
   type LegendaryResistance,
   legendaryResistanceOf,
+  exhaustionD20,
+  exhaustionDisadvantage,
 } from '@rpg/shared';
 import { fxPulse, fxMove } from '../fx';
 import { type Room, addLog, feetPerHex, publicName, catalogOf, getCharacterBook } from '../room-core';
@@ -253,9 +255,10 @@ export function untrainedArmorOf(t: Token): string | undefined {
 export function saveD20(t: Token, ability: Ability, heightened = false, advWhy = ''): { d20: number; note: string } {
   const one = () => 1 + Math.floor(attackRng() * 20);
   const armor = ability === 'str' || ability === 'dex' ? untrainedArmorOf(t) : undefined;
-  if (ability !== 'str' && !heightened && !armor && !advWhy) return { d20: one(), note: '' };
+  const tired = exhaustionDisadvantage(t.exhaustion, 'save'); // 2014 exhaustion, level 3+
+  if (ability !== 'str' && !heightened && !armor && !advWhy && !tired) return { d20: one(), note: '' };
   const adv = !!advWhy || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'adv'));
-  const dis = heightened || !!armor || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis'));
+  const dis = heightened || !!armor || (ability === 'str' && !!t.riders?.some((r) => r.strSave === 'dis')) || tired;
   if (adv === dis) return { d20: one(), note: '' };
   const a = one();
   const b = one();
@@ -307,6 +310,10 @@ export function blessDie(t: Token): { add: number; note: string } {
 }
 
 export function saveBonusOf(room: Room, t: Token, ability: Ability): number {
+  // 2024 exhaustion: -2 a level on every saving throw
+  return ownSaveBonus(room, t, ability) + exhaustionD20(t.exhaustion);
+}
+function ownSaveBonus(room: Room, t: Token, ability: Ability): number {
   const cat = catalogOf(room.rulesetId, room.worldId);
   const form = formOf(room, t);
   if (form) {

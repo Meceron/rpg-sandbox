@@ -54,6 +54,7 @@ import {
   type RoomView,
   type SpellDef,
   type TokenView,
+  exhaustionStates,
 } from '@rpg/shared';
 import { api } from '../../api';
 import { foldTable, showBubble, throwDiceOnTable } from '../../diceTable';
@@ -417,7 +418,7 @@ export function SpellPanel({
           const ft = distance({ q: token.q, r: token.r }, { q: t0.q, r: t0.r }) * feet;
           mode = combineMode(
             attackModifiers(
-              token.helpedBy ? [...token.conditions, 'helped'] : token.conditions,
+              [...token.conditions, ...(token.helpedBy ? ['helped'] : []), ...exhaustionStates(token.exhaustion)],
               t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
               ft,
               spell.attack === 'melee',

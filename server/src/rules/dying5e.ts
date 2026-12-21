@@ -14,6 +14,7 @@ import {
   rollDeathSave,
 } from '@rpg/shared';
 import { type Room, publicName, addLog, UserError, type Actor, findToken } from '../room-core';
+import { addExhaustion } from './exhaustion5e';
 import { attackRng, CANNOT_ACT, featureTextOf } from './dnd5e';
 import { hurt, afterHurt, breakConcentration, incapacitatedEndsConcentration } from './damage5e';
 import { dismissSummons } from './summons5e';
@@ -164,9 +165,9 @@ export function addCondition(t: Token, id: string): void {
   if (immuneTo(t, id)) return;
   if (!t.conditions.includes(id)) t.conditions.push(id);
 }
-/** A rage is over (ended, run out, fallen, the fight or a rest over): the 2014 Frenzy leaves a level of exhaustion (the DM keeps it). */
+/** A rage is over (ended, run out, fallen, the fight or a rest over): the 2014 Frenzy leaves a level of exhaustion (2014's table). */
 export function rageEnds(room: Room, t: Token): void {
-  if (t.raging && t.frenzy) addLog(room, `🥵 ${publicName(t)}: a Frenzy után egy kimerültségi szint (Exhaustion – a DM vezeti).`, t.hidden);
+  if (t.raging && t.frenzy) addExhaustion(room, t, 'a Frenzy vége', '2014');
   delete t.raging;
   delete t.rageFed;
   delete t.rageOn;
@@ -206,7 +207,7 @@ export function fallToZero(room: Room, t: Token, overflow: number, endurable = t
   delete t.deathSaveRound;
   addLog(room, `🩸 ${name} elesett: haldoklik (0 HP). Halálmentők jönnek.`, t.hidden);
 }
-function killToken(room: Room, t: Token, why = ''): void {
+export function killToken(room: Room, t: Token, why = ''): void {
   t.hp = 0;
   t.dead = true;
   t.stable = false;

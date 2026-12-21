@@ -13,6 +13,7 @@ export * from './character';
 export * from './catalog';
 export * from './monster';
 export * from './monsterAbility';
+export * from './exhaustion';
 export * from './wildshape';
 export * from './adventure';
 export * from './world';

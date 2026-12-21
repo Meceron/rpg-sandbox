@@ -22,6 +22,8 @@ import {
   monsterAbilitySpell,
   monsterSpellcasting,
   monsterSpellEntry,
+  exhaustionD20,
+  exhaustionStates,
   monsterSpellKey,
   lairWindow,
   asCast,
@@ -460,7 +462,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const ft0 = distance({ q: caster.q, r: caster.r }, { q: t0.q, r: t0.r }) * feet;
       const mode0 = combineMode(
         attackModifiers(
-          caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+          [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
           t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
           ft0,
           spell.attack === 'melee',
@@ -624,7 +626,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
-        caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+        [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
         t.dodging ? [...t.conditions, 'dodging'] : t.conditions,
         ft,
         spell.attack === 'melee',
@@ -633,7 +635,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const dice = i === 0 ? firstDice : {};
       const blessed = blessDie(caster);
       const sab = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
-      const bonus = sab + blessed.add;
+      const bonus = sab + blessed.add + exhaustionD20(caster.exhaustion); // 2024 exhaustion: -2 a level
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
       const riders = ridersFor(caster, 'spell', spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);

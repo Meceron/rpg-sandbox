@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ClientMsg, TokenView } from '@rpg/shared';
+import { exhaustionDisadvantage, type ClientMsg, type TokenView } from '@rpg/shared';
 import { showBubble, throwDiceOnTable } from '../../diceTable';
 
 type Send = (m: ClientMsg) => void;
@@ -28,7 +28,8 @@ export function useConcentrationRoll(send: Send, token: TokenView): { busy: bool
     if (dc === undefined) return;
     setBusy(true);
     try {
-      const two = !!token.concentrationAdvantage; // War Caster, Eldritch Mind: advantage
+      // War Caster, Eldritch Mind: advantage; 2014 exhaustion (level 3+): disadvantage; both: one die
+      const two = !!token.concentrationAdvantage !== exhaustionDisadvantage(token.exhaustion, 'save');
       const { groups } = await throwDiceOnTable([{ sides: 20, qty: two ? 2 : 1 }]);
       const [d20, d20b] = groups.find((g) => g.sides === 20)?.values ?? [];
       send({ type: 'rule', action: 'concentrationSave', payload: { id: token.id, ...(d20 ? { d20 } : {}), ...(two && d20b ? { d20b } : {}) } });

@@ -10,6 +10,7 @@ import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
 import type { SpellArea } from './spell';
 import type { FeatureView, HitDiceView } from './features';
+import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
@@ -124,11 +125,12 @@ export function statBuffOf(text: string): { speedTimes: number; acBonus: number;
  * A token's Speed in feet as it moves now: its own plus what the spells on it add (Longstrider), doubled by Haste. A buff cast before the
  * bonus was counted has only its note: the bonus is read from that.
  */
-export const speedOf = (t: { speed: number; riders?: TokenRider[] }): number => {
+export const speedOf = (t: { speed: number; riders?: TokenRider[]; exhaustion?: Exhaustion }): number => {
   const riders = t.riders ?? [];
   const plus = riders.reduce((n, r) => n + (r.speed ?? speedBoostOf(r.note ?? '')), 0);
   const times = Math.max(1, ...riders.map((r) => r.speedTimes ?? (r.note ? statBuffOf(r.note).speedTimes : 1)));
-  return Math.max(0, (t.speed + plus) * times);
+  // exhaustion last: 2014 halves (level 5: 0), 2024 takes 5 feet a level
+  return exhaustedSpeed(Math.max(0, (t.speed + plus) * times), t.exhaustion);
 };
 
 /**
@@ -296,6 +298,12 @@ export interface Token {
   inLair?: boolean;
   /** The lair action the monster took last: its index in the lair list and the round (one a round, not the same one two rounds in a row). */
   lairLast?: { index: number; round: number };
+  /** 2024 Superior Hunter's Defense: resistance to this damage type until the end of the turn `on` ("round:token"). */
+  huntDefense?: { type: string; on: string };
+  /** The turn ("round:token") the 2024 Superior Hunter's Prey was last used in: once a turn. */
+  superiorPreyOn?: string;
+  /** Exhaustion: its level (1-6) and the edition whose table it follows. */
+  exhaustion?: Exhaustion;
   /** The DM turned the monster's auras off (it suppresses them, or the DM applies them by hand). */
   aurasOff?: boolean;
   /** Auras this creature saved against and is immune to for a day: `<aura owner token id>:<trait index>`. A long rest ends the list. */
@@ -374,7 +382,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary';
+  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense';
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }
@@ -393,6 +401,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   warCaster?: boolean;
   /** War Caster or Eldritch Mind: the concentration saves are rolled with advantage (two d20s, the higher counts). */
   concentrationAdvantage?: boolean;
+  /** Hunter's Lore: the damage the creature marked by the hero's Hunter's Mark is immune / resistant / vulnerable to. */
+  markLore?: { resist: string[]; immune: string[]; vulnerable: string[] };
   /** The weapons and shields of the character's sheet and which of them are in hand; for the owner and the DM. */
   handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
@@ -812,6 +822,8 @@ export type ClientMsg =
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */
+      /** 2024 Superior Hunter's Prey: the second creature the Hunter's Mark's extra damage goes to (within 30 feet of the marked one). */
+      preyTarget?: string;
       noPush?: boolean;
       /** A Battle Master's maneuver (MANEUVERS key): a superiority die on this attack. */
       maneuver?: string;

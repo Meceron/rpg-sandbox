@@ -14,7 +14,15 @@ export function MarkPanel({ view, send, token, canRoll }: { view: RoomView; send
   if (!mark) return null;
   const marked = view.battle.tokens.find((t) => t.id === mark.targetId);
   const free = !marked || marked.dead || marked.down || (marked.hp !== undefined && marked.hp <= 0);
-  if (!free) return null;
+  // Hunter's Lore: what the marked creature is immune, resistant and vulnerable to
+  const lore = token.markLore;
+  const loreLine = lore && (
+    <p className="small" title="Hunter's Lore">
+      📜 {marked?.name ?? 'A jelölt'}: immunis: {lore.immune.join(', ') || '–'}; ellenáll: {lore.resist.join(', ') || '–'}; sebezhető:{' '}
+      {lore.vulnerable.join(', ') || '–'}
+    </p>
+  );
+  if (!free) return loreLine || null;
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.id !== mark.targetId && !t.dead && !t.down);
   return (
     <div className="mark-panel">
