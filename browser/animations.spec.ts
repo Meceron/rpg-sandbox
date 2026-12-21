@@ -63,7 +63,9 @@ test('an arrow flies and says when it missed; a melee blow jumps at its target a
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
 
+  // the first test walked the hero off, maybe behind a wall (total cover: no shot): back to open floor, four cells from Grommak
   await tell(page, (ids) => [
+    { type: 'moveToken', id: ids['Lyra Napfény'], q: 0, r: 2 },
     {
       type: 'attack',
       attackerId: ids['Lyra Napfény'],
