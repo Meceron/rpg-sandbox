@@ -419,6 +419,7 @@ export const TURN_STATES: Record<string, string> = {
   helped: 'Segítség (Help)',
   vex: 'Vex fegyver-mesterség',
   sap: 'Sap fegyver-mesterség',
+  exhausted: 'Kimerültség',
 };
 
 export interface AttackModifiers {
@@ -436,6 +437,7 @@ export function attackModifiers(attacker: string[], target: string[], ft: number
   for (const c of attacker) {
     if (['blinded', 'frightened', 'poisoned', 'prone', 'restrained'].includes(c)) dis.push(c);
     if (c === 'invisible' || c === 'helped') adv.push(c); // helped: an ally used the Help action for this attack
+    if (c === 'exhausted') dis.push(c); // 2014 exhaustion, level 3+
   }
   for (const c of target) {
     if (['blinded', 'paralyzed', 'restrained', 'stunned', 'unconscious', 'petrified'].includes(c)) adv.push(c);

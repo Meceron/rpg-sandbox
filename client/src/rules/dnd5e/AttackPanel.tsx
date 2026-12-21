@@ -24,6 +24,7 @@ import {
   type RollMode,
   type RoomView,
   type TokenView,
+  exhaustionStates,
 } from '@rpg/shared';
 import type { Session } from '../../api';
 import { foldTable, showBubble, throwDiceOnTable } from '../../diceTable';
@@ -67,6 +68,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
   // Horde Breaker's attack at a creature next to the first target, the 2014 Frenzy's bonus-action attack
   const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy'>('');
+  const [preyId, setPreyId] = useState(''); // 2024 Superior Hunter's Prey: the second creature ('' = none)
   const [reckless, setReckless] = useState(false); // Reckless Attack, with the turn's first attack
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
@@ -147,9 +149,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       melee = true; // at least the next hex
     else if (o.range && ftg <= o.range[1]) far = ftg > o.range[0] && !(o.source === 'weapon' && sharp);
     else problem = `Túl messze van (${ftg} láb, ${o.range ? `max ${o.range[1]}` : `hatótáv ${o.reach ?? 0}`} láb).`;
-    const m = attackModifiers(token.conditions, tg.conditions, ftg <= feet ? Math.min(ftg, 5) : ftg, melee);
+    const m = attackModifiers([...token.conditions, ...exhaustionStates(token.exhaustion)], tg.conditions, ftg <= feet ? Math.min(ftg, 5) : ftg, melee);
     const names = getRuleset(view.rulesetId).conditions;
-    const nm = (id: string) => names.find((c) => c.id === id)?.name ?? id;
+    const nm = (id: string) => names.find((c) => c.id === id)?.name ?? (id === 'exhausted' ? 'Kimerültség' : id);
     const mode = combineMode({ ...m, dis: far ? [...m.dis, 'far'] : m.dis }, manual);
     return { melee, mode, problem, adv: m.adv.map(nm), dis: [...m.dis.map(nm), ...(far ? ['nagy távolság'] : [])], autoCrit: m.autoCrit };
   };
@@ -192,6 +194,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     !!opt?.light &&
     opt.source === 'weapon' &&
     (!inCombat || (ownTurn && token.lightOn?.turn === turnKey && token.lightOn.equipmentId !== opt.equipmentId && token.offhandOn !== turnKey));
+  // Superior Hunter's Prey: the target is under the hero's Hunter's Mark; the mark's dice may hurt one more creature within 30 feet of it
+  const preyOpen = hasFeature('superior-hunters-prey') && !!target && token.mark?.targetId === target.id && /hunter's mark/i.test(token.mark.spell);
+  const feetHex = view.battle.feetPerHex ?? 5;
+  const preyChoices = preyOpen
+    ? view.battle.tokens.filter((t) => t.id !== target!.id && t.id !== token.id && !t.dead && distance(t, target!) * feetHex <= 30)
+    : [];
   const hordeOpen = !!token.horde && token.horde.turn === turnKey && ownTurn && hasFeature('horde-breaker');
   const frenzyOpen = inCombat && ownTurn && hasFeature('frenzy-2014') && !!token.frenzy && !!token.raging && token.rageOn !== turnKey && !token.bonusUsed;
   // Reckless Attack: offered before the turn's first attack (once chosen it holds for the turn)
@@ -254,6 +262,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(extra === 'cleave' && cleaveOpen ? { cleave: true } : {}),
       ...(extra === 'offhand' && lightOpen ? { offhand: true } : {}),
       ...(extra === 'horde' && hordeOpen ? { horde: true } : {}),
+      ...(preyOpen && preyId && preyChoices.some((t) => t.id === preyId) ? { preyTarget: preyId } : {}),
       ...(extra === 'frenzy' && frenzyOpen ? { frenzy: true } : {}),
       ...(reckless && recklessOpen ? { reckless: true } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
@@ -514,6 +523,22 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
             }}
           />{' '}
           🏹 Horde Breaker-támadás
+        </label>
+      )}
+      {preyOpen && preyChoices.length > 0 && (
+        <label
+          className="small"
+          title="Superior Hunter's Prey: körönként egyszer a Hunter's Mark többletsebzése egy második lényt is ér, a megjelölt 30 lábos körzetében"
+        >
+          🏹 A jel sebzése még őt is éri:{' '}
+          <select value={preyId} aria-label="Superior Hunter's Prey célpont" onChange={(e) => setPreyId(e.target.value)}>
+            <option value="">– senkit –</option>
+            {preyChoices.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
         </label>
       )}
       {frenzyOpen && (

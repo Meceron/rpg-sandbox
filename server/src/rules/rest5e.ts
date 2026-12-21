@@ -5,6 +5,7 @@ import { breakConcentration } from './damage5e';
 import { wakeUp, rageEnds } from './dying5e';
 import { heroOf, hitDiceOf } from './features5e';
 import { shedForm } from './wildshape5e';
+import { restExhaustion } from './exhaustion5e';
 
 // ---------- long rest ----------
 export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
@@ -15,18 +16,23 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
   shedForm(t);
   delete t.slotsUsed;
   delete t.tempHp;
+  delete t.auraSafe; // a monster aura's 24 hours of immunity
   delete t.heroism;
   delete t.riders;
   delete t.burning;
   delete t.smiteReady;
   restoreUses(room, t, true);
   breakConcentration(room, t, 'pihenő');
+  if (t.kind !== 'pc') restExhaustion(room, t);
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
     wakeUp(room, t);
     // the class features come back, a rage and a die of inspiration are over, and half of the hit dice (at least one) are back
     delete t.featureUsed;
     rageEnds(room, t);
+    // a level of exhaustion off (a 2014 maximum halved by it comes back), and the hit points to the maximum it leaves
+    restExhaustion(room, t);
+    t.hp = t.maxHp;
     delete t.inspiration;
     delete t.sneakOn;
     delete t.savageOn;

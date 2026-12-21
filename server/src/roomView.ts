@@ -72,6 +72,8 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
     asks: _asks,
     resistUsed: _resistUsed,
     inLair: _inLair,
+    lairLast: _lairLast,
+    aurasOff: _aurasOff,
     ...rest
   } = visible;
   return { ...rest, bloodied, down };

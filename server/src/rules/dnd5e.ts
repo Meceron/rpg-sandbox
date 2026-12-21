@@ -45,6 +45,11 @@ import {
   legendaryKey,
   legendaryOf,
   legendaryWindow,
+  lairActionsOf,
+  lairWindow,
+  exhaustionD20,
+  exhaustionStates,
+  monsterSpellcasting,
   resistancePerDay,
   type AbilityLimit,
   type AbilitySection,
@@ -82,6 +87,8 @@ import {
   type Room,
 } from '../room-core';
 import { CasterInfo, casterInfo, doCast } from './spells5e';
+import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
+import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
   attacksPerAction,
   doTurnAction,
@@ -197,7 +204,7 @@ export function spendUse(t: Token, u: LimitedUse): string {
 /** The legendary option a monster takes now: there is one, it is not the monster's own turn, the pool has enough left. */
 export function legendaryChoice(room: Room, t: Token, index: unknown): { info: LegendaryInfo; option: LegendaryOption } {
   const m = monsterOf(room, t);
-  const info = m ? legendaryOf(m) : null;
+  const info = m ? legendaryOf(m, t.inLair) : null;
   const option = info?.options.find((o) => o.index === Number(index));
   if (!info || !option) throw new UserError(`${t.name}: nincs ilyen legendás akciója.`);
   const late = legendaryWindow(room.battle.combat, room.battle.tokens, t);
@@ -241,6 +248,8 @@ export function restoreUses(room: Room, t: Token, long: boolean): void {
   if (long) delete t.abilityUsed;
   else {
     for (const key of Object.keys(t.abilityUsed)) {
+      // the daily spells of a Spellcasting block ("spell:fireball") come back with a long rest only
+      if (key.startsWith('spell:')) continue;
       const [section, index] = key.split(':');
       if (limitedUse(room, t, section as AbilitySection, Number(index))?.limit.kind !== 'day') delete t.abilityUsed[key];
     }
@@ -281,6 +290,26 @@ function doMonsterUses(room: Room, actor: Actor, payload: unknown): void {
     const n = clampInt(p.legendaryUsed, 0, 9, 0);
     if (n) t.legendaryUsed = n;
     else delete t.legendaryUsed;
+    return;
+  }
+  if (p.aurasOff !== undefined) {
+    if (p.aurasOff) t.aurasOff = true;
+    else delete t.aurasOff;
+    addLog(room, `🔥 ${t.name}: az aurái ${p.aurasOff ? 'kikapcsolva (a DM kezeli)' : 'újra működnek'}.`, true);
+    return;
+  }
+  if (p.lairUsed !== undefined) {
+    const name = takeLair(room, t, clampInt(p.lairUsed, 0, 99, 0));
+    addLog(room, `🏰 ${publicName(t)} odú-akciója: ${name}.`, t.hidden);
+    return;
+  }
+  // in the lair or not: the lair actions and the lair's legendary numbers follow it, a lair Legendary Resistance too
+  if (p.inLair !== undefined && p.resistArmed === undefined && p.resistUsed === undefined) {
+    const m = monsterOf(room, t);
+    const lairy = !!m && (!!lairActionsOf(m) || !!legendaryOf(m)?.lairUses || !!resistanceOf(room, t)?.lair);
+    if (p.inLair && lairy) t.inLair = true;
+    else delete t.inLair;
+    if (resistanceOf(room, t)) setResistance(room, t, {});
     return;
   }
   if (p.resistArmed !== undefined || p.resistUsed !== undefined || p.inLair !== undefined) {
@@ -551,7 +580,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   }
 
   const mods = attackModifiers(
-    att.helpedBy ? [...att.conditions, 'helped'] : att.conditions,
+    [...att.conditions, ...(att.helpedBy ? ['helped'] : []), ...exhaustionStates(att.exhaustion)],
     tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions,
     ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
     melee,
@@ -622,7 +651,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (smite) {
       if (!hero?.rules.some((r) => r.key === 'divine-smite')) throw new UserError('Ehhez nincs Isteni sújtásod.');
       if (!melee || opt.source !== 'weapon') throw new UserError('Az Isteni sújtás közelharci fegyveres találatra jár.');
-      const slots = maxSlotsOf(att) ?? [];
+      const slots = maxSlotsOf(room, att) ?? [];
       if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
     }
   }
@@ -790,11 +819,14 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
   const powerHit = power ? -5 : 0;
-  let res = attackWith(opt.bonus + blessed.add + riderHit + powerHit);
+  // 2024 exhaustion: -2 a level on the d20 test
+  const tired = exhaustionD20(att.exhaustion);
+  let res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + tired);
   // the parts of the bonus, by name in the log (#20): the weapon's attack bonus, Bless's d4, a buff's own bonus
   const terms: ToHitTerm[] = [
     { name: 'AB', value: opt.bonus },
     ...(power ? [{ name: power, value: powerHit }] : []),
+    ...(tired ? [{ name: 'Kimerültség', value: tired }] : []),
     ...(blessed.add ? [{ name: 'Bless', die: '1d4', value: blessed.add }] : []),
     ...riders.filter((r) => r.attackBonus).map((r) => ({ name: r.spell, value: r.attackBonus! })),
   ];
@@ -803,7 +835,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (maneuver?.when === 'miss' && !res.hit && !res.fumble) {
     precise = 1 + Math.floor(attackRng() * supDie);
     spendUses(att, supRule!, 1);
-    res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise, res.d20);
+    res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + tired + precise, res.d20);
     terms.push({ name: 'Precision Attack', die: `1d${supDie}`, value: precise });
   }
   // a die of Bardic Inspiration turns a miss into a hit when it is enough (it is kept when it is not)
@@ -811,7 +843,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
     if (res.toHit + roll >= acOf(tgt) + acPlus) {
-      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise + roll, res.d20);
+      res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + tired + precise + roll, res.d20);
       terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
       delete att.inspiration;
@@ -890,15 +922,22 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     dealt += savage;
   }
   // Uncanny Dodge: the player is asked first (the reaction halves the damage); the damage waits for the answer
-  const dodging =
+  // the 2024 Superior Hunter's Defense asks the same way: its reaction gives resistance to this damage (and its type, until the turn ends)
+  const canDefend =
     res.hit &&
     dealt > 0 &&
     b.combat.active &&
     !att.hidden &&
     !tgt.reactionUsed &&
-    !tgt.asks?.some((a) => a.kind === 'dodge') &&
-    !tgt.conditions.some((c) => CANNOT_ACT.includes(c)) &&
-    !!heroOf(room, tgt)?.rules.some((r) => r.key === 'uncanny-dodge');
+    !tgt.asks?.some((a) => a.kind === 'dodge' || a.kind === 'hdefense') &&
+    !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
+  const tgtRules = canDefend ? (heroOf(room, tgt)?.rules ?? []) : [];
+  const defendKind = tgtRules.some((r) => r.key === 'uncanny-dodge')
+    ? ('dodge' as const)
+    : tgtRules.some((r) => r.key === 'superior-hunters-defense') && !(tgt.huntDefense && tgt.huntDefense.on === turnKey && tgt.huntDefense.type === kind0)
+      ? ('hdefense' as const)
+      : null;
+  const dodging = !!defendKind;
   // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
   const lunges = melee && ft <= Math.max(15, feetPerHex(room));
   fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
@@ -921,6 +960,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
   if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
   if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
+  // 2024 Superior Hunter's Prey: once a turn the mark's dice hurt a second creature within 30 feet of the marked one
+  if (res.hit && marked && msg.preyTarget && heroHas('superior-hunters-prey') && /hunter's mark/i.test(marked.spell))
+    superiorPrey(room, att, tgt, String(msg.preyTarget), marked, kind0, turnKey, secret);
   for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
   if (savageNote) addLog(room, savageNote, secret);
   if (greatNote) addLog(room, greatNote, secret);
@@ -948,17 +990,22 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (dodging) {
     const full = dealt;
     const crit = res.crit;
-    ask(room, tgt, 'dodge', `${A} találata: ${full} sebzés`, (use) => {
+    ask(room, tgt, defendKind!, `${A} találata: ${full} sebzés${defendKind === 'hdefense' && kind0 ? ` (${kind0})` : ''}`, (use) => {
       const can = use && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
       if (can) tgt.reactionUsed = true;
+      if (can && defendKind === 'hdefense' && kind0) tgt.huntDefense = { type: kind0, on: turnKey ?? '' };
       const taken = can ? Math.floor(full / 2) : full;
       const hh = hurt(tgt, taken);
+      const what =
+        defendKind === 'hdefense'
+          ? `Superior Hunter's Defense (reakció): ellenállás${kind0 ? ` a(z) ${kind0} sebzésre a kör végéig` : ''}`
+          : 'Rendkívüli kitérése (reakció)';
       const why = can
-        ? `Rendkívüli kitérése (reakció): a sebzés fele (${full} → ${taken})`
+        ? `${what}: a sebzés fele (${full} → ${taken})`
         : use
-          ? `nem tud kitérni (nincs reakciója): ${taken} sebzés`
-          : `nem tér ki: ${taken} sebzés`;
-      addLog(room, `   🤸 ${T} ${why}.`, secret);
+          ? `nem tud védekezni (nincs reakciója): ${taken} sebzés`
+          : `nem védekezik: ${taken} sebzés`;
+      addLog(room, `   ${defendKind === 'hdefense' ? '🏹' : '🤸'} ${T} ${why}.`, secret);
       addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
       afterHurt(room, tgt, hh, taken, crit, att);
     });
@@ -966,6 +1013,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
   // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
   if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
+  // a body that burns whoever hits it in melee (a balor's Fire Aura, an azer's Heated Body)
+  if (res.hit && melee && tgt.monsterId) touchAuras(room, att, tgt, secret);
   // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
   if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
   if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
@@ -1130,12 +1179,69 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
 // ---------- the engine ----------
 
 /** The spell slots of a caster hero (null for everything else): the maximum by spell level. */
-function maxSlotsOf(t: Token): number[] | null {
+function maxSlotsOf(room: Room, t: Token): number[] | null {
+  // a monster's Spellcasting block with slots ("3rd level (3 slots)")
+  if (t.monsterId && !t.characterId) {
+    const m = monsterOf(room, t);
+    const slots = m ? monsterSpellcasting(m)?.slots : undefined;
+    return slots?.some((n) => n > 0) ? slots : null;
+  }
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
   const slots = deriveStats(c, catalogOf(c.rulesetId, c.worldId)).spellSlots;
   return slots.some((n) => n > 0) ? slots : null;
+}
+
+/** Superior Hunter's Prey (2024 Hunter): the Hunter's Mark's extra dice on another creature within 30 feet of the marked one, once a turn. */
+function superiorPrey(
+  room: Room,
+  att: Token,
+  first: Token,
+  id: string,
+  mark: NonNullable<Token['mark']>,
+  kind: string,
+  turnKey: string | null,
+  secret: boolean,
+): void {
+  const say = (text: string) => addLog(room, `   🏹 Superior Hunter's Prey: ${text}`, secret);
+  if (turnKey && att.superiorPreyOn === turnKey) return say('ebben a körben már volt.');
+  const o = room.battle.tokens.find((x) => x.id === id);
+  if (!o || o.dead || o.id === first.id || o.id === att.id) return say('nincs ilyen második célpont.');
+  if (distance(first, o) * feetPerHex(room) > 30) return say(`${publicName(o)} túl messze van a megjelölt lénytől (30 láb).`);
+  if (turnKey) att.superiorPreyOn = turnKey;
+  const type = mark.type || kind;
+  const rolled = rollDamage([{ dice: mark.dice, flat: 0, type }], undefined, attackRng);
+  const taken = damageTaken(room, o, partsOf(rolled.damage), rolled.total, { magical: true });
+  const h = hurt(o, taken.total);
+  say(`${publicName(o)} is kap ${taken.total} sebzést (${mark.dice}${type ? ` ${type}` : ''}).`);
+  addLog(room, `   ↳ ${publicName(o)}: ${h.before} → ${o.hp}/${o.maxHp} HP`, true);
+  if (taken.total > 0) afterHurt(room, o, h, taken.total, false, att);
+}
+
+/**
+ * Initiative count 20 (losing ties): the first turn of a round below 20 tells the DM which monsters in their lair may take a lair action
+ * now. The action itself is taken on the monster panel (a saving-throw one aimed in the spell panel).
+ */
+function lairAtTurnStart(room: Room, t: Token): void {
+  const c = room.battle.combat;
+  if (!c.active || c.lairNoted === c.round || (t.initiative ?? 0) >= 20) return;
+  c.lairNoted = c.round;
+  for (const o of room.battle.tokens) {
+    const m = o.inLair && !o.dead ? monsterOf(room, o) : undefined;
+    if (m && lairActionsOf(m)) addLog(room, `🏰 Kezdeményezés 20: ${o.name} odú-akciót tehet (szörnypanel).`, true);
+  }
+}
+
+/** The DM takes a lair action that the game does not resolve (no saving throw in it): it is booked for the round. */
+export function takeLair(room: Room, t: Token, index: number): string {
+  const m = monsterOf(room, t);
+  const option = m ? lairActionsOf(m)?.find((o) => o.index === index) : undefined;
+  if (!option) throw new UserError(`${t.name}: nincs ilyen odú-akciója.`);
+  const why = lairWindow(room.battle.combat, t, index);
+  if (why) throw new UserError(why);
+  t.lairLast = { index, round: room.battle.combat.round };
+  return option.name;
 }
 
 /** Survivor (Champion, Heroic Rally): bloodied but up, the hero regains 5 + Constitution at the start of the turn. */
@@ -1206,10 +1312,14 @@ export const dnd5e: RulesEngine = {
     moveMark: doMoveMark,
     passOpportunity: doPassOpportunity,
     switchWeapons: doSwitchWeapons,
+    exhaustion: doExhaustion,
   },
   slowCells: slowCellsFor,
   settle: shedWhereForced,
-  syncSheet: syncUnderForm,
+  syncSheet(room, t, sync) {
+    syncUnderForm(room, t, sync);
+    exhaustionAfterSync(t); // the 2014 table's halved maximum stays on top of the sheet's
+  },
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
@@ -1261,6 +1371,9 @@ export const dnd5e: RulesEngine = {
       delete t.hordeOn;
       delete t.mdef;
       delete t.reflexTurn;
+      delete t.lairLast;
+      delete t.huntDefense;
+      delete t.superiorPreyOn;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1292,10 +1405,12 @@ export const dnd5e: RulesEngine = {
     }
     delete t.rageFed;
     zonesAtTurnEnd(room, t);
+    aurasAtTurnEnd(room, t);
     tickConditionTimers(room, t);
     holdSavesAtTurnEnd(room, t);
   },
   turnStarted(room, t) {
+    lairAtTurnStart(room, t);
     resetEconomy(t);
     t.hadTurn = true;
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
@@ -1310,6 +1425,7 @@ export const dnd5e: RulesEngine = {
     announceDying(room, t);
     heroismAtTurnStart(room, t); // before the fire and the zones: the temporary hit points take their damage
     zonesAtTurnStart(room, t);
+    aurasAtTurnStart(room, t);
     burnAtTurnStart(room, t);
   },
   conditionsChanged(room, t, before) {
@@ -1337,7 +1453,7 @@ export const dnd5e: RulesEngine = {
   },
   viewToken(room, t) {
     const out: Partial<TokenView> = {};
-    const slots = maxSlotsOf(t);
+    const slots = maxSlotsOf(room, t);
     if (slots) out.slotsMax = slots;
     const hero = heroOf(room, t);
     if (hero) {
@@ -1349,6 +1465,13 @@ export const dnd5e: RulesEngine = {
       if (concentrationEdge(room, t)) out.concentrationAdvantage = true;
       const hands = handItems(hero.c.equipment, catalogOf(hero.c.rulesetId, hero.c.worldId).items);
       if (hands.length) out.handItems = hands;
+      // Hunter's Lore: what the creature under the hero's Hunter's Mark is immune, resistant and vulnerable to
+      const marked =
+        t.mark && /hunter's mark/i.test(t.mark.spell) && hero.rules.some((r) => r.key === 'hunters-lore')
+          ? room.battle.tokens.find((o) => o.id === t.mark!.targetId)
+          : undefined;
+      const m = marked ? monsterOf(room, marked) : undefined;
+      if (m) out.markLore = { resist: m.resist, immune: [...m.immune, ...m.conditionImmune], vulnerable: m.vulnerable };
     }
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);

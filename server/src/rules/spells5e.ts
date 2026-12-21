@@ -20,6 +20,12 @@ import {
   type ClientMsg,
   monsterSpellRef,
   monsterAbilitySpell,
+  monsterSpellcasting,
+  monsterSpellEntry,
+  exhaustionD20,
+  exhaustionStates,
+  monsterSpellKey,
+  lairWindow,
   asCast,
   getRuleset,
   TURN_STATES,
@@ -176,15 +182,17 @@ export function casterInfo(room: Room, t: Token): CasterInfo {
   if (t.monsterId) {
     const m = cat.monsters.find((x) => x.id === t.monsterId);
     if (m) {
-      const mod = Math.max(abilityMod(m, 'int'), abilityMod(m, 'wis'), abilityMod(m, 'cha'));
+      // the Spellcasting block's numbers where it gives them (its ability, DC, attack bonus, caster level, slots); else the best mental score
+      const sc = monsterSpellcasting(m);
+      const mod = sc?.ability ? abilityMod(m, sc.ability) : Math.max(abilityMod(m, 'int'), abilityMod(m, 'wis'), abilityMod(m, 'cha'));
       const prof = crProficiency(m.crNum);
       return {
         kind: 'monster',
-        attackBonus: prof + mod,
-        saveDc: 8 + prof + mod,
+        attackBonus: sc?.attackBonus ?? (sc?.saveDc !== undefined ? sc.saveDc - 8 : prof + mod),
+        saveDc: sc?.saveDc ?? 8 + prof + mod,
         mod,
-        level: Math.max(1, Math.round(m.crNum)),
-        slots: Array(9).fill(0),
+        level: sc?.casterLevel ?? Math.max(1, Math.round(m.crNum)),
+        slots: sc?.slots ?? Array(9).fill(0),
         known: null,
       };
     }
@@ -228,6 +236,19 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const limited = ability ? limitedUse(room, caster, ability.section, ability.index) : null;
   checkUsable(caster, limited);
   const legend = ability?.section === 'legendary' ? legendaryChoice(room, caster, ability.index) : null;
+  // a lair action: in the lair, one a round, not the same one two rounds in a row; it takes none of the monster's turn
+  const lairCast = ability?.section === 'lair';
+  if (lairCast) {
+    const why = lairWindow(b.combat, caster, ability.index);
+    if (why) throw new UserError(why);
+  }
+  // a monster's own Spellcasting: the spell's entry says how often (at will, so many a day, with a slot) and at what level
+  const block =
+    !ability && caster.monsterId ? monsterSpellcasting(monsterOf(room, caster) ?? { traits: [], actions: [], bonus: [], reactions: [], legendary: [] }) : null;
+  const entry = block ? monsterSpellEntry(block, spell.name) : undefined;
+  const dailyKey = entry?.use.kind === 'day' ? monsterSpellKey(entry) : '';
+  if (entry?.use.kind === 'day' && !(isDm && msg.free) && (caster.abilityUsed?.[dailyKey] ?? 0) >= entry.use.per)
+    throw new UserError(`${spell.name}: a mai használatai elfogytak (${entry.use.per}/nap).`);
   const ruleset = getRuleset(room.rulesetId);
   const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
   if (!isDm) {
@@ -272,12 +293,17 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const slot =
     spell.level === 0
       ? 0
-      : featFree
-        ? (featSpell?.level ?? spell.level)
-        : ritual
-          ? spell.level
-          : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
-  const free = info.kind !== 'pc' || spell.level === 0 || featFree || ritual || (isDm && !!msg.free);
+      : entry && entry.use.kind !== 'slot'
+        ? Math.max(spell.level, entry.upcast ?? spell.level)
+        : entry?.upcast
+          ? Math.max(spell.level, entry.upcast)
+          : featFree
+            ? (featSpell?.level ?? spell.level)
+            : ritual
+              ? spell.level
+              : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+  // a monster pays a slot only for a spell its block lists by slot level (its at-will and daily spells are counted apart)
+  const free = (info.kind !== 'pc' && entry?.use.kind !== 'slot') || spell.level === 0 || featFree || ritual || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
@@ -302,7 +328,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       if (castingTime === 'bonus' ? caster.bonusUsed : caster.actionUsed && !swaps)
         throw new UserError(castingTime === 'bonus' ? 'A bónusz cselekvésedet már elhasználtad.' : 'Az akciódat már elhasználtad ebben a körben.');
     }
-  } else if (combat && !legend) {
+  } else if (combat && !legend && !lairCast) {
     // the DM too (issue #36): a used reaction, and in the caster's own turn a used action / bonus action, take no more spells
     if (castingTime === 'reaction' || warCast) {
       if (caster.reactionUsed) throw new UserError('A reakciót már elhasználtad.');
@@ -436,7 +462,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const ft0 = distance({ q: caster.q, r: caster.r }, { q: t0.q, r: t0.r }) * feet;
       const mode0 = combineMode(
         attackModifiers(
-          caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+          [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
           t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
           ft0,
           spell.attack === 'melee',
@@ -455,7 +481,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   }
 
   // from here on nothing fails: the economy and the slot are spent (a legendary action takes none of the turn's)
-  if (combat && !legend) {
+  if (combat && !legend && !lairCast) {
     if (warCast) {
       caster.reactionUsed = true;
       caster.opportunity = caster.opportunity!.filter((o) => o !== offer); // taken
@@ -487,12 +513,18 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         : '';
   addLog(
     room,
-    `${abilitySpell ? `🐉 ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
+    `${lairCast ? `🏰 ${A} odú-akciója` : abilitySpell ? `🐉 ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
   if (legend) addLog(room, `   ↳ ${spendLegendary(room, caster, legend)}`, caster.hidden);
   if (limited) addLog(room, `   ↳ ${spendUse(caster, limited)}`, true);
+  if (lairCast) caster.lairLast = { index: ability!.index, round: b.combat.round };
+  if (dailyKey && !(isDm && msg.free) && entry?.use.kind === 'day') {
+    const n = (caster.abilityUsed?.[dailyKey] ?? 0) + 1;
+    caster.abilityUsed = { ...caster.abilityUsed, [dailyKey]: n };
+    addLog(room, `   ↳ ${spell.name}: ${Math.max(0, entry.use.per - n)}/${entry.use.per} maradt mára.`, true);
+  } else if (block && !entry && !ability) addLog(room, `   ↳ ${spell.name}: nincs a ${caster.name} varázslatlistáján (a DM döntése).`, true);
   // Careful Spell: the caster's own side (as many as the Charisma modifier) is spared the save
   const careful = new Set(
     mm === 'careful'
@@ -594,7 +626,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
-        caster.helpedBy ? [...caster.conditions, 'helped'] : caster.conditions,
+        [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
         t.dodging ? [...t.conditions, 'dodging'] : t.conditions,
         ft,
         spell.attack === 'melee',
@@ -603,7 +635,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const dice = i === 0 ? firstDice : {};
       const blessed = blessDie(caster);
       const sab = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
-      const bonus = sab + blessed.add;
+      const bonus = sab + blessed.add + exhaustionD20(caster.exhaustion); // 2024 exhaustion: -2 a level
       // a creature this caster marked (Hex, 2024 Hunter's Mark) takes the extra dice from a spell attack too
       const marked = caster.mark?.targetId === t.id && !caster.mark.weaponOnly && !mark ? caster.mark : null;
       const riders = ridersFor(caster, 'spell', spell.attack === 'melee', distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet);

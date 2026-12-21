@@ -8,7 +8,14 @@ import {
   legendaryOf,
   legendaryWindow,
   legendaryResistanceOf,
+  lairActionsOf,
+  lairWindow,
   monsterAbilitySpell,
+  monsterAuras,
+  monsterSpellcasting,
+  monsterSpellKey,
+  monsterSpellUseLabel,
+  monsterTouchAuras,
   parseMonsterAttack,
   resistancePerDay,
   type ClientMsg,
@@ -33,9 +40,14 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
       return limit ? [{ section, index, entry, limit, key: abilityKey(section, index) }] : [];
     }),
   );
-  const legend = legendaryOf(monster);
+  const legend = legendaryOf(monster, token.inLair);
   const resist = legendaryResistanceOf(monster);
-  if (!limited.length && !legend && !resist) return null;
+  const casting = monsterSpellcasting(monster);
+  const auras = monsterAuras(monster);
+  const touches = monsterTouchAuras(monster);
+  const lair = lairActionsOf(monster);
+  const lairy = !!lair || !!legend?.lairUses || resist?.lair !== undefined;
+  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !lair) return null;
   const resistPer = resist ? resistancePerDay(resist, token.inLair) : 0;
   const resistLeft = Math.max(0, resistPer - (token.resistUsed ?? 0));
   const setResist = (change: { resistArmed?: boolean; resistUsed?: number; inLair?: boolean }) =>
@@ -52,13 +64,100 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
   const howToUse = (section: (typeof ABILITY_SECTIONS)[number], index: number): string =>
     monsterAbilitySpell(monster, section, index)
       ? '✨ a Varázslatok panelen célozd'
-      : parseMonsterAttack(monster[section][index], index)
+      : monster[section]?.[index] && parseMonsterAttack(monster[section]![index], index)
         ? '⚔ a Támadás panelen'
         : 'leírás szerint';
 
   return (
     <section className="panel monster-panel">
       <h3>🐉 Szörnyképességek</h3>
+      {lairy && (
+        <label className="inline small" title="Odújában: odú-akciók a 20-as kezdeményezésnél, és ahol a statblokk mondja, több legendás akció / ellenállás">
+          <input type="checkbox" checked={!!token.inLair} onChange={(e) => setResist({ inLair: e.target.checked })} /> 🏰 az odújában harcol
+        </label>
+      )}
+      {casting && (
+        <details className="monster-casting">
+          <summary>
+            <b>🔮 Varázslás</b>{' '}
+            <span className="small">
+              {casting.saveDc !== undefined ? `DC ${casting.saveDc}` : ''}
+              {casting.attackBonus !== undefined ? `, ${casting.attackBonus >= 0 ? '+' : ''}${casting.attackBonus} találat` : ''}
+              {casting.casterLevel ? `, ${casting.casterLevel}. szintű` : ''}
+            </span>
+          </summary>
+          <ul className="plain small">
+            {casting.spells.map((sp) => {
+              const used = sp.use.kind === 'day' ? (token.abilityUsed?.[monsterSpellKey(sp)] ?? 0) : 0;
+              return (
+                <li key={sp.key}>
+                  {sp.name}
+                  {sp.upcast ? ` (${sp.upcast}. szinten)` : ''} – {monsterSpellUseLabel(sp)}
+                  {sp.use.kind === 'day' && <span className={used >= sp.use.per ? 'muted' : ''}> ({Math.max(0, sp.use.per - used)} maradt)</span>}
+                  {sp.note ? <span className="muted"> – {sp.note}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="small muted">A Varázslatok panelen mondod el: a használat és a helyek maguktól fogynak.</p>
+        </details>
+      )}
+      {(auras.length > 0 || touches.length > 0) && (
+        <div className="monster-auras small">
+          <b>🔥 Aurák</b>{' '}
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={!token.aurasOff}
+              onChange={(e) => send({ type: 'rule', action: 'monsterUses', payload: { id: token.id, aurasOff: !e.target.checked } })}
+            />{' '}
+            működnek
+          </label>
+          <ul className="plain">
+            {auras.map((a) => (
+              <li key={a.index} title={monster.traits[a.index]?.text}>
+                {a.name}: {a.rangeFt} láb,{' '}
+                {a.trigger === 'enter' ? 'aki ott kezdi a körét' : a.trigger === 'ownStart' ? 'a szörny köre elején' : 'a szörny köre végén'}
+                {a.save ? `, ${a.save.ability.toUpperCase()} DC ${a.save.dc}` : ''}
+                {a.enemiesOnly ? ', csak az ellenségeire' : ''}
+              </li>
+            ))}
+            {touches.map((a) => (
+              <li key={`t${a.index}`} title={monster.traits[a.index]?.text}>
+                {a.name}: aki közelharcban eltalálja, megsérül
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {lair && (
+        <div className="monster-lair small">
+          <b>🏰 Odú-akciók</b> <span className="muted">(kezdeményezés 20, körönként egy)</span>
+          <ul className="plain">
+            {lair.map((o) => {
+              const why = lairWindow(combat, token, o.index);
+              return (
+                <li key={o.index} title={monster.lair?.[o.index]?.text}>
+                  <b>{o.name}</b>{' '}
+                  {o.save ? (
+                    <span className="muted">✨ a Varázslatok panelen</span>
+                  ) : (
+                    <button
+                      className="small"
+                      disabled={!!why}
+                      title={why || 'Elkönyveli az odú-akciót (a hatását a DM intézi)'}
+                      onClick={() => send({ type: 'rule', action: 'monsterUses', payload: { id: token.id, lairUsed: o.index } })}
+                    >
+                      használ
+                    </button>
+                  )}
+                  <div className="muted">{(monster.lair?.[o.index]?.text ?? '').slice(0, 160)}</div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {limited.length > 0 && (
         <ul className="plain">
           {limited.map(({ section, index, entry, limit, key }) => {
@@ -113,12 +212,7 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
             <button disabled={!token.resistArmed && resistLeft <= 0} onClick={() => setResist({ resistArmed: !token.resistArmed })}>
               {token.resistArmed ? 'Leveszem' : '🛡 Élesítem'}
             </button>
-            {resist.lair !== undefined && (
-              <label className="inline small">
-                <input type="checkbox" checked={!!token.inLair} onChange={(e) => setResist({ inLair: e.target.checked })} /> az odújában ({resist.lair}
-                /nap)
-              </label>
-            )}
+            {resist.lair !== undefined && <span className="small muted">az odújában {resist.lair}/nap</span>}
           </div>
           <p className="small muted">
             {token.resistArmed

@@ -242,6 +242,11 @@ const CLASSES = [
           { level: 3, name: 'Frenzy', text: 'If you use Reckless Attack while your Rage is active, you deal extra damage ...' },
           { level: 6, name: 'Mindless Rage', text: 'You have Immunity to the Charmed and Frightened conditions while your Rage is active.' },
           { level: 10, name: 'Retaliation', text: 'When you take damage from a creature that is within 5 feet of you, you can take a Reaction ...' },
+          {
+            level: 10,
+            name: 'Intimidating Presence',
+            text: 'As a Bonus Action, you can strike terror into others. When you do so, each creature of your choice in a 30-foot Emanation originating from you must make a Wisdom saving throw (DC 8 plus your Strength modifier and Proficiency Bonus). On a failed save, a creature has the Frightened condition for 1 minute.',
+          },
         ],
       },
     ],
@@ -267,6 +272,11 @@ const CLASSES = [
             name: 'Frenzy',
             text: 'You can go into a frenzy when you rage. If you do so, for the duration of your rage you can make a single melee weapon attack as a bonus action on each of your turns after this one.',
           },
+          {
+            level: 10,
+            name: 'Intimidating Presence',
+            text: 'You can use your action to frighten someone with your menacing presence. When you do so, choose one creature that you can see within 30 feet of you. If the creature can see or hear you, it must succeed on a Wisdom saving throw (DC equal to 8 + your proficiency bonus + your Charisma modifier) or be frightened of you until the end of your next turn.',
+          },
         ],
       },
     ],
@@ -281,6 +291,21 @@ const CLASSES = [
         features: [
           { level: 3, name: "Hunter's Prey", text: 'Colossus Slayer. ... Horde Breaker. ...' },
           { level: 7, name: 'Defensive Tactics', text: 'Escape the Horde. ... Multiattack Defense. When a creature hits you ...' },
+          {
+            level: 3,
+            name: "Hunter's Lore",
+            text: "While a creature is marked by your Hunter's Mark, you know whether that creature has any Immunities, Resistances, or Vulnerabilities.",
+          },
+          {
+            level: 11,
+            name: "Superior Hunter's Prey",
+            text: "Once per turn when you deal damage to a creature marked by your Hunter's Mark, you can also deal that spell's extra damage to a different creature.",
+          },
+          {
+            level: 15,
+            name: "Superior Hunter's Defense",
+            text: 'When you take damage, you can take a Reaction to give yourself Resistance to that damage and any other damage of the same type until the end of the current turn.',
+          },
         ],
       },
       {
@@ -2857,7 +2882,7 @@ test('Berserker (2014): Frenzy is chosen with the rage, a bonus-action attack in
     handleMessage(room, player, swing(w, sword.id, { frenzy: true }));
     assert.ok(me.bonusUsed && !me.actionUsed);
     handleMessage(room, dm, { type: 'endCombat' });
-    assert.ok(log(room).some((l) => l.includes('kimerültségi szint')));
+    assert.deepEqual(me.exhaustion, { level: 1, rule: '2014' }, log(room).slice(-3).join('\n'));
     assert.ok(!me.raging && !me.frenzy);
   } finally {
     done();
@@ -2953,6 +2978,124 @@ test("Thief: Fast Hands is a bonus action; Thief's Reflexes gives a second turn 
     }
     assert.deepEqual(order, [`1:${ogre.id}`, `1:${me.id}`, `1:${friend.id}`, `2:${me.id}`, `2:${ogre.id}`]);
     assert.ok(log(room).some((l) => l.includes("Thief's Reflexes")));
+  } finally {
+    done();
+  }
+});
+
+test('Exhaustion (2014): half speed at 2, disadvantage on attacks and saves at 3, half maximum HP at 4; a long rest takes a level off; 6 is death', () => {
+  const w = setup('barbarian-bz14', { str: 16 }, ['greatsword-t'], 5);
+  const { room, player, me, ogre, done } = w;
+  try {
+    me.hp = me.maxHp;
+    const full = me.maxHp;
+    const set = (level: number, rule = '2014') => handleMessage(room, player, { type: 'rule', action: 'exhaustion', payload: { id: me.id, level, rule } });
+    set(2);
+    assert.equal(speedOf(me), 15);
+    set(3);
+    startOn(room, me.id);
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    handleMessage(room, player, swing(w, sword.id, { d20: [12, 3] }));
+    assert.match(log(room).slice(-6).join('\n'), /hátrány: Kimerültség/);
+    set(4);
+    assert.equal(me.maxHp, Math.floor(full / 2));
+    assert.ok(me.hp <= me.maxHp);
+    // the players may not touch another's exhaustion
+    assert.throws(() => handleMessage(room, w.mate, { type: 'rule', action: 'exhaustion', payload: { id: me.id, level: 0 } }), /nem a te/);
+    handleMessage(room, dm, { type: 'endCombat' });
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.equal(me.exhaustion?.level, 3);
+    assert.equal(me.maxHp, full);
+    assert.equal(me.hp, full);
+    // a monster too: at 6 it dies
+    handleMessage(room, dm, { type: 'rule', action: 'exhaustion', payload: { id: ogre.id, level: 6, rule: '2014' } });
+    assert.ok(ogre.dead);
+  } finally {
+    done();
+  }
+});
+
+test('Exhaustion (2024): -2 a level on attack rolls and saving throws, -5 feet a level', () => {
+  const w = setup('barbarian-bz', { str: 16 }, ['greatsword-t'], 5);
+  const { room, player, me, done } = w;
+  try {
+    handleMessage(room, player, { type: 'rule', action: 'exhaustion', payload: { id: me.id, level: 2, rule: '2024' } });
+    assert.equal(speedOf(me), 20);
+    startOn(room, me.id);
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    handleMessage(room, player, swing(w, sword.id, { d20: [12] }));
+    assert.match(log(room).slice(-6).join('\n'), /Kimerültség/);
+  } finally {
+    done();
+  }
+});
+
+test('Intimidating Presence: 2024 every enemy in 30 feet (a bonus action, once a long rest); 2014 one creature, and one that saved is safe', () => {
+  const w = setup('barbarian-bz', { str: 16 }, ['greatsword-t'], 10);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withSub(w, 'berserker');
+    setAttackRng(() => 0); // the ogre's d20 1: fails
+    startOn(room, me.id);
+    use(room, player, me, 'intimidating-presence');
+    assert.ok(ogre.conditions.includes('frightened'));
+    assert.ok(!friend.conditions.includes('frightened'), 'only the enemies');
+    assert.ok(me.bonusUsed);
+    assert.ok(ogre.spellHolds?.some((h) => h.spell === 'Intimidating Presence'));
+    failsWith(() => use(room, player, me, 'intimidating-presence'), /nincs több használat|bónusz/);
+  } finally {
+    done();
+  }
+  const h = setup('barbarian-bz14', { str: 16, cha: 14 }, ['greatsword-t'], 10);
+  try {
+    withSub(h, 'berserker14');
+    setAttackRng(() => 0.99); // the ogre saves
+    startOn(h.room, h.me.id);
+    use(h.room, h.player, h.me, 'intimidating-presence-2014', { targetId: h.ogre.id });
+    assert.ok(!h.ogre.conditions.includes('frightened'));
+    assert.ok(h.me.actionUsed);
+    delete h.me.actionUsed;
+    failsWith(() => use(h.room, h.player, h.me, 'intimidating-presence-2014', { targetId: h.ogre.id }), /24 óráig/);
+  } finally {
+    h.done();
+  }
+});
+
+test("2024 Hunter: Hunter's Lore shows the marked creature's resistances; Superior Hunter's Prey hurts a second creature; Superior Hunter's Defense halves a hit", () => {
+  const w = setup('ranger-h', { str: 16 }, ['greatsword-t'], 15);
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    withSub(w, 'hunter', { options: { "hunter's prey": 'colossus-slayer', 'defensive tactics': 'escape-the-horde' } });
+    const tough = { ...OGRE, resist: ['fire'], immune: ['poison'], vulnerable: ['cold'] };
+    setCatalog(mergeCatalogs(getCatalog(), { monsters: [tough] } as never));
+    me.mark = { targetId: ogre.id, spell: "Hunter's Mark", dice: '1d6', type: '' };
+    const seen = buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    assert.deepEqual(seen.markLore, { resist: ['fire'], immune: ['poison'], vulnerable: ['cold'] });
+    // a second ogre next to the first: the mark's d6 goes to it too, once a turn
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ogre' });
+    const second = room.battle.tokens.filter((t) => t.monsterId === 'ogre').find((t) => t.id !== ogre.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: second.id, ...offsetToAxial(7, 6) });
+    second.initiative = 1;
+    second.hp = second.maxHp = 59;
+    startOn(room, me.id);
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    handleMessage(room, player, swing(w, sword.id, { preyTarget: second.id }));
+    assert.ok(second.hp < 59, log(room).slice(-6).join('\n'));
+    assert.match(log(room).slice(-6).join('\n'), /Superior Hunter's Prey/);
+    // Superior Hunter's Defense: the ogre's hit is asked about; the reaction halves it and resists slashing until the turn ends
+    while (room.battle.combat.turnTokenId !== ogre.id) handleMessage(room, dm, { type: 'nextTurn' });
+    me.hp = me.maxHp = 100;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    const ask = me.asks?.find((a) => a.kind === 'hdefense');
+    assert.ok(ask, log(room).slice(-4).join('\n'));
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: ask!.id, use: true } });
+    assert.equal(me.hp, 100 - 5); // 2d6+4 of 3s = 10, halved
+    assert.ok(me.reactionUsed);
+    delete ogre.actionUsed;
+    delete ogre.attacksLeft;
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    assert.equal(me.hp, 95 - 5, 'the same type is resisted the rest of the turn');
+    void friend;
   } finally {
     done();
   }

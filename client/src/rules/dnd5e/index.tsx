@@ -6,6 +6,7 @@ import { CharacterWizard } from './CharacterWizard';
 import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
 import { EffectList } from './Effects';
+import { ExhaustionPanel } from './ExhaustionPanel';
 import { FeaturePanel } from './FeaturePanel';
 import { MarkPanel } from './MarkPanel';
 import { MonsterPanel } from './MonsterPanel';
@@ -45,13 +46,16 @@ const Concentration = ({ send, token, canRoll }: TokenExtraProps) => <Concentrat
 /** Hunter's Mark, Hex: whom the hero marked; the mark is moved from a creature at 0 HP. */
 const Mark = ({ view, send, token, canRoll }: TokenExtraProps) => <MarkPanel view={view} send={send} token={token} canRoll={canRoll} />;
 
+/** Exhaustion: its level and table (the DM's and the hero's player's to set). */
+const Exhaustion = ({ view, send, token }: TokenExtraProps) => <ExhaustionPanel view={view} send={send} token={token} />;
+
 /** The buffs, marks and concentration on the creature, with what they do and until when. */
 const Effects = ({ view, token }: TokenExtraProps) => <EffectList view={view} token={token} />;
 
 registerRulesUi({
   engine: '5e',
   sidebar: [Attack, Turn, Monster, Features, Rests, Spells],
-  tokenExtras: [Dying, Concentration, Effects, Mark],
+  tokenExtras: [Dying, Concentration, Exhaustion, Effects, Mark],
   TokenEffects: EffectList,
   Alerts: OpportunityAlerts,
   Bar: ActionBar,

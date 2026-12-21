@@ -1,4 +1,4 @@
-import { type Token, type PendingAsk, resistancePerDay, type Ability, heroFeats, featKey } from '@rpg/shared';
+import { type Token, type PendingAsk, resistancePerDay, type Ability, heroFeats, featKey, exhaustionDisadvantage } from '@rpg/shared';
 import { type Room, addLog, publicName, UserError, type Actor, findToken, catalogOf } from '../room-core';
 import { attackRng } from './dnd5e';
 import { breakConcentration } from './damage5e';
@@ -14,7 +14,14 @@ export function ask(room: Room, t: Token, kind: PendingAsk['kind'], text: string
   const id = `${Date.now().toString(36)}${(++askSeq).toString(36)}`;
   (t.asks ??= []).push({ id, kind, text });
   pendingAsks.set(id, then);
-  const what = kind === 'dodge' ? 'Rendkívüli kitérés' : kind === 'indomitable' ? 'Indomitable' : 'Legendary Resistance';
+  const what =
+    kind === 'dodge'
+      ? 'Rendkívüli kitérés'
+      : kind === 'hdefense'
+        ? "Superior Hunter's Defense"
+        : kind === 'indomitable'
+          ? 'Indomitable'
+          : 'Legendary Resistance';
   addLog(room, `⏳ ${publicName(t)}: ${text} – ${what}? (${t.ownerId ? 'a játékosa' : 'a DM'} dönt)`, t.hidden || kind === 'legendary');
 }
 /** The answer to an ask: what hangs on it happens now. */
@@ -115,10 +122,13 @@ export function concentrationEdge(room: Room, t: Token): string | null {
 }
 /** One concentration save is rolled: kept, or the spell ends. With advantage the higher of two d20s counts (the second rolled here if not given). */
 function resolveConcentrationSave(room: Room, t: Token, dc: number, first: number, second?: number): { ok: boolean | null; d20: number; dice: string } {
-  const edge = concentrationEdge(room, t);
-  const other = edge ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
-  const d20 = other === undefined ? first : Math.max(first, other);
-  const dice = other === undefined ? `d20 [${first}]` : `2d20 előnnyel (${edge}) [${first}, ${other}] → ${d20}`;
+  // advantage (War Caster, Eldritch Mind) and the 2014 exhaustion's disadvantage (level 3+) cancel out
+  const tired = exhaustionDisadvantage(t.exhaustion, 'save');
+  const edge = tired ? '' : concentrationEdge(room, t);
+  const lowWhy = tired && !concentrationEdge(room, t) ? 'kimerültség' : '';
+  const other = edge || lowWhy ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
+  const d20 = other === undefined ? first : edge ? Math.max(first, other) : Math.min(first, other);
+  const dice = other === undefined ? `d20 [${first}]` : `2d20 ${edge ? `előnnyel (${edge})` : `hátránnyal (${lowWhy})`} [${first}, ${other}] → ${d20}`;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;
   let ok: boolean | null = null; // null: Indomitable is asked about first
