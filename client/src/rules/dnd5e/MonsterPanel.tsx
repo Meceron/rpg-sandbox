@@ -13,6 +13,7 @@ import {
   monsterAbilitySpell,
   monsterAuras,
   monsterSpellcasting,
+  monsterSwallow,
   monsterSpellKey,
   monsterSpellUseLabel,
   monsterTouchAuras,
@@ -47,7 +48,8 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
   const touches = monsterTouchAuras(monster);
   const lair = lairActionsOf(monster);
   const lairy = !!lair || !!legend?.lairUses || resist?.lair !== undefined;
-  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !lair) return null;
+  const swallow = monsterSwallow(monster);
+  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !lair && !swallow) return null;
   const resistPer = resist ? resistancePerDay(resist, token.inLair) : 0;
   const resistLeft = Math.max(0, resistPer - (token.resistUsed ?? 0));
   const setResist = (change: { resistArmed?: boolean; resistUsed?: number; inLair?: boolean }) =>
@@ -128,6 +130,39 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {swallow && (
+        <div className="monster-swallow small" title={monster[swallow.section]?.[swallow.index]?.text}>
+          <b>🫦 {swallow.name}</b>{' '}
+          <span className="muted">
+            {swallow.kind === 'attack'
+              ? `(a Támadás panelen: „${swallow.name}”, egy megragadott lényre)`
+              : swallow.kind === 'auto'
+                ? '(egy megragadott lényre, kézzel)'
+                : '(a sikertelen mentő magától elnyeli)'}
+          </span>
+          {(() => {
+            const inside = view.battle.tokens.filter((t) => t.swallowedBy?.by === token.id);
+            return (
+              <div>
+                {inside.length > 0 && <span>Bent: {inside.map((t) => t.name).join(', ')} </span>}
+                <button
+                  className="small"
+                  disabled={!target || !!target.swallowedBy}
+                  title={target ? `Elnyeli: ${target.name}` : 'Válassz célpontot'}
+                  onClick={() => send({ type: 'rule', action: 'swallow', payload: { id: token.id, targetId: target!.id } })}
+                >
+                  🫦 Elnyeli{target ? `: ${target.name}` : ''}
+                </button>{' '}
+                {inside.length > 0 && (
+                  <button className="small" onClick={() => send({ type: 'rule', action: 'swallow', payload: { id: token.id, release: true } })}>
+                    Kiöklendezi
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
       {lair && (

@@ -92,6 +92,7 @@ import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
 import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { doSwallow, swallow, swallowAtTurnEnd, swallowAtTurnStart, swallowFollows, swallowOf, swallowSettle } from './swallow5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
@@ -340,7 +341,7 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     // a druid in a beast's shape attacks as the beast does
     const m = t.wild ? formOf(room, t) : monsterOf(room, t);
     if (m) {
-      const singles = radiantToo(room, t, monsterAttacks(m.actions));
+      const singles = withSwallow(room, t, radiantToo(room, t, monsterAttacks(m.actions)));
       const plan = multiattackPlan(m.actions, singles);
       if (plan.length < 2) return singles;
       // the whole Multiattack as the first choice: one click runs every attack of the action
@@ -374,6 +375,13 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     }
   }
   return [];
+}
+
+/** A 2014 Swallow ("makes one bite attack against a target it is grappling; if it hits, the target is swallowed"): the bite once more, swallowing. */
+function withSwallow(room: Room, t: Token, options: AttackOption[]): AttackOption[] {
+  const sw = t.monsterId ? swallowOf(room, t) : null;
+  const bite = sw?.kind === 'attack' ? options.find((o) => o.name.toLowerCase().startsWith(sw.attack!.toLowerCase())) : undefined;
+  return bite ? [...options, { ...bite, id: 'swallow', name: `${sw!.name} (${bite.name})`.slice(0, ATTACK_LIMITS.name), swallow: true }] : options;
 }
 
 /** The 2024 Circle of the Moon from level 6 (Lunar Radiance): every attack of the form also as Radiant damage. */
@@ -498,6 +506,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (!found) throw new UserError('Ennek a tokennek nincs ilyen támadása.');
     opt = found;
   }
+  // swallowed: only the monster it is in can be attacked; the Swallow's bite goes at a creature the monster grapples
+  if (att.swallowedBy && tgt.id !== att.swallowedBy.by) throw new UserError('Elnyelve csak az elnyelőt támadhatod (belülről).');
+  if (opt.swallow && !(tgt.grappledBy ? tgt.grappledBy.by === att.id : tgt.conditions.includes('grappled')))
+    throw new UserError(`A(z) ${opt.name} csak egy általa megragadott lényre megy.`);
   // an action with a limit (Recharge, X/Day): it must be ready
   const limited = !msg.custom && /^m\d+$/.test(opt.id) ? limitedUse(room, att, 'actions', Number(opt.id.slice(1))) : null;
   checkUsable(att, limited);
@@ -1143,8 +1155,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     });
   else if (dodging) defend(dealt);
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
-  // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
-  if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
+  // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:"); the Swallow's bite swallows
+  if (res.hit && opt.source === 'monster' && !msg.custom && !opt.swallow) monsterHitFollows(room, att, tgt, opt, secret);
+  if (res.hit && opt.swallow && !tgt.dead) swallow(room, att, tgt, secret);
   // a body that burns whoever hits it in melee (a balor's Fire Aura, an azer's Heated Body)
   if (res.hit && melee && tgt.monsterId) touchAuras(room, att, tgt, secret);
   // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
@@ -1531,9 +1544,13 @@ export const dnd5e: RulesEngine = {
     exhaustion: doExhaustion,
     cover: doCover,
     surprise: doSurprise,
+    swallow: doSwallow,
   },
   slowCells: slowCellsFor,
-  settle: shedWhereForced,
+  settle(room) {
+    shedWhereForced(room);
+    swallowSettle(room); // a dead swallower lets its meal out
+  },
   syncSheet(room, t, sync) {
     syncUnderForm(room, t, sync);
     exhaustionAfterSync(t); // the 2014 table's halved maximum stays on top of the sheet's
@@ -1554,6 +1571,7 @@ export const dnd5e: RulesEngine = {
   afterMove(room, t, from, path) {
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);
     zonesOnEntering(room, t, from);
+    swallowFollows(room, t);
   },
   combatStarted(room) {
     clearOpportunities(room);
@@ -1595,6 +1613,7 @@ export const dnd5e: RulesEngine = {
       delete t.superiorPreyOn;
       delete t.surprised;
       delete t.protectedBy;
+      delete t.innerHurt;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1630,6 +1649,7 @@ export const dnd5e: RulesEngine = {
     tickConditionTimers(room, t);
     holdSavesAtTurnEnd(room, t);
     surpriseAtTurnEnd(t);
+    swallowAtTurnEnd(room, t);
   },
   turnStarted(room, t) {
     lairAtTurnStart(room, t);
@@ -1651,6 +1671,7 @@ export const dnd5e: RulesEngine = {
     zonesAtTurnStart(room, t);
     aurasAtTurnStart(room, t);
     burnAtTurnStart(room, t);
+    swallowAtTurnStart(room, t);
   },
   conditionsChanged(room, t, before) {
     // the DM took 'concentrating' off by hand: it counts as losing the concentration

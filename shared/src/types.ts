@@ -391,6 +391,12 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** The grapple holding this creature (a monster's hit): the grappler, the escape DC, whether it restrains too. */
+  grappledBy?: { by: string; escape: number; restrained: boolean };
+  /** Swallowed by a monster: blinded, restrained, total cover from outside; the monster's acid every turn (see MonsterSwallow). */
+  swallowedBy?: { by: string; damage: DamagePart[]; threshold: number; dc: number };
+  /** Damage a swallowing monster took in the turn going on from a creature inside it (enough makes it regurgitate). */
+  innerHurt?: number;
   /** 2024 Protection: attacks at this creature have disadvantage until the protector's next turn, while it stays within 5 feet (its id). */
   protectedBy?: string;
   /** Mage Slayer: the concentration saves waiting that go with disadvantage (by index, beside concentrationSaves). */

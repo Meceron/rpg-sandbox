@@ -18,6 +18,7 @@ import {
 import { fxMove, fxDamage } from '../fx';
 import { type Room, publicName, addLog, catalogOf } from '../room-core';
 import { saveThen, concentrationCheck } from './decisions5e';
+import { hurtFromInside, swallowOnFailedSave } from './swallow5e';
 import { CANNOT_ACT, monsterOf, attackRng, addHold, releaseHolds } from './dnd5e';
 import { addCondition, conditionName, fallToZero, damageWhileDown } from './dying5e';
 import { type Hero, heroOf } from './features5e';
@@ -362,6 +363,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   };
   if (fx.grapple && give('grappled')) {
     if (fx.grapple.restrained) give('restrained');
+    tgt.grappledBy = { by: att.id, escape: fx.grapple.escape, restrained: fx.grapple.restrained };
     say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Megkötözött, amíg a fogás tart' : ''}.`);
   }
   const free = fx.conditions.filter((c) => give(c));
@@ -387,6 +389,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
       afterHurt(room, tgt, h, taken.total, false, att);
     }
     if (got.length) incapacitatedEndsConcentration(room, tgt);
+    if (!ok && index) swallowOnFailedSave(room, att, 'actions', Number(index[1]), tgt, secret);
     // "The target can repeat the saving throw at the end of each of its turns": the server rolls it, a success ends the conditions
     if (got.length && /repeat the saving throw at the end of each of its turns/i.test(action?.text ?? ''))
       addHold(tgt, { by: att.id, spell: opt.name, conditions: got, save: { ability: sv.ability, dc: sv.dc } });
@@ -395,6 +398,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
 
 export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
+  hurtFromInside(t, total, by);
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
   if (h.dropped && undeadFortitude(room, t, total, crit)) return;
   if (h.dropped) {

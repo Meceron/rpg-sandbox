@@ -18,8 +18,15 @@ export const NO_COVER: Cover = { mark: null, bonus: 0, label: '' };
  * stands for this (an opportunity attack strikes it where it left the reach).
  */
 export function coverOf(room: Room, from: Hex, tgt: Token, skip: string[] = [], ignore = false, at: Hex = tgt): Cover {
+  // swallowed: nothing outside the monster reaches it (the monster itself, a creature inside with it do)
+  if (
+    tgt.swallowedBy &&
+    !skip.includes(tgt.swallowedBy.by) &&
+    !skip.some((id) => room.battle.tokens.find((o) => o.id === id)?.swallowedBy?.by === tgt.swallowedBy!.by)
+  )
+    return { mark: 'total', bonus: 0, label: COVER_NAMES.total };
   const b = room.battle;
-  const bodies = new Set(b.tokens.filter((o) => o.id !== tgt.id && !skip.includes(o.id) && !o.dead).map((o) => hexKey(o.q, o.r)));
+  const bodies = new Set(b.tokens.filter((o) => o.id !== tgt.id && !skip.includes(o.id) && !o.dead && !o.swallowedBy).map((o) => hexKey(o.q, o.r)));
   const mapped =
     from.q === at.q && from.r === at.r
       ? null

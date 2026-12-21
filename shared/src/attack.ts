@@ -50,6 +50,8 @@ export interface AttackOption {
   rangedWeapon?: boolean;
   /** A weapon with the loading property: one shot with it per action, bonus action or reaction (Crossbow Expert ignores it). */
   loading?: boolean;
+  /** A monster's Swallow: this attack (its bite) swallows the grappled target it hits. */
+  swallow?: boolean;
   /** A crossbow (Crossbow Expert): `hand` for the hand crossbow. */
   crossbow?: 'hand' | 'other';
   /** A weapon the hero is not trained with (proficient in): no proficiency bonus to hit, no mastery. */

@@ -140,6 +140,7 @@ import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 import { NO_COVER, coverOf } from './cover5e';
+import { swallowOnFailedSave } from './swallow5e';
 
 // ---------- spells ----------
 export interface CasterInfo {
@@ -412,6 +413,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     // everyone in the area is hit, hidden or not, seen or not; the dead are not
     targets = b.tokens
       .filter((t) => !t.dead && covered.has(hexKey(t.q, t.r)) && !spared.has(t.id) && (t.id !== caster.id || area.origin === 'point'))
+      .filter((t) => !t.swallowedBy || t.swallowedBy.by === caster.swallowedBy?.by) // nothing outside reaches a swallowed creature
       .slice(0, 40);
   } else {
     const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
@@ -421,6 +423,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     const visible = !isDm && fogEnabled(b) ? openCells(room, sightFrom(room, heroCells(room))) : null;
     for (const t of targets) {
       if (t.dead) throw new UserError(`${t.name} már halott.`);
+      if (caster.swallowedBy && t.id !== caster.id && t.id !== caster.swallowedBy.by && t.swallowedBy?.by !== caster.swallowedBy.by)
+        throw new UserError('Elnyelve csak az elnyelőre (és a vele bent lévőkre) varázsolhatsz.');
       if (!isDm && t.id !== caster.id && (t.hidden || (visible && !visible.has(hexKey(t.q, t.r))))) throw new UserError('Nem látod a célpontot.');
       // (War Caster: the target is struck where it stood when it left the reach)
       const d = distance(from, warCast && t.id === offer!.id ? offer! : { q: t.q, r: t.r }) * feet;
@@ -849,6 +853,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
           dealt += total;
         } else addLog(room, line, secretOf(t));
         if (!ok) applyConditions(t, dc);
+        if (!ok && ability) swallowOnFailedSave(room, caster, ability.section, ability.index, t, secretOf(t));
         summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
       });
       if (t.asks?.length && !summary.some((x) => x.startsWith(`${publicName(t)}:`))) summary.push(`${publicName(t)}: sikertelen mentő, döntésre vár`);

@@ -706,3 +706,79 @@ export function lairWindow(combat: Pick<Combat, 'active' | 'round'>, t: Pick<Tok
   if (t.lairLast && t.lairLast.index === index && t.lairLast.round === combat.round - 1) return 'Ugyanaz az odú-akció két egymást követő körben nem jár.';
   return '';
 }
+
+// ---------- swallowing ----------
+
+/** A monster that swallows a creature (a behir, a purple worm, a giant toad ...): what its statblock says about it. */
+export interface MonsterSwallow {
+  section: AbilitySection;
+  index: number;
+  name: string;
+  /**
+   * How the swallowing comes: `attack` – the entry makes another attack first ("makes one bite attack against a target it is grappling. If the
+   * attack hits ... swallowed"; `attack` names it); `hit` – the entry is itself an attack, and its hit's failed save swallows (a purple worm's
+   * bite); `save` – the entry asks for a save, a failure swallows (2024); `auto` – it simply swallows a grappled target (a 2024 toad).
+   */
+  kind: 'attack' | 'hit' | 'save' | 'auto';
+  attack?: string;
+  /** What the swallowed creatures take, at the start (or the end) of the monster's turns. */
+  damage: DamagePart[];
+  when: 'start' | 'end';
+  /** "If the worm takes 30 damage or more on a single turn from a creature inside it ... DC 21 Constitution saving throw ... regurgitate". */
+  threshold?: number;
+  dc?: number;
+  /** The biggest size it swallows, as a size letter. */
+  maxSize?: string;
+  /** How many it can hold at a time. */
+  capacity: number;
+  /** "if the worm dies ... can escape from the corpse by using 20 feet of movement". */
+  escapeFt?: number;
+}
+
+const COUNT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/** The swallowing entry of a monster, read from its text; null when it swallows nothing. */
+export function monsterSwallow(m: Pick<MonsterDef, 'actions' | 'bonus' | 'legendary'>): MonsterSwallow | null {
+  for (const section of ['actions', 'bonus', 'legendary'] as const) {
+    const list = m[section] ?? [];
+    for (let index = 0; index < list.length; index++) {
+      const e = list[index];
+      const text = (e.text ?? '').replace(/\s+/g, ' ');
+      if (!/\bswallowed (?:creature|target)\b|\bwhile swallowed\b|\bis (?:also )?swallowed\b|\bbe swallowed\b|\bswallows (?:a|the|one)\b/i.test(text)) continue;
+      const by = /\bmakes one (\w+) attack against\b/i.exec(text);
+      const kind: MonsterSwallow['kind'] = by
+        ? 'attack'
+        : isAttackText(text)
+          ? 'hit'
+          : /\bsaving throw\b|\bmentő DC\b|\bFailure:|\bSikertelen:/i.test(text)
+            ? 'save'
+            : 'auto';
+      // the damage sentence: "... takes 21 (6d6) acid damage at the start of each of the behir's turns" (2024 toad: "at the end of each")
+      const at = /\bat the (start|end) of (?:each of )?(?:the |its )?[\w' -]{0,30}?(?:next )?turns?\b/i.exec(text);
+      const sentenceStart = at ? Math.max(text.lastIndexOf('.', at.index) + 1, 0) : -1;
+      const sentence = at ? text.slice(sentenceStart, text.indexOf('.', at.index) < 0 ? undefined : text.indexOf('.', at.index) + 1) : '';
+      const damage = sentence ? damageParts(sentence) : [];
+      const threshold = /\btakes (\d+) damage or more on a single turn\b/i.exec(text);
+      const dc = /\bDC (\d+) Constitution saving throw\b/i.exec(text);
+      const size = /\b(?:a|an|one) (Tiny|Small|Medium|Large|Huge)(?: or smaller)?\b[^.]{0,40}?(?:target|creature)/i.exec(text);
+      const only = /\b(?:can have only one|only one (?:creature|target) swallowed)\b/i.test(text);
+      const upTo = /\bup to (\w+) creatures swallowed\b/i.exec(text) ?? /\bcan hold up to (\w+) creatures?\b/i.exec(text);
+      const escape = /\busing (\d+) feet of movement\b/i.exec(text);
+      return {
+        section,
+        index,
+        name: abilityBaseName(e.name),
+        kind,
+        ...(by ? { attack: by[1] } : {}),
+        damage,
+        when: at && at[1].toLowerCase() === 'end' ? 'end' : 'start',
+        ...(threshold ? { threshold: Number(threshold[1]) } : {}),
+        ...(dc ? { dc: Number(dc[1]) } : {}),
+        ...(size ? { maxSize: SIZE_LETTER[size[1].toLowerCase()] } : {}),
+        capacity: only ? 1 : upTo ? (COUNT_WORDS[upTo[1].toLowerCase()] ?? (Number(upTo[1]) || 99)) : 99,
+        ...(escape ? { escapeFt: Number(escape[1]) } : {}),
+      };
+    }
+  }
+  return null;
+}
