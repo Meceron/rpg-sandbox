@@ -349,6 +349,8 @@ const ITEMS = [
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
   weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
   weapon('glaive-t', 'Glaive', '1d10 slashing', ['Heavy', 'Reach', 'Two-Handed']),
+  weapon('lxbow-t', 'Light Crossbow', '1d8 piercing', ['Ammunition', 'Loading', 'Two-Handed']),
+  weapon('hxbow-t', 'Hand Crossbow', '1d6 piercing', ['Ammunition', 'Light', 'Loading']),
   { ...weapon('warhammer-t', 'Warhammer', '1d8 bludgeoning', ['Versatile (1d10)']), mastery: ['Push'] },
   { ...weapon('mace-t', 'Mace', '1d6 bludgeoning'), mastery: ['Sap'] },
   { ...weapon('sickle-t', 'Sickle', '1d4 slashing', ['Light']), mastery: ['Nick'] },
@@ -2650,7 +2652,9 @@ test('Evocation: Potent Cantrip halves a saved or (2024) missed cantrip; Empower
     handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
     assert.equal(hp - ogre.hp, 8);
     assert.ok(log(room).some((l) => l.includes('(a fele: Potent Cantrip)')));
-    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9
+    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9 (shot from afar: next to the ogre a
+    // ranged spell attack goes with disadvantage)
+    ogre.q += 3;
     const seq = [0, 0.99];
     setAttackRng(() => seq.shift() ?? 0.5);
     hp = ogre.hp;
@@ -3096,6 +3100,67 @@ test("2024 Hunter: Hunter's Lore shows the marked creature's resistances; Superi
     handleMessage(room, dm, slash(ogre.id, me.id));
     assert.equal(me.hp, 95 - 5, 'the same type is resisted the rest of the turn');
     void friend;
+  } finally {
+    done();
+  }
+});
+
+COMBAT_FEATS.push(
+  {
+    id: 'cbe14',
+    name: 'Crossbow Expert',
+    source: 'builtin',
+    text: "You ignore the loading quality of crossbows with which you are proficient. Being within 5 feet of a hostile creature doesn't impose disadvantage on your ranged attack rolls. When you use the Attack action and attack with a one-handed weapon, you can use a bonus action to attack with a hand crossbow you are holding.",
+  },
+  {
+    id: 'cbe24',
+    name: 'Crossbow Expert',
+    source: 'builtin',
+    text: "Ignore Loading. You ignore the Loading property of the Hand Crossbow, Heavy Crossbow, and Light Crossbow. Firing in Melee. Being within 5 feet of an enemy doesn't impose Disadvantage on your attack rolls with Crossbows. Dual Wielding. When you make the extra attack of the Light property, you can add your ability modifier to the damage of the extra attack if that attack is with a Crossbow that has the Light property and you aren't already adding that modifier to the damage.",
+  },
+);
+
+test('a ranged attack next to an enemy goes with disadvantage; a loading crossbow shoots once an action; Crossbow Expert (2024) ignores both', () => {
+  const w = setup('monk', { dex: 16 }, ['lxbow-t']); // Extra Attack at the 5th level
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const xbow = optionOf(w, 'lxbow-t');
+    assert.equal(xbow.loading, true);
+    handleMessage(room, player, swing(w, xbow.id));
+    assert.ok(
+      log(room).some((l) => l.includes('hátrány: közeli ellenség')),
+      'the ogre stands next to the shooter',
+    );
+    assert.equal(me.attacksLeft, 1, 'Extra Attack: one more attack of the action');
+    failsWith(() => handleMessage(room, player, swing(w, xbow.id)), /Loading/);
+    withFeats(w, ['cbe24']);
+    room.log.length = 0;
+    handleMessage(room, player, swing(w, xbow.id));
+    assert.ok(!log(room).some((l) => l.includes('közeli ellenség')), 'Firing in Melee');
+    assert.equal(me.attacksLeft, undefined, 'the second shot of the action went');
+  } finally {
+    done();
+  }
+});
+
+test('Crossbow Expert (2014): a bonus-action shot with the hand crossbow after the Attack action', () => {
+  const w = setup('fighter-en', { dex: 16 }, ['dagger-t', 'hxbow-t']);
+  const { room, player, me, done } = w;
+  try {
+    w.ogre.hp = w.ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const hand = optionOf(w, 'hxbow-t');
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /2014-es Crossbow Expert/);
+    withFeats(w, ['cbe14']);
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /Előbb támadj az Attack akcióval/);
+    handleMessage(room, player, swing(w, optionOf(w, 'dagger-t').id));
+    handleMessage(room, player, swing(w, hand.id, { crossbow: true }));
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.actionUsed, true);
+    assert.ok(log(room).some((l) => l.includes('Crossbow Expert: bónusz lövés')));
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /bónusz cselekvésedet/);
   } finally {
     done();
   }

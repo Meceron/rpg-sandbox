@@ -415,6 +415,20 @@ function shillelagh(t: Token, str: number, options: AttackOption[]): AttackOptio
 
 export const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 
+/** A hostile creature that can act stands next to the token (a ranged attack then goes with disadvantage). */
+export function hostileNextTo(room: Room, t: Token): Token | undefined {
+  const side = (o: Token) => (o.summon ? (room.battle.tokens.find((m) => m.id === o.summon!.by)?.kind ?? o.kind) : o.kind);
+  return room.battle.tokens.find(
+    (o) =>
+      o.id !== t.id &&
+      side(o) !== side(t) &&
+      !o.dead &&
+      o.hp > 0 &&
+      !o.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+      distance({ q: o.q, r: o.r }, { q: t.q, r: t.r }) <= 1,
+  );
+}
+
 export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>): void {
   const b = room.battle;
   const att = findToken(room, msg.attackerId);
@@ -442,7 +456,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
-  const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || msg.attackId === 'pole';
+  const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || !!msg.crossbow || msg.attackId === 'pole';
   if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
@@ -512,8 +526,23 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (!att.actionUsed) throw new UserError('Előbb támadj az Attack akcióval a rúdfegyverrel.');
     if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
   }
-  if ([msg.cleave, msg.offhand, msg.horde, msg.frenzy].filter(Boolean).length > 1)
-    throw new UserError('Egy támadás csak egyféle plusz támadás lehet (Cleave, könnyű fegyver, Horde Breaker, Frenzy).');
+  if ([msg.cleave, msg.offhand, msg.horde, msg.frenzy, msg.crossbow].filter(Boolean).length > 1)
+    throw new UserError('Egy támadás csak egyféle plusz támadás lehet (Cleave, könnyű fegyver, Horde Breaker, Frenzy, Crossbow Expert).');
+  // Crossbow Expert: the loading property does not bind; (2014) a bonus-action shot with a hand crossbow after the Attack action
+  const crossbowExpert = heroHas('crossbow-expert') || heroHas('crossbow-expert-2014');
+  if (msg.crossbow) {
+    if (!heroHas('crossbow-expert-2014')) throw new UserError('Ehhez a 2014-es Crossbow Expert kell.');
+    if (opt.source !== 'weapon' || opt.crossbow !== 'hand') throw new UserError('A bónusz lövés a kézi számszeríjjal (hand crossbow) jár.');
+    if (b.combat.active) {
+      if (!ownTurn) throw new UserError('A bónusz lövés a saját körödben jár.');
+      if (!att.actionUsed || att.attackedOn !== turnKey) throw new UserError('Előbb támadj az Attack akcióval.');
+      if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    }
+  }
+  // the loading property: one shot with such a weapon per action (the other attacks of the Attack action go with something else)
+  const inAction = ownTurn && !free && !legend && !opt.bonusAction && !(opt.source === 'unarmed' && att.flurry);
+  if (opt.loading && !crossbowExpert && inAction && att.loaded && att.attacksLeft)
+    throw new UserError(`${opt.name}: Loading – egy akcióval csak egyszer lőhetsz vele (a többi támadás mással megy).`);
   // an attack with Strength: a melee or thrown weapon, a fist (a finesse weapon goes with the better of Strength and Dexterity)
   const strAttack = !!hero && (opt.source === 'weapon' || opt.source === 'unarmed') && !opt.rangedWeapon && !(opt.finesse && hero.d.mods.dex > hero.d.mods.str);
   // Reckless Attack: chosen with the first attack of the turn; this turn's Strength attacks go with advantage (2014: melee weapon ones)
@@ -574,7 +603,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       nick = (opt.mastery ?? '').toLowerCase() === 'nick';
       if (!nick && att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
     }
-    if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim()))) opt = withoutAbilityMod(opt);
+    const dualCrossbow = heroHas('crossbow-expert') && !!opt.crossbow; // 2024 Crossbow Expert: Dual Wielding
+    if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim())) && !dualCrossbow) opt = withoutAbilityMod(opt);
   }
   // a Battle Master's maneuver: a superiority die on this attack (checked now, spent when it is used)
   const maneuver = msg.maneuver ? MANEUVERS.find((m) => m.key === msg.maneuver) : undefined;
@@ -594,6 +624,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
     melee,
   ); // next door counts as 5 ft whatever the hex size
+  // a ranged attack with a hostile creature next to the attacker (one that can act) goes with disadvantage (Crossbow Expert: not)
+  if (!melee && !crossbowExpert && hostileNextTo(room, att)) mods.dis.push('közeli ellenség');
   // weapon mastery left on the tokens by an earlier hit
   if (att.vexes === tgt.id) mods.adv.push('vex');
   // a feint (Battle Master), a Vow of Enmity on this target, a Distracting Strike of another creature
@@ -740,7 +772,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   } else if (msg.horde) {
     delete att.horde;
     if (turnKey) att.hordeOn = turnKey;
-  } else if (msg.frenzy) {
+  } else if (msg.frenzy || msg.crossbow) {
     if (b.combat.active) att.bonusUsed = true;
   } else if (opt.bonusAction) {
     if (b.combat.active) att.bonusUsed = true;
@@ -757,9 +789,11 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       if (att.attacksLeft <= 0) delete att.attacksLeft;
     } else {
       att.actionUsed = true;
+      delete att.loaded; // a new Attack action: a loading weapon may shoot again
       const more = attacksPerAction(room, att) - 1;
       if (more > 0) att.attacksLeft = more;
     }
+    if (opt.loading && inAction) att.loaded = true;
   } else if (asReaction) att.reactionUsed = true;
   if (master) {
     // one attack of the master's Attack action goes (its first one starts the action)
@@ -1073,6 +1107,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
   }
   if (msg.frenzy) addLog(room, `   😡 Frenzy: a támadás bónusz cselekvés volt.`, secret);
+  if (msg.crossbow) addLog(room, `   🏹 Crossbow Expert: bónusz lövés a kézi számszeríjjal.`, secret);
   // Multiattack Defense: the creature that hit the hunter finds its other attacks at it this turn harder
   if (res.hit && turnKey && tgtHas('multiattack-defense')) tgt.mdef = { by: att.id, turn: turnKey };
   // Horde Breaker: after the turn's first weapon attack, one more at a creature next to the target (if there is one)

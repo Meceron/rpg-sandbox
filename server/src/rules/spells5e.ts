@@ -102,7 +102,7 @@ import {
   publicName,
   addLog,
 } from '../room-core';
-import { monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
+import { hostileNextTo, monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
 import { breakConcentration, hurt, afterHurt, incapacitatedEndsConcentration, damageTaken, partsOf, resistLine, saveEdge, evades } from './damage5e';
 import { summon } from './summons5e';
 import { saveThen } from './decisions5e';
@@ -706,6 +706,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         ft,
         spell.attack === 'melee',
       );
+      // a ranged spell attack with a hostile creature next to the caster goes with disadvantage
+      if (spell.attack !== 'melee' && hostileNextTo(room, caster)) mods.dis.push('közeli ellenség');
       const mode = combineMode(mods, manual);
       const dice = i === 0 ? firstDice : {};
       const blessed = blessDie(caster);

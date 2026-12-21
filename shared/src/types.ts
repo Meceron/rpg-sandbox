@@ -383,6 +383,8 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** A shot with a loading weapon was made in the Attack action going on: its other attacks cannot be loading shots (Crossbow Expert aside). */
+  loaded?: boolean;
   /** Cover the DM marked by hand (a low wall, furniture, an arrow slit): it counts on top of what the map gives (see coverBetween). */
   cover?: CoverMark;
   /** Surprised at the start of the fight (the DM marks it). 2014: no move, action or reaction in its first turn; 2024: initiative with disadvantage. */
@@ -838,6 +840,8 @@ export type ClientMsg =
       horde?: boolean;
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
+      /** Crossbow Expert (2014): the bonus-action shot with a hand crossbow after the Attack action. */
+      crossbow?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */
       /** 2024 Superior Hunter's Prey: the second creature the Hunter's Mark's extra damage goes to (within 30 feet of the marked one). */
       preyTarget?: string;

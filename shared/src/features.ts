@@ -164,6 +164,26 @@ export const FEATURE_RULES: FeatureRule[] = [
       'Rúdfegyverrel (glaive, halberd, pike, quarterstaff, spear, nehéz és hosszú fegyver) lehetőségi támadás jár arra, aki a hatókörödbe lép; az Attack akció után bónusz ütés a nyél végével (1d4).',
   },
   {
+    key: 'crossbow-expert-2014',
+    label: 'Crossbow Expert',
+    names: ['crossbow expert 2014'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A Loading tulajdonság nem köt; az ellenfél közelsége nem ad hátrányt a távolsági támadásodra; az Attack akció után bónusz cselekvésként lőhetsz a kézi számszeríjjal.',
+  },
+  {
+    key: 'crossbow-expert',
+    label: 'Crossbow Expert',
+    names: ['crossbow expert'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A Loading tulajdonság nem köt; az ellenfél közelsége nem ad hátrányt a távolsági támadásodra; a könnyű számszeríj plusz támadásához is jár a képességmódosító.',
+  },
+  {
     key: 'spell-sniper',
     label: 'Spell Sniper',
     names: ['spell sniper'],

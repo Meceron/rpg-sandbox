@@ -38,9 +38,10 @@ const FEAT_RULE_NAMES: Record<string, (text: string) => string> = {
   sentinel: (text) => (/guardian|takes the disengage action/i.test(text) ? 'sentinel' : 'sentinel 2014'),
   polearmmaster: () => 'polearm master',
   spellsniper: () => 'spell sniper',
+  crossbowexpert: (text) => (/bonus action to attack with a hand crossbow/i.test(text) ? 'crossbow expert 2014' : 'crossbow expert'),
 };
 /** Their names as a sheet's feature (a fighting-style feat is listed there too): only the feat above counts. */
-const FEAT_FEATURES = ['lucky', 'great weapon master', 'sharpshooter', 'savage attacker', 'sentinel', 'polearm master', 'spell sniper'];
+const FEAT_FEATURES = ['lucky', 'great weapon master', 'sharpshooter', 'savage attacker', 'sentinel', 'polearm master', 'spell sniper', 'crossbow expert'];
 
 export function heroOf(room: Room, t: Token): Hero | null {
   if (t.kind !== 'pc' || !t.characterId) return null;
