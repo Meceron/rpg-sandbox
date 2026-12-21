@@ -36,8 +36,10 @@ export function abilityLimit(name: string): AbilityLimit | null {
 /** "Fire Breath (Recharge 5–6)" / "Fire Breath 5" / "Wing Attack (Costs 2 Actions)" -> "Fire Breath" / "Wing Attack". */
 export const abilityBaseName = (name: string): string =>
   name
-    .replace(/\s*\((?:recharge|recharges|costs|\d+\s*\/\s*day)[^)]*\)/gi, '')
-    .replace(/\s[2-6]$/, '')
+    .replace(/\((?:recharge|recharges|costs|\d{1,3} ?\/ ?day)[^()]{0,80}\)/gi, '') // bounded and without nesting: no slow backtracking
+    .trim()
+    .replace(/ [2-6]$/, '')
+    .replace(/ {2,}/g, ' ')
     .trim();
 
 /** The limit in words, for the DM's panels: "újratöltés 5–6", "pihenőnként", "3/nap". */
@@ -440,8 +442,11 @@ function spellList(text: string, use: MonsterSpellUse, useKey: string | undefine
     const raw = cur.replace(/\*/g, '').trim();
     cur = '';
     if (!raw) return;
-    const notes = [...raw.matchAll(/\(([^)]*)\)/g)].map((x) => x[1].trim());
-    const name = raw.replace(/\s*\([^)]*\)/g, '').trim();
+    const notes = [...raw.matchAll(/\(([^()]{0,80})\)/g)].map((x) => x[1].trim());
+    const name = raw
+      .replace(/\([^()]{0,80}\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!name || name.length > 60) return;
     const lv = notes.map((n) => /^level (\d) version$/i.exec(n)).find(Boolean);
     const other = notes.filter((n) => !/^level \d version$/i.test(n));
@@ -496,7 +501,7 @@ export function monsterSpellcasting(m: Pick<MonsterDef, 'traits' | 'actions' | '
         if (ab) out.ability = ABILITY_WORDS[ab[1].toLowerCase()];
       }
       if (out.casterLevel === undefined) {
-        const lv = /(\d+)(?:st|nd|rd|th)-level spellcaster/i.exec(head);
+        const lv = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)-level spellcaster/i.exec(head);
         if (lv) out.casterLevel = Number(lv[1]);
       }
       lines.forEach((line, li) => {
