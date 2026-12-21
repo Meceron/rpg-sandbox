@@ -4,7 +4,6 @@ import { mergeCatalogs, offsetToAxial, sanitizeCharacter } from '@rpg/shared';
 import {
   addPlayer,
   attackOptionsForActor,
-  buildView,
   catalogOf,
   createRoom,
   getCatalog,
@@ -15,6 +14,7 @@ import {
   UserError,
   type Actor,
 } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

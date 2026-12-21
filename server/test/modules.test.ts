@@ -144,7 +144,8 @@ test('lexiconStatus: counts the entries of each book by its source code, case-in
 import { mkdtempSync as mkTmp } from 'node:fs';
 import { AtlasStore } from '../src/atlas';
 import { Worlds } from '../src/worlds';
-import { createRoom, setAtlas, worldOf, buildView, type Actor } from '../src/rooms';
+import { createRoom, setAtlas, worldOf, type Actor } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 test('the worlds: Azeroth is a world module and both presets play in it', () => {
   assert.ok(modules.get('world', 'azeroth'));

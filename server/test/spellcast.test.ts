@@ -1,19 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, spellBeams, spellDamage, type Character, type SpellDef } from '@rpg/shared';
-import {
-  addPlayer,
-  buildView,
-  catalogOf,
-  createRoom,
-  getCatalog,
-  getCharacterBook,
-  handleMessage,
-  setAttackRng,
-  setCatalog,
-  type Actor,
-  type Room,
-} from '../src/rooms';
+import { addPlayer, catalogOf, createRoom, getCatalog, getCharacterBook, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { distance, fractionToCell, generateTerrain, offsetToAxial, type AtlasMap, type Character } from '@rpg/shared';
 import { joinRoom, splitRoom } from '../src/roomparts';
-import { type Actor, UserError, addMap, addPlayer, buildView, createRoom, engineFor, getCharacterBook, handleMessage, setAtlas } from '../src/rooms';
+import { type Actor, UserError, addMap, addPlayer, createRoom, engineFor, getCharacterBook, handleMessage, setAtlas } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const cell = (col: number, row: number) => offsetToAxial(col, row);

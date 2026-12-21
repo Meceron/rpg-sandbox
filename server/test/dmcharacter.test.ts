@@ -4,7 +4,6 @@ import { emptyScene, mergeCatalogs, offsetToAxial, sanitizeCharacter, type Chara
 import {
   addPlayer,
   attackOptionsForActor,
-  buildView,
   catalogOf,
   createRoom,
   getCatalog,
@@ -14,6 +13,7 @@ import {
   setCatalog,
   type Actor as RoomActor,
 } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: RoomActor = { role: 'dm', playerId: null };
 let seq = 0;

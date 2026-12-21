@@ -62,7 +62,6 @@ import {
   refreshCharacterTokens,
   removeCharacterFromRoom,
   setCharacterBook,
-  buildView,
   createRoom,
   engineFor,
   getCatalog,
@@ -80,6 +79,7 @@ import {
   formOf,
   wildFormList,
 } from './rooms';
+import { buildView } from './roomView';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hexKey, mergeCatalogs, offsetToAxial, sanitizeAdventure, sanitizeSceneBattle, terrainToRows } from '@rpg/shared';
-import { addMap, addPlayer, buildView, catalogOf, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { addMap, addPlayer, catalogOf, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

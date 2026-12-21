@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hexKey, initiativeOrder, offsetToAxial, type Token } from '@rpg/shared';
-import { addPlayer, buildView, createRoom, handleMessage, type Actor, type Room } from '../src/rooms';
+import { addPlayer, createRoom, handleMessage, type Actor, type Room } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const at = (col: number, row = 5) => offsetToAxial(col, row);

@@ -17,7 +17,6 @@ import {
   actorFor,
   addMap,
   addPlayer,
-  buildView,
   atlasImageFile,
   canSeeAtlasImage,
   canSeeMapImage,
@@ -33,6 +32,7 @@ import {
   type Actor,
   type Room,
 } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

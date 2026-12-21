@@ -6,7 +6,8 @@ import path from 'node:path';
 import type { AtlasMap } from '@rpg/shared';
 import { uploadsDir } from '../src/images';
 import { AdventureFileError, exportAdventure, mergeAdventure, readAdventureFile } from '../src/adventure-io';
-import { type Actor, addMap, addPlayer, buildView, createRoom, handleMessage, isBanned, kickPlayer, setAtlas, unbanPlayer } from '../src/rooms';
+import { type Actor, addMap, addPlayer, createRoom, handleMessage, isBanned, kickPlayer, setAtlas, unbanPlayer } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'hexa-kick-'));

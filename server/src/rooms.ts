@@ -8,30 +8,22 @@ import {
   emptyWorld,
   type PinKind,
   type WorldMap,
-  type WorldMapView,
   ADVENTURE_LIMITS,
   emptyAdventure,
   emptyScene,
-  sanitizeSceneBattle,
-  type SceneBattle,
   sanitizeAdventure,
   type Character,
-  type BattleView,
   type ClientMsg,
-  type RoomView,
   type Terrain,
   type Token,
   type TokenPatch,
-  type TokenView,
   TERRAINS,
-  zoneStepCost,
   addCoins,
   coinText,
   coinValue,
   payCoins,
   sanitizeCoins,
   splitCoins,
-  type LootRollView,
   withHistory,
   getRuleset,
   canJoinTable,
@@ -45,30 +37,21 @@ import {
   cleanFacing,
   facingToward,
   GRID_LIMITS,
-  terrainToRows,
   atlasPath,
   emptyRoomAtlas,
   pinKey,
-  type AtlasPinView,
   type AtlasMap,
-  type AtlasMapBrief,
-  type AtlasRoomView,
   cellsToRows,
   findPath,
-  reachable,
   fogEnabled,
-  fogRows,
   rowsToCells,
   rollDice,
   summarizeDiceRoll,
   cleanConditionTurns,
   type AttackOption,
-  type PartyMember,
   DICE_ROLL_LIMITS,
   formatRoll,
   terrainAt,
-  areaCells,
-  areaBounds,
   distance,
   toggledDoor,
   lockToggled,
@@ -77,7 +60,6 @@ import {
   lockProgress,
   keepChoices,
   keepHands,
-  raceLabel,
 } from '@rpg/shared';
 
 import { DEFAULT_WORLD } from './atlas';
@@ -89,9 +71,7 @@ import {
   catalogOf,
   clampInt,
   cleanStr,
-  feetPerHex,
   findToken,
-  getCatalog,
   getCharacterBook,
   isDmCharacter,
   tokenOwnerOf,
@@ -99,7 +79,6 @@ import {
   heroCells,
   openCells,
   sightFrom,
-  visionArc,
   publicName,
   type Actor,
   type Player,
@@ -109,8 +88,10 @@ export * from './room-core';
 import { collectFx, fxMove, type MapFx } from './fx';
 import { openLock, setDoorLock, tidyLocks } from './locks';
 import { chestMessage, giveItem } from './chests';
-import { shopMessage, shopView } from './shop';
+import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
+import { snapshotBattle, applySceneBattle } from './scenes';
+import { followLeader, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
 export const engineFor = (room: { rulesetId: string }) => getEngine(getRuleset(room.rulesetId).engine) ?? NO_RULES;
@@ -124,8 +105,8 @@ let atlasOf: (worldId: string) => AtlasMap[] = () => [];
 export const setAtlas = (f: (worldId: string) => AtlasMap[]) => (atlasOf = f);
 /** The maps of the atlas of a world (the adventure files look for the maps they were made on). */
 export const atlasMapsOf = (worldId: string): AtlasMap[] => atlasOf(worldId);
-const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
-const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
+export const atlasMaps = (room: Room): AtlasMap[] => atlasOf(worldOf(room));
+export const atlasMapById = (room: Room, id: string | null | undefined): AtlasMap | undefined => (id ? atlasMaps(room).find((m) => m.id === id) : undefined);
 /** Does anything in this adventure refer to this map of the world's atlas (its location, a linked map, the battle background, a scene)? */
 export function roomUsesAtlasMap(room: Room, mapId: string): boolean {
   return (
@@ -319,7 +300,7 @@ export function actorFor(room: Room, userId: string | null): Actor | null {
 
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
 
-function makeToken(room: Room, input: Partial<Token> & { name: string; q: number; r: number }): Token {
+export function makeToken(room: Room, input: Partial<Token> & { name: string; q: number; r: number }): Token {
   const maxHp = clampInt(input.maxHp ?? input.hp, 1, 9999, 10);
   const kind = input.kind === 'pc' ? 'pc' : 'npc';
   return {
@@ -345,7 +326,7 @@ function makeToken(room: Room, input: Partial<Token> & { name: string; q: number
   };
 }
 
-function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | undefined {
+export function tokenAt(room: Room, q: number, r: number, exceptId?: string): Token | undefined {
   return room.battle.tokens.find((t) => t.q === q && t.r === r && t.id !== exceptId);
 }
 
@@ -397,7 +378,7 @@ export function nearestFree(room: Room, q: number, r: number, count: number, ign
   return out;
 }
 
-function freeSpot(room: Room): { q: number; r: number } | null {
+export function freeSpot(room: Room): { q: number; r: number } | null {
   const { cols, rows, terrain } = room.battle;
   // Search outward from the left-middle so heroes line up on one side.
   for (let col = 0; col < cols; col++) {
@@ -481,7 +462,7 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
 // ---------- fog of war ----------
 
 /** Remember what the heroes at `origins` see (no-op when the fog is off). */
-function discover(room: Room, origins: { q: number; r: number }[]): void {
+export function discover(room: Room, origins: { q: number; r: number }[]): void {
   const b = room.battle;
   if (!fogEnabled(b) || !origins.length) return;
   const explored = rowsToCells(b.fog?.explored, b.cols, b.rows);
@@ -538,123 +519,10 @@ function ensureDm(actor: Actor): void {
   if (actor.role !== 'dm') throw new UserError('Ezt csak a DM teheti meg.');
 }
 
-function resetMovement(room: Room, id?: string): void {
+export function resetMovement(room: Room, id?: string): void {
   // a summon moves in its caster's turn, and so does a follower with no turn of its own
   const along = (t: Token) => t.summon?.by === id || (!t.summon && t.follows === id && t.initiative === null);
   for (const t of room.battle.tokens) if (!id || t.id === id || along(t)) t.movementUsed = 0;
-}
-
-// ---------- walking and following ----------
-
-/** How far the step penalties may push a walk's price past the budget (they are rounded off it). */
-const PENALTY_ROOM = 0.5;
-
-/** What a walking token pays for the cells: walls, locked doors and the other side block, difficult ground and slowing zones cost double. */
-function walkOptions(room: Room, t: Token) {
-  const b = room.battle;
-  const slow = engineFor(room).slowCells?.(room, t);
-  const penalty = engineFor(room).stepPenalty?.(room, t);
-  return {
-    inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
-    cost: (q: number, r: number, from?: { q: number; r: number }) => {
-      const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
-      if (c === null) return null;
-      const occ = tokenAt(room, q, r, t.id);
-      if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
-      // the penalties are tiny: they only choose between ways of the same length, and are rounded off what the walk costs
-      return zoneStepCost(c, !!slow?.has(hexKey(q, r))) + (from && penalty ? penalty(from, { q, r }) : 0);
-    },
-  };
-}
-
-/** A token walks a way on foot: it opens the doors it passes and sees what is along it. */
-function walkAlong(room: Room, t: Token, path: { q: number; r: number }[], passed: Set<string>): void {
-  const b = room.battle;
-  const from = { q: t.q, r: t.r };
-  const to = path[path.length - 1];
-  for (const c of path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
-  // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
-  let prev = from;
-  const along = path.map((c) => {
-    const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0) };
-    prev = c;
-    return here;
-  });
-  if (t.kind === 'pc') {
-    discover(room, along);
-    if (b.combat.active) for (const k of openCells(room, sightFrom(room, along))) passed.add(k);
-  }
-  t.facing = along[along.length - 1]?.facing ?? t.facing;
-  t.q = to.q;
-  t.r = to.r;
-  fxMove(t, 'walk', [from, ...path]);
-}
-
-/**
- * The tokens pinned to `leader` come after it (and theirs after them), each to the free cell it can reach that is the closest to the leader
- * on foot; one already next to it stays. In a fight only those come that act in the leader's turn (its own summon, or a token with no
- * initiative), and they spend their own movement. `byDm`: the DM moved the leader, so like the DM's drag it costs nothing, and a follower
- * with no way there jumps along.
- */
-function followLeader(room: Room, leader: Token, byDm: boolean, passed: Set<string>, moved: Set<string> = new Set([leader.id])): void {
-  const b = room.battle;
-  const engine = engineFor(room);
-  for (const t of b.tokens.filter((x) => x.follows === leader.id)) {
-    if (moved.has(t.id)) continue;
-    moved.add(t.id);
-    if (distance(t, leader) <= 1 || engine.moveBlock(room, t)) continue;
-    if (b.combat.active && (t.summon ? t.summon.by !== leader.id : t.initiative !== null)) continue;
-    const from = { q: t.q, r: t.r };
-    let walked: { q: number; r: number }[] | undefined;
-    const opts = walkOptions(room, t);
-    const budget = byDm ? Infinity : engine.moveBudget(room, t);
-    // how far each cell is from the leader on foot (who stands where does not matter for this)
-    const near = reachable(leader, Infinity, {
-      inBounds: opts.inBounds,
-      cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
-    });
-    let best = { q: t.q, r: t.r, away: near.get(hexKey(t.q, t.r)) ?? Infinity, cost: 0 };
-    for (const [key, cost] of reachable(from, budget + PENALTY_ROOM, opts)) {
-      const away = near.get(key) ?? Infinity;
-      if (away > best.away || (away === best.away && cost >= best.cost)) continue;
-      const [q, r] = key.split(',').map(Number);
-      if (!tokenAt(room, q, r, t.id)) best = { q, r, away, cost };
-    }
-    if (best.away === Infinity) {
-      const spot = byDm ? nearestFree(room, leader.q, leader.r, 1, new Set([t.id]))[0] : undefined;
-      if (!spot) continue;
-      t.q = spot.q;
-      t.r = spot.r;
-    } else {
-      const walk = best.cost ? findPath(from, best, budget + PENALTY_ROOM, opts) : null;
-      if (!walk) continue;
-      if (!byDm) {
-        walkAlong(room, t, walk.path, passed);
-        walked = walk.path;
-        if (b.combat.active) t.movementUsed += Math.floor(walk.cost);
-      } else {
-        t.q = best.q;
-        t.r = best.r;
-        t.facing = facingToward(from, best, t.facing ?? 0);
-        if (walk.cost <= DM_WALK_LIMIT) fxMove(t, 'walk', [from, ...walk.path]); // a farther one is a jump
-      }
-    }
-    engine.afterMove(room, t, from, byDm ? undefined : walked);
-    followLeader(room, t, byDm, passed, moved);
-  }
-}
-
-/** Pin a token to another one, or let it go (null). A player pins to the party only: following an enemy would give away where it goes. */
-function setFollows(room: Room, t: Token, leaderId: unknown, isDm: boolean): void {
-  if (!leaderId) {
-    delete t.follows;
-    return;
-  }
-  const find = (id: unknown) => room.battle.tokens.find((x) => x.id === id);
-  const leader = find(leaderId);
-  if (!leader || (!isDm && (leader.kind !== 'pc' || leader.hidden))) throw new UserError('Ehhez a tokenhez nem köthető.');
-  for (let x: Token | undefined = leader; x; x = find(x.follows)) if (x.id === t.id) throw new UserError('Körbe nem követhetik egymást.');
-  t.follows = leader.id;
 }
 
 // ---------- message handling ----------
@@ -699,7 +567,7 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[]
 }
 
 /** The longest way (in movement cost) the DM's drag is still shown as a walk; a farther one is a jump. */
-const DM_WALK_LIMIT = 40;
+export const DM_WALK_LIMIT = 40;
 
 /** `passed` is filled with the cells a walking hero sees on the way (only in a fight, where it decides who joins). */
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<string>): void {
@@ -1583,111 +1451,6 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
 }
 
-// ---------- scenes saved from a battle ----------
-
-/** The battle on the table as a scene snapshot: the picture, the grid, the terrain, the enemies and the party's start. */
-function snapshotBattle(room: Room): SceneBattle {
-  const b = room.battle;
-  const bg = b.background!;
-  const heroes = b.tokens.filter((t) => t.kind === 'pc');
-  const party = b.entrance
-    ? { q: b.entrance.q, r: b.entrance.r }
-    : heroes.length
-      ? { q: Math.round(heroes.reduce((s, t) => s + t.q, 0) / heroes.length), r: Math.round(heroes.reduce((s, t) => s + t.r, 0) / heroes.length) }
-      : null;
-  const snapshot = sanitizeSceneBattle({
-    mapId: bg.mapId,
-    atlas: !!bg.atlas,
-    opacity: bg.opacity,
-    cols: b.cols,
-    rows: b.rows,
-    feetPerHex: feetPerHex(room),
-    terrain: terrainToRows(b.terrain, b.cols, b.rows),
-    locks: b.locks,
-    chests: b.chests,
-    tokens: b.tokens
-      .filter((t) => t.kind === 'npc')
-      .map((t) => ({
-        monsterId: t.monsterId,
-        name: t.name,
-        hp: t.maxHp,
-        maxHp: t.maxHp,
-        ac: t.ac,
-        speed: t.speed,
-        initBonus: t.initBonus,
-        color: t.color,
-        hidden: t.hidden,
-        q: t.q,
-        r: t.r,
-      })),
-    party,
-  });
-  if (!snapshot) throw new UserError('A pálya nem menthető.');
-  return snapshot;
-}
-
-/** Put the table back into a saved battle: the picture, grid, terrain and enemies of the scene; the heroes are moved next to the party's start. */
-function applySceneBattle(room: Room, s: SceneBattle): void {
-  const b = room.battle;
-  const mapOk = s.atlas ? !!atlasMapById(room, s.mapId)?.file : !!room.world.maps.find((m) => m.id === s.mapId)?.file;
-  if (!mapOk) throw new UserError('A jelenet térképképe már nincs meg ebben a kalandban.');
-  const monsters = catalogOf(room.rulesetId, room.worldId).monsters;
-  const missing = [...new Set(s.tokens.filter((t) => t.monsterId && !monsters.some((m) => m.id === t.monsterId)).map((t) => t.monsterId))];
-  if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.join(', ')}`);
-  b.cols = s.cols;
-  b.rows = s.rows;
-  b.feetPerHex = s.feetPerHex;
-  b.terrain = parseTerrainRows(s.terrain, s.cols, s.rows);
-  if (s.locks) b.locks = structuredClone(s.locks);
-  else delete b.locks;
-  if (s.chests) b.chests = structuredClone(s.chests);
-  else delete b.chests;
-  b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}) };
-  b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
-  b.tokens = b.tokens.filter((t) => t.kind === 'pc');
-  b.combat = { active: false, round: 0, turnTokenId: null };
-  for (const t of b.tokens) {
-    t.initiative = null;
-    t.movementUsed = 0;
-  }
-  const taken = new Set<string>();
-  for (const t of s.tokens) {
-    if (!inBounds(s.cols, s.rows, t.q, t.r) || taken.has(hexKey(t.q, t.r))) continue;
-    taken.add(hexKey(t.q, t.r));
-    b.tokens.push(
-      makeToken(room, {
-        name: t.name,
-        kind: 'npc',
-        monsterId: t.monsterId,
-        hidden: t.hidden,
-        color: t.color,
-        hp: t.hp,
-        maxHp: t.maxHp,
-        ac: t.ac,
-        speed: t.speed,
-        initBonus: t.initBonus,
-        q: t.q,
-        r: t.r,
-      }),
-    );
-  }
-  if (s.party && inBounds(s.cols, s.rows, s.party.q, s.party.r)) b.entrance = { q: s.party.q, r: s.party.r };
-  else delete b.entrance;
-  const heroes = b.tokens.filter((t) => t.kind === 'pc');
-  if (heroes.length) {
-    const at = s.party && inBounds(s.cols, s.rows, s.party.q, s.party.r) ? s.party : (freeSpot(room) ?? { q: 0, r: 0 });
-    const spots = nearestFree(room, at.q, at.r, heroes.length, new Set(heroes.map((h) => h.id)));
-    heroes.forEach((h, i) => {
-      if (spots[i]) {
-        h.q = spots[i].q;
-        h.r = spots[i].r;
-      }
-    });
-  }
-  resetMovement(room);
-  discover(room, heroCells(room));
-}
-
 // ---------- the turn order ----------
 
 function advanceTurn(room: Room, currentId: string | null): void {
@@ -1731,287 +1494,6 @@ function advanceTurn(room: Room, currentId: string | null): void {
   resetMovement(room, t.id);
   addLog(room, `▶ ${b.combat.round}. kör – ${seenName(t, partySight(room))} jön.`);
   engineFor(room).turnStarted(room, t);
-}
-
-// ---------- per-client views ----------
-
-/**
- * The pictures of the monsters by id, made once per catalog (a view is made for every client on every change, and catalogOf filters
- * anew each time). The whole catalog is asked: a monster's id is unique in it, and the token's entry came from it.
- */
-const monsterImages = new WeakMap<object, Map<string, string>>();
-function monsterImageOf(monsterId: string): string | undefined {
-  const monsters = getCatalog().monsters;
-  let byId = monsterImages.get(monsters);
-  if (!byId) {
-    byId = new Map(monsters.filter((m) => m.image).map((m) => [m.id, m.image!]));
-    monsterImages.set(monsters, byId);
-  }
-  return byId.get(monsterId);
-}
-
-function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
-  const bloodied = t.hp > 0 && t.hp <= t.maxHp / 2;
-  const down = t.hp <= 0;
-  if (role === 'dm') return { ...t, bloodied, down };
-  // Players never learn which bestiary entry hides behind a token (the DM may have renamed it).
-  const { monsterId: _monsterId, ...visible } = t;
-  if (t.kind === 'pc') return { ...visible, bloodied, down };
-  const {
-    hp: _hp,
-    maxHp: _maxHp,
-    ac: _ac,
-    tempHp: _tempHp,
-    abilityUsed: _abilityUsed,
-    resistArmed: _resistArmed,
-    asks: _asks,
-    resistUsed: _resistUsed,
-    inLair: _inLair,
-    ...rest
-  } = visible;
-  return { ...rest, bloodied, down };
-}
-
-/** Players only get shared maps, and on them only revealed pins with their public text (no DM notes, no scene links). */
-function worldView(room: Room, dm: boolean) {
-  const maps: WorldMapView[] = room.world.maps
-    .filter((m) => dm || m.shared)
-    .map((m) => {
-      const linked = m.atlasId ? atlasMapById(room, m.atlasId) : null;
-      // an imported map: the picture and the pins are the atlas's (the pins public: their text is for everybody, only hidden ones are left out)
-      const pins = linked
-        ? (() => {
-            const hidden = new Set(room.atlas.hiddenPins);
-            return linked.pins.map((p) => ({
-              id: p.id,
-              x: p.x,
-              y: p.y,
-              kind: p.kind,
-              title: p.title,
-              publicNote: p.note,
-              note: '',
-              revealed: !hidden.has(pinKey(linked.id, p.id)),
-              sceneId: null,
-            }));
-          })()
-        : m.pins.map((p) => ({ ...p }));
-      return {
-        id: m.id,
-        name: m.name,
-        shared: m.shared,
-        image: mapFileOf(room, m),
-        ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
-        pins: pins.filter((p) => dm || p.revealed).map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
-      };
-    });
-  const focus = room.world.focusMapId;
-  return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
-}
-
-const brief = (m: AtlasMap): AtlasMapBrief => ({ id: m.id, name: m.name, parentId: m.parentId, kind: m.kind });
-
-/** The pins of a map as one side sees them: players do not get the hidden ones, the DM gets all (the links too) and which are hidden. */
-function pinViews(room: Room, map: AtlasMap, dm: boolean): AtlasPinView[] {
-  const hidden = new Set(room.atlas.hiddenPins);
-  return map.pins
-    .filter((p) => dm || !hidden.has(pinKey(map.id, p.id)))
-    .map((p) => ({
-      id: p.id,
-      x: p.x,
-      y: p.y,
-      kind: p.kind,
-      title: p.title,
-      note: p.note,
-      ...(dm ? { linkMapId: p.linkMapId, ...(hidden.has(pinKey(map.id, p.id)) ? { hidden: true } : {}) } : {}),
-    }));
-}
-
-/** DM: the pins of every map a scene is linked to (they come along with the imported map). */
-function scenePins(room: Room): Record<string, AtlasPinView[]> {
-  const out: Record<string, AtlasPinView[]> = {};
-  for (const s of room.adventure.scenes) {
-    const m = s.atlasMapId ? atlasMapById(room, s.atlasMapId) : null;
-    if (m && !out[m.id]) out[m.id] = pinViews(room, m, true);
-  }
-  return out;
-}
-
-/** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
-function atlasView(room: Room, dm: boolean): AtlasRoomView {
-  const all = atlasMaps(room);
-  const loc = atlasMapById(room, room.atlas.locationId);
-  const known = (m: AtlasMap) => dm || room.atlas.visited.includes(m.id) || m.id === loc?.id;
-  return {
-    locationId: loc?.id ?? null,
-    location: loc
-      ? {
-          id: loc.id,
-          name: loc.name,
-          parentId: loc.parentId,
-          kind: loc.kind,
-          description: loc.description,
-          image: loc.file,
-          crop: loc.crop ?? null,
-          pins: pinViews(room, loc, dm),
-        }
-      : null,
-    path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
-    marks: room.atlas.marks,
-    ...(dm ? { scenePins: scenePins(room) } : {}),
-    maps: all.filter(known).map(brief),
-  };
-}
-
-/** The open need / greed rolls; a player only those one of their heroes takes part in. */
-function lootRollViews(room: Room, actor: Actor): LootRollView[] {
-  const own = new Set(room.attached[actor.playerId ?? ''] ?? []);
-  return (room.lootRolls ?? [])
-    .filter((r) => actor.role === 'dm' || r.eligible.some((e) => own.has(e.characterId)))
-    .map((r) => ({
-      id: r.id,
-      item: r.item,
-      eligible: r.eligible.map((e) => {
-        const mine = own.has(e.characterId);
-        const answer = r.choices[e.characterId];
-        return { ...e, mine, answered: !!answer, ...(mine && answer ? { choice: answer.choice } : {}) };
-      }),
-    }));
-}
-
-/** The public cards of the party: every hero brought into the adventure, with their picture. */
-function partyOf(room: Room): PartyMember[] {
-  const cat = catalogOf(room.rulesetId, room.worldId);
-  const out: PartyMember[] = [];
-  for (const [playerId, ids] of Object.entries(room.attached)) {
-    for (const id of ids) {
-      const c = getCharacterBook().get(id);
-      if (!c) continue;
-      const token = room.battle.tokens.find((t) => t.characterId === c.id);
-      out.push({
-        characterId: c.id,
-        playerName: room.players[playerId]?.name ?? (isDmCharacter(room, c) ? 'DM' : ''),
-        ...(isDmCharacter(room, c) ? { npc: true } : {}),
-        name: c.name,
-        ...(c.portrait ? { portrait: c.portrait } : {}),
-        race: raceLabel(c, cat),
-        className: cat.classes.find((k) => k.id === c.classId)?.name ?? '',
-        level: c.level,
-        ...(token ? { tokenId: token.id } : {}),
-      });
-    }
-  }
-  return out;
-}
-
-export function buildView(room: Room, actor: Actor, online: Set<string>): RoomView {
-  const dm = actor.role === 'dm';
-  const b = room.battle;
-  // Fog of war: the heroes' own tokens are always shown; enemies only while in sight; unexplored terrain is not sent at all.
-  const foggy = fogEnabled(b);
-  const visible = foggy ? openCells(room, sightFrom(room, heroCells(room))) : new Set<string>();
-  const explored = foggy ? rowsToCells(b.fog?.explored, b.cols, b.rows) : new Set<string>();
-  for (const k of visible) explored.add(k);
-  const hideFromPlayers = !dm && foggy;
-  const shown = b.tokens.filter((t) => dm || !t.hidden).filter((t) => !hideFromPlayers || t.kind === 'pc' || visible.has(hexKey(t.q, t.r)));
-  const tokens = shown.map((t) => {
-    const v = tokenView(t, actor.role);
-    if (!dm && t.ownerId !== actor.playerId) delete v.opportunity; // the offers are for the owner's panel only
-    if (!dm && v.follows && !shown.some((x) => x.id === v.follows)) delete v.follows; // nothing about a token they do not see
-    const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
-    if (picture) v.monsterImage = picture;
-    const own = { ...v, ...engineFor(room).viewToken(room, t) };
-    if (!dm && t.ownerId !== actor.playerId) delete own.handItems; // what somebody else carries is on their sheet
-    return own;
-  });
-  let known = b.terrain;
-  if (hideFromPlayers) {
-    // known cells and the rock right next to them (the walls that bound what the heroes have seen)
-    known = {};
-    for (const [k, v] of Object.entries(b.terrain)) {
-      const [q, r] = k.split(',').map(Number);
-      if (explored.has(k) || neighbors({ q, r }).some((n) => explored.has(hexKey(n.q, n.r)))) known[k] = v;
-    }
-  }
-  const { terrain: _full, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
-  const turn = b.combat.turnTokenId;
-  const bgFile = !b.background
-    ? null
-    : b.background.atlas
-      ? atlasImageFile(room, b.background.mapId)
-      : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
-  const battle: BattleView = {
-    ...battleRest,
-    chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
-    // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
-    terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
-    locks: Object.fromEntries(
-      Object.entries(b.locks ?? {})
-        .filter(([k]) => known[k] === 'lockeddoor')
-        .map(([k, l]) => [k, dm ? l : {}]),
-    ),
-    fog: foggy
-      ? {
-          enabled: true,
-          visionFt: b.fog?.visionFt ?? FOG_LIMITS.defaultFt,
-          arc: visionArc(room),
-          rows: fogRows(b.cols, b.rows, explored, visible).map((l) => l.replace(/0+$/, '')),
-        } // a missing cell = never seen
-      : null,
-    backgroundImage: bgFile,
-    zones: (b.zones ?? []).flatMap((z) => {
-      const caster = b.tokens.find((x) => x.id === z.casterId);
-      // a player sees an area only where they can see its caster (a follow-the-caster aura would give the unseen enemy away)
-      if (!caster || (!dm && (caster.hidden || !tokens.some((x) => x.id === caster.id)))) return [];
-      const at = { q: caster.q, r: caster.r };
-      const cells = areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows));
-      // the spared creatures of a slowing area are told (the movement preview), the caster of an aura is never slowed by it
-      const spares = z.difficult ? [...z.exclude, ...(z.area.origin === 'point' ? [] : [z.casterId])].filter((id) => tokens.some((x) => x.id === id)) : [];
-      const damageType = z.parts[0]?.type.toLowerCase();
-      return [
-        {
-          id: z.id,
-          name: z.name,
-          cells,
-          ...(damageType ? { damageType } : {}),
-          ...(z.aim ? {} : { follows: z.casterId }),
-          ...(z.difficult ? { difficult: true, spares } : {}),
-        },
-      ];
-    }),
-    tokens,
-    combat: {
-      ...room.battle.combat,
-      turnTokenId: turn && tokens.some((t) => t.id === turn) ? turn : null,
-      afterTurnOf: tokens.some((t) => t.id === room.battle.combat.afterTurnOf) ? room.battle.combat.afterTurnOf : null,
-    },
-  };
-  return {
-    code: room.code,
-    name: room.name,
-    rulesetId: room.rulesetId,
-    worldId: worldOf(room),
-    you: {
-      role: actor.role,
-      playerId: actor.playerId,
-      name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
-    },
-    players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
-    banned: dm ? (room.banned ?? []) : [],
-    battle,
-    log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
-    rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),
-    party: partyOf(room),
-    characters: (dm ? [...attachedIds(room)] : (room.attached[actor.playerId ?? ''] ?? []))
-      .map((id) => getCharacterBook().get(id))
-      .filter((c): c is Character => !!c),
-    // The adventure never leaves the DM's view; players only get what was shared into the journal.
-    adventure: dm ? room.adventure : null,
-    journal: room.journal,
-    world: worldView(room, dm),
-    atlas: atlasView(room, dm),
-    lootRolls: lootRollViews(room, actor),
-    shop: shopView(room, actor),
-  };
 }
 
 // ---------- attacks (the list comes from the rules engine) ----------
