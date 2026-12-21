@@ -436,3 +436,44 @@ test('shapechanging: the DM changes the form in its turn for its action; the att
     done();
   }
 });
+
+test('escaping a grapple: an action, Athletics or Acrobatics against the escape DC; the grapple ends when the grappler falls or is out of reach', () => {
+  const { room, player, spawn, add, log, done } = setup([MAW]);
+  try {
+    const maw = spawn('ash-maw', 5);
+    const jaina = add('Jaina', 6);
+    handleMessage(room, dm, { type: 'attack', attackerId: maw.id, targetId: jaina.id, attackId: 'm0', d20: [15], dmg: [[5, 5, 5]] });
+    assert.equal(jaina.grappledBy?.escape, 16);
+    maw.initiative = 5;
+    jaina.initiative = 20;
+    handleMessage(room, dm, { type: 'startCombat' });
+    // d20 11 + 0 = 11 vs DC 16: still held, the action spent
+    handleMessage(room, player, { type: 'rule', action: 'escape', payload: { id: jaina.id, skill: 'acrobatics' } });
+    assert.ok(log().some((l) => l.includes('Akrobatika d20 [11]') && l.includes('nem sikerül')));
+    assert.equal(jaina.actionUsed, true);
+    assert.throws(() => handleMessage(room, player, { type: 'rule', action: 'escape', payload: { id: jaina.id } }), /akciódat/);
+    // a 20 next round
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    setAttackRng(() => 0.99);
+    handleMessage(room, player, { type: 'rule', action: 'escape', payload: { id: jaina.id } });
+    assert.equal(jaina.grappledBy, undefined);
+    assert.ok(!jaina.conditions.includes('grappled'));
+    // grappled again; the maw is pushed out of its 10-foot reach: the grapple ends
+    setAttackRng(() => 0.5);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'attack', attackerId: maw.id, targetId: jaina.id, attackId: 'm0', d20: [15], dmg: [[5, 5, 5]] });
+    assert.ok(jaina.conditions.includes('grappled'));
+    handleMessage(room, dm, { type: 'moveToken', id: maw.id, ...offsetToAxial(5, 8) });
+    assert.equal(jaina.grappledBy, undefined);
+    assert.ok(log().some((l) => l.includes('már nem éri el')));
+    // and when the grappler is stunned
+    handleMessage(room, dm, { type: 'moveToken', id: maw.id, ...offsetToAxial(5, 5) });
+    maw.actionUsed = false;
+    handleMessage(room, dm, { type: 'attack', attackerId: maw.id, targetId: jaina.id, attackId: 'm0', d20: [15], dmg: [[5, 5, 5]] });
+    handleMessage(room, dm, { type: 'updateToken', id: maw.id, patch: { conditions: ['stunned'] } });
+    assert.ok(!jaina.conditions.includes('grappled'));
+  } finally {
+    done();
+  }
+});

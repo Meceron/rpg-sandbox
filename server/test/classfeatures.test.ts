@@ -2826,7 +2826,8 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
     );
     // the ghoul's claws: a failed save paralyzes, and the hero repeats it at the end of each of its turns
     setAttackRng(() => 0);
-    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15, 15] });
+    // (the ogre's grapple, and the restraint with it, ended when it died: no advantage now)
+    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15] });
     assert.ok(me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
     setAttackRng(() => 0.99);
     while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });

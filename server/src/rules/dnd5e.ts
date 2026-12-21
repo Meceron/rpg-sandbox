@@ -96,6 +96,7 @@ import { coverOf } from './cover5e';
 import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
+import { doEscape, grappleSettle } from './grapple5e';
 import { doSwallow, swallow, swallowAtTurnEnd, swallowAtTurnStart, swallowFollows, swallowOf, swallowSettle } from './swallow5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
@@ -1570,12 +1571,14 @@ export const dnd5e: RulesEngine = {
     swallow: doSwallow,
     avert: doAvert,
     shape: doShape,
+    escape: doEscape,
   },
   slowCells: slowCellsFor,
   settle(room) {
     shedWhereForced(room);
     swallowSettle(room); // a dead swallower lets its meal out
     shapeSettle(room); // a dead shapechanger is in its true form
+    grappleSettle(room); // a grapple whose grappler fell or is out of reach ends
   },
   syncSheet(room, t, sync) {
     syncUnderForm(room, t, sync);

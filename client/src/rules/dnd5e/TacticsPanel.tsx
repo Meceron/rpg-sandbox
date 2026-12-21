@@ -4,7 +4,7 @@ type Send = (m: ClientMsg) => void;
 
 /**
  * The tactical states of a creature: the cover the DM marks by hand (the map's walls and creatures give theirs by themselves, at each
- * attack), surprise at the start of a fight, the eyes averted from the gazes.
+ * attack), surprise at the start of a fight, the eyes averted from the gazes, the escape from a grapple.
  */
 export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView }) {
   const isDm = view.you.role === 'dm';
@@ -47,6 +47,21 @@ export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send
         <input type="checkbox" checked={!!token.averting} onChange={(e) => rule('avert', { on: e.target.checked })} /> 🙈 Elfordítja a tekintetét
       </label>,
     );
+  // a monster's grapple: the escape (an action in a fight), Athletics or Acrobatics against its DC
+  if (mine && token.grappledBy && !token.dead) {
+    const myTurn = !combat.active || (combat.turnTokenId === token.id && !token.actionUsed);
+    rows.push(
+      <span key="escape" title={`Akció: Erő (Atlétika) vagy Ügyesség (Akrobatika) próba a DC ${token.grappledBy.escape} ellen`}>
+        🤼 Megragadva (DC {token.grappledBy.escape}):{' '}
+        <button className="small" disabled={!myTurn} onClick={() => rule('escape', { skill: 'athletics' })}>
+          Atlétika
+        </button>{' '}
+        <button className="small" disabled={!myTurn} onClick={() => rule('escape', { skill: 'acrobatics' })}>
+          Akrobatika
+        </button>
+      </span>,
+    );
+  }
   if (!rows.length) return null;
   return <div className="tactics small">{rows}</div>;
 }
