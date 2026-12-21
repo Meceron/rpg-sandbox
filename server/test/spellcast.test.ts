@@ -1448,7 +1448,7 @@ test('War Caster: a spell at the one that left the reach is the reaction, the ac
   }
 });
 
-import { readDamageEntry } from '../src/rules/dnd5e';
+import { readDamageEntry } from '../src/rules/damage5e';
 
 test('a statblock damage entry: plain types, the "from nonmagical attacks" kind, and the ones the game leaves to the DM', () => {
   assert.deepEqual(readDamageEntry('poison'), { types: ['poison'], mundane: false });

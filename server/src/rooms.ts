@@ -2027,5 +2027,6 @@ export function attackOptionsForActor(room: Room, actor: Actor, tokenId: string)
 }
 
 /** Tests (and nothing else) swap the random source of the D&D 5e attack and spell dice. */
-export { setAttackRng, monsterOf, familiarFormsOf } from './rules/dnd5e';
+export { setAttackRng, monsterOf } from './rules/dnd5e';
+export { familiarFormsOf } from './rules/summons5e';
 export { formOf, wildFormList } from './rules/wildshape5e';
