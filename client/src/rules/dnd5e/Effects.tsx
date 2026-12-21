@@ -115,6 +115,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       });
   if (t.tempHp)
     out.push({ key: 'temp', icon: '🛡', name: 'Ideiglenes HP', what: `+${t.tempHp} (a sebzés előbb ezt viszi)`, until: 'elfogyásig vagy hosszú pihenőig' });
+  if (t.ward)
+    out.push({
+      key: 'ward',
+      icon: '🔷',
+      name: 'Arcane Ward',
+      what: `${t.ward.hp}/${t.ward.max} HP (a sebzés előbb ezt viszi; abjurációs varázslat tölti)`,
+      until: 'hosszú pihenőig',
+    });
   if (t.raging)
     out.push({ key: 'rage', icon: '😡', name: 'Düh', what: 'ellenállás a fizikai sebzésre, sebzésbónusz', until: 'a harc végéig, vagy ha véget veted' });
   if (t.inspiration)

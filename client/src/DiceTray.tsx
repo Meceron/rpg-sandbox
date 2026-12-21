@@ -57,7 +57,19 @@ export function DiceTray({
   const [purpose, setPurpose] = useState('');
   const [secret, setSecret] = useState(false);
   const wanted = purpose.trim().toLowerCase();
-  const fromSheet = checks.find((c) => c.label.toLowerCase() === wanted)?.mod;
+  const chosen = checks.find((c) => c.label.toLowerCase() === wanted);
+  const fromSheet = chosen?.mod;
+  // the sheet's advantage / disadvantage (exhaustion, armor without training ...): the d20 buttons roll with it, a hand-picked one against it cancels out
+  const edge = chosen?.edge?.mode;
+  const keepFor = (hand: 'adv' | 'dis' | null): 'kh' | 'kl' | undefined => {
+    const adv = hand === 'adv' || edge === 'adv';
+    const dis = hand === 'dis' || edge === 'dis';
+    return adv === dis ? undefined : adv ? 'kh' : 'kl';
+  };
+  const d20With = (hand: 'adv' | 'dis' | null) => {
+    const keep = keepFor(hand);
+    return void throwDice(d20(keep ? 2 : 1), keep);
+  };
   const totalMod = clampMod((fromSheet ?? 0) + mod);
   const [rolling, setRolling] = useState(false);
   const [note, setNote] = useState('');
@@ -218,14 +230,19 @@ export function DiceTray({
               <button className="primary" disabled={rolling || !total} onClick={() => void throwDice(specFromCounts())}>
                 {rolling ? 'Gurul…' : `🎲 Dobás${total ? ` (${total})` : ''}`}
               </button>
-              <button disabled={rolling} title="2d20, a magasabbat tartja" onClick={() => void throwDice(d20(2), 'kh')}>
+              <button disabled={rolling} title="2d20, a magasabbat tartja (a lap hátrányával kiolvassa egymást)" onClick={() => d20With('adv')}>
                 Előny
               </button>
-              <button disabled={rolling} title="2d20, az alacsonyabbat tartja" onClick={() => void throwDice(d20(2), 'kl')}>
+              <button disabled={rolling} title="2d20, az alacsonyabbat tartja (a lap előnyével kiolvassa egymást)" onClick={() => d20With('dis')}>
                 Hátrány
               </button>
-              <button disabled={rolling} onClick={() => void throwDice(d20(1))}>
-                d20
+              <button
+                disabled={rolling}
+                className={edge ? 'primary' : undefined}
+                title={chosen?.edge ? `A lap szerint ${edge === 'adv' ? 'előnnyel' : 'hátránnyal'}: ${chosen.edge.why}` : undefined}
+                onClick={() => d20With(null)}
+              >
+                {edge === 'adv' ? 'd20 (előny)' : edge === 'dis' ? 'd20 (hátrány)' : 'd20'}
               </button>
               {total > 0 && (
                 <button disabled={rolling} onClick={() => setCounts({})}>

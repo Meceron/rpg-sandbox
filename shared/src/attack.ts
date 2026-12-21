@@ -5,7 +5,7 @@ import { masteryFits } from './mastery';
 import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
-import { magicPlus } from './magic';
+import { magicPlus, weaponMagic } from './magic';
 import type { TokenRider } from './types';
 
 export interface DamagePart {
@@ -52,6 +52,10 @@ export interface AttackOption {
   untrained?: boolean;
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
   style?: string;
+  /** A magic weapon (its name says +N, or it is a known magic weapon): its blows count as magical. */
+  magical?: boolean;
+  /** A magic weapon's extra damage against some creature types (Dragon Slayer, Sun Blade ...): added to a hit on such a creature. */
+  slayer?: { dice: string; type: string; vs: string[]; name: string };
   /** A hero's weapon: the equipment entry and the catalog item it is made from (a spell on the weapon, Magic Weapon, goes with these). */
   equipmentId?: string;
   itemId?: string;
@@ -230,7 +234,10 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
     const ammo = has('ammunition');
     const thrown = has('thrown');
     const finesse = has('finesse');
-    const plus = magicPlus(item.bonus, e.name, item.name);
+    // a magic weapon by its name (Flame Tongue, Sun Blade ...): its bonus, its extra damage; one that needs attunement only when attuned
+    const wm = weaponMagic(e.name, item.name);
+    const wmOn = wm && (!wm.attune || !!e.attuned) ? wm : undefined;
+    const plus = Math.max(magicPlus(item.bonus, e.name, item.name), wmOn?.plus ?? 0);
     // a weapon the hero is not trained with: no proficiency bonus to hit, and its mastery cannot be used
     const trained = weaponTrained(d.training ?? null, item.name, props);
     // Weapon Mastery: only the kinds of weapons the hero chose (none chosen yet: every weapon)
@@ -251,13 +258,18 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         id: `w${out.length}`,
         name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
         bonus: mod + (trained ? d.proficiency : 0) + plus + hit,
-        damage: [{ dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() }],
+        damage: [
+          { dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() },
+          ...(wmOn?.extra ? [{ dice: wmOn.extra.dice, flat: 0, type: wmOn.extra.type }] : []),
+        ],
         reach,
         range,
         source: 'weapon',
         equipmentId: e.id,
         itemId: item.id,
         ...(finesse ? { finesse: true } : {}),
+        ...(plus > 0 || wmOn || item.rarity ? { magical: true } : {}),
+        ...(wmOn?.slayer ? { slayer: { dice: wmOn.slayer.dice, type: wmOn.slayer.type ?? (m[2] ?? '').toLowerCase(), vs: wmOn.slayer.vs, name: e.name } } : {}),
         ...(has('heavy') ? { heavy: true } : {}),
         ...(has('light') ? { light: true } : {}),
         ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),

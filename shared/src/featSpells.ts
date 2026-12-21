@@ -20,6 +20,8 @@ export interface FeatSpell {
   level?: number;
   /** The free cast takes this instead of the spell's own casting time (Pact of the Chain: Find Familiar "as a Magic action"). */
   castAs?: 'action' | 'bonus';
+  /** Free casts between long rests (absent: one). */
+  uses?: number;
   ability: Ability;
 }
 
@@ -72,6 +74,16 @@ export function featCastAs(text: string): FeatSpell['castAs'] {
 /** The spellcasting ability of a class list a feat's spells come from (the 2014 Magic Initiate). */
 const LIST_ABILITY: Record<string, Ability> = { Bard: 'cha', Cleric: 'wis', Druid: 'wis', Sorcerer: 'cha', Warlock: 'cha', Wizard: 'int' };
 
+/** The 2024 Ranger's free Hunter's Marks a long rest, by the Ranger level. */
+export const favoredEnemyUses = (level: number): number => (level >= 17 ? 6 : level >= 13 ? 5 : level >= 9 ? 4 : level >= 5 ? 3 : 2);
+
+/** The free casts of a feat's spell left, by what the token spent (featureUsed); null: at will. */
+export function featFreeLeft(fs: Pick<FeatSpell, 'free' | 'uses' | 'spellId'>, used: Record<string, number> | undefined): number | null {
+  if (fs.free === 'atwill') return null;
+  if (fs.free !== 'long') return 0;
+  return Math.max(0, (fs.uses ?? 1) - (used?.[featSpellKey(fs.spellId)] ?? 0));
+}
+
 /** The key a once-per-long-rest free cast is counted under (Token.featureUsed). */
 export const featSpellKey = (spellId: string): string => `featspell:${spellId}`;
 
@@ -105,6 +117,15 @@ export function featSpellsOf(c: Character, catalog: Catalog): Map<string, FeatSp
       if (!out.has(spellId))
         out.set(spellId, { spellId, featId: feat.id, feat: feat.name, ability, ...(free ? { free } : {}), ...(free && castAs ? { castAs } : {}) });
   }
+  // the 2024 Ranger's Favored Enemy: Hunter's Mark without a slot, twice a long rest, more with the level (the Favored Enemy column: 2, 3, 4, 5, 6)
+  const favored = (plain?.features ?? []).find(
+    (f) => f.level <= c.level && /^favored enemy$/i.test(f.name.trim()) && /without expending a spell slot/i.test(f.text ?? ''),
+  );
+  const classGrant = grants.find((g) => g.key === 'class');
+  if (favored && classGrant)
+    for (const spellId of classGrant.spells)
+      if (!out.has(spellId) && /hunter'?s mark/i.test(catalog.spells?.find((s) => s.id === spellId)?.name ?? ''))
+        out.set(spellId, { spellId, featId: 'class', feat: 'Favored Enemy', ability: classAbility ?? 'wis', free: 'long', uses: favoredEnemyUses(c.level) });
   const race = raceOf(c, catalog);
   const raceGrant = grants.find((g) => g.key === 'race');
   if (race && raceGrant) {

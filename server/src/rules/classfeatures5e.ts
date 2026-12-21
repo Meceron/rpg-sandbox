@@ -14,7 +14,7 @@ import {
 } from '@rpg/shared';
 import { type Room, type Actor, UserError, publicName, feetPerHex, findToken, addLog, clampInt } from '../room-core';
 import { CANNOT_ACT, monsterOf, addHold, attackRng } from './dnd5e';
-import { hurt, afterHurt, sentinelDisengage, steelWill } from './damage5e';
+import { hurt, afterHurt, sentinelDisengage, saveEdge } from './damage5e';
 import { saveThen } from './decisions5e';
 import { blessDie, saveD20, saveBonusOf, immuneTo, dropRiders } from './zones5e';
 import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
@@ -108,7 +108,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       addLog(room, `☀️ ${name} élőholtakat űz (Channel Divinity, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
       for (const o of undead) {
         const blessed = blessDie(o);
-        const { d20, note } = saveD20(o, 'wis');
+        const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { magic: true }));
         saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
           const failed = total < dc;
           if (failed)
@@ -181,7 +181,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       addLog(room, `😠 ${name} félelmetes jelenléte (Intimidating Presence, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
       for (const o of who) {
         const blessed = blessDie(o);
-        const { d20, note } = saveD20(o, 'wis', false, steelWill(room, o, ['frightened']));
+        const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { conditions: ['frightened'] }));
         saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
           const failed = total < dc;
           const scared = failed && !immuneTo(o, 'frightened');
@@ -240,7 +240,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
         // the 2014 wording lets the creature pick Strength or Dexterity: the better one
         const ability: Ability = rule.key === 'natures-wrath-2014' && saveBonusOf(room, o, 'dex') > saveBonusOf(room, o, 'str') ? 'dex' : 'str';
         const blessed = blessDie(o);
-        const { d20, note } = saveD20(o, ability);
+        const { d20, note } = saveD20(o, ability, false, saveEdge(room, o, ability, { conditions: ['restrained'], magic: true }));
         saveThen(room, o, ability, dc, d20 + saveBonusOf(room, o, ability) + blessed.add, (total) => {
           const failed = total < dc && !immuneTo(o, 'restrained');
           if (failed) {
@@ -276,7 +276,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       }
       const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + wis;
       const blessed = blessDie(who);
-      const { d20, note } = saveD20(who, 'con');
+      const { d20, note } = saveD20(who, 'con', false, saveEdge(room, who, 'con', { magic: true }));
       saveThen(room, who, 'con', dc, d20 + saveBonusOf(room, who, 'con') + blessed.add, (total) => {
         const ok = total >= dc;
         const dealt = ok ? Math.floor(sum / 2) : sum;

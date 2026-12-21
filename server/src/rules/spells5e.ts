@@ -30,6 +30,11 @@ import {
   getRuleset,
   TURN_STATES,
   featSpellKey,
+  featFreeLeft,
+  chargedItem,
+  chargeCost,
+  chargeKey,
+  spellOnClassList,
   isSmiteSpell,
   smiteWaits,
   warMagicCost,
@@ -98,18 +103,7 @@ import {
   addLog,
 } from '../room-core';
 import { monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
-import {
-  breakConcentration,
-  hurt,
-  afterHurt,
-  incapacitatedEndsConcentration,
-  damageTaken,
-  partsOf,
-  resistLine,
-  magicResistance,
-  steelWill,
-  evades,
-} from './damage5e';
+import { breakConcentration, hurt, afterHurt, incapacitatedEndsConcentration, damageTaken, partsOf, resistLine, saveEdge, evades } from './damage5e';
 import { summon } from './summons5e';
 import { saveThen } from './decisions5e';
 import {
@@ -132,7 +126,7 @@ import {
 } from './zones5e';
 import { wakeUp } from './dying5e';
 import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
-import { heroOf, usesLeft, spendUses } from './features5e';
+import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 
 // ---------- spells ----------
@@ -215,6 +209,31 @@ function metamagicFor(room: Room, caster: Token, spell: SpellDef, slot: number, 
   if (o.key === 'transmuted' && !TRANSMUTABLE.includes(to)) throw new UserError(`Válaszd ki az új sebzéstípust: ${TRANSMUTABLE.join(', ')}.`);
   return { o, cost, rule, hero, to, n: Math.max(1, hero.d.mods.cha) };
 }
+/** A spell cast from a hero's charged item: the item, the level and the charges it costs (checked: held, attuned when it must be, enough charges). */
+function chargedCast(room: Room, caster: Token, spell: SpellDef, entryId: string, level: number) {
+  const hero = heroOf(room, caster);
+  const e = hero?.c.equipment.find((x) => x.id === entryId);
+  const item = e ? chargedItem(e.name) : undefined;
+  if (!hero || !e || !item) throw new UserError('Nincs ilyen töltetes tárgyad.');
+  if (item.attune && !e.attuned) throw new UserError(`A(z) ${e.name} használatához hangolódnod kell rá (a lapon).`);
+  const cost = chargeCost(item, spell, level);
+  if (cost === null) throw new UserError(`A(z) ${e.name} ezt nem így varázsolja: ${spell.name} (${level}. szint).`);
+  const left = Math.max(0, item.max - (caster.featureUsed?.[chargeKey(e.id)] ?? 0));
+  if (left < cost) throw new UserError(`A(z) ${e.name} ehhez ${cost} töltetet kér, ${left} van benne.`);
+  return { entryId: e.id, name: e.name, cost, left, max: item.max, level, dc: item.dc };
+}
+/** Arcane Ward: the first Abjuration spell makes the ward (2 × the wizard's level + Intelligence), a later one gives it 2 × the slot's level back. */
+function arcaneWard(room: Room, t: Token, hero: Hero, slot: number): void {
+  const max = Math.max(1, 2 * hero.ctx.level + hero.d.mods.int);
+  if (!t.ward) {
+    t.ward = { hp: max, max };
+    addLog(room, `   🔷 Arcane Ward: ${publicName(t)} köré ${max} HP-s védőburok szövődik (hosszú pihenőig).`, t.hidden);
+    return;
+  }
+  const before = t.ward.hp;
+  t.ward = { hp: Math.min(max, before + 2 * slot), max };
+  if (t.ward.hp > before) addLog(room, `   🔷 Arcane Ward: a védőburok +${t.ward.hp - before} HP-t kapott (${t.ward.hp}/${max}).`, t.hidden);
+}
 /** A Metamagic option is put on a cast: the line of the log. */
 const metaLine = (o: MetamagicOption, cost: number, left: number): string =>
   `   🔮 Metamágia: ${o.name} (${cost} varázslópont, ${left} maradt) – ${METAMAGIC_NOTE[o.key]}.`;
@@ -263,9 +282,12 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const featSpell = info.featSpells?.get(spell.id);
   if (featSpell && info.withAbility) info = { ...info, ...info.withAbility(featSpell.ability) };
   const featFree = !!msg.featFree && spell.level > 0;
+  // a charged item of the hero (a wand, a staff): the spell it casts, at a level its charges pay for
+  const charged = msg.itemId ? chargedCast(room, caster, spell, String(msg.itemId), clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level)) : null;
+  if (charged?.dc !== undefined) info = { ...info, saveDc: charged.dc };
   if (featFree) {
     if (!featSpell?.free) throw new UserError('Ezt a varázslatot nem adja feat vagy a fajod hely nélküli kasztolásra.');
-    if (featSpell.free === 'long' && caster.featureUsed?.[featSpellKey(spell.id)])
+    if (featSpell.free === 'long' && !featFreeLeft(featSpell, caster.featureUsed))
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
@@ -276,7 +298,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     const hero = heroOf(room, caster);
     if (hero && !castsInForm(caster, hero, spell.name)) throw new UserError(`Állatalakban nem tudod elmondani: ${spell.name}. Előbb alakulj vissza.`);
   }
-  if (!isDm && !info.known?.has(spell.id))
+  if (!isDm && !charged && !info.known?.has(spell.id))
     throw new UserError(
       info.sheet?.has(spell.id)
         ? 'Ez a varázslat nincs előkészítve (a előkészítés a következő hosszú pihenőnél vált, vagy ha a DM jóváhagyja).'
@@ -300,11 +322,13 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
           ? Math.max(spell.level, entry.upcast)
           : featFree
             ? (featSpell?.level ?? spell.level)
-            : ritual
-              ? spell.level
-              : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
+            : charged
+              ? charged.level
+              : ritual
+                ? spell.level
+                : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
   // a monster pays a slot only for a spell its block lists by slot level (its at-will and daily spells are counted apart)
-  const free = (info.kind !== 'pc' && entry?.use.kind !== 'slot') || spell.level === 0 || featFree || ritual || (isDm && !!msg.free);
+  const free = (info.kind !== 'pc' && entry?.use.kind !== 'slot') || spell.level === 0 || featFree || ritual || !!charged || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
@@ -437,6 +461,31 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (disciple) parts[0] = { ...parts[0], flat: parts[0].flat + disciple };
   const evoke = !healDice && parts.length && spell.school === 'V' && casterHas('empowered-evocation') ? Math.max(0, casterHero!.d.mods.int) : 0;
   if (evoke) parts[0] = { ...parts[0], flat: parts[0].flat + evoke };
+  // Potent Spellcasting (a cleric): the Wisdom modifier on the damage of a Cleric cantrip
+  const potentWis =
+    !healDice && parts.length && spell.level === 0 && casterHas('potent-spellcasting') && (!spell.classes?.length || spellOnClassList(spell, 'Cleric'))
+      ? Math.max(0, casterHero!.d.mods.wis)
+      : 0;
+  if (potentWis) parts[0] = { ...parts[0], flat: parts[0].flat + potentWis };
+  // Elemental Affinity (Draconic Sorcerer): the Charisma modifier on one damage roll of the chosen type
+  const affinity = casterHero?.d.features
+    .map((f) => /^(acid|cold|fire|lightning|poison) affinity$/i.exec(f.name.trim())?.[1])
+    .find(Boolean)
+    ?.toLowerCase();
+  const affinityAt = !healDice && affinity ? parts.findIndex((p) => p.type.toLowerCase() === affinity) : -1;
+  const affinityCha = affinityAt >= 0 ? Math.max(0, casterHero!.d.mods.cha) : 0;
+  if (affinityCha) parts[affinityAt] = { ...parts[affinityAt], flat: parts[affinityAt].flat + affinityCha };
+  // Radiant Soul (2024 Celestial Patron): once a turn the Charisma modifier on a radiant or fire spell's damage, against one target
+  const soulTurn = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  const soulAt =
+    !healDice && casterHas('radiant-soul') && (msg.targetIds?.length ?? 0) <= 1 && !(soulTurn && caster.radiantSoulOn === soulTurn)
+      ? parts.findIndex((p) => /^(?:radiant|fire)$/i.test(p.type))
+      : -1;
+  const soulCha = soulAt >= 0 ? Math.max(0, casterHero!.d.mods.cha) : 0;
+  if (soulCha) {
+    parts[soulAt] = { ...parts[soulAt], flat: parts[soulAt].flat + soulCha };
+    if (soulTurn) caster.radiantSoulOn = soulTurn;
+  }
   // Potent Cantrip: a damage cantrip does half on a saved throw (2024: on a missed attack too)
   const potentText =
     spell.level === 0 && casterHas('potent-cantrip') ? (casterHero!.d.features.find((f) => /^potent cantrip$/i.test(f.name.trim()))?.text ?? ' ') : '';
@@ -501,25 +550,38 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     caster.slotsUsed ??= Array(9).fill(0);
     caster.slotsUsed[slot - 1] += 1;
   }
-  if (featFree && featSpell?.free === 'long') caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: 1 };
+  if (featFree && featSpell?.free === 'long')
+    caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: (caster.featureUsed?.[featSpellKey(spell.id)] ?? 0) + 1 };
   if (meta) spendUses(caster, meta.rule, meta.cost);
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
-  const upcast = featFree
-    ? ` (hely nélkül: ${featSpell!.feat})`
-    : ritual
-      ? ' (rituáléként, hely nélkül, +10 perc)'
-      : slot > spell.level
-        ? entry && entry.use.kind !== 'slot'
-          ? ` (${slot}. szintű változat)` // a monster's daily or at-will spell: no slot is spent
-          : ` (${slot}. szintű hellyel)`
-        : '';
+  if (charged) {
+    caster.featureUsed = { ...caster.featureUsed, [chargeKey(charged.entryId)]: (caster.featureUsed?.[chargeKey(charged.entryId)] ?? 0) + charged.cost };
+  }
+  const upcast = charged
+    ? ` (${charged.name}: ${charged.cost} töltet, ${charged.left - charged.cost}/${charged.max} maradt${charged.level > spell.level ? `, ${charged.level}. szinten` : ''})`
+    : featFree
+      ? ` (hely nélkül: ${featSpell!.feat})`
+      : ritual
+        ? ' (rituáléként, hely nélkül, +10 perc)'
+        : slot > spell.level
+          ? entry && entry.use.kind !== 'slot'
+            ? ` (${slot}. szintű változat)` // a monster's daily or at-will spell: no slot is spent
+            : ` (${slot}. szintű hellyel)`
+          : '';
   addLog(
     room,
     `${lairCast ? `🏰 ${A} odú-akciója` : abilitySpell ? `🐉 ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
+  if (charged && charged.left === charged.cost)
+    addLog(room, `   🔋 ${charged.name}: elfogyott az utolsó töltete – a könyv szerint egy d20 1-esénél a tárgy elporlad (a DM dönt).`, caster.hidden);
+  if (potentWis) addLog(room, `   🙏 Potent Spellcasting: +${potentWis} sebzés.`, caster.hidden);
+  if (affinityCha) addLog(room, `   🐉 Elemental Affinity: +${affinityCha} ${affinity} sebzés.`, caster.hidden);
+  if (soulCha) addLog(room, `   ☀️ Radiant Soul: +${soulCha} sebzés.`, caster.hidden);
+  // Arcane Ward (an Abjurer): an Abjuration spell of 1st level or higher, cast with a slot, weaves the ward or mends it
+  if (casterHas('arcane-ward') && spell.school === 'A' && slot >= 1 && !featFree && !ritual && !(isDm && msg.free)) arcaneWard(room, caster, casterHero!, slot);
   if (legend) addLog(room, `   ↳ ${spendLegendary(room, caster, legend)}`, caster.hidden);
   if (limited) addLog(room, `   ↳ ${spendUse(caster, limited)}`, true);
   if (lairCast) caster.lairLast = { index: ability!.index, round: b.combat.round };
@@ -733,7 +795,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const advWhy = [ability ? '' : magicResistance(room, t), steelWill(room, t, spell.conditions ?? [])].filter(Boolean).join(', ');
+      const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability });
       const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
@@ -876,7 +938,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       holders = holders.filter((h) => {
         if (h.kind === caster.kind) return true;
         const blessed = blessDie(h);
-        const { d20, note } = saveD20(h, save.ability);
+        const { d20, note } = saveD20(h, save.ability, false, saveEdge(room, h, save.ability, { conditions: spell.conditions ?? [], magic: true }));
         const total = failedSave(room, h, save.ability, info.saveDc, d20 + saveBonusOf(room, h, save.ability) + blessed.add);
         const ok = total >= info.saveDc;
         addLog(

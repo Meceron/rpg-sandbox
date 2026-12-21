@@ -10,10 +10,12 @@ export interface SubclassEffects {
   naturalAc?: { base: number; plus: Ability[]; noShield?: boolean };
   /** The lowest d20 that is a critical hit with a weapon (20 when nothing widens it). */
   critFrom: number;
+  /** Abilities whose modifier is added to the initiative (Gloom Stalker's Dread Ambusher: Wisdom). */
+  initiative: Ability[];
 }
 
 export function subclassEffects(plain: ClassDef | undefined, subclassId: string | undefined, level: number): SubclassEffects {
-  const out: SubclassEffects = { hpPerLevel: 0, critFrom: 20 };
+  const out: SubclassEffects = { hpPerLevel: 0, critFrom: 20, initiative: [] };
   const sub = plain?.subclasses?.find((s) => s.id === subclassId);
   // the class's own Unarmored Defense: Barbarian 10 + Dex + Con (a shield still counts), Monk 10 + Dex + Wis (no armor and no shield)
   for (const f of (plain?.features ?? []).filter((x) => x.level <= level && x.name.trim().toLowerCase() === 'unarmored defense')) {
@@ -31,6 +33,7 @@ export function subclassEffects(plain: ClassDef | undefined, subclassId: string 
     } else if (name === 'unarmored defense' && /Dexterity and Charisma/i.test(text)) out.naturalAc = { base: 10, plus: ['cha'], noShield: true };
     else if (name === 'improved critical') out.critFrom = Math.min(out.critFrom, 19);
     else if (name === 'superior critical') out.critFrom = Math.min(out.critFrom, 18);
+    else if (name === 'dread ambusher' && /initiative/i.test(text) && /Wisdom modifier/i.test(text)) out.initiative.push('wis');
   }
   return out;
 }

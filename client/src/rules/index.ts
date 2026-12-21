@@ -69,6 +69,8 @@ export interface WizardProps {
 export interface DiceCheck {
   label: string;
   mod?: number;
+  /** The d20 goes with advantage / disadvantage by the sheet and the token (exhaustion, armor without training ...), and why. */
+  edge?: { mode: 'adv' | 'dis'; why: string };
 }
 
 /** What a spell-effects form gets: the spell being edited and a way to change fields of it. */

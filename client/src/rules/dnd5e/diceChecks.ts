@@ -1,6 +1,21 @@
 // The 5e rolls of the dice tray: what a throw may be for, with what the hero's sheet adds to it.
 import { useEffect, useState } from 'react';
-import { ABILITIES, ABILITY_NAMES, SKILLS, deriveStats, magicTotals, withRiders, type AttackOption, type Character, type RoomView } from '@rpg/shared';
+import {
+  ABILITIES,
+  ABILITY_NAMES,
+  SKILLS,
+  deriveStats,
+  exhaustionD20,
+  exhaustionDisadvantage,
+  magicTotals,
+  withRiders,
+  type Ability,
+  type AttackOption,
+  type Character,
+  type Derived,
+  type RoomView,
+  type Token,
+} from '@rpg/shared';
 import type { Session } from '../../api';
 import { useCatalog } from '../../Spells';
 import type { DiceCheck } from '..';
@@ -28,35 +43,68 @@ function useHeroAttacks(view: RoomView, session: Session, hero: Character | null
   return got.key === key ? got.list : [];
 }
 
+type Roll = 'check' | 'save' | 'attack';
+
+/**
+ * The advantage and disadvantage of a d20 roll by the sheet and the token, the two cancelling out: 2014 exhaustion (checks from level 1,
+ * attacks and saves from level 3), armor the hero is not trained with (Strength and Dexterity), the saves the hero's features always give
+ * advantage on (2024 Gnomish Cunning, Danger Sense ...).
+ */
+export function rollEdge(
+  d: Derived | undefined,
+  token: Pick<Token, 'exhaustion' | 'conditions'> | undefined,
+  roll: Roll,
+  ability: Ability | null,
+): DiceCheck['edge'] {
+  const dis: string[] = [];
+  const adv: string[] = [];
+  if (exhaustionDisadvantage(token?.exhaustion, roll)) dis.push('kimerültség');
+  if (d?.untrainedArmor && (ability === 'str' || ability === 'dex')) dis.push('páncél jártasság nélkül');
+  if (roll === 'save' && ability)
+    for (const e of d?.defense.saveAdv ?? [])
+      if (
+        e.abilities?.includes(ability) &&
+        !e.conditions &&
+        !e.magic &&
+        !(e.senses && token?.conditions.some((c) => ['blinded', 'deafened', 'incapacitated'].includes(c)))
+      )
+        adv.push(e.source);
+  if (!!dis.length === !!adv.length) return undefined;
+  return dis.length ? { mode: 'dis', why: dis.join(', ') } : { mode: 'adv', why: adv.join(', ') };
+}
+
+const edgeNote = (edge: DiceCheck['edge']) => (edge ? ` (${edge.mode === 'adv' ? 'előny' : 'hátrány'}: ${edge.why})` : '');
+
 export function useDiceChecks(view: RoomView, session: Session, hero: Character | null): DiceCheck[] {
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const attacks = useHeroAttacks(view, session, hero);
   const riders = hero ? view.battle.tokens.find((t) => t.characterId === hero.id)?.riders : undefined;
   const d = hero && catalog ? deriveStats(hero, catalog) : undefined;
   const itemChecks = hero ? magicTotals(hero.equipment).checks : 0; // skills and saves already hold theirs
-  // armor the hero is not trained with: Strength and Dexterity rolls (and the weapon attacks) go with disadvantage
-  const armorDis = (ability: string) => (d?.untrainedArmor && (ability === 'str' || ability === 'dex') ? ' (hátrány: páncél)' : '');
+  const token = hero ? view.battle.tokens.find((t) => t.characterId === hero.id) : undefined;
+  // 2024 exhaustion: -2 a level on every d20 test
+  const tired = exhaustionD20(token?.exhaustion);
+  const plus = (mod: number | undefined) => (mod === undefined ? undefined : mod + tired);
+  // a roll of the tray: its label (with the reason of its advantage / disadvantage), its modifier and its edge
+  const roll = (label: string, mod: number | undefined, kind: Roll, ability: Ability | null, extra = '') => {
+    const edge = rollEdge(d, token, kind, ability);
+    return { label: `${label}${edgeNote(edge)}${extra}`, mod: plus(mod), ...(edge ? { edge } : {}) };
+  };
   // Supreme Sneak (2014 Thief): Stealth with advantage when the turn's move is at most half the speed
   const sneakNote = d?.features.some((f) => /^supreme sneak$/i.test(f.name.trim()) && /half your speed/i.test(f.text ?? ''))
     ? ' (előny: Supreme Sneak, ha legfeljebb fél sebességgel mozogtál)'
     : '';
   return [
-    { label: 'Kezdeményezés', mod: d?.initiative },
+    roll('Kezdeményezés', d?.initiative, 'check', 'dex'),
     ...attacks.flatMap((a) => {
       // with the buffs on the hits (Magic Weapon's +1 and +1 on its weapon); a buff's own dice are rolled on their own
       const w = withRiders(a, riders);
       const flat = w.damage.slice(a.damage.length).reduce((n, p) => n + (p.dice ? 0 : p.flat), a.damage[0]?.flat ?? 0);
-      return [
-        { label: `Támadás: ${a.name}${armorDis('str')}`, mod: w.bonus },
-        { label: `Sebzés: ${a.name}`, mod: flat },
-      ];
+      return [roll(`Támadás: ${a.name}`, w.bonus, 'attack', 'str'), { label: `Sebzés: ${a.name}`, mod: flat }];
     }),
-    ...(d?.spellAttack === undefined ? [] : [{ label: 'Varázstámadás', mod: d.spellAttack }]),
-    ...SKILLS.map((s) => ({
-      label: `${s.name}${armorDis(s.ability)}${s.id === 'stealth' ? sneakNote : ''}`,
-      mod: d?.skills.find((x) => x.id === s.id)?.total,
-    })),
-    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} mentődobás${armorDis(a)}`, mod: d?.saves[a].total })),
-    ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} próba${armorDis(a)}`, mod: d && d.mods[a] + itemChecks })),
+    ...(d?.spellAttack === undefined ? [] : [roll('Varázstámadás', d.spellAttack, 'attack', null)]),
+    ...SKILLS.map((s) => roll(s.name, d?.skills.find((x) => x.id === s.id)?.total, 'check', s.ability, s.id === 'stealth' ? sneakNote : '')),
+    ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} mentődobás`, d?.saves[a].total, 'save', a)),
+    ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} próba`, d && d.mods[a] + itemChecks, 'check', a)),
   ];
 }

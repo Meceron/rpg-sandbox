@@ -1,4 +1,4 @@
-import { applyPendingPrepared, type Token, usageKey, featureRecharge, casterKind } from '@rpg/shared';
+import { applyPendingPrepared, type Token, usageKey, featureRecharge, casterKind, chargedItem, chargeKey } from '@rpg/shared';
 import { type Room, type Actor, findToken, UserError, addLog, publicName, getCharacterBook, clampInt } from '../room-core';
 import { restoreUses, attackRng } from './dnd5e';
 import { breakConcentration } from './damage5e';
@@ -16,6 +16,7 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
   shedForm(t);
   delete t.slotsUsed;
   delete t.tempHp;
+  delete t.ward; // an Arcane Ward lasts until a long rest
   delete t.auraSafe; // a monster aura's 24 hours of immunity
   delete t.heroism;
   delete t.riders;
@@ -27,8 +28,11 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
   if (t.kind === 'pc') {
     t.hp = t.maxHp;
     wakeUp(room, t);
-    // the class features come back, a rage and a die of inspiration are over, and half of the hit dice (at least one) are back
+    // the class features come back, a rage and a die of inspiration are over, and half of the hit dice (at least one) are back;
+    // a wand's or a staff's charges come back by its dice (a day's regain), not all of them
+    const charges = chargesAfterRest(room, t);
     delete t.featureUsed;
+    if (Object.keys(charges).length) t.featureUsed = charges;
     rageEnds(room, t);
     // a level of exhaustion off (a 2014 maximum halved by it comes back), and the hit points to the maximum it leaves
     restExhaustion(room, t);
@@ -54,6 +58,23 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
     }
   }
   addLog(room, `🛏 ${publicName(t)} hosszan pihent: a varázshelyek, a képességek és az életerő visszatértek.`, t.hidden);
+}
+/** The charges a hero's wands and staves still miss after a long rest: each regains its dice (1d6+1 ...), logged. */
+function chargesAfterRest(room: Room, t: Token): Record<string, number> {
+  const out: Record<string, number> = {};
+  const hero = heroOf(room, t);
+  for (const e of hero?.c.equipment ?? []) {
+    const item = chargedItem(e.name);
+    const spent = t.featureUsed?.[chargeKey(e.id)] ?? 0;
+    if (!item || !spent) continue;
+    const m = /^(\d+)d(\d+)(?:\+(\d+))?$/.exec(item.regain);
+    let back = Number(m?.[3] ?? 0);
+    for (let i = 0; i < Number(m?.[1] ?? 0); i++) back += 1 + Math.floor(attackRng() * Number(m![2]));
+    const left = Math.max(0, spent - back);
+    if (left) out[chargeKey(e.id)] = left;
+    addLog(room, `🔋 ${e.name}: +${Math.min(back, spent)} töltet (${item.regain}: ${back}) → ${item.max - left}/${item.max}.`, t.hidden);
+  }
+  return out;
 }
 // ---------- Heroic Inspiration ----------
 /**

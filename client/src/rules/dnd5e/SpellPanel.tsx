@@ -6,7 +6,10 @@ import {
   asCast,
   warMagicCost,
   deriveStats,
-  featSpellKey,
+  featFreeLeft as featFreeLeftOf,
+  chargedItem,
+  chargeCost,
+  chargeKey,
   featSpellsOf,
   castableSpells,
   heroFeats,
@@ -95,6 +98,8 @@ export function SpellPanel({
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
+  const [itemId, setItemId] = useState(''); // a charged item the spell is cast from (a wand, a staff): '' = none
+  const [itemLevel, setItemLevel] = useState(0);
   const [asRitual, setAsRitual] = useState(false);
   const [riderType, setRiderType] = useState(''); // the damage type of a buff that offers some (Elemental Weapon, Spirit Shroud)
   const [weaponId, setWeaponId] = useState(''); // the weapon a spell touches (Magic Weapon ...): '' = the one in hand
@@ -197,11 +202,35 @@ export function SpellPanel({
   const withSpells = useMemo(() => (catalog && spells ? { ...catalog, spells } : null), [catalog, spells]);
   const featSpells = useMemo(() => (sheet && withSpells ? featSpellsOf(sheet, withSpells) : null), [sheet, withSpells]);
   const castable = useMemo(() => (sheet && withSpells ? castableSpells(sheet, withSpells) : null), [sheet, withSpells]);
+  // the hero's charged items (wands, staves) that cast this spell, with the charges left
+  const itemsFor = useMemo(() => {
+    if (!spell || spell.level === 0 || !sheet) return [];
+    const name = spell.name.toLowerCase();
+    return sheet.equipment.flatMap((e) => {
+      const item = chargedItem(e.name);
+      if (!item || !item.spells.some((x) => x.name.toLowerCase() === name)) return [];
+      return [
+        { id: e.id, name: e.name, item, attuned: !item.attune || !!e.attuned, left: Math.max(0, item.max - (token?.featureUsed?.[chargeKey(e.id)] ?? 0)) },
+      ];
+    });
+  }, [spell, sheet, token?.featureUsed]);
+  const fromItem = itemsFor.find((x) => x.id === itemId) ?? null;
+  const itemLevels =
+    fromItem && spell ? [...Array(10 - spell.level).keys()].map((k) => spell.level + k).filter((l) => chargeCost(fromItem.item, spell, l) !== null) : [];
+  const itemCost = fromItem && spell ? chargeCost(fromItem.item, spell, itemLevel) : null;
+  useEffect(() => {
+    // a spell the hero casts only from an item: the item is offered first
+    const only = !!spell && itemsFor.length > 0 && !!castable && !castable.has(spell.id);
+    setItemId(only ? itemsFor[0].id : '');
+    setItemLevel(spell?.level ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a default when the spell or caster changes; a choice by hand stays
+  }, [sel, token?.id, itemsFor.length]);
   const fsp = spell && spell.level > 0 ? featSpells?.get(spell.id) : undefined;
-  const featFreeLeft = fsp?.free === 'atwill' || (fsp?.free === 'long' && !token?.featureUsed?.[featSpellKey(fsp.spellId)]);
-  const useFeatFree = !!fsp?.free && featFree && featFreeLeft;
+  const freeLeft = fsp ? featFreeLeftOf(fsp, token?.featureUsed) : 0; // null: at will
+  const featFreeLeft = freeLeft === null || freeLeft > 0;
+  const useFeatFree = !!fsp?.free && featFree && featFreeLeft && !fromItem;
   // a ritual spell may be cast as a ritual: no slot, 10 minutes longer, only out of combat
-  const canRitual = !!spell?.ritual && spell.level > 0 && !useFeatFree;
+  const canRitual = !!spell?.ritual && spell.level > 0 && !useFeatFree && !fromItem;
   const useRitual = canRitual && asRitual;
   useEffect(() => {
     // a feat's spell with no free slot left: offer the free cast first
@@ -246,7 +275,7 @@ export function SpellPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- token and locked are read by their coordinates
   }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
 
-  const castSlot = spell ? (useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
+  const castSlot = spell ? (fromItem ? itemLevel : useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
   // Eldritch Blast: the beams of the caster's level, Scorching Ray: the rays of the slot, split between the targets like the darts
   const beamsN = spell?.attack && !area ? spellBeams(spell, sheet?.level ?? 5, castSlot) : null;
@@ -300,8 +329,10 @@ export function SpellPanel({
   const known = useMemo(() => {
     if (casting) return monsterBlockSpells(casting, spells ?? []);
     const ids = new Set(sheet?.spells ?? []);
-    return (spells ?? []).filter((s) => ids.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  }, [spells, sheet?.spells, casting]);
+    // the spells of the hero's charged items (a Wand of Fireballs) are listed too
+    const fromItems = new Set((sheet?.equipment ?? []).flatMap((e) => chargedItem(e.name)?.spells.map((x) => x.name.toLowerCase()) ?? []));
+    return (spells ?? []).filter((s) => ids.has(s.id) || fromItems.has(s.name.toLowerCase())).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  }, [spells, sheet?.spells, sheet?.equipment, casting]);
 
   if (!token || !allowed || (!known.length && !isDm && !max)) return null;
 
@@ -376,9 +407,14 @@ export function SpellPanel({
   else if (abilityBlock) block = abilityBlock;
   else if (meta && (sorcery?.left ?? 0) < metaCost) block = `A(z) ${meta.name} ${metaCost} varázslópontba kerül (${sorcery?.left ?? 0} van).`;
   else if (!isDm && isSmiteSpell(spell) && !smiteWaits(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
-  else if (!isDm && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
+  else if (fromItem && !fromItem.attuned) block = `A(z) ${fromItem.name} használatához hangolódnod kell rá (a lapon).`;
+  else if (fromItem && itemCost === null) block = `A(z) ${fromItem.name} ezen a szinten nem varázsolja.`;
+  else if (fromItem && itemCost !== null && fromItem.left < itemCost)
+    block = `A(z) ${fromItem.name} ehhez ${itemCost} töltetet kér, ${fromItem.left} van benne.`;
+  else if (!isDm && !fromItem && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
-  else if (!isDm && !(spell.level === 0 || useFeatFree || useRitual || (max && freeSlots(slot) > 0))) block = `Nincs szabad ${slot}. szintű helyed.`;
+  else if (!isDm && !(spell.level === 0 || fromItem || useFeatFree || useRitual || (max && freeSlots(slot) > 0)))
+    block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
   else if ((!isDm || ownTurn) && combat.active && castingTime === 'action' && !warCast && (!ownTurn || (token.actionUsed && !warSwap)))
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
@@ -451,6 +487,7 @@ export function SpellPanel({
         spellId: spell.id,
         ...(spell.level > 0 ? { slot: castSlot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
+        ...(fromItem ? { itemId: fromItem.id } : {}),
         ...(useRitual ? { ritual: true } : {}),
         ...(chosenType ? { riderType: chosenType } : {}),
         ...(touchesWeapon && chosenWeapon ? { weaponId: chosenWeapon.id } : {}),
@@ -624,13 +661,45 @@ export function SpellPanel({
             </summary>
             <SpellDetail spell={spell} />
           </details>
-          {fsp?.free && (
+          {itemsFor.length > 0 && (
+            <label title="Töltetes tárgyból (pálca, bot): nem kell hozzá varázshely, a tárgy töltetét viszi; a mentő DC-je a tárgyé, ha van neki">
+              Tárgyból
+              <select value={itemId} onChange={(e) => (setItemId(e.target.value), setItemLevel(spell.level))}>
+                <option value="">– a saját varázshelyemből –</option>
+                {itemsFor.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name} ({x.left}/{x.item.max} töltet{x.attuned ? '' : ', nincs hangolva'})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {fromItem && itemLevels.length > 1 && (
+            <label>
+              Szint
+              <select value={itemLevel} onChange={(e) => setItemLevel(Number(e.target.value))}>
+                {itemLevels.map((l) => (
+                  <option key={l} value={l} disabled={(chargeCost(fromItem.item, spell, l) ?? 99) > fromItem.left}>
+                    {l}. szint ({chargeCost(fromItem.item, spell, l)} töltet)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {fsp?.free && !fromItem && (
             <label
               className="inline small"
-              title={`${fsp.feat}: ${fsp.free === 'atwill' ? 'tetszés szerint, hely nélkül' : 'hosszú pihenőnként egyszer hely nélkül'}`}
+              title={`${fsp.feat}: ${fsp.free === 'atwill' ? 'tetszés szerint, hely nélkül' : `hosszú pihenőnként ${fsp.uses ?? 1}× hely nélkül`}`}
             >
               <input type="checkbox" checked={useFeatFree} disabled={!featFreeLeft} onChange={(e) => setFeatFree(e.target.checked)} /> Hely nélkül ({fsp.feat}
-              {fsp.free === 'long' ? (featFreeLeft ? ', 1/hosszú pihenő' : ', elhasználva') : ', tetszés szerint'})
+              {fsp.free === 'long'
+                ? featFreeLeft
+                  ? (fsp.uses ?? 1) > 1
+                    ? `, még ${freeLeft}/${fsp.uses} a hosszú pihenőig`
+                    : ', 1/hosszú pihenő'
+                  : ', elhasználva'
+                : ', tetszés szerint'}
+              )
             </label>
           )}
           {canRitual && (
@@ -684,7 +753,7 @@ export function SpellPanel({
               </select>
             </label>
           )}
-          {spell.level > 0 && max && !useFeatFree && !useRitual && (
+          {spell.level > 0 && max && !useFeatFree && !useRitual && !fromItem && (
             <label>
               Hely szintje
               <select value={slot} onChange={(e) => setSlot(Number(e.target.value))}>

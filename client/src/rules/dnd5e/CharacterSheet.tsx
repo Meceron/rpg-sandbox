@@ -4,6 +4,7 @@ import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
 import { MasteryField } from './MasteryField';
+import { DefenseLine } from './DefenseLine';
 import { OptionsField } from './OptionsField';
 import { OrderField } from './OrderField';
 import {
@@ -12,7 +13,8 @@ import {
   ABILITIES,
   ABILITY_NAMES,
   ATTUNE_MAX,
-  magicEffect,
+  itemMagicInfo,
+  magicPlus,
   type Ability,
   type Catalog,
   type Character,
@@ -391,6 +393,7 @@ export function CharacterSheet({
           </div>
         )}
       </div>
+      <DefenseLine d={d} rulesetId={draft.rulesetId} />
 
       <h4>
         Képzettségek{' '}
@@ -477,6 +480,11 @@ export function CharacterSheet({
               <>
                 <span className="muted small">{e.kind === 'armor' ? 'AC' : '+AC'}</span>
                 <Num width={44} value={e.ac} min={0} onChange={(n) => setEquip(e.id, { ac: n })} />
+                {magicPlus(e.name) > 0 && (
+                  <span className="muted small" title="A név „+1” / „+2” / „+3” része varázsbónusz: hozzáadódik az alap AC-hez">
+                    +{magicPlus(e.name)} varázs
+                  </span>
+                )}
               </>
             )}
             {e.kind === 'armor' && (
@@ -490,7 +498,7 @@ export function CharacterSheet({
                 <option value="0">Ügy: nincs</option>
               </select>
             )}
-            {(e.kind !== 'item' || magicEffect(e.name) || hands.some((h) => h.id === e.id)) && (
+            {(e.kind !== 'item' || itemMagicInfo(e.name) || hands.some((h) => h.id === e.id)) && (
               <label
                 className="inline"
                 title={handsLocked && hands.some((h) => h.id === e.id) ? 'Harcban a Cselekvések panelen cserélhetsz fegyvert' : undefined}
@@ -504,7 +512,7 @@ export function CharacterSheet({
                 {hands.some((h) => h.id === e.id && !h.shield) ? 'kézben' : 'viselve'}
               </label>
             )}
-            {magicEffect(e.name)?.attune && (
+            {itemMagicInfo(e.name)?.attune && (
               <label className="inline" title={`Egyszerre legfeljebb ${ATTUNE_MAX} tárgyra hangolhatsz`}>
                 <input
                   type="checkbox"
@@ -515,7 +523,7 @@ export function CharacterSheet({
                 hangolva
               </label>
             )}
-            {magicEffect(e.name) && <span className="muted small">{magicEffect(e.name)!.note}</span>}
+            {itemMagicInfo(e.name) && <span className="muted small">{itemMagicInfo(e.name)!.note}</span>}
             {e.itemId && items?.some((i) => i.id === e.itemId) && (
               <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === e.id ? null : e.id)}>
                 ⓘ

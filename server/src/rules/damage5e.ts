@@ -6,6 +6,8 @@ import {
   heroFeats,
   featKey,
   RAGE_RESISTED,
+  DAMAGE_TYPES,
+  type SaveEdge,
   type DamagePart,
   type AttackOption,
   type TokenRider,
@@ -40,7 +42,12 @@ export function applyManeuver(room: Room, att: Token, tgt: Token, m: Maneuver, h
   const ability = m.save;
   const dc = 8 + hero.d.proficiency + Math.max(hero.d.mods.str, hero.d.mods.dex);
   const blessed = blessDie(tgt);
-  const { d20, note } = saveD20(tgt, ability);
+  const { d20, note } = saveD20(
+    tgt,
+    ability,
+    false,
+    saveEdge(room, tgt, ability, { conditions: m.key === 'menacing' ? ['frightened'] : m.key === 'trip' ? ['prone'] : [] }),
+  );
   saveThen(room, tgt, ability, dc, d20 + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
     const fail = total < dc;
     let what = 'ellenáll';
@@ -112,7 +119,12 @@ export function hurt(t: Token, total: number): { before: number; dropped: boolea
   fxDamage(t, total);
   if (t.raging && total > 0) t.rageFed = true; // damage taken keeps the rage going
   let before = t.hp;
-  // temporary hit points take the damage first
+  // an Abjurer's Arcane Ward takes the damage first (what is left of it goes on), then the temporary hit points
+  const warded = Math.min(t.ward?.hp ?? 0, Math.max(0, total));
+  if (warded) {
+    t.ward!.hp -= warded;
+    total -= warded;
+  }
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
   if (soak) {
     t.tempHp! -= soak;
@@ -130,21 +142,6 @@ export function hurt(t: Token, total: number): { before: number; dropped: boolea
   return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
 }
 // ---------- damage resistance, immunity, vulnerability ----------
-const DAMAGE_TYPES = [
-  'acid',
-  'bludgeoning',
-  'cold',
-  'fire',
-  'force',
-  'lightning',
-  'necrotic',
-  'piercing',
-  'poison',
-  'psychic',
-  'radiant',
-  'slashing',
-  'thunder',
-];
 /** What may follow the types of a statblock entry that only holds against mundane blows ("from nonmagical attacks that aren't silvered"). */
 const MUNDANE_ONLY =
   /^(?:from )?non-?magical attacks?(?: that aren't (?:silvered|adamantine)| not made with silvered weapons)?$|^that (?:is|are) non-?magical$/;
@@ -187,6 +184,18 @@ function damageModsOf(room: Room, t: Token): DamageMods {
     take(m.vulnerable, out.vulnerable, null);
   }
   if (t.raging) out.resist.push(...RAGE_RESISTED);
+  // a hero: its race's, feats' and subclass's plain resistances and its worn items' (kept in a beast's form too)
+  const hero = t.kind === 'pc' ? heroOf(room, t) : null;
+  if (hero) {
+    out.resist.push(...hero.d.defense.resist);
+    out.immune.push(...hero.d.defense.immune);
+    // the Totem Warrior's Bear (2014: all but psychic) and the Wild Heart's Bear (2024: all but force, necrotic, psychic, radiant), raging
+    if (t.raging) {
+      const bear = hero.d.features.find((f) => /^(?:totem: bear|bear)$/i.test(f.name.trim()));
+      const spared = bear && /^totem/i.test(bear.name.trim()) ? ['psychic'] : ['force', 'necrotic', 'psychic', 'radiant'];
+      if (bear) out.resist.push(...DAMAGE_TYPES.filter((ty) => !spared.includes(ty)));
+    }
+  }
   // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
   const c = room.battle.combat;
   if (t.huntDefense && c.active && t.huntDefense.on === `${c.round}:${c.turnTokenId}`) out.resist.push(t.huntDefense.type.toLowerCase());
@@ -247,6 +256,7 @@ export const partsOf = (damage: { part: DamagePart; total: number }[]) => damage
 /** A weapon blow that counts as magical: a magic item, a spell on the weapon (Magic Weapon, Elemental Weapon, Shillelagh), or a monster whose weapon attacks are magical. */
 export function magicalBlow(room: Room, att: Token, opt: AttackOption, riders: TokenRider[]): boolean {
   if (riders.some((r) => r.weaponId || r.weaponDie || (r.weaponOnly && r.attackBonus))) return true;
+  if (opt.magical) return true; // a "+1" or a known magic weapon by its name
   if (opt.itemId) {
     const hero = heroOf(room, att);
     const item = hero ? catalogOf(hero.c.rulesetId, hero.c.worldId).items.find((i) => i.id === opt.itemId) : undefined;
@@ -288,10 +298,23 @@ export function regenAtTurnStart(room: Room, t: Token): void {
 export function magicResistance(room: Room, t: Token): string {
   return hasTrait(room, t, /^magic resistance\b/i) ? 'Magic Resistance' : '';
 }
-/** Steel Will (2014 Hunter): advantage on a save against being frightened. */
-
-export function steelWill(room: Room, t: Token, conditions: string[]): string {
-  return conditions.includes('frightened') && !!heroOf(room, t)?.rules.some((r) => r.key === 'steel-will') ? 'Steel Will' : '';
+/**
+ * Why a creature saves with advantage, or '': a monster's Magic Resistance against a spell, a hero's features and items (Steel Will and a
+ * Halfling's Brave against being frightened, Fey Ancestry against charm, Dwarven Resilience against poison, Gnome Cunning against magic,
+ * Danger Sense on Dexterity ...). `magic`: the save is against a spell or a magical effect; `conditions`: what a failed save would bring.
+ */
+export function saveEdge(room: Room, t: Token, ability: Ability, { conditions = [], magic = false }: { conditions?: string[]; magic?: boolean } = {}): string {
+  const why: string[] = [];
+  if (magic && magicResistance(room, t)) why.push('Magic Resistance');
+  const hero = t.kind === 'pc' ? heroOf(room, t) : null;
+  const fits = (e: SaveEdge) =>
+    (!e.abilities || e.abilities.includes(ability)) &&
+    (!e.conditions || e.conditions.some((c) => conditions.includes(c))) &&
+    (!e.magic || magic) &&
+    (!!e.abilities || !!e.conditions || !!e.magic) &&
+    (!e.senses || !t.conditions.some((c) => c === 'blinded' || c === 'deafened' || CANNOT_ACT.includes(c)));
+  for (const e of hero?.d.defense.saveAdv ?? []) if (fits(e) && !why.includes(e.source)) why.push(e.source);
+  return why.join(', ');
 }
 /** Evasion (a rogue, a monk, the 2014 Hunter): a Dexterity save for half damage gives none on a success, half on a failure. */
 
@@ -333,7 +356,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   const sv = fx.save;
   if (!sv || tgt.dead) return;
   const blessed = blessDie(tgt);
-  const { d20, note } = saveD20(tgt, sv.ability, false, steelWill(room, tgt, sv.conditions));
+  const { d20, note } = saveD20(tgt, sv.ability, false, saveEdge(room, tgt, sv.ability, { conditions: sv.conditions }));
   saveThen(room, tgt, sv.ability, sv.dc, d20 + saveBonusOf(room, tgt, sv.ability) + blessed.add, (total) => {
     const ok = total >= sv.dc;
     const rolled = sv.damage.length ? rollDamage(sv.damage, undefined, attackRng) : { damage: [], total: 0 };

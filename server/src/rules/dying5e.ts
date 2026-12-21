@@ -16,7 +16,7 @@ import {
 import { type Room, publicName, addLog, UserError, type Actor, findToken } from '../room-core';
 import { addExhaustion } from './exhaustion5e';
 import { attackRng, CANNOT_ACT, featureTextOf } from './dnd5e';
-import { hurt, afterHurt, breakConcentration, incapacitatedEndsConcentration } from './damage5e';
+import { hurt, afterHurt, breakConcentration, incapacitatedEndsConcentration, saveEdge } from './damage5e';
 import { dismissSummons } from './summons5e';
 import { saveThen } from './decisions5e';
 import { blessDie, saveD20, failedSave, saveBonusOf, repel, immuneTo } from './zones5e';
@@ -39,7 +39,7 @@ export function burnAtTurnStart(room: Room, t: Token): void {
   };
   const save = () => {
     const blessed = blessDie(t);
-    const { d20, note } = saveD20(t, f.ability);
+    const { d20, note } = saveD20(t, f.ability, false, saveEdge(room, t, f.ability, { magic: true }));
     const total = failedSave(room, t, f.ability, f.dc, d20 + saveBonusOf(room, t, f.ability) + blessed.add);
     const ok = total >= f.dc;
     addLog(room, `   ↳ ${T} ${f.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${f.dc}) – ${ok ? 'a láng kialszik' : 'tovább ég'}.`, t.hidden);
@@ -121,7 +121,7 @@ export function smiteLands(
   const push = spell.save ? smitePush(spell) : null;
   if (push && spell.save && !tgt.dead && tgt.hp > 0) {
     const blessed = blessDie(tgt);
-    const { d20, note } = saveD20(tgt, spell.save.ability);
+    const { d20, note } = saveD20(tgt, spell.save.ability, false, saveEdge(room, tgt, spell.save.ability, { magic: true }));
     const ability = spell.save.ability;
     saveThen(room, tgt, ability, info.saveDc, d20 + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
       const failed = total < info.saveDc;
@@ -144,7 +144,7 @@ export function smiteLands(
       addLog(room, `   ↳ ${T} ${spell.save.ability.toUpperCase()}-mentőt dob a varázslat további hatása ellen (DC ${info.saveDc}); a DM alkalmazza.`, secret);
     return;
   }
-  const { d20: roll } = saveD20(tgt, spell.save.ability);
+  const { d20: roll } = saveD20(tgt, spell.save.ability, false, saveEdge(room, tgt, spell.save.ability, { conditions, magic: true }));
   const blessed = blessDie(tgt);
   const ability = spell.save.ability;
   saveThen(room, tgt, ability, info.saveDc, roll + saveBonusOf(room, tgt, ability) + blessed.add, (total) => {
