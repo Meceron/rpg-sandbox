@@ -92,6 +92,7 @@ import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
 import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { doAvert, hasGaze } from './gaze5e';
 import { doSwallow, swallow, swallowAtTurnEnd, swallowAtTurnStart, swallowFollows, swallowOf, swallowSettle } from './swallow5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
@@ -694,6 +695,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // Protection (asked before the roll, below): the protector's raised shield; 2024: a shield still up since an earlier attack
   const shieldUp = guarded ? b.tokens.find((o) => o.id === guarded) : undefined;
   if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
+  // averted eyes: the gazer is not seen
+  if (att.averting && !att.surprised && hasGaze(room, tgt)) mods.dis.push('elfordított tekintet');
+  if (tgt.averting && !tgt.surprised && hasGaze(room, att)) mods.adv.push('elfordított tekintet');
   // Reckless Attack: the barbarian's Strength attacks, and every attack at a reckless barbarian, go with advantage
   if (recklessAdv) mods.adv.push('Reckless Attack');
   if (tgt.reckless) mods.adv.push('Reckless Attack (célpont)');
@@ -1320,6 +1324,10 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
   if (t.dead) return;
   for (const h of [...(t.spellHolds ?? [])]) {
     if (!h.save) continue;
+    if (h.wait) {
+      delete h.wait;
+      continue;
+    }
     const { ability, dc } = h.save;
     const blessed = blessDie(t);
     const { d20, note } = saveD20(t, ability, false, saveEdge(room, t, ability, { conditions: h.conditions, magic: true }));
@@ -1332,6 +1340,13 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
         t.hidden,
       );
       if (ok) releaseHolds(room, t, (x) => x === h, ': sikeres mentő');
+      else if (h.worsen) {
+        // turning to stone: the restraint becomes the petrification, for good
+        releaseHolds(room, t, (x) => x === h, ': sikertelen mentő');
+        addCondition(t, h.worsen);
+        addLog(room, `   🗿 ${publicName(t)}: ${conditionName(room, h.worsen)} (${h.spell}).`, t.hidden);
+        incapacitatedEndsConcentration(room, t);
+      }
     });
   }
 }
@@ -1545,6 +1560,7 @@ export const dnd5e: RulesEngine = {
     cover: doCover,
     surprise: doSurprise,
     swallow: doSwallow,
+    avert: doAvert,
   },
   slowCells: slowCellsFor,
   settle(room) {
@@ -1614,6 +1630,7 @@ export const dnd5e: RulesEngine = {
       delete t.surprised;
       delete t.protectedBy;
       delete t.innerHurt;
+      delete t.averting;
     }
     delete room.battle.combat.resumeAfter;
   },

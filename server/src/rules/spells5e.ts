@@ -64,6 +64,7 @@ import {
   checkAttackDice,
   smiteAllowsRanged,
   repeatSaveOf,
+  stoneGaze,
   type SpellHold,
   type Zone,
   slowsInArea,
@@ -102,6 +103,7 @@ import {
   publicName,
   addLog,
 } from '../room-core';
+import { sparedByEyes, turnToStone } from './gaze5e';
 import { hostileNextTo, monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
 import {
   breakConcentration,
@@ -655,7 +657,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   let holdsSettled = !spell.concentration;
   const pendingHolds: [Token, SpellHold][] = [];
   const hold = (t: Token, h: SpellHold) => (holdsSettled ? addHold(t, h) : pendingHolds.push([t, h]));
-  const applyConditions = (t: Token, dc = info.saveDc): void => {
+  // a gaze turning to stone: the restraint is held, the repeat save at the end of the next turn petrifies (see turnToStone)
+  const stone = ability ? stoneGaze(spell.text) : null;
+  const applyConditions = (t: Token, dc = info.saveDc, got?: number): void => {
     const held: string[] = [];
     for (const c of spell.conditions ?? []) {
       if (!ruleset.conditions.some((x) => x.id === c) || immuneTo(t, c)) continue;
@@ -667,6 +671,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       addLog(room, `   ↳ ${publicName(t)}: ${condName(c)}${spell.conditionRounds ? ` (${spell.conditionRounds} kör)` : ''}`, secretOf(t));
     }
     incapacitatedEndsConcentration(room, t);
+    if (stone && spell.save && got !== undefined) return turnToStone(room, caster, spell.name, t, { ability: spell.save.ability, dc }, got, stone);
     if (held.length && (spell.concentration || repeat))
       hold(t, {
         by: caster.id,
@@ -810,6 +815,11 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
     if (rolled.total) addLog(room, `   ↳ ${describeParts(rolled.damage)} (a mentő: ${spell.save.ability.toUpperCase()}, DC ${dc})`, caster.hidden);
     for (const t of targets) {
+      // a gaze that needs the eyes to meet: a blinded creature, or one averting its eyes, is spared
+      if (ability && sparedByEyes(room, spell.name, spell.text ?? '', t, secretOf(t))) {
+        summary.push(`${publicName(t)}: nem néz oda`);
+        continue;
+      }
       if (careful.has(t.id)) {
         // Careful Spell: an automatic success; the 2024 one takes no damage either (the 2014 one the half)
         const total = spell.save.half && meta!.o.old ? damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: true }).total : 0;
@@ -852,7 +862,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
           addLog(room, `   ↳ ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP`, true);
           dealt += total;
         } else addLog(room, line, secretOf(t));
-        if (!ok) applyConditions(t, dc);
+        if (!ok) applyConditions(t, dc, got);
         if (!ok && ability) swallowOnFailedSave(room, caster, ability.section, ability.index, t, secretOf(t));
         summary.push(`${publicName(t)}: ${ok ? 'sikeres mentő' : 'sikertelen mentő'}${total ? ` (${total})` : ''}`);
       });

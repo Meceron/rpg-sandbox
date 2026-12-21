@@ -4,7 +4,7 @@ type Send = (m: ClientMsg) => void;
 
 /**
  * The tactical states of a creature: the cover the DM marks by hand (the map's walls and creatures give theirs by themselves, at each
- * attack), surprise at the start of a fight.
+ * attack), surprise at the start of a fight, the eyes averted from the gazes.
  */
 export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView }) {
   const isDm = view.you.role === 'dm';
@@ -36,6 +36,17 @@ export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send
       </label>,
     );
   else if (token.surprised) rows.push(<span key="surprised">😲 Meglepett</span>);
+  // averting the eyes from the gazes (a medusa, a basilisk): the creature's player decides, turn by turn
+  const mine = isDm || (!!token.ownerId && token.ownerId === view.you.playerId);
+  if (mine && !token.dead && (combat.active || token.averting))
+    rows.push(
+      <label
+        key="avert"
+        title="A tekintetek (medúza, baziliszkusz) nem érik, de a tekintetes lényeket nem látja: ellenük hátránnyal támad, azok előnnyel őt. Meglepetten nem lehet."
+      >
+        <input type="checkbox" checked={!!token.averting} onChange={(e) => rule('avert', { on: e.target.checked })} /> 🙈 Elfordítja a tekintetét
+      </label>,
+    );
   if (!rows.length) return null;
   return <div className="tactics small">{rows}</div>;
 }

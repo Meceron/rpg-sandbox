@@ -52,6 +52,10 @@ export interface SpellHold {
   concentration?: boolean;
   /** The saving throw made again at the end of each of the creature's turns; a success ends them. */
   save?: { ability: Ability; dc: number };
+  /** A failed repeat save turns the held conditions into this one for good (a gaze turning to stone: restrained, then petrified); either way the hold ends then. */
+  worsen?: string;
+  /** Put on in the creature's own turn: the save waits for the end of its next turn (a gaze met at the start of a turn). */
+  wait?: boolean;
 }
 
 export interface TokenRider {
@@ -407,6 +411,8 @@ export interface Token {
   cover?: CoverMark;
   /** Surprised at the start of the fight (the DM marks it). 2014: no move, action or reaction in its first turn; 2024: initiative with disadvantage. */
   surprised?: boolean;
+  /** Averting its eyes from the gazes (a medusa's, a basilisk's): their save does not come, but it cannot see the gazers (their player sets it). */
+  averting?: boolean;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
   /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */

@@ -234,7 +234,8 @@ export function monsterAbilitySpell(m: MonsterDef, section: AbilitySection, inde
     save: { ability: eff.ability, half: eff.half },
     ...(eff.damage.length ? { damage: eff.damage } : {}),
     ...(first?.dice ? { cantripDice: { 1: first.dice } } : {}),
-    ...(eff.conditions.length ? { conditions: eff.conditions } : {}),
+    // a gaze turning to stone restrains first (the petrification comes with the repeat save)
+    ...(eff.conditions.length ? { conditions: stoneGaze(entry.text) ? ['restrained'] : eff.conditions } : {}),
     ...(eff.conditionRounds ? { conditionRounds: eff.conditionRounds } : {}),
     ...(eff.area ? { area: eff.area } : {}),
     saveDc: eff.dc,
@@ -595,7 +596,28 @@ export interface MonsterAura {
   immuneOnSave: boolean;
   /** Creature types it spares ("other than a devil", "isn't a demon", "Undead are immune"). */
   spares: string[];
+  /** A gaze (Petrifying Gaze): `eyes` when it needs the eyes to meet (a blinded or averting creature is spared), `stone` when it petrifies. */
+  gaze?: { eyes: boolean; stone?: StoneGaze };
 }
+
+/** A gaze that turns to stone: restrained first, petrified on the failed repeat save; `byFive`: a save failed by 5 or more petrifies at once. */
+export interface StoneGaze {
+  byFive: boolean;
+}
+
+/** A petrifying gaze ("begins to turn to stone and is restrained", 2024 "Second Failure: ... Petrified"); null for anything else. */
+export function stoneGaze(text: string | undefined): StoneGaze | null {
+  const t = (text ?? '').replace(/\s+/g, ' ');
+  if (!/\bbegins? to turn to stone\b|\bSecond Failure:[^.]*\bPetrified\b/i.test(t)) return null;
+  return { byFive: /\bfails? by 5 or more\b[^.]*\bpetrified\b/i.test(t) };
+}
+
+/** A gaze that works only on a creature that sees the monster ("can see the medusa's eyes", "the two of them can see each other"). */
+export const gazeNeedsEyes = (name: string, text: string | undefined): boolean =>
+  /\bgaze\b/i.test(name) &&
+  /\b(?:target|creature|two of them) (?:that |is able to |can )?(?:can )?see (?:each other|the|its|her|his)\b|\b(?:able to|and can) see the\b|\bcan see (?:the [\w-]+'s|its|her|his) eyes\b|\bblinded condition\b/i.test(
+    (text ?? '').replace(/\s+/g, ' '),
+  );
 
 /** The sentence about touching / hitting the monster (and its damage), cut out of the aura's text. */
 function touchPart(text: string): { rest: string; touch?: DamagePart[] } {
@@ -621,8 +643,10 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
   const out: MonsterAura[] = [];
   (m.traits ?? []).forEach((t, index) => {
     const full = (t.text ?? '').replace(/\[Area of Effect\]/gi, '').replace(/\s+/g, ' ');
-    // an aura the monster turns on with its action / bonus action is not always there; a gaze needs the eyes to meet (the DM's call)
-    if (/\buse (?:a|an|its) (?:bonus )?action to\b/i.test(full) || /\bgaze\b/i.test(t.name)) return;
+    // an aura the monster turns on with its action / bonus action is not always there
+    if (/\buse (?:a|an|its) (?:bonus )?action to\b/i.test(full)) return;
+    const gaze = /\bgaze\b/i.test(t.name);
+    const stone = gaze ? stoneGaze(full) : null;
     const trigger: AuraTrigger | null = /\bstarts? (?:its|their) turn (?:within|in (?:the|its|that|a))\b/i.test(full)
       ? 'enter'
       : /\bAt the start of each of [^.]{0,60}?turns,? (?:each|every|all|any)\b/i.test(full)
@@ -638,7 +662,8 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
     const rest = touchPart(full).rest.replace(/\b(?:unless|provided(?: that)?|while|if|as long as)\b[^.;]{0,60}?\bincapacitated\b(?: condition)?/gi, '');
     const eff = monsterSaveEffect(rest);
     const damage = eff ? eff.damage : damageParts(rest.split(/\bOn a successful save\b|\bSuccess:/i)[0]);
-    const conditions = eff ? eff.conditions : [];
+    // turning to stone: restrained first (the petrification comes with the repeat save, see SpellHold.worsen)
+    const conditions = stone ? ['restrained'] : eff ? eff.conditions : [];
     if (!damage.length && !conditions.length) return;
     const untilStart = /\buntil the (?:start|end) of (?:its|their|the (?:creature|target|enemy)'s) next turn\b/i.test(rest);
     const conditionRounds = /\bfor 1 minute\b/i.test(rest) ? 10 : untilStart ? 1 : eff?.conditionRounds;
@@ -654,6 +679,7 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
       enemiesOnly: /\bhostile\b|\benem(?:y|ies)\b|\bof (?:its|the [\w-]+'s|his|her) choice\b|\bcan (?:magically )?force\b/i.test(rest),
       immuneOnSave: /\bimmune to (?:this|the|any|its)\b[^.]{0,60}?(?:for (?:the next )?24 hours|aura|presence)/i.test(rest),
       spares: sparedTypes(rest),
+      ...(gaze ? { gaze: { eyes: gazeNeedsEyes(t.name, full), ...(stone ? { stone } : {}) } } : {}),
     });
   });
   return out;

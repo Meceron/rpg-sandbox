@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, monsterSwallow, offsetToAxial, type MonsterDef } from '@rpg/shared';
+import { gazeNeedsEyes, mergeCatalogs, monsterAuras, monsterSwallow, stoneGaze, offsetToAxial, type MonsterDef } from '@rpg/shared';
 import { addPlayer, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -196,6 +196,111 @@ test('30 damage from inside in one turn: the maw saves or regurgitates her prone
     const maw3 = spawn('ash-maw', 13);
     assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'swallow', payload: { id: maw2.id, targetId: maw3.id } }), /nem nyelheti el/);
     assert.ok(log().some((l) => l.includes('túl nagy')));
+  } finally {
+    done();
+  }
+});
+
+// a petrifying gaze in the 2014 wording, and a gaze action that needs the eyes to meet
+const HAG = monster('stone-hag', 'Stone Hag', {
+  size: 'M',
+  traits: [
+    {
+      name: 'Petrifying Gaze',
+      text: "When a creature that can see the hag's eyes starts its turn within 30 feet of the hag, the hag can force it to make a DC 14 Constitution saving throw if the hag isn't incapacitated and can see the creature. If the saving throw fails by 5 or more, the creature is instantly petrified. Otherwise, a creature that fails the save begins to turn to stone and is restrained. The restrained creature must repeat the saving throw at the end of its next turn, becoming petrified on a failure or ending the effect on a success. Unless surprised, a creature can avert its eyes to avoid the saving throw at the start of its turn.",
+    },
+  ],
+  actions: [
+    {
+      name: 'Withering Gaze',
+      text: 'The hag targets one creature it can see within 30 feet of it. If the target can see the hag, the target must succeed on a DC 13 Constitution saving throw against this magic or take 10 (3d6) necrotic damage.',
+    },
+    { name: 'Claw', text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) slashing damage.' },
+  ],
+});
+
+test('gazes read from the statblock: the eyes have to meet; a petrifying one restrains first, a save failed by 5 petrifies at once', () => {
+  const [a] = monsterAuras(HAG);
+  assert.equal(a.trigger, 'enter');
+  assert.equal(a.rangeFt, 30);
+  assert.deepEqual(a.conditions, ['restrained']);
+  assert.deepEqual(a.gaze, { eyes: true, stone: { byFive: true } });
+  assert.equal(gazeNeedsEyes('Withering Gaze', HAG.actions[0].text), true);
+  assert.equal(
+    gazeNeedsEyes(
+      'Rotting Gaze',
+      'The nothic targets one creature it can see within 30 feet of it. The target must succeed on a DC 12 Constitution saving throw.',
+    ),
+    false,
+  );
+  assert.equal(gazeNeedsEyes('Claw', HAG.actions[1].text), false);
+  // 2024: a cone, first and second failure
+  assert.deepEqual(
+    stoneGaze(
+      'Constitution Saving Throw: DC 13, each creature in a 30-foot Cone. First Failure: The target has the Restrained condition. Second Failure: The target has the Petrified condition instead of the Restrained condition.',
+    ),
+    { byFive: false },
+  );
+  assert.equal(stoneGaze(HAG.actions[0].text), null);
+});
+
+test('a petrifying gaze: restrained at the start of the turn, petrified at the end of the next one; averted eyes and blindness spare', () => {
+  const { room, player, spawn, add, log, done } = setup([HAG]);
+  try {
+    const hag = spawn('stone-hag', 5);
+    const jaina = add('Jaina', 6);
+    const thrall = add('Thrall', 4);
+    hag.initiative = 20;
+    jaina.initiative = 10;
+    thrall.initiative = 5;
+    handleMessage(room, player, { type: 'rule', action: 'avert', payload: { id: thrall.id, on: true } });
+    assert.equal(thrall.averting, true);
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina: d20 11 vs DC 14, failed by 3
+    assert.ok(jaina.conditions.includes('restrained'));
+    assert.ok(!jaina.conditions.includes('petrified'));
+    assert.ok(log().some((l) => l.includes('kővé kezd válni')));
+    handleMessage(room, dm, { type: 'nextTurn' }); // the end of this turn is not "the next"; Thrall looks away
+    assert.ok(jaina.conditions.includes('restrained') && !jaina.conditions.includes('petrified'));
+    assert.ok(!log().some((l) => l.includes('Thrall') && l.includes('Petrifying Gaze aurájában')));
+    // Thrall attacks the hag with disadvantage, the hag attacks Thrall with advantage
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: thrall.id,
+      targetId: hag.id,
+      custom: { name: 'Fejsze', bonus: 5, damage: '1d8', type: 'slashing' },
+      d20: [15, 3],
+      dmg: [[4]],
+    });
+    assert.ok(log().some((l) => l.includes('elfordított tekintet')));
+    handleMessage(room, dm, { type: 'nextTurn' }); // the hag
+    handleMessage(room, dm, { type: 'nextTurn' }); // Jaina again: no new save while turning
+    handleMessage(room, dm, { type: 'nextTurn' }); // the end of her next turn: d20 11 vs DC 14, petrified
+    assert.ok(jaina.conditions.includes('petrified'));
+    assert.ok(!jaina.conditions.includes('restrained'));
+    assert.equal(jaina.spellHolds, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('a save failed by 5 or more petrifies at once; a gaze action passes a blinded creature by', () => {
+  const { room, spawn, add, log, done } = setup([HAG]);
+  try {
+    const hag = spawn('stone-hag', 5);
+    const jaina = add('Jaina', 6);
+    const thrall = add('Thrall', 7);
+    hag.initiative = 5;
+    jaina.initiative = 20;
+    thrall.initiative = 10;
+    setAttackRng(() => 0.1); // a d20 -> 3
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.ok(jaina.conditions.includes('petrified'));
+    assert.ok(log().some((l) => l.includes('azonnal')));
+    thrall.conditions.push('blinded');
+    handleMessage(room, dm, { type: 'cast', casterId: hag.id, spellId: 'monster:actions:0', targetIds: [thrall.id] });
+    assert.equal(thrall.hp, 100);
+    assert.ok(log().some((l) => l.includes('nem néz a szemébe')));
   } finally {
     done();
   }
