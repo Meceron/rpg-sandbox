@@ -527,7 +527,8 @@ test('a demo adventure session, from the first look at the table to the restart 
     await dm.do({ type: 'saveSceneBattle', sceneId: 'sc-bejarat' });
     const saved = dm.view.adventure.scenes.find((s: Json) => s.id === 'sc-bejarat').battle;
     assert.ok(saved, 'the scene has its battle now');
-    assert.equal(saved.tokens.length, enemies().length, 'the enemies are in it');
+    // every enemy, the fallen too (the fight above may have killed one: the scene brings it back whole)
+    assert.equal(saved.tokens.length, tokens(dm).filter((x) => x.kind === 'npc').length, 'the enemies are in it');
     assert.deepEqual(saved.locks[lockKey(door)], { dc: 14, key: 'Rozsdás kulcs' }, 'and the lock');
 
     // the fight goes on, the DM wipes the table (enemies hurt, the door picked), then the scene is started again
