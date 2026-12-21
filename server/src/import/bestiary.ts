@@ -2,7 +2,7 @@
 //   dndroll.wikidot.com/creatures:<slug>   a wikidot page per creature, 2014 rules, the book on a "Source: ..." line
 //   dd2024.fr/monsters/<slug>              the SRD 5.2.1 (CC BY 4.0) monsters, 2024 rules; the page's pre-rendered HTML is a field list
 // Both give a MonsterDef with the same field meanings as the 5e.tools converter (English text, the 2014 / 2024 wording of the book).
-import { ABILITIES, crToNumber, modifier, type Ability, type MonsterDef, type Trait } from '@rpg/shared';
+import { ABILITIES, crToNumber, isLairIntroText, modifier, type Ability, type MonsterDef, type Trait } from '@rpg/shared';
 import { blocks, decode, pageContent, pageTitle, tableRows, textOf } from './wikidot';
 
 export const SRD52_SOURCE = 'SRD52';
@@ -287,7 +287,10 @@ export function parseDndrollCreature(html: string, slug: string, bookCode: (book
     if (current === 'lair' && !(isEntry && named)) {
       const items = b.kind === 'list' ? b.text.split('\n').map((x) => x.replace(/^•\s*/, '')) : [b.text];
       for (const text of items)
-        sections.lair.push({ name: /initiative count 20[^.]{0,80}lair action/i.test(text) ? 'Lair Actions' : `Lair Action ${sections.lair.length}`, text });
+        sections.lair.push({
+          name: isLairIntroText(text) ? 'Lair Actions' : `Lair Action #${sections.lair.filter((t) => t.name !== 'Lair Actions').length + 1}`,
+          text,
+        });
       last = null;
       continue;
     }

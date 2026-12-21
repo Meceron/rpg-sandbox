@@ -149,6 +149,9 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
   if (passive !== undefined) out.passive = passive;
   const legendaryUses = optNum(input.legendaryUses, 1, 9);
   if (legendaryUses !== undefined && out.legendary.length) out.legendaryUses = legendaryUses;
+  // the lair actions (the 5e.tools legendary groups): kept only when there are some
+  const lair = traits(input.lair);
+  if (lair.length) out.lair = lair;
   if (base?.image) out.image = base.image;
   return out;
 }

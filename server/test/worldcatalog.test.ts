@@ -98,6 +98,15 @@ test('monsters: ability scores, CR and traits are validated', () => {
   assert.equal(sanitizeMonsterDef({ name: 'Boss', cr: '1/2' }, null, rand).crNum, 0.5);
 });
 
+test('monsters: the lair actions survive the cleaning (a bestiary pack brings them)', () => {
+  const lair = [
+    { name: 'Lair Actions', text: 'On initiative count 20 (losing initiative ties), the dragon takes a lair action ...' },
+    { name: 'Lair Action 1', text: 'Magma erupts ... DC 15 Dexterity saving throw, taking 21 (6d6) fire damage on a failed save' },
+  ];
+  assert.deepEqual(sanitizeMonsterDef({ name: 'Adult Red Dragon', cr: '17', lair }, null, rand).lair, lair);
+  assert.equal(sanitizeMonsterDef({ name: 'Goblin', cr: '1/4' }, null, rand).lair, undefined, 'no lair: no empty list');
+});
+
 test('world catalog: new entries are added, imported ones can be edited, removed and reset', () => {
   withCatalog((w) => {
     const made = w.saveItem({ name: 'Mézsör', category: 'potion' }, undefined);

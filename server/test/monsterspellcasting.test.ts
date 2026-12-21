@@ -201,7 +201,7 @@ test('a monster casts from its block: its DC, the "level 4 version", two a day; 
     handleMessage(room, dm, { type: 'cast', casterId: m.id, spellId: 'fireball-test', targetIds: [jaina.id] });
     // 9d6 of 4s (level 4: +1d6) = 36, a failed DC 15 save (d20 11) — not 8+3+4 = 15 by chance: the log names the DC
     assert.equal(jaina.hp, 100 - 36);
-    assert.ok(log().some((l) => l.includes('(4. szintű hellyel)')));
+    assert.ok(log().some((l) => l.includes('(4. szintű változat)')));
     assert.ok(log().some((l) => l.includes('DC 15')));
     assert.ok(log().some((l) => l.includes('Fireball: 1/2 maradt mára')));
     handleMessage(room, dm, { type: 'cast', casterId: m.id, spellId: 'fireball-test', targetIds: [jaina.id] });
@@ -358,7 +358,7 @@ test('5e.tools legendary groups: the intro and the options of the lair actions l
   });
   assert.deepEqual(
     lair.map((t) => t.name),
-    ['Lair Actions', 'Lair Action 1', 'Lair Action 2'],
+    ['Lair Actions', 'Lair Action #1', 'Lair Action #2'],
   );
   assert.match(lair[1].text!, /DC 13 Dexterity saving throw, taking 7 \(2d6\) fire damage/);
 });

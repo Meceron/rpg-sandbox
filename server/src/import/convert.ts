@@ -1,5 +1,15 @@
 // Pure converter: 5etools JSON (races.json, class/class-*.json) -> our Catalog. No I/O here, so it is unit-testable.
-import { creatureTypeText, crProficiency, crToNumber, modifier, GEAR_KINDS, gearText, sanitizeLanguageDef, sanitizeSpellPrep } from '@rpg/shared';
+import {
+  creatureTypeText,
+  crProficiency,
+  isLairIntroText,
+  crToNumber,
+  modifier,
+  GEAR_KINDS,
+  gearText,
+  sanitizeLanguageDef,
+  sanitizeSpellPrep,
+} from '@rpg/shared';
 import type { ClassGearGroup, GearEntry, GrantedSpells, RaceSpellChoice, SpellPrep, SubraceDef } from '@rpg/shared';
 import type {
   Ability,
@@ -697,18 +707,19 @@ const speedPart = (k: string, v: J): string => {
  */
 export function lairEntries(group: J | undefined): Trait[] {
   const out: Trait[] = [];
+  const option = () => `Lair Action #${out.filter((t) => t.name !== 'Lair Actions').length + 1}`;
   const walk = (node: J) => {
     if (node == null) return;
     if (typeof node === 'string') {
       const text = stripTags(node);
-      if (text) out.push({ name: /initiative count 20[^.]{0,80}lair action/i.test(text) ? 'Lair Actions' : `Lair Action ${out.length}`, text: clip(text) });
+      if (text) out.push({ name: isLairIntroText(text) ? 'Lair Actions' : option(), text: clip(text) });
       return;
     }
     if (Array.isArray(node)) return node.forEach(walk);
     if (node.type === 'list') {
       for (const it of node.items ?? []) {
         const text = clip(flattenEntries(typeof it === 'object' && it?.name ? (it.entries ?? it.entry) : it).replace(/\n/g, ' '));
-        if (text) out.push({ name: typeof it === 'object' && it?.name ? stripTags(it.name) : `Lair Action ${out.length}`, text });
+        if (text) out.push({ name: typeof it === 'object' && it?.name ? stripTags(it.name) : option(), text });
       }
       return;
     }

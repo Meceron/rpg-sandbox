@@ -3,6 +3,8 @@ import {
   castableSpells,
   isSmiteSpell,
   monsterAbilitySpells,
+  monsterBlockSpells,
+  monsterSpellcasting,
   smiteWaits,
   withRiders,
   type FeatureView,
@@ -102,7 +104,8 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
   const monster = useMonster(view.code, token?.monsterId, isDm);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
   const known = useMemo((): SpellDef[] => {
-    if (monster) return monsterAbilitySpells(monster);
+    // a monster: its saving-throw abilities, then the spells of its Spellcasting block
+    if (monster) return [...monsterAbilitySpells(monster), ...monsterBlockSpells(monsterSpellcasting(monster), spells ?? [])];
     if (!sheet || !spells || !catalog) return [];
     const castable = castableSpells(sheet, { ...catalog, spells });
     return spells

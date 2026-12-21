@@ -28,7 +28,7 @@ export function abilityLimit(name: string): AbilityLimit | null {
   if (/\(\s*recharges?\s+after\s+a\s+(?:short\s+or\s+)?long\s+rest\s*\)/i.test(name)) return { kind: 'rest' };
   const d = /\(\s*(\d+)\s*\/\s*day(?:\s+each)?\s*\)/i.exec(name);
   if (d) return { kind: 'day', per: Math.max(1, Number(d[1])) };
-  const legacy = /\s([2-6])$/.exec(name.trim());
+  const legacy = /^lair action/i.test(name) ? null : /\s([2-6])$/.exec(name.trim());
   if (legacy) return { kind: 'recharge', min: Number(legacy[1]) };
   return null;
 }
@@ -544,6 +544,20 @@ export function monsterSpellcasting(m: Pick<MonsterDef, 'traits' | 'actions' | '
 export const monsterSpellEntry = (sc: MonsterSpellcasting | null, spellName: string): MonsterSpell | undefined =>
   sc?.spells.find((s) => s.key === spellNameKey(spellName));
 
+/** The catalog spells of a Spellcasting block: one for each name of the block (the first found), by level, then name. */
+export function monsterBlockSpells(sc: MonsterSpellcasting | null, spells: readonly SpellDef[]): SpellDef[] {
+  if (!sc) return [];
+  const seen = new Set<string>();
+  return spells
+    .filter((s) => {
+      const k = spellNameKey(s.name);
+      if (seen.has(k) || !monsterSpellEntry(sc, s.name)) return false;
+      seen.add(k);
+      return true;
+    })
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+}
+
 /** The entry's use in words, for the panels: "tetszés szerint", "2/nap", "3. szintű hely". */
 export const monsterSpellUseLabel = (s: MonsterSpell): string =>
   s.use.kind === 'will' ? 'tetszés szerint' : s.use.kind === 'day' ? `${s.use.per}/nap` : `${s.use.level}. szintű hely`;
@@ -658,6 +672,9 @@ export function monsterTouchAuras(m: Pick<MonsterDef, 'traits'>): { index: numbe
 /** The entry that only explains the lair actions ("On initiative count 20 (losing initiative ties), the dragon takes a lair action ..."). */
 export const isLairIntro = (t: Trait): boolean =>
   /^lair actions?$/i.test(t.name.trim()) || /\binitiative count 20\b[^.]{0,80}\btakes? a lair action\b/i.test(t.text ?? '');
+
+/** For the importers: a paragraph of a lair block that introduces the options (the initiative count 20 rule, or a line ending in a colon). */
+export const isLairIntroText = (text: string): boolean => /initiative count 20[^.]{0,80}lair action/i.test(text) || /:\s*$/.test(text);
 
 export interface LairOption {
   index: number;

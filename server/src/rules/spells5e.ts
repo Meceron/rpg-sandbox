@@ -223,6 +223,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const cat = catalogOf(room.rulesetId, room.worldId);
   const caster = findToken(room, msg.casterId);
   const isDm = actor.role === 'dm';
+  if (caster.dead) throw new UserError(`${caster.name} halott, nem varázsolhat.`);
   // a monster's saving-throw ability (a breath, a Wing Attack) is cast as a spell made from its text; the DM's alone
   const ability = monsterSpellRef(String(msg.spellId ?? ''));
   const monster = ability ? monsterOf(room, caster) : undefined;
@@ -509,7 +510,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     : ritual
       ? ' (rituáléként, hely nélkül, +10 perc)'
       : slot > spell.level
-        ? ` (${slot}. szintű hellyel)`
+        ? entry && entry.use.kind !== 'slot'
+          ? ` (${slot}. szintű változat)` // a monster's daily or at-will spell: no slot is spent
+          : ` (${slot}. szintű hellyel)`
         : '';
   addLog(
     room,

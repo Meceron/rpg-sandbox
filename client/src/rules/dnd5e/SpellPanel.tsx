@@ -47,7 +47,7 @@ import {
   monsterSpellEntry,
   monsterSpellKey,
   monsterSpellUseLabel,
-  spellNameKey,
+  monsterBlockSpells,
   monsterSpellRef,
   type ClientMsg,
   type DamagePart,
@@ -298,18 +298,7 @@ export function SpellPanel({
   }, [splitN, targetsKey]);
 
   const known = useMemo(() => {
-    if (casting) {
-      // one catalog spell for each name of the block (the first found)
-      const seen = new Set<string>();
-      return (spells ?? [])
-        .filter((s) => {
-          const k = spellNameKey(s.name);
-          if (seen.has(k) || !monsterSpellEntry(casting, s.name)) return false;
-          seen.add(k);
-          return true;
-        })
-        .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-    }
+    if (casting) return monsterBlockSpells(casting, spells ?? []);
     const ids = new Set(sheet?.spells ?? []);
     return (spells ?? []).filter((s) => ids.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   }, [spells, sheet?.spells, casting]);
