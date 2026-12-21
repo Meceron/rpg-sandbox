@@ -74,3 +74,47 @@ test('cover in an attack: +2 AC behind a creature, +5 behind a wall corner, tota
     done();
   }
 });
+
+test('surprise (2014): no move, action or reaction in the first turn, a reaction again after it', () => {
+  const { room, add, log, done } = setup('dnd5e-2014');
+  try {
+    const a = add('Orc', 5, 5, { initiative: 15 });
+    const b = add('Guard', 6, 5, { initiative: 10 });
+    handleMessage(room, dm, { type: 'rule', action: 'surprise', payload: { id: b.id, on: true } });
+    assert.equal(b.surprised, true);
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(b.reactionUsed, true, 'no reaction before its first turn');
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(room.battle.combat.turnTokenId, b.id);
+    assert.ok(b.actionUsed && b.bonusUsed && b.halted, 'the first turn is lost');
+    assert.ok(log().some((l) => l.includes('Guard meglepett: ebben a körben nem mozog')));
+    assert.throws(() => handleMessage(room, dm, { type: 'attack', attackerId: b.id, targetId: a.id, ...bow() }), /akciód már elhasználtad/);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(b.surprised, undefined, 'over after its turn');
+    assert.ok(!b.reactionUsed, 'it may react again');
+    assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'surprise', payload: { id: b.id, on: true } }), /harc elején/);
+  } finally {
+    done();
+  }
+});
+
+test('surprise (2024): only the initiative goes with disadvantage', () => {
+  const { room, add, log, done } = setup('dnd5e-2024');
+  const rnd = Math.random;
+  try {
+    const t = add('Guard', 6, 5, { initBonus: 2 });
+    handleMessage(room, dm, { type: 'rule', action: 'surprise', payload: { id: t.id, on: true } });
+    let i = 0;
+    Math.random = () => [0.9, 0.2][i++ % 2]; // d20 19 and 5
+    handleMessage(room, dm, { type: 'rollInitiative', ids: [t.id] });
+    assert.equal(t.initiative, 7, 'the lower d20 (5) + 2');
+    assert.ok(log().some((l) => l.includes('hátrány – meglepett')));
+    Math.random = rnd;
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.equal(t.surprised, undefined, 'nothing more in the fight');
+    assert.ok(!t.reactionUsed);
+  } finally {
+    Math.random = rnd;
+    done();
+  }
+});

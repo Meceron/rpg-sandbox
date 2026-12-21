@@ -385,6 +385,8 @@ export interface Token {
   flurry?: number;
   /** Cover the DM marked by hand (a low wall, furniture, an arrow slit): it counts on top of what the map gives (see coverBetween). */
   cover?: CoverMark;
+  /** Surprised at the start of the fight (the DM marks it). 2014: no move, action or reaction in its first turn; 2024: initiative with disadvantage. */
+  surprised?: boolean;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
   /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */

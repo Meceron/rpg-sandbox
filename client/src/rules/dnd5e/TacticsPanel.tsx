@@ -4,7 +4,7 @@ type Send = (m: ClientMsg) => void;
 
 /**
  * The tactical states of a creature: the cover the DM marks by hand (the map's walls and creatures give theirs by themselves, at each
- * attack).
+ * attack), surprise at the start of a fight.
  */
 export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView }) {
   const isDm = view.you.role === 'dm';
@@ -25,6 +25,17 @@ export function TacticsPanel({ view, send, token }: { view: RoomView; send: Send
       </label>,
     );
   else if (token.cover) rows.push(<span key="cover">🧱 {COVER_NAMES[token.cover]}</span>);
+  // surprise: marked by the DM before the fight (or before the creature's first turn)
+  const { combat } = view.battle;
+  const early = !combat.active || (combat.round === 1 && !token.hadTurn);
+  if (isDm && (early || token.surprised))
+    rows.push(
+      <label key="surprised" title="2014: az első körében nem mozog, nem cselekszik, addig reakciója sincs; 2024: hátránnyal dob kezdeményezést">
+        <input type="checkbox" checked={!!token.surprised} disabled={!early && !token.surprised} onChange={(e) => rule('surprise', { on: e.target.checked })} />{' '}
+        😲 Meglepett
+      </label>,
+    );
+  else if (token.surprised) rows.push(<span key="surprised">😲 Meglepett</span>);
   if (!rows.length) return null;
   return <div className="tactics small">{rows}</div>;
 }

@@ -91,7 +91,7 @@ import {
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
-import { doCover } from './tactics5e';
+import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
   attacksPerAction,
@@ -634,6 +634,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const assassin = !!hero && heroHas('assassinate');
   const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
   if (assassin && b.combat.active && !tgt.hadTurn && (!assassin24 || b.combat.round === 1)) mods.adv.push('Assassinate');
+  // Assassinate (2014): a hit on a surprised creature is a critical hit
+  const assassinCrit = assassin && !assassin24 && !!tgt.surprised && b.combat.active;
+  if (assassinCrit) mods.autoCrit = true;
   if (att.sapped) mods.dis.push('sap');
   // Reckless Attack: the barbarian's Strength attacks, and every attack at a reckless barbarian, go with advantage
   if (recklessAdv) mods.adv.push('Reckless Attack');
@@ -989,6 +992,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak)
     addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés${surprising ? ` (+${surprising}: Assassinate, első kör)` : ''}.`, secret);
+  if (res.hit && assassinCrit) addLog(room, `   🗡 Assassinate: a meglepett célpont elleni találat kritikus.`, secret);
   if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
   if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
   if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
@@ -1358,20 +1362,25 @@ function survivorAtTurnStart(room: Room, t: Token): void {
   if (t.hp > before) addLog(room, `💪 ${publicName(t)}: Survivor, +${t.hp - before} HP (${t.hp}/${t.maxHp}).`, t.hidden);
 }
 
-/** Initiative with advantage (2024 Champion's Remarkable Athlete, 2024 Assassin): two d20s, the higher + the bonus. Others: the core's roll. */
+/**
+ * Initiative with advantage (2024 Champion's Remarkable Athlete, 2024 Assassin) or disadvantage (surprised, 2024): two d20s, the higher
+ * (the lower) + the bonus; both cancel out. Others: the core's roll.
+ */
 function rollInitiative5e(room: Room, t: Token): { value: number; text: string } | undefined {
   const hero = heroOf(room, t);
-  if (!hero) return undefined;
-  const why = hero.rules.some((r) => r.key === 'remarkable-athlete')
-    ? 'Remarkable Athlete'
-    : hero.rules.some((r) => r.key === 'assassinate') && /\binitiative\b/i.test(featureTextOf(hero, 'assassinate'))
-      ? 'Assassinate'
-      : '';
-  if (!why) return undefined;
+  const why = !hero
+    ? ''
+    : hero.rules.some((r) => r.key === 'remarkable-athlete')
+      ? 'Remarkable Athlete'
+      : hero.rules.some((r) => r.key === 'assassinate') && /\binitiative\b/i.test(featureTextOf(hero, 'assassinate'))
+        ? 'Assassinate'
+        : '';
+  const surprised = !!t.surprised && surpriseRule(room) === '2024';
+  if (!why === !surprised) return undefined;
   const a = 1 + Math.floor(Math.random() * 20);
   const b = 1 + Math.floor(Math.random() * 20);
-  const value = Math.max(a, b) + t.initBonus;
-  return { value, text: `előny – ${why}: d20 ${a}, ${b} ${t.initBonus >= 0 ? '+' : ''}${t.initBonus}` };
+  const value = (why ? Math.max(a, b) : Math.min(a, b)) + t.initBonus;
+  return { value, text: `${why ? `előny – ${why}` : 'hátrány – meglepett'}: d20 ${a}, ${b} ${t.initBonus >= 0 ? '+' : ''}${t.initBonus}` };
 }
 
 /** The sheet's text of a feature a rule is about (by the feature's name). */
@@ -1418,6 +1427,7 @@ export const dnd5e: RulesEngine = {
     switchWeapons: doSwitchWeapons,
     exhaustion: doExhaustion,
     cover: doCover,
+    surprise: doSurprise,
   },
   slowCells: slowCellsFor,
   settle: shedWhereForced,
@@ -1445,6 +1455,7 @@ export const dnd5e: RulesEngine = {
   combatStarted(room) {
     clearOpportunities(room);
     for (const t of room.battle.tokens) resetEconomy(t);
+    surpriseAtCombatStart(room);
   },
   combatEnded(room) {
     declineAsks(room);
@@ -1479,6 +1490,7 @@ export const dnd5e: RulesEngine = {
       delete t.lairLast;
       delete t.huntDefense;
       delete t.superiorPreyOn;
+      delete t.surprised;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1513,11 +1525,13 @@ export const dnd5e: RulesEngine = {
     aurasAtTurnEnd(room, t);
     tickConditionTimers(room, t);
     holdSavesAtTurnEnd(room, t);
+    surpriseAtTurnEnd(t);
   },
   turnStarted(room, t) {
     lairAtTurnStart(room, t);
     resetEconomy(t);
     t.hadTurn = true;
+    surpriseAtTurnStart(room, t);
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
     delete t.horde;
     survivorAtTurnStart(room, t);
