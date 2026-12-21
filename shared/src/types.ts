@@ -413,6 +413,8 @@ export interface Token {
   surprised?: boolean;
   /** Averting its eyes from the gazes (a medusa's, a basilisk's): their save does not come, but it cannot see the gazers (their player sets it). */
   averting?: boolean;
+  /** A shapechanger's present form (a werewolf's "wolf", a vampire's "bat"); absent: its true form. */
+  form?: string;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
   /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */

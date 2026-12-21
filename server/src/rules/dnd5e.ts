@@ -34,6 +34,8 @@ import {
   describeToHit,
   type ToHitTerm,
   monsterAttacks,
+  monsterShapes,
+  formAllows,
   parseMonsterAttack,
   parseDamageExpr,
   parseDice,
@@ -93,6 +95,7 @@ import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './au
 import { coverOf } from './cover5e';
 import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { doAvert, hasGaze } from './gaze5e';
+import { doShape, shapeSettle } from './shape5e';
 import { doSwallow, swallow, swallowAtTurnEnd, swallowAtTurnStart, swallowFollows, swallowOf, swallowSettle } from './swallow5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
@@ -342,8 +345,11 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     // a druid in a beast's shape attacks as the beast does
     const m = t.wild ? formOf(room, t) : monsterOf(room, t);
     if (m) {
-      const singles = withSwallow(room, t, radiantToo(room, t, monsterAttacks(m.actions)));
-      const plan = multiattackPlan(m.actions, singles);
+      // a shapechanger: only what its present form can use ("Bite (Wolf or Hybrid Form Only)")
+      const shapes = t.wild ? null : monsterShapes(m);
+      const actions = shapes ? m.actions.map((a) => (formAllows(a.name, shapes, t.form) ? a : { ...a, text: '' })) : m.actions;
+      const singles = withSwallow(room, t, radiantToo(room, t, monsterAttacks(actions)));
+      const plan = multiattackPlan(actions, singles);
       if (plan.length < 2) return singles;
       // the whole Multiattack as the first choice: one click runs every attack of the action
       const byId = new Map(singles.map((o) => [o.id, o]));
@@ -1563,11 +1569,13 @@ export const dnd5e: RulesEngine = {
     surprise: doSurprise,
     swallow: doSwallow,
     avert: doAvert,
+    shape: doShape,
   },
   slowCells: slowCellsFor,
   settle(room) {
     shedWhereForced(room);
     swallowSettle(room); // a dead swallower lets its meal out
+    shapeSettle(room); // a dead shapechanger is in its true form
   },
   syncSheet(room, t, sync) {
     syncUnderForm(room, t, sync);

@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gazeNeedsEyes, mergeCatalogs, monsterAllyAuras, monsterAuras, monsterSwallow, stoneGaze, offsetToAxial, type MonsterDef } from '@rpg/shared';
+import {
+  formsOnly,
+  gazeNeedsEyes,
+  mergeCatalogs,
+  monsterAllyAuras,
+  monsterShapes,
+  monsterAuras,
+  monsterSwallow,
+  stoneGaze,
+  offsetToAxial,
+  type MonsterDef,
+} from '@rpg/shared';
 import { addPlayer, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -366,4 +377,62 @@ test('ally auras read from the statblock: the range, attacks or saves, only agai
     text: "The wolf has advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature.",
   };
   assert.deepEqual(monsterAllyAuras({ traits: [pack] }), []);
+});
+
+// a shapechanger in the 2014 wording (made up)
+const SKINWALKER = monster('dune-skinwalker', 'Dune Skinwalker', {
+  size: 'M',
+  type: 'humanoid',
+  traits: [
+    {
+      name: 'Shapechanger',
+      text: 'The skinwalker can use its action to polymorph into a jackal-humanoid hybrid or into a jackal, or back into its true form, which is humanoid. Its statistics are the same in each form. It reverts to its true form if it dies.',
+    },
+  ],
+  actions: [
+    { name: 'Bite (Jackal or Hybrid Form Only)', text: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) piercing damage.' },
+    { name: 'Scimitar (Humanoid or Hybrid Form Only)', text: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.' },
+  ],
+});
+
+test('shapechanger forms read from the statblock: the true form, the forms the entries name', () => {
+  assert.deepEqual(formsOnly('Bite (Bat or Vampire Form Only)'), ['bat', 'vampire']);
+  assert.equal(formsOnly('Claw'), null);
+  assert.deepEqual(monsterShapes(SKINWALKER), {
+    section: 'traits',
+    index: 0,
+    name: 'Shapechanger',
+    cost: 'action',
+    trueForm: 'humanoid',
+    forms: ['humanoid', 'jackal', 'hybrid'],
+  });
+});
+
+test('shapechanging: the DM changes the form in its turn for its action; the attacks follow the form; dead, it reverts', () => {
+  const { room, spawn, add, log, done } = setup([SKINWALKER]);
+  try {
+    const sk = spawn('dune-skinwalker', 5);
+    const jaina = add('Jaina', 6);
+    const attack = (attackId: string) => handleMessage(room, dm, { type: 'attack', attackerId: sk.id, targetId: jaina.id, attackId, d20: [15], dmg: [[3]] });
+    assert.throws(() => attack('m0'), /nincs ilyen támadása/);
+    handleMessage(room, dm, { type: 'rule', action: 'shape', payload: { id: sk.id, form: 'jackal' } });
+    assert.equal(sk.form, 'jackal');
+    attack('m0');
+    assert.throws(() => attack('m1'), /nincs ilyen támadása/);
+    assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'shape', payload: { id: sk.id, form: 'dragon' } }), /Nincs ilyen alakja/);
+    // in a fight: its own turn, its action
+    sk.initiative = 5;
+    jaina.initiative = 20;
+    handleMessage(room, dm, { type: 'startCombat' });
+    assert.throws(() => handleMessage(room, dm, { type: 'rule', action: 'shape', payload: { id: sk.id, form: 'hybrid' } }), /saját körében/);
+    handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'rule', action: 'shape', payload: { id: sk.id, form: 'hybrid' } });
+    assert.equal(sk.actionUsed, true);
+    assert.ok(log().some((l) => l.includes('jackal → hybrid')));
+    handleMessage(room, dm, { type: 'updateToken', id: sk.id, patch: { hp: 0 } });
+    assert.equal(sk.form, undefined);
+    assert.ok(log().some((l) => l.includes('eredeti alakjába')));
+  } finally {
+    done();
+  }
 });

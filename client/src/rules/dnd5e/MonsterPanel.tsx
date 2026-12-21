@@ -14,6 +14,7 @@ import {
   monsterAuras,
   monsterSpellcasting,
   monsterAllyAuras,
+  monsterShapes,
   monsterSwallow,
   monsterSpellKey,
   monsterSpellUseLabel,
@@ -51,7 +52,8 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
   const lair = lairActionsOf(monster);
   const lairy = !!lair || !!legend?.lairUses || resist?.lair !== undefined;
   const swallow = monsterSwallow(monster);
-  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !allies.length && !lair && !swallow) return null;
+  const shapes = monsterShapes(monster);
+  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !allies.length && !lair && !swallow && !shapes) return null;
   const resistPer = resist ? resistancePerDay(resist, token.inLair) : 0;
   const resistLeft = Math.max(0, resistPer - (token.resistUsed ?? 0));
   const setResist = (change: { resistArmed?: boolean; resistUsed?: number; inLair?: boolean }) =>
@@ -138,6 +140,23 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {shapes && (
+        <div className="monster-shapes small" title={monster[shapes.section]?.[shapes.index]?.text}>
+          <b>🐺 {shapes.name}</b>{' '}
+          <select
+            className="small"
+            value={token.form ?? shapes.trueForm}
+            onChange={(e) => send({ type: 'rule', action: 'shape', payload: { id: token.id, form: e.target.value } })}
+          >
+            {shapes.forms.map((f) => (
+              <option key={f} value={f}>
+                {f === shapes.trueForm ? `${f} (eredeti)` : f}
+              </option>
+            ))}
+          </select>{' '}
+          <span className="muted">({shapes.cost === 'bonus' ? 'bónusz akció' : 'akció'} a körében; a „… Form Only” támadások csak abban az alakban)</span>
         </div>
       )}
       {swallow && (

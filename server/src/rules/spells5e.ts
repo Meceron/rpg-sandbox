@@ -65,6 +65,8 @@ import {
   smiteAllowsRanged,
   repeatSaveOf,
   stoneGaze,
+  formAllows,
+  monsterShapes,
   type SpellHold,
   type Zone,
   slowsInArea,
@@ -265,6 +267,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (ability && !monster) throw new UserError('Ennek a tokennek nincs bestiary-bejegyzése.');
   const abilitySpell = ability && monster ? monsterAbilitySpell(monster, ability.section, ability.index) : null;
   if (ability && !abilitySpell) throw new UserError('Ebből a képességből nem olvasható ki mentő és hatás: dobd kézzel.');
+  const entryName = ability && monster ? (monster[ability.section]?.[ability.index]?.name ?? '') : '';
+  if (ability && monster && !formAllows(entryName, monsterShapes(monster), caster.form))
+    throw new UserError(`${caster.name} ebben az alakban nem használhatja: ${entryName}.`);
   const known = cat.spells.find((s) => s.id === msg.spellId);
   const spell = abilitySpell ?? (known ? asCast(known) : undefined);
   if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');

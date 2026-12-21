@@ -850,3 +850,59 @@ export function monsterSwallow(m: Pick<MonsterDef, 'actions' | 'bonus' | 'legend
   }
   return null;
 }
+
+// ---------- shapechangers ----------
+
+/** A shapechanger's forms (a werewolf, a vampire, an imp): the entry that changes it, what it costs, the forms its entries name. */
+export interface MonsterShapes {
+  section: 'traits' | AbilitySection;
+  index: number;
+  name: string;
+  /** The action economy of the change ("use its action": action; a 2024 Shape-Shift among the bonus actions: bonus). */
+  cost: 'action' | 'bonus';
+  /** The true form's name ("humanoid", "vampire"); the first of `forms`. */
+  trueForm: string;
+  /** Every form, lower case: the true one first, then the ones the "(Wolf or Hybrid Form Only)" entries name. */
+  forms: string[];
+}
+
+/** The forms an entry is limited to ("Bite (Wolf or Hybrid Form Only)" -> ['wolf', 'hybrid']); null: every form. */
+export function formsOnly(name: string): string[] | null {
+  const m = /\(([^()]{1,60}?) Forms? Only\)/i.exec(name);
+  return m
+    ? m[1]
+        .split(/\s*(?:,|\bor\b)\s*/i)
+        .map((f) => f.trim().toLowerCase())
+        .filter(Boolean)
+    : null;
+}
+
+/** May an entry be used in this form (undefined: the true form)? */
+export function formAllows(name: string, shapes: MonsterShapes | null, form: string | undefined): boolean {
+  const only = formsOnly(name);
+  if (!only || !shapes) return true;
+  return only.includes((form ?? shapes.trueForm).toLowerCase());
+}
+
+/** The monster's shapechanging (Shapechanger trait, 2024 Shape-Shift); null for a monster that does not change. */
+export function monsterShapes(m: Pick<MonsterDef, 'name' | 'traits' | 'actions' | 'bonus'>): MonsterShapes | null {
+  for (const section of ['traits', 'actions', 'bonus'] as const) {
+    const list = m[section] ?? [];
+    const index = list.findIndex((e) => /^\s*(?:shapechanger|shape-?shift|change shape)\b/i.test(e.name));
+    if (index < 0) continue;
+    const e = list[index];
+    const text = (e.text ?? '').replace(/\s+/g, ' ');
+    const tags = [...m.actions, ...(m.bonus ?? [])].flatMap((x) => formsOnly(x.name) ?? []);
+    const own = m.name.trim().split(/\s+/).pop()!.toLowerCase();
+    const named = /\btrue form, which is (?:a |an )?(\w+)/i.exec(text) ?? /\breturns to its (?:true )?(\w+) form\b/i.exec(text);
+    const trueForm = (named?.[1] ?? (tags.includes(own) ? own : 'true')).toLowerCase();
+    // forms only the text names: a vampire's mist, an imp's rat / raven / spider
+    const told: string[] = /\bcloud of mist\b|\bmist form\b/i.test(text) ? ['mist'] : [];
+    const like = /\bresembles? (.+?)(?:,? or (?:back|it returns)|\. )/i.exec(text);
+    if (like) for (const w of like[1].matchAll(/\ban? ([a-z]+)/gi)) told.push(w[1].toLowerCase());
+    const forms = [trueForm, ...tags, ...told].filter((f, i, all) => all.indexOf(f) === i);
+    if (forms.length < 2) forms.push('más alak');
+    return { section, index, name: abilityBaseName(e.name), cost: section === 'bonus' ? 'bonus' : 'action', trueForm, forms };
+  }
+  return null;
+}
