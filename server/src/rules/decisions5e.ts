@@ -6,6 +6,15 @@ import { heroOf, usesLeft, spendUses } from './features5e';
 import { resistanceOf, failedSave, blessDie, saveD20, saveBonusOf, signed, rescueNote } from './zones5e';
 
 // ---------- decisions after the dice: Uncanny Dodge, Indomitable, Legendary Resistance ----------
+const ASK_NAMES: Record<PendingAsk['kind'], string> = {
+  dodge: 'Rendkívüli kitérés',
+  hdefense: "Superior Hunter's Defense",
+  indomitable: 'Indomitable',
+  legendary: 'Legendary Resistance',
+  guardedmind: 'Guarded Mind (Mage Slayer)',
+  protect: 'Protection (pajzs, reakció)',
+  intercept: 'Interception (reakció)',
+};
 /** What waits on an answer, by the ask's id. In memory only: a restart forgets them (the token's ask then says so when it is answered). */
 const pendingAsks = new Map<string, (use: boolean) => void>();
 let askSeq = 0;
@@ -14,14 +23,7 @@ export function ask(room: Room, t: Token, kind: PendingAsk['kind'], text: string
   const id = `${Date.now().toString(36)}${(++askSeq).toString(36)}`;
   (t.asks ??= []).push({ id, kind, text });
   pendingAsks.set(id, then);
-  const what =
-    kind === 'dodge'
-      ? 'Rendkívüli kitérés'
-      : kind === 'hdefense'
-        ? "Superior Hunter's Defense"
-        : kind === 'indomitable'
-          ? 'Indomitable'
-          : 'Legendary Resistance';
+  const what = ASK_NAMES[kind];
   addLog(room, `⏳ ${publicName(t)}: ${text} – ${what}? (${t.ownerId ? 'a játékosa' : 'a DM'} dönt)`, t.hidden || kind === 'legendary');
 }
 /** The answer to an ask: what hangs on it happens now. */
@@ -48,11 +50,16 @@ export function doAnswerAsk(room: Room, actor: Actor, payload: unknown): void {
 export function declineAsks(room: Room): void {
   for (const t of room.battle.tokens) for (const a of [...(t.asks ?? [])]) answerAsk(room, t, a.id, false);
 }
-/** What may still save a failed save, with a use left: a monster's Legendary Resistance, a hero's Indomitable (null: nothing). */
-function rescueOf(room: Room, t: Token): 'legendary' | 'indomitable' | null {
+/**
+ * What may still save a failed save, with a use left: a monster's Legendary Resistance, a hero's Guarded Mind (Mage Slayer 2024: a mental
+ * save) or Indomitable (null: nothing).
+ */
+function rescueOf(room: Room, t: Token, ability: Ability): 'legendary' | 'indomitable' | 'guardedmind' | null {
   const info = resistanceOf(room, t);
   if (info && (t.resistUsed ?? 0) < resistancePerDay(info, t.inLair)) return 'legendary';
   const hero = heroOf(room, t);
+  const mind = hero?.rules.find((r) => r.key === 'mage-slayer');
+  if (hero && mind && ['int', 'wis', 'cha'].includes(ability) && (usesLeft(t, mind, hero.ctx) ?? 0) > 0) return 'guardedmind';
   const rule = hero?.rules.find((r) => r.key === 'indomitable' || r.key === 'indomitable-2014');
   return hero && rule && (usesLeft(t, rule, hero.ctx) ?? 0) > 0 ? 'indomitable' : null;
 }
@@ -62,13 +69,23 @@ function rescueOf(room: Room, t: Token): 'legendary' | 'indomitable' | null {
  */
 
 export function saveThen(room: Room, t: Token, ability: Ability, dc: number, total: number, then: (got: number) => void): void {
-  const kind = total < dc && !t.resistArmed && !t.indomitable ? rescueOf(room, t) : null;
+  const kind = total < dc && !t.resistArmed && !t.indomitable ? rescueOf(room, t, ability) : null;
   if (!kind) return then(failedSave(room, t, ability, dc, total));
   ask(room, t, kind, `sikertelen ${ability.toUpperCase()}-mentő (${total} vs DC ${dc})`, (use) => {
+    if (use && kind === 'guardedmind') return then(guardedMind(room, t, ability, dc, total));
     if (use && kind === 'legendary') t.resistArmed = true;
     if (use && kind === 'indomitable') t.indomitable = true;
     then(failedSave(room, t, ability, dc, total));
   });
+}
+/** Guarded Mind (Mage Slayer 2024): the failed mental save succeeds; once until a short or long rest. */
+function guardedMind(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  const hero = heroOf(room, t);
+  const rule = hero?.rules.find((r) => r.key === 'mage-slayer');
+  if (!hero || !rule || (usesLeft(t, rule, hero.ctx) ?? 0) <= 0) return failedSave(room, t, ability, dc, total);
+  spendUses(t, rule, 1);
+  addLog(room, `🧠 ${publicName(t)} Guarded Mind: a sikertelen ${ability.toUpperCase()}-mentő (${total} vs DC ${dc}) sikeres lesz.`, t.hidden);
+  return dc;
 }
 /**
  * Indomitable (a fighter): a failed saving throw of a hero who armed it is rolled again, and the new roll stands (2024: plus the fighter's
@@ -103,15 +120,23 @@ const asksConcentrationSave = (t: Token): boolean => t.kind === 'pc' && !!t.owne
  * A concentrating token is hurt: a Constitution save (DC 10 or half the damage) keeps the spell going. A player's hero gets the save
  * to roll (it waits on the token, the spell goes on until then); anybody else rolls at once.
  */
-export function concentrationCheck(room: Room, t: Token, damage: number): void {
+export function concentrationCheck(room: Room, t: Token, damage: number, by?: Token): void {
   if (!t.conditions.includes('concentrating')) return;
   const dc = Math.max(10, Math.floor(damage / 2));
+  // Mage Slayer: the creature it damaged saves with disadvantage
+  const slayer = !!by && by.id !== t.id && !!heroOf(room, by)?.rules.some((r) => r.key === 'mage-slayer' || r.key === 'mage-slayer-2014');
   if (asksConcentrationSave(t)) {
+    const n = t.concentrationSaves?.length ?? 0;
     (t.concentrationSaves ??= []).push(dc);
-    addLog(room, `🧠 ${publicName(t)} koncentrációs mentőt dob: Constitution, DC ${dc}${t.concentration ? ` (${t.concentration})` : ''}.`, t.hidden);
+    if (slayer || t.concentrationDis) t.concentrationDis = [...(t.concentrationDis ?? Array(n).fill(false)), slayer];
+    addLog(
+      room,
+      `🧠 ${publicName(t)} koncentrációs mentőt dob: Constitution, DC ${dc}${t.concentration ? ` (${t.concentration})` : ''}${slayer ? ', hátránnyal (Mage Slayer)' : ''}.`,
+      t.hidden,
+    );
     return;
   }
-  resolveConcentrationSave(room, t, dc, 1 + Math.floor(attackRng() * 20));
+  resolveConcentrationSave(room, t, dc, 1 + Math.floor(attackRng() * 20), undefined, slayer);
 }
 /** What gives the hero advantage on its concentration saves: the War Caster feat or the Eldritch Mind invocation (null: nothing). */
 export function concentrationEdge(room: Room, t: Token): string | null {
@@ -121,11 +146,18 @@ export function concentrationEdge(room: Room, t: Token): string | null {
   return keys.includes('warcaster') ? 'War Caster' : keys.includes('eldritchmind') ? 'Eldritch Mind' : null;
 }
 /** One concentration save is rolled: kept, or the spell ends. With advantage the higher of two d20s counts (the second rolled here if not given). */
-function resolveConcentrationSave(room: Room, t: Token, dc: number, first: number, second?: number): { ok: boolean | null; d20: number; dice: string } {
-  // advantage (War Caster, Eldritch Mind) and the 2014 exhaustion's disadvantage (level 3+) cancel out
-  const tired = exhaustionDisadvantage(t.exhaustion, 'save');
-  const edge = tired ? '' : concentrationEdge(room, t);
-  const lowWhy = tired && !concentrationEdge(room, t) ? 'kimerültség' : '';
+function resolveConcentrationSave(
+  room: Room,
+  t: Token,
+  dc: number,
+  first: number,
+  second?: number,
+  slayer = false,
+): { ok: boolean | null; d20: number; dice: string } {
+  // advantage (War Caster, Eldritch Mind) and the disadvantage (2014 exhaustion, level 3+; Mage Slayer) cancel out
+  const low = [exhaustionDisadvantage(t.exhaustion, 'save') ? 'kimerültség' : '', slayer ? 'Mage Slayer' : ''].filter(Boolean).join(', ');
+  const edge = low ? '' : concentrationEdge(room, t);
+  const lowWhy = low && !concentrationEdge(room, t) ? low : '';
   const other = edge || lowWhy ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
   const d20 = other === undefined ? first : edge ? Math.max(first, other) : Math.min(first, other);
   const dice = other === undefined ? `d20 [${first}]` : `2d20 ${edge ? `előnnyel (${edge})` : `hátránnyal (${lowWhy})`} [${first}, ${other}] → ${d20}`;
@@ -181,8 +213,11 @@ export function doConcentrationSave(room: Room, actor: Actor, payload: unknown):
   if (dc === undefined) throw new UserError(`${t.name} most nem dob koncentrációs mentőt.`);
   t.concentrationSaves = t.concentrationSaves!.slice(1);
   if (!t.concentrationSaves.length) delete t.concentrationSaves;
+  const slayer = !!t.concentrationDis?.[0];
+  t.concentrationDis = t.concentrationDis?.slice(1);
+  if (!t.concentrationSaves || !t.concentrationDis?.some(Boolean)) delete t.concentrationDis;
   const die = (v: unknown): number | undefined => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 20 ? Number(v) : undefined);
-  const { ok, d20, dice } = resolveConcentrationSave(room, t, dc, die(p.d20) ?? 1 + Math.floor(attackRng() * 20), die(p.d20b));
+  const { ok, d20, dice } = resolveConcentrationSave(room, t, dc, die(p.d20) ?? 1 + Math.floor(attackRng() * 20), die(p.d20b), slayer);
   const bonus = saveBonusOf(room, t, 'con');
   room.rollSeq += 1;
   room.rolls.push({

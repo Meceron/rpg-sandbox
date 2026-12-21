@@ -14,6 +14,7 @@ import { OpportunityAlerts } from './OpportunityAlerts';
 import { RestPanel } from './RestPanel';
 import { SpellEffectsForm } from './SpellEffectsForm';
 import { SpellPanel } from './SpellPanel';
+import { TacticsPanel } from './TacticsPanel';
 import { TurnPanel } from './TurnPanel';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
 import { useDiceChecks } from './diceChecks';
@@ -49,13 +50,16 @@ const Mark = ({ view, send, token, canRoll }: TokenExtraProps) => <MarkPanel vie
 /** Exhaustion: its level and table (the DM's and the hero's player's to set). */
 const Exhaustion = ({ view, send, token }: TokenExtraProps) => <ExhaustionPanel view={view} send={send} token={token} />;
 
+/** Cover, surprise, a grapple, a gaze averted, a shapechanger's form: the tactical states of a creature. */
+const Tactics = ({ view, send, token }: TokenExtraProps) => <TacticsPanel view={view} send={send} token={token} />;
+
 /** The buffs, marks and concentration on the creature, with what they do and until when. */
 const Effects = ({ view, token }: TokenExtraProps) => <EffectList view={view} token={token} />;
 
 registerRulesUi({
   engine: '5e',
   sidebar: [Attack, Turn, Monster, Features, Rests, Spells],
-  tokenExtras: [Dying, Concentration, Exhaustion, Effects, Mark],
+  tokenExtras: [Dying, Concentration, Exhaustion, Tactics, Effects, Mark],
   TokenEffects: EffectList,
   Alerts: OpportunityAlerts,
   Bar: ActionBar,

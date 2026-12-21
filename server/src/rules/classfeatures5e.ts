@@ -108,7 +108,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       addLog(room, `☀️ ${name} élőholtakat űz (Channel Divinity, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
       for (const o of undead) {
         const blessed = blessDie(o);
-        const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { magic: true }));
+        const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { magic: true, turning: true }));
         saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
           const failed = total < dc;
           if (failed)

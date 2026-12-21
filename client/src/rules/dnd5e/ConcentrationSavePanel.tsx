@@ -28,12 +28,12 @@ export function useConcentrationRoll(send: Send, token: TokenView): { busy: bool
     if (dc === undefined) return;
     setBusy(true);
     try {
-      // War Caster, Eldritch Mind: advantage; 2014 exhaustion (level 3+): disadvantage; both: one die
-      const two = !!token.concentrationAdvantage !== exhaustionDisadvantage(token.exhaustion, 'save');
+      // War Caster, Eldritch Mind: advantage; 2014 exhaustion (level 3+), Mage Slayer: disadvantage; both: one die
+      const two = !!token.concentrationAdvantage !== (exhaustionDisadvantage(token.exhaustion, 'save') || !!token.concentrationDis?.[0]);
       const { groups } = await throwDiceOnTable([{ sides: 20, qty: two ? 2 : 1 }]);
       const [d20, d20b] = groups.find((g) => g.sides === 20)?.values ?? [];
       send({ type: 'rule', action: 'concentrationSave', payload: { id: token.id, ...(d20 ? { d20 } : {}), ...(two && d20b ? { d20b } : {}) } });
-      const dice = two ? `2d20 előnnyel [${d20 ?? '?'}, ${d20b ?? '?'}]` : `d20 [${d20 ?? '?'}]`;
+      const dice = two ? `2d20 [${d20 ?? '?'}, ${d20b ?? '?'}]` : `d20 [${d20 ?? '?'}]`;
       showBubble(`Koncentrációs mentő: ${token.name}`, `${dice} + Constitution mentő vs DC ${dc}`, 6000);
     } finally {
       setBusy(false);

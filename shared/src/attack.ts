@@ -48,6 +48,12 @@ export interface AttackOption {
   heavy?: boolean;
   /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
   rangedWeapon?: boolean;
+  /** A weapon with the loading property: one shot with it per action, bonus action or reaction (Crossbow Expert ignores it). */
+  loading?: boolean;
+  /** A monster's Swallow: this attack (its bite) swallows the grappled target it hits. */
+  swallow?: boolean;
+  /** A crossbow (Crossbow Expert): `hand` for the hand crossbow. */
+  crossbow?: 'hand' | 'other';
   /** A weapon the hero is not trained with (proficient in): no proficiency bonus to hit, no mastery. */
   untrained?: boolean;
   /** The fighting style that changed this option (Archery, Dueling ...), for the list. */
@@ -274,6 +280,8 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(has('light') ? { light: true } : {}),
         ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
+        ...(!melee && has('loading') ? { loading: true } : {}),
+        ...(/crossbow/i.test(item.name) ? { crossbow: /hand crossbow/i.test(item.name) ? ('hand' as const) : ('other' as const) } : {}),
         abilityMod: mod,
         ...(mastery ? { mastery } : {}),
         ...(trained ? {} : { untrained: true }),

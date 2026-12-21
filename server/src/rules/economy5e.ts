@@ -37,6 +37,7 @@ export function resetEconomy(t: Token): void {
   delete t.disengaged;
   delete t.opportunity;
   delete t.halted;
+  delete t.loaded;
 }
 /** Attacks one Attack action gives: a monster's Multiattack, a martial hero's Extra Attack. */
 

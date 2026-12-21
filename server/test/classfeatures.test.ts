@@ -349,6 +349,8 @@ const ITEMS = [
   weapon('club-t', 'Club', '1d4 bludgeoning', ['Light']),
   weapon('longbow-t', 'Longbow', '1d8 piercing', ['Ammunition', 'Heavy', 'Two-Handed']),
   weapon('glaive-t', 'Glaive', '1d10 slashing', ['Heavy', 'Reach', 'Two-Handed']),
+  weapon('lxbow-t', 'Light Crossbow', '1d8 piercing', ['Ammunition', 'Loading', 'Two-Handed']),
+  weapon('hxbow-t', 'Hand Crossbow', '1d6 piercing', ['Ammunition', 'Light', 'Loading']),
   { ...weapon('warhammer-t', 'Warhammer', '1d8 bludgeoning', ['Versatile (1d10)']), mastery: ['Push'] },
   { ...weapon('mace-t', 'Mace', '1d6 bludgeoning'), mastery: ['Sap'] },
   { ...weapon('sickle-t', 'Sickle', '1d4 slashing', ['Light']), mastery: ['Nick'] },
@@ -2650,7 +2652,9 @@ test('Evocation: Potent Cantrip halves a saved or (2024) missed cantrip; Empower
     handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'flame-t', targetIds: [ogre.id] });
     assert.equal(hp - ogre.hp, 8);
     assert.ok(log(room).some((l) => l.includes('(a fele: Potent Cantrip)')));
-    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9
+    // a missed cantrip (a 1): 2d10 [10, 6] + Int 3 (Fire Bolt is an evocation) = 19, the half is 9 (shot from afar: next to the ogre a
+    // ranged spell attack goes with disadvantage)
+    ogre.q += 3;
     const seq = [0, 0.99];
     setAttackRng(() => seq.shift() ?? 0.5);
     hp = ogre.hp;
@@ -2822,7 +2826,8 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
     );
     // the ghoul's claws: a failed save paralyzes, and the hero repeats it at the end of each of its turns
     setAttackRng(() => 0);
-    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15, 15] });
+    // (the ogre's grapple, and the restraint with it, ended when it died: no advantage now)
+    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15] });
     assert.ok(me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
     setAttackRng(() => 0.99);
     while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
@@ -3096,6 +3101,261 @@ test("2024 Hunter: Hunter's Lore shows the marked creature's resistances; Superi
     handleMessage(room, dm, slash(ogre.id, me.id));
     assert.equal(me.hp, 95 - 5, 'the same type is resisted the rest of the turn');
     void friend;
+  } finally {
+    done();
+  }
+});
+
+COMBAT_FEATS.push(
+  {
+    id: 'cbe14',
+    name: 'Crossbow Expert',
+    source: 'builtin',
+    text: "You ignore the loading quality of crossbows with which you are proficient. Being within 5 feet of a hostile creature doesn't impose disadvantage on your ranged attack rolls. When you use the Attack action and attack with a one-handed weapon, you can use a bonus action to attack with a hand crossbow you are holding.",
+  },
+  {
+    id: 'cbe24',
+    name: 'Crossbow Expert',
+    source: 'builtin',
+    text: "Ignore Loading. You ignore the Loading property of the Hand Crossbow, Heavy Crossbow, and Light Crossbow. Firing in Melee. Being within 5 feet of an enemy doesn't impose Disadvantage on your attack rolls with Crossbows. Dual Wielding. When you make the extra attack of the Light property, you can add your ability modifier to the damage of the extra attack if that attack is with a Crossbow that has the Light property and you aren't already adding that modifier to the damage.",
+  },
+);
+
+test('a ranged attack next to an enemy goes with disadvantage; a loading crossbow shoots once an action; Crossbow Expert (2024) ignores both', () => {
+  const w = setup('monk', { dex: 16 }, ['lxbow-t']); // Extra Attack at the 5th level
+  const { room, player, me, ogre, done } = w;
+  try {
+    ogre.hp = ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const xbow = optionOf(w, 'lxbow-t');
+    assert.equal(xbow.loading, true);
+    handleMessage(room, player, swing(w, xbow.id));
+    assert.ok(
+      log(room).some((l) => l.includes('hátrány: közeli ellenség')),
+      'the ogre stands next to the shooter',
+    );
+    assert.equal(me.attacksLeft, 1, 'Extra Attack: one more attack of the action');
+    failsWith(() => handleMessage(room, player, swing(w, xbow.id)), /Loading/);
+    withFeats(w, ['cbe24']);
+    room.log.length = 0;
+    handleMessage(room, player, swing(w, xbow.id));
+    assert.ok(!log(room).some((l) => l.includes('közeli ellenség')), 'Firing in Melee');
+    assert.equal(me.attacksLeft, undefined, 'the second shot of the action went');
+  } finally {
+    done();
+  }
+});
+
+test('Crossbow Expert (2014): a bonus-action shot with the hand crossbow after the Attack action', () => {
+  const w = setup('fighter-en', { dex: 16 }, ['dagger-t', 'hxbow-t']);
+  const { room, player, me, done } = w;
+  try {
+    w.ogre.hp = w.ogre.maxHp = 500;
+    handleMessage(room, dm, { type: 'startCombat' });
+    const hand = optionOf(w, 'hxbow-t');
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /2014-es Crossbow Expert/);
+    withFeats(w, ['cbe14']);
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /Előbb támadj az Attack akcióval/);
+    handleMessage(room, player, swing(w, optionOf(w, 'dagger-t').id));
+    handleMessage(room, player, swing(w, hand.id, { crossbow: true }));
+    assert.equal(me.bonusUsed, true);
+    assert.equal(me.actionUsed, true);
+    assert.ok(log(room).some((l) => l.includes('Crossbow Expert: bónusz lövés')));
+    failsWith(() => handleMessage(room, player, swing(w, hand.id, { crossbow: true })), /bónusz cselekvésedet/);
+  } finally {
+    done();
+  }
+});
+
+COMBAT_FEATS.push(
+  {
+    id: 'ms14',
+    name: 'Mage Slayer',
+    source: 'builtin',
+    text: 'When a creature within 5 feet of you casts a spell, you can use your reaction to make a melee weapon attack against that creature. When you damage a creature that is concentrating on a spell, that creature has disadvantage on the saving throw it makes to maintain its concentration. You have advantage on saving throws against spells cast by creatures within 5 feet of you.',
+  },
+  {
+    id: 'ms24',
+    name: 'Mage Slayer',
+    source: 'builtin',
+    text: "Concentration Breaker. When you damage a creature that is concentrating, it has Disadvantage on the saving throw it makes to maintain Concentration. Guarded Mind. If you fail an Intelligence, a Wisdom, or a Charisma saving throw, you can cause yourself to succeed instead. Once you use this benefit, you can't use it again until you finish a Short or Long Rest.",
+  },
+);
+
+test("Mage Slayer (2014): a hurt caster's concentration save goes with disadvantage; a spell cast next to the hero draws its reaction; advantage on the save", () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ms14']);
+    ogre.hp = ogre.maxHp = 500;
+    ogre.conditions.push('concentrating');
+    ogre.concentration = 'Teszt';
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => /Constitution mentő: 2d20 hátránnyal \(Mage Slayer\)/.test(l)));
+    // the ogre casts a spell next to the hero (a Wisdom save): the hero saves with advantage, and may strike back with its reaction
+    const scare = spellOf('scare-t', 'Scare', 1, 'The target must succeed on a Wisdom saving throw or be frightened.', {
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [scare] } as never));
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.ok(
+      log(room).some((l) => l.includes('WIS mentő') && l.includes('Mage Slayer')),
+      'advantage on the save',
+    );
+    assert.ok(offeredTo(me, ogre.id));
+    assert.ok(log(room).some((l) => l.includes('Ogre varázsol Hős mellett: Mage Slayer')));
+  } finally {
+    done();
+  }
+});
+
+test('Mage Slayer (2024): Guarded Mind turns a failed mental save into a success, once until a short rest', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ms24']);
+    setAttackRng(() => 0); // a 1 on every d20
+    const scare = spellOf('scare-t', 'Scare', 1, 'The target must succeed on a Wisdom saving throw or be frightened.', {
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [scare] } as never));
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.equal(me.asks?.[0]?.kind, 'guardedmind');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    assert.ok(!me.conditions.includes('frightened'), 'the save succeeded');
+    assert.ok(log(room).some((l) => l.includes('Guarded Mind: a sikertelen WIS-mentő')));
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.equal(me.asks, undefined, 'spent: nothing to ask');
+    assert.ok(me.conditions.includes('frightened'));
+  } finally {
+    done();
+  }
+});
+
+COMBAT_FEATS.push(
+  {
+    id: 'prot24',
+    name: 'Protection',
+    source: 'builtin',
+    text: "When a creature you can see attacks a target other than you that is within 5 feet of you, you can take a Reaction to interpose your Shield if you're holding one. You impose Disadvantage on the triggering attack roll and all other attack rolls against the target until the start of your next turn if you remain within 5 feet of the target.",
+  },
+  {
+    id: 'icpt24',
+    name: 'Interception',
+    source: 'builtin',
+    text: 'When a creature you can see hits another creature within 5 feet of you with an attack roll, you can take a Reaction to reduce the damage dealt to the target by 1d10 plus your Proficiency Bonus. You must be holding a Shield or a Simple or Martial weapon to use this Reaction.',
+  },
+);
+/** The hero's mate stands next to both the hero and the ogre; the hero holds a shield (and its weapon). */
+const guardSetup = (feat: string) => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const cell = neighbors(w.me).find((n) => distance(n, w.ogre) === 1 && !(n.q === w.ogre.q && n.r === w.ogre.r))!;
+  handleMessage(w.room, dm, { type: 'moveToken', id: w.friend.id, ...cell });
+  withFeats(w, [feat]);
+  const book = getCharacterBook();
+  const c = book.get(w.me.characterId!)!;
+  book.put({ ...c, equipment: [...c.equipment, { id: 'sh-t', name: 'Shield', qty: 1, kind: 'shield', equipped: true, ac: 2, dexCap: null }] });
+  w.ogre.hp = w.ogre.maxHp = 500;
+  toOgre(w);
+  return w;
+};
+const club = (w: Ctx, extra: object = {}) => ({
+  type: 'attack' as const,
+  attackerId: w.ogre.id,
+  targetId: w.friend.id,
+  custom: { name: 'Bunkó', bonus: 5, damage: '2d8+4', type: 'bludgeoning' },
+  d20: [12],
+  dmg: [[5, 5]],
+  ...extra,
+});
+
+test('Protection (2024): the hero is asked before the roll; its shield gives the attack disadvantage, and the others until its next turn', () => {
+  const w = guardSetup('prot24');
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    assert.equal(friend.hp, 30, 'the attack waits for the answer');
+    assert.equal(me.asks?.[0]?.kind, 'protect');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    assert.equal(me.reactionUsed, true);
+    assert.equal(friend.protectedBy, me.id);
+    assert.ok(log(room).some((l) => l.includes('Protection (reakció)')));
+    assert.ok(log(room).some((l) => l.includes('hátrány: Protection')));
+    // the next attack at the mate: no question, still disadvantage
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    room.log.length = 0;
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.ok(log(room).some((l) => l.includes('hátrány: Protection')));
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(friend.protectedBy, undefined, "over at the protector's turn");
+  } finally {
+    done();
+  }
+});
+
+test('Protection: a "no" lets the attack go as it was; no shield, no question', () => {
+  const w = guardSetup('prot24');
+  const { room, player, me, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: false } });
+    assert.equal(friend.hp, 30 - 14, '12 + 5 hits AC 14: 5 + 5 + 4');
+    assert.ok(!me.reactionUsed);
+    const book = getCharacterBook();
+    const c = book.get(me.characterId!)!;
+    book.put({ ...c, equipment: c.equipment.filter((e) => e.kind !== 'shield') });
+    handleMessage(room, dm, { type: 'turnAction', id: w.ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.equal(friend.hp, 30 - 28);
+  } finally {
+    done();
+  }
+});
+
+test('Interception: after a hit on the mate the hero is asked; its reaction takes 1d10 + proficiency off the damage', () => {
+  const w = guardSetup('icpt24');
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    assert.equal(friend.hp, 30, 'the damage waits for the answer');
+    assert.equal(me.asks?.[0]?.kind, 'intercept');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    // 14 damage; 1d10 (6) + 3 = 9 off
+    assert.equal(friend.hp, 30 - 5);
+    assert.equal(me.reactionUsed, true);
+    assert.ok(log(room).some((l) => l.includes('Interception (reakció) – 1d10 [6] +3: 9-tel kevesebb sebzés (14 → 5)')));
+    // its reaction is gone: the next hit lands at once
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.equal(friend.hp, 25 - 14);
+  } finally {
+    done();
+  }
+});
+
+test('Riposte: a melee miss at the Battle Master offers it a reaction attack that carries the superiority die', () => {
+  const w = setup('fighter-bm', { str: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSubclass(w, 'bm');
+    ogre.hp = ogre.maxHp = 500;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'riposte', dmg: [[4, 4]] })), /Riposte reakció/);
+    toOgre(w);
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.ok(me.opportunity?.some((o) => o.id === ogre.id && o.riposte));
+    assert.ok(log(room).some((l) => l.includes('mellé ütött Hős ellen: Riposte')));
+    // the reaction: 12 + 8 = 20 hits; 2d6 [4, 4] + 5 + d8 (5)
+    handleMessage(room, player, swing(w, 'w0', { reaction: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.equal(me.reactionUsed, true);
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    assert.ok(log(room).some((l) => l.includes('Riposte: +1d8 sebzés')));
   } finally {
     done();
   }

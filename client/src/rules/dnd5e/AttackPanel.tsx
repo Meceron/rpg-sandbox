@@ -67,7 +67,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [push, setPush] = useState(true); // the Push mastery: the hit pushes the creature 10 ft
   // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
   // Horde Breaker's attack at a creature next to the first target, the 2014 Frenzy's bonus-action attack
-  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy'>('');
+  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy' | 'crossbow'>('');
   const [preyId, setPreyId] = useState(''); // 2024 Superior Hunter's Prey: the second creature ('' = none)
   const [reckless, setReckless] = useState(false); // Reckless Attack, with the turn's first attack
   const spells = useSpells(view.rulesetId, view.worldId);
@@ -202,10 +202,24 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     : [];
   const hordeOpen = !!token.horde && token.horde.turn === turnKey && ownTurn && hasFeature('horde-breaker');
   const frenzyOpen = inCombat && ownTurn && hasFeature('frenzy-2014') && !!token.frenzy && !!token.raging && token.rageOn !== turnKey && !token.bonusUsed;
+  // Crossbow Expert (2014): a bonus-action shot with a hand crossbow after the Attack action
+  const crossbowOpen =
+    inCombat &&
+    ownTurn &&
+    hasFeature('crossbow-expert-2014') &&
+    opt?.source === 'weapon' &&
+    opt.crossbow === 'hand' &&
+    !!token.actionUsed &&
+    token.attackedOn === turnKey &&
+    !token.bonusUsed;
   // Reckless Attack: offered before the turn's first attack (once chosen it holds for the turn)
   const recklessOpen = hasFeature('reckless-attack') && !token.reckless && (!inCombat || (ownTurn && token.attackedOn !== turnKey));
   const extraOn =
-    (extra === 'cleave' && cleaveOpen) || (extra === 'offhand' && lightOpen) || (extra === 'horde' && hordeOpen) || (extra === 'frenzy' && frenzyOpen);
+    (extra === 'cleave' && cleaveOpen) ||
+    (extra === 'offhand' && lightOpen) ||
+    (extra === 'horde' && hordeOpen) ||
+    (extra === 'frenzy' && frenzyOpen) ||
+    (extra === 'crossbow' && crossbowOpen);
   const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn && !opt?.bonusAction; // the butt end of a polearm is the bonus action
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
@@ -264,6 +278,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(extra === 'horde' && hordeOpen ? { horde: true } : {}),
       ...(preyOpen && preyId && preyChoices.some((t) => t.id === preyId) ? { preyTarget: preyId } : {}),
       ...(extra === 'frenzy' && frenzyOpen ? { frenzy: true } : {}),
+      ...(extra === 'crossbow' && crossbowOpen ? { crossbow: true } : {}),
       ...(reckless && recklessOpen ? { reckless: true } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
@@ -462,7 +477,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
             <option value="">
               nincs ({superiority.left ?? 0} kocka, d{superiorityDie(sheet?.level ?? 1)})
             </option>
-            {MANEUVERS.map((m) => (
+            {MANEUVERS.filter((m) => !m.reaction).map((m) => (
               <option key={m.key} value={m.key} title={m.summary}>
                 {m.name} – {m.summary}
               </option>
@@ -498,6 +513,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         >
           <input type="checkbox" checked={extra === 'offhand'} onChange={(e) => setExtra(e.target.checked ? 'offhand' : '')} /> 🗡 plusz támadás a másik könnyű
           fegyverrel{(opt?.mastery ?? '').toLowerCase() === 'nick' ? ' (Nick: nem bónusz cselekvés)' : ' (bónusz cselekvés)'}
+        </label>
+      )}
+      {crossbowOpen && (
+        <label className="inline small" title="Crossbow Expert: az Attack akció után bónusz cselekvésként lőhetsz a kézi számszeríjjal">
+          <input type="checkbox" checked={extra === 'crossbow'} onChange={(e) => setExtra(e.target.checked ? 'crossbow' : '')} /> 🏹 bónusz lövés (Crossbow
+          Expert)
         </label>
       )}
       {recklessOpen && (

@@ -164,6 +164,56 @@ export const FEATURE_RULES: FeatureRule[] = [
       'Rúdfegyverrel (glaive, halberd, pike, quarterstaff, spear, nehéz és hosszú fegyver) lehetőségi támadás jár arra, aki a hatókörödbe lép; az Attack akció után bónusz ütés a nyél végével (1d4).',
   },
   {
+    key: 'crossbow-expert-2014',
+    label: 'Crossbow Expert',
+    names: ['crossbow expert 2014'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A Loading tulajdonság nem köt; az ellenfél közelsége nem ad hátrányt a távolsági támadásodra; az Attack akció után bónusz cselekvésként lőhetsz a kézi számszeríjjal.',
+  },
+  {
+    key: 'crossbow-expert',
+    label: 'Crossbow Expert',
+    names: ['crossbow expert'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'A Loading tulajdonság nem köt; az ellenfél közelsége nem ad hátrányt a távolsági támadásodra; a könnyű számszeríj plusz támadásához is jár a képességmódosító.',
+  },
+  {
+    key: 'mage-slayer-2014',
+    label: 'Mage Slayer',
+    names: ['mage slayer 2014'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'Ha egy melletted álló lény varázsol, reakcióval megtámadhatod; akit megsebzel, hátránnyal dob koncentrációs mentőt; előny a melletted álló lény varázslata elleni mentőkre.',
+  },
+  {
+    key: 'mage-slayer',
+    label: 'Mage Slayer',
+    names: ['mage slayer'],
+    cost: 'none',
+    uses: () => 1,
+    recharge: 'short',
+    auto: true,
+    summary:
+      'Akit megsebzel, hátránnyal dob koncentrációs mentőt; Guarded Mind: egy sikertelen Intelligencia-, Bölcsesség- vagy Karizma-mentő sikeres lehet (rövid pihenőnként egyszer, a gép megkérdez).',
+  },
+  {
+    key: 'spell-sniper',
+    label: 'Spell Sniper',
+    names: ['spell sniper'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A varázslattámadásodat a fél- és a háromnegyed fedezék nem zavarja.',
+  },
+  {
     key: 'savage-attacker',
     label: 'Savage Attacker',
     names: ['savage attacker'],

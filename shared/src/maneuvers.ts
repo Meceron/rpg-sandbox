@@ -11,6 +11,8 @@ export interface Maneuver {
   save?: Ability;
   /** Only a creature of this size or smaller (Trip, Pushing). */
   maxSize?: 'L';
+  /** Made with the reaction an event offers (Riposte: a creature missed the Battle Master in melee), not picked for an attack. */
+  reaction?: boolean;
   summary: string;
 }
 
@@ -23,6 +25,13 @@ export const MANEUVERS: Maneuver[] = [
   { key: 'goading', name: 'Goading Attack', when: 'hit', save: 'wis', summary: '+kocka sebzés; Bölcsesség-mentő, vagy hátrány, ha mást támad' },
   { key: 'distracting', name: 'Distracting Strike', when: 'hit', summary: '+kocka sebzés; a következő, más által ellene tett támadás előnnyel megy' },
   { key: 'feinting', name: 'Feinting Attack', when: 'bonus', summary: 'bónusz cselekvés: előnnyel támadsz, találatnál +kocka sebzés' },
+  {
+    key: 'riposte',
+    name: 'Riposte',
+    when: 'hit',
+    reaction: true,
+    summary: 'ha egy lény közelharcban mellé üt, reakcióval visszaütsz; találatnál +kocka sebzés',
+  },
 ];
 
 /** The superiority die of a Battle Master's level: d8, d10 from the 10th, d12 from the 18th. */

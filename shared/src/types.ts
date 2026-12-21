@@ -12,6 +12,7 @@ import type { SpellArea } from './spell';
 import type { FeatureView, HitDiceView } from './features';
 import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
+import type { CoverMark } from './cover';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -51,6 +52,10 @@ export interface SpellHold {
   concentration?: boolean;
   /** The saving throw made again at the end of each of the creature's turns; a success ends them. */
   save?: { ability: Ability; dc: number };
+  /** A failed repeat save turns the held conditions into this one for good (a gaze turning to stone: restrained, then petrified); either way the hold ends then. */
+  worsen?: string;
+  /** Put on in the creature's own turn: the save waits for the end of its next turn (a gaze met at the start of a turn). */
+  wait?: boolean;
 }
 
 export interface TokenRider {
@@ -232,7 +237,15 @@ export interface Token {
   bonusUsed?: boolean;
   reactionUsed?: boolean;
   /** Opportunity attacks on offer: creatures that left this token's reach this round, and the cell they left (the attack is made as if they still stood there). */
-  opportunity?: { id: string; q: number; r: number; /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */ react?: boolean }[];
+  opportunity?: {
+    id: string;
+    q: number;
+    r: number;
+    /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */
+    react?: boolean;
+    /** Riposte (Battle Master): the creature missed this one in melee; the attack carries the maneuver */
+    riposte?: boolean;
+  }[];
   /** Dash actions this turn: each one adds the base speed to the movement. */
   dashes?: number;
   /** Attacks left of the Attack action that was started (Multiattack / Extra Attack). */
@@ -382,6 +395,26 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** The grapple holding this creature (a monster's hit): the grappler, the escape DC, whether it restrains too. */
+  grappledBy?: { by: string; escape: number; restrained: boolean };
+  /** Swallowed by a monster: blinded, restrained, total cover from outside; the monster's acid every turn (see MonsterSwallow). */
+  swallowedBy?: { by: string; damage: DamagePart[]; threshold: number; dc: number };
+  /** Damage a swallowing monster took in the turn going on from a creature inside it (enough makes it regurgitate). */
+  innerHurt?: number;
+  /** 2024 Protection: attacks at this creature have disadvantage until the protector's next turn, while it stays within 5 feet (its id). */
+  protectedBy?: string;
+  /** Mage Slayer: the concentration saves waiting that go with disadvantage (by index, beside concentrationSaves). */
+  concentrationDis?: boolean[];
+  /** A shot with a loading weapon was made in the Attack action going on: its other attacks cannot be loading shots (Crossbow Expert aside). */
+  loaded?: boolean;
+  /** Cover the DM marked by hand (a low wall, furniture, an arrow slit): it counts on top of what the map gives (see coverBetween). */
+  cover?: CoverMark;
+  /** Surprised at the start of the fight (the DM marks it). 2014: no move, action or reaction in its first turn; 2024: initiative with disadvantage. */
+  surprised?: boolean;
+  /** Averting its eyes from the gazes (a medusa's, a basilisk's): their save does not come, but it cannot see the gazers (their player sets it). */
+  averting?: boolean;
+  /** A shapechanger's present form (a werewolf's "wolf", a vampire's "bat"); absent: its true form. */
+  form?: string;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
   /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */
@@ -392,7 +425,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense';
+  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect' | 'intercept';
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }
@@ -833,6 +866,8 @@ export type ClientMsg =
       horde?: boolean;
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
+      /** Crossbow Expert (2014): the bonus-action shot with a hand crossbow after the Attack action. */
+      crossbow?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */
       /** 2024 Superior Hunter's Prey: the second creature the Hunter's Mark's extra damage goes to (within 30 feet of the marked one). */
       preyTarget?: string;

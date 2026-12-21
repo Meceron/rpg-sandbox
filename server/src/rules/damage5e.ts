@@ -18,6 +18,8 @@ import {
 import { fxMove, fxDamage } from '../fx';
 import { type Room, publicName, addLog, catalogOf } from '../room-core';
 import { saveThen, concentrationCheck } from './decisions5e';
+import { hurtFromInside, swallowOnFailedSave } from './swallow5e';
+import { allyAuraEdge } from './auras5e';
 import { CANNOT_ACT, monsterOf, attackRng, addHold, releaseHolds } from './dnd5e';
 import { addCondition, conditionName, fallToZero, damageWhileDown } from './dying5e';
 import { type Hero, heroOf } from './features5e';
@@ -94,6 +96,13 @@ export function sentinelWatch(room: Room, att: Token, tgt: Token, hit: boolean):
     if (!old && !(hit && rules.some((r) => r.key === 'sentinel'))) continue;
     offerOpportunity(room, e, att, `${publicName(att)} ${hit ? 'eltalálta' : 'megtámadta'} ${publicName(tgt)} lényt ${publicName(e)} mellett: Sentinel`);
   }
+}
+/** Mage Slayer (2014): a creature casts a spell next to the hero: the hero may attack it in melee with its reaction. */
+export function mageSlayerWatch(room: Room, caster: Token): void {
+  if (caster.hidden || !room.battle.combat.active) return;
+  for (const e of room.battle.tokens)
+    if (e.kind !== caster.kind && canReact(e) && distance(e, caster) <= 1 && heroOf(room, e)?.rules.some((r) => r.key === 'mage-slayer-2014'))
+      offerOpportunity(room, e, caster, `${publicName(caster)} varázsol ${publicName(e)} mellett: Mage Slayer`, true);
 }
 /** Sentinel (2024): a creature next to the sentinel takes the Disengage action: the sentinel is offered an opportunity attack at it. */
 
@@ -303,10 +312,19 @@ export function magicResistance(room: Room, t: Token): string {
  * Halfling's Brave against being frightened, Fey Ancestry against charm, Dwarven Resilience against poison, Gnome Cunning against magic,
  * Danger Sense on Dexterity ...). `magic`: the save is against a spell or a magical effect; `conditions`: what a failed save would bring.
  */
-export function saveEdge(room: Room, t: Token, ability: Ability, { conditions = [], magic = false }: { conditions?: string[]; magic?: boolean } = {}): string {
+export function saveEdge(
+  room: Room,
+  t: Token,
+  ability: Ability,
+  { conditions = [], magic = false, from, turning = false }: { conditions?: string[]; magic?: boolean; from?: Token; turning?: boolean } = {},
+): string {
   const why: string[] = [];
+  // an ally's aura (Aura of Authority, Marshal Undead against turning)
+  why.push(...allyAuraEdge(room, t, 'save', turning));
   if (magic && magicResistance(room, t)) why.push('Magic Resistance');
   const hero = t.kind === 'pc' ? heroOf(room, t) : null;
+  // Mage Slayer (2014): a spell of a creature within 5 feet of the hero
+  if (from && from.id !== t.id && distance(from, t) <= 1 && hero?.rules.some((r) => r.key === 'mage-slayer-2014')) why.push('Mage Slayer');
   const fits = (e: SaveEdge) =>
     (!e.abilities || e.abilities.includes(ability)) &&
     (!e.conditions || e.conditions.some((c) => conditions.includes(c))) &&
@@ -348,6 +366,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   };
   if (fx.grapple && give('grappled')) {
     if (fx.grapple.restrained) give('restrained');
+    tgt.grappledBy = { by: att.id, escape: fx.grapple.escape, restrained: fx.grapple.restrained };
     say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Megkötözött, amíg a fogás tart' : ''}.`);
   }
   const free = fx.conditions.filter((c) => give(c));
@@ -373,6 +392,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
       afterHurt(room, tgt, h, taken.total, false, att);
     }
     if (got.length) incapacitatedEndsConcentration(room, tgt);
+    if (!ok && index) swallowOnFailedSave(room, att, 'actions', Number(index[1]), tgt, secret);
     // "The target can repeat the saving throw at the end of each of its turns": the server rolls it, a success ends the conditions
     if (got.length && /repeat the saving throw at the end of each of its turns/i.test(action?.text ?? ''))
       addHold(tgt, { by: att.id, spell: opt.name, conditions: got, save: { ability: sv.ability, dc: sv.dc } });
@@ -381,6 +401,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
 
 export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
+  hurtFromInside(t, total, by);
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
   if (h.dropped && undeadFortitude(room, t, total, crit)) return;
   if (h.dropped) {
@@ -388,7 +409,7 @@ export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, tota
     breakConcentration(room, t, 'elesett');
     if (by) darkOnesBlessing(room, by, t);
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
-  else if (total > 0) concentrationCheck(room, t, total);
+  else if (total > 0) concentrationCheck(room, t, total, by);
   if (by && total > 0) retaliation(room, t, by);
 }
 /** Retaliation (Berserker): a creature within 5 ft that hurt the barbarian draws a melee attack with its reaction. */

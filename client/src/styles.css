@@ -3005,3 +3005,11 @@ details[open] > summary.feature-head::before {
 .party-mini.npc {
   border-style: dashed;
 }
+
+/* the tactical states of a creature (cover, surprise, grapple ...) in the token panel */
+.tactics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}

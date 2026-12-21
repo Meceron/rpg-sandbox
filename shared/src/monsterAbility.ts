@@ -234,7 +234,8 @@ export function monsterAbilitySpell(m: MonsterDef, section: AbilitySection, inde
     save: { ability: eff.ability, half: eff.half },
     ...(eff.damage.length ? { damage: eff.damage } : {}),
     ...(first?.dice ? { cantripDice: { 1: first.dice } } : {}),
-    ...(eff.conditions.length ? { conditions: eff.conditions } : {}),
+    // a gaze turning to stone restrains first (the petrification comes with the repeat save)
+    ...(eff.conditions.length ? { conditions: stoneGaze(entry.text) ? ['restrained'] : eff.conditions } : {}),
     ...(eff.conditionRounds ? { conditionRounds: eff.conditionRounds } : {}),
     ...(eff.area ? { area: eff.area } : {}),
     saveDc: eff.dc,
@@ -595,7 +596,28 @@ export interface MonsterAura {
   immuneOnSave: boolean;
   /** Creature types it spares ("other than a devil", "isn't a demon", "Undead are immune"). */
   spares: string[];
+  /** A gaze (Petrifying Gaze): `eyes` when it needs the eyes to meet (a blinded or averting creature is spared), `stone` when it petrifies. */
+  gaze?: { eyes: boolean; stone?: StoneGaze };
 }
+
+/** A gaze that turns to stone: restrained first, petrified on the failed repeat save; `byFive`: a save failed by 5 or more petrifies at once. */
+export interface StoneGaze {
+  byFive: boolean;
+}
+
+/** A petrifying gaze ("begins to turn to stone and is restrained", 2024 "Second Failure: ... Petrified"); null for anything else. */
+export function stoneGaze(text: string | undefined): StoneGaze | null {
+  const t = (text ?? '').replace(/\s+/g, ' ');
+  if (!/\bbegins? to turn to stone\b|\bSecond Failure:[^.]*\bPetrified\b/i.test(t)) return null;
+  return { byFive: /\bfails? by 5 or more\b[^.]*\bpetrified\b/i.test(t) };
+}
+
+/** A gaze that works only on a creature that sees the monster ("can see the medusa's eyes", "the two of them can see each other"). */
+export const gazeNeedsEyes = (name: string, text: string | undefined): boolean =>
+  /\bgaze\b/i.test(name) &&
+  /\b(?:target|creature|two of them) (?:that |is able to |can )?(?:can )?see (?:each other|the|its|her|his)\b|\b(?:able to|and can) see the\b|\bcan see (?:the [\w-]+'s|its|her|his) eyes\b|\bblinded condition\b/i.test(
+    (text ?? '').replace(/\s+/g, ' '),
+  );
 
 /** The sentence about touching / hitting the monster (and its damage), cut out of the aura's text. */
 function touchPart(text: string): { rest: string; touch?: DamagePart[] } {
@@ -621,8 +643,10 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
   const out: MonsterAura[] = [];
   (m.traits ?? []).forEach((t, index) => {
     const full = (t.text ?? '').replace(/\[Area of Effect\]/gi, '').replace(/\s+/g, ' ');
-    // an aura the monster turns on with its action / bonus action is not always there; a gaze needs the eyes to meet (the DM's call)
-    if (/\buse (?:a|an|its) (?:bonus )?action to\b/i.test(full) || /\bgaze\b/i.test(t.name)) return;
+    // an aura the monster turns on with its action / bonus action is not always there
+    if (/\buse (?:a|an|its) (?:bonus )?action to\b/i.test(full)) return;
+    const gaze = /\bgaze\b/i.test(t.name);
+    const stone = gaze ? stoneGaze(full) : null;
     const trigger: AuraTrigger | null = /\bstarts? (?:its|their) turn (?:within|in (?:the|its|that|a))\b/i.test(full)
       ? 'enter'
       : /\bAt the start of each of [^.]{0,60}?turns,? (?:each|every|all|any)\b/i.test(full)
@@ -638,7 +662,8 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
     const rest = touchPart(full).rest.replace(/\b(?:unless|provided(?: that)?|while|if|as long as)\b[^.;]{0,60}?\bincapacitated\b(?: condition)?/gi, '');
     const eff = monsterSaveEffect(rest);
     const damage = eff ? eff.damage : damageParts(rest.split(/\bOn a successful save\b|\bSuccess:/i)[0]);
-    const conditions = eff ? eff.conditions : [];
+    // turning to stone: restrained first (the petrification comes with the repeat save, see SpellHold.worsen)
+    const conditions = stone ? ['restrained'] : eff ? eff.conditions : [];
     if (!damage.length && !conditions.length) return;
     const untilStart = /\buntil the (?:start|end) of (?:its|their|the (?:creature|target|enemy)'s) next turn\b/i.test(rest);
     const conditionRounds = /\bfor 1 minute\b/i.test(rest) ? 10 : untilStart ? 1 : eff?.conditionRounds;
@@ -654,6 +679,49 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
       enemiesOnly: /\bhostile\b|\benem(?:y|ies)\b|\bof (?:its|the [\w-]+'s|his|her) choice\b|\bcan (?:magically )?force\b/i.test(rest),
       immuneOnSave: /\bimmune to (?:this|the|any|its)\b[^.]{0,60}?(?:for (?:the next )?24 hours|aura|presence)/i.test(rest),
       spares: sparedTypes(rest),
+      ...(gaze ? { gaze: { eyes: gazeNeedsEyes(t.name, full), ...(stone ? { stone } : {}) } } : {}),
+    });
+  });
+  return out;
+}
+
+/** A trait that helps the monster's allies near it (Aura of Authority, Marshal Undead): advantage on their attacks and / or saves. */
+export interface MonsterAllyAura {
+  index: number;
+  name: string;
+  rangeFt: number;
+  attacks: boolean;
+  saves: boolean;
+  /** Only the saves against turning undead ("against features that turn undead"). */
+  turningOnly: boolean;
+  /** Only allies of this creature type ("undead creatures of its choice"). */
+  type?: string;
+  /** The monster itself too ("the hobgoblin and its allies"). */
+  self: boolean;
+}
+
+/** The monster's traits that give its allies near it advantage (its incapacitation suppresses them). */
+export function monsterAllyAuras(m: Pick<MonsterDef, 'traits'>): MonsterAllyAura[] {
+  const out: MonsterAllyAura[] = [];
+  (m.traits ?? []).forEach((t, index) => {
+    const text = (t.text ?? '').replace(/\[Area of Effect\]/gi, '').replace(/\s+/g, ' ');
+    if (/\bstarts? (?:its|their) turn\b/i.test(text) || !/\ballies\b|\bally\b|\bcreatures of (?:its|his|her) choice\b/i.test(text)) return;
+    const range = /(\d+)-foot Emanation/i.exec(text) ?? /\bwithin (\d+) feet of (?:it|him|her|the [\w -]+?)\b/i.exec(text);
+    const adv = /\bha(?:ve|s) advantage on ([^.]*)/i.exec(text);
+    if (!range || !adv) return;
+    const attacks = /\battack rolls\b/i.test(adv[1]);
+    const saves = /\bsaving throws\b/i.test(adv[1]);
+    if (!attacks && !saves) return;
+    const type = /\b(undead|fiend|devil|demon|giant|goblinoid|dragon) (?:ally|allies|creatures)\b/i.exec(text);
+    out.push({
+      index,
+      name: abilityBaseName(t.name),
+      rangeFt: Number(range[1]),
+      attacks,
+      saves,
+      turningOnly: /\bturns? undead\b/i.test(adv[1]),
+      ...(type ? { type: type[1].toLowerCase() } : {}),
+      self: /\b(?:the [\w -]+|it|he|she) and (?:its|his|her|each|undead|the)\b/i.test(text) || /^(?:The [\w -]+|It) and\b/i.test(text),
     });
   });
   return out;
@@ -705,4 +773,136 @@ export function lairWindow(combat: Pick<Combat, 'active' | 'round'>, t: Pick<Tok
   if (t.lairLast?.round === combat.round) return 'Ebben a körben már volt odú-akció.';
   if (t.lairLast && t.lairLast.index === index && t.lairLast.round === combat.round - 1) return 'Ugyanaz az odú-akció két egymást követő körben nem jár.';
   return '';
+}
+
+// ---------- swallowing ----------
+
+/** A monster that swallows a creature (a behir, a purple worm, a giant toad ...): what its statblock says about it. */
+export interface MonsterSwallow {
+  section: AbilitySection;
+  index: number;
+  name: string;
+  /**
+   * How the swallowing comes: `attack` – the entry makes another attack first ("makes one bite attack against a target it is grappling. If the
+   * attack hits ... swallowed"; `attack` names it); `hit` – the entry is itself an attack, and its hit's failed save swallows (a purple worm's
+   * bite); `save` – the entry asks for a save, a failure swallows (2024); `auto` – it simply swallows a grappled target (a 2024 toad).
+   */
+  kind: 'attack' | 'hit' | 'save' | 'auto';
+  attack?: string;
+  /** What the swallowed creatures take, at the start (or the end) of the monster's turns. */
+  damage: DamagePart[];
+  when: 'start' | 'end';
+  /** "If the worm takes 30 damage or more on a single turn from a creature inside it ... DC 21 Constitution saving throw ... regurgitate". */
+  threshold?: number;
+  dc?: number;
+  /** The biggest size it swallows, as a size letter. */
+  maxSize?: string;
+  /** How many it can hold at a time. */
+  capacity: number;
+  /** "if the worm dies ... can escape from the corpse by using 20 feet of movement". */
+  escapeFt?: number;
+}
+
+const COUNT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/** The swallowing entry of a monster, read from its text; null when it swallows nothing. */
+export function monsterSwallow(m: Pick<MonsterDef, 'actions' | 'bonus' | 'legendary'>): MonsterSwallow | null {
+  for (const section of ['actions', 'bonus', 'legendary'] as const) {
+    const list = m[section] ?? [];
+    for (let index = 0; index < list.length; index++) {
+      const e = list[index];
+      const text = (e.text ?? '').replace(/\s+/g, ' ');
+      if (!/\bswallowed (?:creature|target)\b|\bwhile swallowed\b|\bis (?:also )?swallowed\b|\bbe swallowed\b|\bswallows (?:a|the|one)\b/i.test(text)) continue;
+      const by = /\bmakes one (\w+) attack against\b/i.exec(text);
+      const kind: MonsterSwallow['kind'] = by
+        ? 'attack'
+        : isAttackText(text)
+          ? 'hit'
+          : /\bsaving throw\b|\bmentő DC\b|\bFailure:|\bSikertelen:/i.test(text)
+            ? 'save'
+            : 'auto';
+      // the damage sentence: "... takes 21 (6d6) acid damage at the start of each of the behir's turns" (2024 toad: "at the end of each")
+      const at = /\bat the (start|end) of (?:each of )?(?:the |its )?[\w' -]{0,30}?(?:next )?turns?\b/i.exec(text);
+      const sentenceStart = at ? Math.max(text.lastIndexOf('.', at.index) + 1, 0) : -1;
+      const sentence = at ? text.slice(sentenceStart, text.indexOf('.', at.index) < 0 ? undefined : text.indexOf('.', at.index) + 1) : '';
+      const damage = sentence ? damageParts(sentence) : [];
+      const threshold = /\btakes (\d+) damage or more on a single turn\b/i.exec(text);
+      const dc = /\bDC (\d+) Constitution saving throw\b/i.exec(text);
+      const size = /\b(?:a|an|one) (Tiny|Small|Medium|Large|Huge)(?: or smaller)?\b[^.]{0,40}?(?:target|creature)/i.exec(text);
+      const only = /\b(?:can have only one|only one (?:creature|target) swallowed)\b/i.test(text);
+      const upTo = /\bup to (\w+) creatures swallowed\b/i.exec(text) ?? /\bcan hold up to (\w+) creatures?\b/i.exec(text);
+      const escape = /\busing (\d+) feet of movement\b/i.exec(text);
+      return {
+        section,
+        index,
+        name: abilityBaseName(e.name),
+        kind,
+        ...(by ? { attack: by[1] } : {}),
+        damage,
+        when: at && at[1].toLowerCase() === 'end' ? 'end' : 'start',
+        ...(threshold ? { threshold: Number(threshold[1]) } : {}),
+        ...(dc ? { dc: Number(dc[1]) } : {}),
+        ...(size ? { maxSize: SIZE_LETTER[size[1].toLowerCase()] } : {}),
+        capacity: only ? 1 : upTo ? (COUNT_WORDS[upTo[1].toLowerCase()] ?? (Number(upTo[1]) || 99)) : 99,
+        ...(escape ? { escapeFt: Number(escape[1]) } : {}),
+      };
+    }
+  }
+  return null;
+}
+
+// ---------- shapechangers ----------
+
+/** A shapechanger's forms (a werewolf, a vampire, an imp): the entry that changes it, what it costs, the forms its entries name. */
+export interface MonsterShapes {
+  section: 'traits' | AbilitySection;
+  index: number;
+  name: string;
+  /** The action economy of the change ("use its action": action; a 2024 Shape-Shift among the bonus actions: bonus). */
+  cost: 'action' | 'bonus';
+  /** The true form's name ("humanoid", "vampire"); the first of `forms`. */
+  trueForm: string;
+  /** Every form, lower case: the true one first, then the ones the "(Wolf or Hybrid Form Only)" entries name. */
+  forms: string[];
+}
+
+/** The forms an entry is limited to ("Bite (Wolf or Hybrid Form Only)" -> ['wolf', 'hybrid']); null: every form. */
+export function formsOnly(name: string): string[] | null {
+  const m = /\(([^()]{1,60}?) Forms? Only\)/i.exec(name);
+  return m
+    ? m[1]
+        .split(/,|\bor\b/i)
+        .map((f) => f.trim().toLowerCase())
+        .filter(Boolean)
+    : null;
+}
+
+/** May an entry be used in this form (undefined: the true form)? */
+export function formAllows(name: string, shapes: MonsterShapes | null, form: string | undefined): boolean {
+  const only = formsOnly(name);
+  if (!only || !shapes) return true;
+  return only.includes((form ?? shapes.trueForm).toLowerCase());
+}
+
+/** The monster's shapechanging (Shapechanger trait, 2024 Shape-Shift); null for a monster that does not change. */
+export function monsterShapes(m: Pick<MonsterDef, 'name' | 'traits' | 'actions' | 'bonus'>): MonsterShapes | null {
+  for (const section of ['traits', 'actions', 'bonus'] as const) {
+    const list = m[section] ?? [];
+    const index = list.findIndex((e) => /^\s*(?:shapechanger|shape-?shift|change shape)\b/i.test(e.name));
+    if (index < 0) continue;
+    const e = list[index];
+    const text = (e.text ?? '').replace(/\s+/g, ' ');
+    const tags = [...m.actions, ...(m.bonus ?? [])].flatMap((x) => formsOnly(x.name) ?? []);
+    const own = m.name.trim().split(/\s+/).pop()!.toLowerCase();
+    const named = /\btrue form, which is (?:a |an )?(\w+)/i.exec(text) ?? /\breturns to its (?:true )?(\w+) form\b/i.exec(text);
+    const trueForm = (named?.[1] ?? (tags.includes(own) ? own : 'true')).toLowerCase();
+    // forms only the text names: a vampire's mist, an imp's rat / raven / spider
+    const told: string[] = /\bcloud of mist\b|\bmist form\b/i.test(text) ? ['mist'] : [];
+    const like = /\bresembles? (.+?)(?:,? or (?:back|it returns)|\. )/i.exec(text);
+    if (like) for (const w of like[1].matchAll(/\ban? ([a-z]+)/gi)) told.push(w[1].toLowerCase());
+    const forms = [trueForm, ...tags, ...told].filter((f, i, all) => all.indexOf(f) === i);
+    if (forms.length < 2) forms.push('más alak');
+    return { section, index, name: abilityBaseName(e.name), cost: section === 'bonus' ? 'bonus' : 'action', trueForm, forms };
+  }
+  return null;
 }

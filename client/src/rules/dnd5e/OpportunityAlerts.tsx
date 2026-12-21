@@ -1,14 +1,33 @@
 import type { ClientMsg, PendingAsk, RoomView, TokenView } from '@rpg/shared';
 import { useConcentrationRoll } from './ConcentrationSavePanel';
 
-const ASK_ICON: Record<PendingAsk['kind'], string> = { dodge: '🤸', hdefense: '🏹', indomitable: '🛡', legendary: '🐲' };
+const ASK_ICON: Record<PendingAsk['kind'], string> = {
+  dodge: '🤸',
+  hdefense: '🏹',
+  indomitable: '🛡',
+  legendary: '🐲',
+  guardedmind: '🧠',
+  protect: '🛡',
+  intercept: '🛡',
+};
 const ASK_QUESTION: Record<PendingAsk['kind'], string> = {
   dodge: 'Rendkívüli kitérés (reakció): a sebzés fele?',
   hdefense: "Superior Hunter's Defense (reakció): ellenállás erre a sebzésre (és a típusára a kör végéig)?",
   indomitable: 'Indomitable: újradobod a mentőt?',
   legendary: 'Legendary Resistance: a mentő sikeres legyen?',
+  guardedmind: 'Guarded Mind (Mage Slayer): a mentő sikeres legyen? (rövid pihenőnként egyszer)',
+  protect: 'Protection (reakció): a pajzsoddal véded, a támadás hátránnyal megy?',
+  intercept: 'Interception (reakció): 1d10 + jártassági bónusszal kevesebb sebzés?',
 };
-const ASK_YES: Record<PendingAsk['kind'], string> = { dodge: '🤸 Kitérek', hdefense: '🏹 Védekezem', indomitable: '🛡 Újradobom', legendary: '🐲 Használom' };
+const ASK_YES: Record<PendingAsk['kind'], string> = {
+  dodge: '🤸 Kitérek',
+  hdefense: '🏹 Védekezem',
+  indomitable: '🛡 Újradobom',
+  legendary: '🐲 Használom',
+  guardedmind: '🧠 Használom',
+  protect: '🛡 Védem',
+  intercept: '🛡 Közbelépek',
+};
 
 /** A concentration save the viewer has to roll, whichever creature is selected (the token panel has the same button). */
 function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: ClientMsg) => void }) {
@@ -39,7 +58,7 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
   const offers = mine.flatMap((t) =>
     (t.opportunity ?? []).flatMap((o) => {
       const mover = tokens.find((x) => x.id === o.id);
-      return mover && !mover.dead ? [{ t, mover }] : [];
+      return mover && !mover.dead ? [{ t, mover, riposte: !!o.riposte, react: !!o.react }] : [];
     }),
   );
   // the decisions after the dice (Uncanny Dodge, Indomitable, Legendary Resistance): the player's own; the DM may answer any of them
@@ -62,10 +81,11 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
           <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>Nem</button>
         </div>
       ))}
-      {offers.map(({ t, mover }) => (
+      {offers.map(({ t, mover, riposte, react }) => (
         <div key={`${t.id}-${mover.id}`} className="opportunity-alert">
           <span>
-            ⚠ <b>Lehetőségi támadás</b> {t.name}: {mover.name} ellen (reakció).
+            ⚠ <b>{riposte ? 'Riposte' : react ? 'Támadás reakcióval' : 'Lehetőségi támadás'}</b> {t.name}: {mover.name} ellen (reakció
+            {riposte ? ', fölénykockával' : ''}).
           </span>
           <button className="primary" onClick={() => onAct(t.id, mover.id)}>
             ⚔ Támadok

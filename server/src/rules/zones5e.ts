@@ -59,7 +59,7 @@ const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !z.exclude.includ
  * A creature starts its turn in a zone, or enters it: the saving throw and the damage (once a round for each creature). `after` hears
  * whether the creature saved (a monster's aura makes a creature that saved immune to it).
  */
-export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolean) => void): void {
+export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolean, got: number) => void): void {
   const round = room.battle.combat.round;
   if (z.hit[t.id] === round) return;
   z.hit[t.id] = round;
@@ -70,7 +70,7 @@ export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolea
   const land = (half: boolean) => damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half });
   if (!z.save) {
     zoneLands(room, z, t, line0, land(false), false, secret);
-    return after?.(false);
+    return after?.(false, NaN);
   }
   const save = z.save;
   const blessed = blessDie(t);
@@ -81,7 +81,7 @@ export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolea
     const evade = evades(room, t, save.ability, save.half);
     const line = `${line0} – ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${save.dc}: ${saved ? 'sikeres' : 'sikertelen'}${evade ? ' (Evasion)' : ''}`;
     zoneLands(room, z, t, line, saved && (!save.half || evade) ? { total: 0, note: '' } : land(saved || evade), saved, secret);
-    after?.(saved);
+    after?.(saved, got);
   });
 }
 /** What a zone does to a creature once its save (if any) is decided: the damage, and the conditions on a failed save. */
