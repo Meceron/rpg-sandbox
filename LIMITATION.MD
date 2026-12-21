@@ -77,7 +77,7 @@ A platform jelenlegi korlátai és szándékos egyszerűsítései, témánként.
 
 - A `npm run test:browser` (`browser/`, ~30 mp) **valódi böngészőben** járja be a fő útvonalakat egy **valódi szerver** ellen, amit a teszt indít (saját adatmappa, a demó-seed, egy admin az env-ből, két zip a fixture katalógusból): regisztráció → kaland létrehozása → e-mail mentése → jelszóváltoztatás → újra belépés → fióktörlés; a DM a demó-kalandban (térkép, csapat, DM-eszközök, a hős képességei, rövid pihenő); egy játékos ugyanaz az asztal DM-eszközök nélkül, és **csak a saját hőse** képességeivel; az admin a zipek **telepítése a böngészőből**; a **felhasználókezelő oldalon** fiók létrehozása (generált jelszóval, e-mail címmel, szereppel; az új fiók be tud lépni), foglalt név elutasítása, szerepadás, jelszó-visszaállítás (az új jelszóval be lehet lépni, a régivel nem), fióktörlés, a mentés gombja. Egy mutációs próbával ellenőriztem: ha a Képességek panel elveszti a tulajdonos-ellenőrzést, a teszt elbukik.
 - **Helyben a saját Chrome-odat használja** (`channel: chrome`, nem tölt le böngészőt; `PW_CHANNEL=msedge` más böngésző, `PW_CHANNEL=chromium` a Playwright saját Chromiumja, amit `npx playwright install chromium` tölt le). A CI Chromiumot telepít, és hibánál feltölti a jelentést és a képernyőképeket.
-- **Nem fedi:** a **3D dobókockát** (a 3D motor WebGL-t igényel; a fej nélküli Chrome-ban nem próbáltam, ezért a tesztek a kockadobást nem indítják), a harc **teljes menetét** a felületen (a kattintós támadás, a varázslatválasztó, az átlépés a körön: ezt a szerveroldali e2e játssza végig üzenetekkel), a **térképszerkesztőt és a harci rács festését** (a világszerkesztőből csak a Csomagok fül van tesztelve), a **karakterkészítő varázslót**, a hangulati **témákat**, a **mobil** nézetet és más böngészőket (Firefox, Safari). A tesztek a **szöveg** alapján keresnek: egy felirat átírása a tesztet is javítja.
+- **Nem fedi:** a **3D dobókockát** (a 3D motor WebGL-t igényel; a fej nélküli Chrome-ban nem próbáltam, ezért a tesztek a kockadobást nem indítják), a harcból csak egy kört (`combat.spec.ts`: a DM indítja, a mágus a Varázslatok panelen kasztol, majd átadja a kört; a teljes menetet a szerveroldali e2e játssza végig üzenetekkel), a **térképszerkesztőt és a harci rács festését** (a világszerkesztőből csak a Csomagok fül van tesztelve), a karakterkészítőből csak egy harcos és egy mágus útját (`character.spec.ts`: felszerelés és VÉ, varázslatválasztás), a hangulati **témákat**, a **mobil** nézetet és más böngészőket (Firefox, Safari). A tesztek a **szöveg** alapján keresnek: egy felirat átírása a tesztet is javítja.
 - A tesztek **egy szerveren, egymás után** futnak (`workers: 1`): egy elbukott teszt a megosztott adatot félig hagyhatja (a tesztek saját, egyedi fiókot használnak, ahol írnak).
 
 ## Kaland-fájl más szerveren
@@ -193,9 +193,9 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### Javasolt sorrend
 
-1. Monster Manual import (ettől lesznek játszhatók a nem WoW-os asztalok).
-2. Az alosztály-képességek hatása (a vezetett szintlépés, az alosztály-választás, a Battle Master és a paladin esküvők kész).
-3. Mágikus tárgyak hatása (a fegyver-mesterség kész).
+1. A többi alosztály-képesség hatása (a vezetett szintlépés, az alosztály-választás, a Battle Master, a paladin esküvők, a Life Domain, az Evocation, a Champion, a Fiend, az Assassin, a Berserker, a Hunter és a Thief kész).
+2. Mágikus tárgyak hatása (a fegyver-mesterség kész).
+3. A szörny Spellcasting-blokkja és az aurák (a Monster Manual és a többi bestiary importja már kész: `npm run import:bestiary`, lásd `docs/IMPORT.md`).
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
 

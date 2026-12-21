@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { portraitUrl, sanitizeCharacter, type Character } from '@rpg/shared';
-import { addPlayer, buildView, catalogOf, createRoom, getCharacterBook, handleMessage, refreshCharacterTokens, type Actor as RoomActor } from '../src/rooms';
+import { addPlayer, catalogOf, createRoom, getCharacterBook, handleMessage, refreshCharacterTokens, type Actor as RoomActor } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: RoomActor = { role: 'dm', playerId: null };
 let seq = 0;

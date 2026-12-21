@@ -123,3 +123,50 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await expect(langs.getByLabel('Nyelv felvétele')).toBeVisible();
   if (process.env.SHOT) await langs.screenshot({ path: process.env.SHOT });
 });
+
+test('a new mage picks a cantrip and a spell in the wizard: the picker marks them, and the finished sheet has them', async ({ page }) => {
+  await register(page, uniqueName('Mago'), 'Mago-passw0rd-1');
+  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
+  await page.getByRole('button', { name: '+ Új karakter' }).click();
+  await page.locator('.modal').getByLabel('Szabálykönyv').selectOption({ label: 'D&D 5e – World of Warcraft' });
+  const next = () => page.getByRole('button', { name: 'Tovább →' }).click();
+
+  await page.getByLabel('A karakter neve').fill('Varázsló Vera');
+  await next();
+  await page.locator('.pick', { hasText: 'Ember' }).first().click();
+  await next();
+  await page.getByLabel('Előtörténet').fill('Egy könyvtáros lánya.');
+  await next();
+  await page.locator('.pick', { hasText: 'Mágus' }).first().click();
+  await next();
+  const selects = page.locator('.abilities select');
+  for (const [i, v] of ['8', '14', '13', '15', '12', '10'].entries()) await selects.nth(i).selectOption(v);
+  await next();
+  await expect(page.locator('.wizard-feats')).toBeVisible();
+  await next();
+  const skillBoxes = page.locator('.skills input[type=checkbox]');
+  for (let i = 0; i < 2; i++) await skillBoxes.nth(i).check();
+  await next();
+  await next(); // no equipment
+
+  // the spells: a mage learns from the class list; a pick shows ✔ in the list and lands on the sheet being made
+  const step = page.locator('.wizard-spells');
+  await expect(step).toBeVisible();
+  await step.getByRole('button', { name: '✨ Varázslat felvétele…' }).click();
+  const picker = page.locator('.small-modal');
+  for (const name of ['Fire Bolt', 'Magic Missile']) {
+    await picker.getByPlaceholder('Keresés…').fill(name);
+    await picker.locator('.char-item', { hasText: name }).first().click();
+    await picker.getByRole('button', { name: 'Kiválasztás' }).click();
+    await expect(picker.locator('.char-item', { hasText: name }).first()).toContainText(`✔ ${name}`);
+  }
+  await picker.getByRole('button', { name: '✕ Bezár' }).click();
+  await expect(step).toContainText('Fire Bolt');
+  await expect(step).toContainText('Magic Missile');
+  await next();
+
+  await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
+  await expect(page.getByRole('button', { name: /Varázsló Vera/ })).toBeVisible();
+  await expect(page.locator('.char-editor')).toContainText('Fire Bolt');
+  await expect(page.locator('.char-editor')).toContainText('Magic Missile');
+});

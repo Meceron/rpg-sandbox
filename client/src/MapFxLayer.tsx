@@ -15,7 +15,7 @@ export function Flying({ shot, size, onDone }: { shot: Shot; size: number; onDon
     if (flight) flight.onfinish = onDone;
     return () => flight?.cancel();
     // one flight for one shot
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one flight for one shot
   }, []);
   const angle = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
   const color = shotColor(shot.damageType);
@@ -100,7 +100,7 @@ export function ZoneShape({
         fill: 'backwards',
       }) ?? null;
     // one walk for one message
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one walk for one message
   }, [motion?.n]);
   return (
     <g ref={ref}>

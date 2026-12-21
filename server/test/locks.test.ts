@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { hexKey, offsetToAxial, type Character } from '@rpg/shared';
 import { setLockRng } from '../src/locks';
 import { splitRoom, joinRoom } from '../src/roomparts';
-import { type Actor, type Room, UserError, addPlayer, buildView, createRoom, engineFor, getCharacterBook, handleMessage } from '../src/rooms';
+import { type Actor, type Room, UserError, addPlayer, createRoom, engineFor, getCharacterBook, handleMessage } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const at = (col: number) => offsetToAxial(col, 4);

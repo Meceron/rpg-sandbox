@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fogRows, mergeCatalogs, offsetToAxial, type SpellDef } from '@rpg/shared';
-import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+import { createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor, type Room } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 import { fxForView } from '../src/fx';
 

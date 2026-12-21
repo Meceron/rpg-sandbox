@@ -118,7 +118,7 @@ export function AdventureModal({
   // Pull in server-side changes (hint revealed, loot awarded) while there are no unsaved edits.
   useEffect(() => {
     if (!dirty) setDraft(structuredClone(server));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new server state is pulled in; saving (dirty -> false) brings one anyway
   }, [server]);
 
   const edit = (fn: (a: Adventure) => void) => {

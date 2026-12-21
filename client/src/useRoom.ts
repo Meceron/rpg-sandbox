@@ -12,6 +12,8 @@ export function useRoom(session: Session) {
   const [status, setStatus] = useState<Status>('connecting');
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  // a room seen once is not "denied" later: a long outage keeps retrying (read in the socket's callbacks, so a ref, not the state)
+  const seen = useRef(false);
 
   useEffect(() => {
     let closed = false;
@@ -21,7 +23,7 @@ export function useRoom(session: Session) {
     const retry = () => {
       if (closed) return;
       attempts++;
-      if (attempts >= 4 && !view) return setStatus('denied');
+      if (attempts >= 4 && !seen.current) return setStatus('denied');
       setStatus('reconnecting');
       timer = setTimeout(connect, Math.min(5000, 400 * attempts));
     };
@@ -45,6 +47,7 @@ export function useRoom(session: Session) {
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data) as ServerMsg;
         if (msg.type === 'state') {
+          seen.current = true;
           setView(msg.view);
           setFx({ n: ++messages.current, list: msg.fx ?? [] });
         } else setError(msg.message);
@@ -57,7 +60,6 @@ export function useRoom(session: Session) {
       clearTimeout(timer);
       wsRef.current?.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.code, session.token]);
 
   useEffect(() => {

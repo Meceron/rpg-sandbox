@@ -165,7 +165,7 @@ export function CharacterWizard({
       'bg',
     );
     return [fromBackground, build(classGear.entries, 'cls')];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- classGear comes from cls and classPicks
   }, [gear, toolChoice?.kind, background.backgroundTool, background.gearPicks, items, equipment, cls, classPicks]);
   const gold = (gear?.gp ?? 0) + classGear.gp;
 
@@ -181,7 +181,7 @@ export function CharacterWizard({
     c.equipment = [...equipment, ...classItems, ...gearItems];
     if (gold) c.coins = { gp: gold };
     return { ...c, ...background, ...spellPart };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scores come from assigned/bought/method, subraces from catalog/raceId
   }, [
     rulesetId,
     name,

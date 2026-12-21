@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legendaryResistanceOf, mergeCatalogs, offsetToAxial, type MonsterDef } from '@rpg/shared';
-import { buildView, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, addPlayer, type Actor } from '../src/rooms';
+import { createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, addPlayer, type Actor } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

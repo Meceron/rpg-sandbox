@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { offsetToAxial } from '@rpg/shared';
-import { type Actor, UserError, addPlayer, buildView, createRoom, handleMessage } from '../src/rooms';
+import { type Actor, UserError, addPlayer, createRoom, handleMessage } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

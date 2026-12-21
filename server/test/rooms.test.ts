@@ -17,7 +17,6 @@ import {
   actorFor,
   addMap,
   addPlayer,
-  buildView,
   atlasImageFile,
   canSeeAtlasImage,
   canSeeMapImage,
@@ -33,6 +32,7 @@ import {
   type Actor,
   type Room,
 } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -126,13 +126,15 @@ test('players only see non-hidden tokens and no NPC stats', () => {
   assert.equal(JSON.stringify(view).includes('Ambusher'), false);
 });
 
-test('players can edit own hp but not conditions or others', () => {
+test('players cannot type over hp, max hp, ac, conditions or name of their own token', () => {
   const { room, player, pc } = setup();
-  handleMessage(room, player, { type: 'updateToken', id: pc.id, patch: { hp: 3, conditions: ['prone'], name: 'Hacked' } });
-  assert.equal(pc.hp, 3);
+  const before = { hp: pc.hp, maxHp: pc.maxHp, ac: pc.ac };
+  handleMessage(room, player, { type: 'updateToken', id: pc.id, patch: { hp: 3, maxHp: 9999, ac: 50, conditions: ['prone'], name: 'Hacked' } });
+  assert.deepEqual({ hp: pc.hp, maxHp: pc.maxHp, ac: pc.ac }, before);
   assert.deepEqual(pc.conditions, []);
   assert.equal(pc.name, 'Arthas');
-  handleMessage(room, dm, { type: 'updateToken', id: pc.id, patch: { conditions: ['prone', 'bogus'] } });
+  handleMessage(room, dm, { type: 'updateToken', id: pc.id, patch: { hp: 3, conditions: ['prone', 'bogus'] } });
+  assert.equal(pc.hp, 3);
   assert.deepEqual(pc.conditions, ['prone']);
 });
 

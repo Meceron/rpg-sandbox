@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { modules, offsetToAxial, sanitizeBasicCharacter, getRuleset } from '@rpg/shared';
 import { loadModuleEngines } from '../src/modules';
 import { getEngine } from '../src/rules/engine';
-import { addPlayer, buildView, createRoom, engineFor, getCharacterBook, handleMessage, type Actor, type Room } from '../src/rooms';
+import { addPlayer, createRoom, engineFor, getCharacterBook, handleMessage, type Actor, type Room } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 

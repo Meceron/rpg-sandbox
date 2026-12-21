@@ -94,10 +94,10 @@ export function MapGenPanel({
   const decor = decorOn ? decorDensity : 0;
 
   const shares = { wall: wall ?? biome.gen.wall, difficult: difficult ?? biome.gen.difficult, water: water ?? biome.gen.water };
+  const { wall: wallShare, difficult: difficultShare, water: waterShare } = shares;
   const layout = useMemo(
-    () => generateTerrain({ biome, cols, rows, seed, ...shares }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [biome, cols, rows, seed, shares.wall, shares.difficult, shares.water],
+    () => generateTerrain({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare }),
+    [biome, cols, rows, seed, wallShare, difficultShare, waterShare],
   );
 
   // the preview: the very same renderer at a small hex size (debounced while a slider moves)

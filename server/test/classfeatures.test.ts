@@ -24,7 +24,6 @@ import {
 import {
   addPlayer,
   attackOptionsForActor,
-  buildView,
   catalogOf,
   createRoom,
   getCatalog,
@@ -36,6 +35,7 @@ import {
   type Actor,
   type Room,
 } from '../src/rooms';
+import { buildView } from '../src/roomView';
 
 const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;

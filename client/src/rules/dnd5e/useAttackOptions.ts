@@ -9,11 +9,12 @@ export function useAttackOptions(view: RoomView, session: Session, token: TokenV
   const shillelagh = token?.riders?.find((r) => r.weaponDie)?.weaponDie ?? '';
   // in a fight only the weapons in hand are offered: the list changes with them and with the fight starting or ending
   const hands = `${view.battle.combat.active}:${token?.handItems?.filter((h) => h.held).map((h) => h.id)}`;
+  const tokenId = token?.id;
   useEffect(() => {
     setOptions([]);
-    if (!token || !allowed) return;
+    if (!tokenId || !allowed) return;
     let live = true;
-    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(token.id)}/attacks`, {
+    fetch(`/api/rooms/${encodeURIComponent(session.code)}/tokens/${encodeURIComponent(tokenId)}/attacks`, {
       headers: { Authorization: `Bearer ${session.token}` },
     })
       .then((r) => (r.ok ? r.json() : []))
@@ -22,6 +23,6 @@ export function useAttackOptions(view: RoomView, session: Session, token: TokenV
     return () => {
       live = false;
     };
-  }, [token?.id, token?.name, shillelagh, hands, allowed, session.code, session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tokenId, token?.name, shillelagh, hands, allowed, session.code, session.token]);
   return options;
 }

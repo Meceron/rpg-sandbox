@@ -131,7 +131,7 @@ export function SpellPanel({
           break;
         }
     setSlot(l);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a default when the spell or caster changes; a slot picked by hand stays
   }, [sel, token?.id]);
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export function SpellPanel({
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once per spell, the spell object is rebuilt every render
   }, [spell?.id, view.code, token?.id]);
 
   // the result comes back as the DM's notification entry: show it on the table
@@ -195,12 +195,12 @@ export function SpellPanel({
   useEffect(() => {
     // a feat's spell with no free slot left: offer the free cast first
     setFeatFree(!!fsp?.free && featFreeLeft && !(max && spell && [...Array(10 - spell.level).keys()].some((k) => freeSlots(spell.level + k) > 0)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a default when the spell or caster changes; a choice by hand stays
   }, [sel, token?.id]);
   // a ritual spell out of combat with no free slot of its level: offer the ritual first
   useEffect(() => {
     setAsRitual(!!spell?.ritual && spell.level > 0 && !view.battle.combat.active && !(max && freeSlots(spell.level) > 0));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a default when the spell, caster or fight changes; a choice by hand stays
   }, [sel, token?.id, view.battle.combat.active]);
   const selfShape = !!area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape);
   const locked = token && area && aimState?.casterId === token.id ? aimState.locked : null;
@@ -210,8 +210,21 @@ export function SpellPanel({
     return () => {
       if (getAim()?.casterId === token.id) setAim(null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new template per spell and caster; the effect below keeps range and position current
   }, [spell?.id, token?.id, allowed]);
+  // the template follows the panel: a longer range (Distant Spell) and, for a self-centred area, the caster's own step
+  const casterId = token?.id;
+  const casterQ = token?.q;
+  const casterR = token?.r;
+  const pointArea = area?.origin === 'point';
+  useEffect(() => {
+    const now = getAim();
+    if (!now || now.casterId !== casterId || casterQ === undefined || casterR === undefined) return;
+    const rangeFt = pointArea ? reachFeet : null;
+    const self = selfShape ? { q: casterQ, r: casterR } : now.locked;
+    if (now.rangeFt === rangeFt && now.locked?.q === self?.q && now.locked?.r === self?.r) return;
+    setAim({ ...now, rangeFt, locked: self });
+  }, [casterId, casterQ, casterR, pointArea, reachFeet, selfShape]);
   useEffect(() => setExcluded([]), [locked?.q, locked?.r, spell?.id]);
   const feetPer = view.battle.feetPerHex ?? 5;
   const inTemplate = useMemo(() => {
@@ -240,7 +253,7 @@ export function SpellPanel({
     preset.current = marked?.id ?? null;
     if (!marked) return setTargets((t) => t.filter((id) => id !== was)); // the mark taken back
     setTargets(markedTargets());
-  }, [marked?.id, token?.id, spell?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [marked?.id, token?.id, spell?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per new mark on the map
 
   // the action bar asks for a spell: it is chosen, then cast as if the button was pressed
   const wanted = useActionRequest('spell', token?.id);
@@ -253,7 +266,7 @@ export function SpellPanel({
     // the spell already chosen: what was picked by hand gives way to the target marked on the map
     if (wanted.id === sel && marked) setTargets(markedTargets());
     setArmed(wanted);
-  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once per request from the map
   useEffect(() => {
     if (!armed || sel !== armed.id) return;
     // the slot, the targets and the dart split settle first
@@ -265,11 +278,13 @@ export function SpellPanel({
   }, [armed, sel]);
 
   // a new target, or another slot: the darts are split evenly again (the DM / player can change it per target)
+  const targetsKey = targets.join(',');
   useEffect(() => {
     if (!splitN) return setDartSplit({});
-    const even = splitDarts(splitN, targets.length);
-    setDartSplit(Object.fromEntries(targets.slice(0, even.length).map((id, i) => [id, even[i]])));
-  }, [splitN, targets.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+    const ids = targetsKey ? targetsKey.split(',') : [];
+    const even = splitDarts(splitN, ids.length);
+    setDartSplit(Object.fromEntries(ids.slice(0, even.length).map((id, i) => [id, even[i]])));
+  }, [splitN, targetsKey]);
 
   const known = useMemo(() => {
     const ids = new Set(sheet?.spells ?? []);

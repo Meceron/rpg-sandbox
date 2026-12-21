@@ -236,7 +236,7 @@ export function HexMap({
   const timeline = useMemo(
     () => (live ? batchTimeline(live, (id) => tokens.find((t) => t.id === id) ?? null) : NOTHING),
     // where they stood when the batch arrived
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- where the tokens stood when the batch arrived, not where they stand later
     [live],
   );
   // tokens that show up later fade in, the ones that leave fade out
@@ -314,8 +314,7 @@ export function HexMap({
   };
   // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
   const terrainKey = battle.terrainRows.join('\n');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const terrain = useMemo(() => parseTerrainRows(battle.terrainRows, cols, rows), [terrainKey, cols, rows]);
+  const terrain = useMemo(() => parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows), [terrainKey, cols, rows]);
   const ruleset = getRuleset(rulesetId);
   const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
   const pic = gridBox(cols, rows); // the picture is stretched over the grid's bounding box
@@ -348,7 +347,7 @@ export function HexMap({
     const ro = new ResizeObserver(() => updateWindow());
     ro.observe(svg);
     return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one observer for the life of the map; updateWindow reads refs
   }, [box]);
   const visible = useMemo(() => (win ? cells.filter((c) => c.x >= win.x0 && c.x <= win.x1 && c.y >= win.y0 && c.y <= win.y1) : cells), [cells, win]);
   // A pan's frame: the newest pointer position is drawn once per animation frame. When the whole map is drawn (no window), the
@@ -550,8 +549,9 @@ export function HexMap({
   };
 
   // Movement preview for the selected token (what the server will allow on a player's turn).
+  const controlsSelected = !!selected && canControl(selected);
   const reach = useMemo(() => {
-    if (!selected || !canControl(selected)) return null;
+    if (!selected || !controlsSelected) return null;
     const isTurn = combat.active && combat.turnTokenId === selected.id;
     const budget = Math.floor((speedOf(selected) * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
     if (combat.active && !isTurn && !isDm) return null;
@@ -568,32 +568,17 @@ export function HexMap({
         return occ && occ.kind !== selected.kind ? null : zoneStepCost(c, slow.has(hexKey(q, r)));
       },
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    selected?.id,
-    selected?.q,
-    selected?.r,
-    selected?.speed,
-    selected?.riders,
-    selected?.movementUsed,
-    selected?.dashes,
-    combat,
-    terrain,
-    tokens,
-    cols,
-    rows,
-    battle.zones,
-  ]);
+  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones]);
 
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;
 
   // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (only the cells in the drawn window).
   // keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does
-  const fogKey = battle.fog ? battle.fog.rows.join('\n') : '';
+  const fogKey = battle.fog ? battle.fog.rows.join('\n') : null;
   const fog = useMemo(() => {
-    const rowsText = battle.fog?.rows;
-    if (!rowsText) return null;
+    if (fogKey === null) return null;
+    const rowsText = fogKey ? fogKey.split('\n') : [];
     const hidden: string[] = [];
     const remembered: string[] = [];
     visible.forEach((c) => {
@@ -602,17 +587,17 @@ export function HexMap({
       (state === '1' ? remembered : hidden).push(c.fseg);
     });
     return { hidden: hidden.join(''), remembered: remembered.join('') };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fogKey, visible]);
 
   // the template of an area spell: the cells it covers at the locked cell (or under the pointer)
   const aimAt = aim ? (aim.locked ?? hover) : null;
   const aimOut = !!(aim && aimAt && !aimInRange(aimAt));
+  const aimArea = aim?.area;
+  const [casterQ, casterR, atQ, atR] = [aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r];
   const aimCells = useMemo(() => {
-    if (!aim || !aimCaster || !aimAt) return null;
-    return areaCells(aim.area, { q: aimCaster.q, r: aimCaster.r }, aimAt, feet, areaBounds(terrain, cols, rows));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aim?.area, aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r, feet, cols, rows, terrain]);
+    if (!aimArea || casterQ === undefined || casterR === undefined || atQ === undefined || atR === undefined) return null;
+    return areaCells(aimArea, { q: casterQ, r: casterR }, { q: atQ, r: atR }, feet, areaBounds(terrain, cols, rows));
+  }, [aimArea, casterQ, casterR, atQ, atR, feet, cols, rows, terrain]);
   const aimKeys = useMemo(() => new Set((aimCells ?? []).map((h) => hexKey(h.q, h.r))), [aimCells]);
 
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
@@ -938,7 +923,7 @@ function TokenGlyph({
       );
     }
     // only when the token shows up (or its ghost does)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the token shows up (or its ghost does)
   }, []);
   useLayoutEffect(() => {
     if (!motion || motion.move.path.length < 2) return;
@@ -950,15 +935,15 @@ function TokenGlyph({
         easing: moveEasing(motion.move),
         fill: 'backwards', // it waits where it was (a push starts when the blow lands)
       }) ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one walk for one move message
   }, [motion?.n]);
   useLayoutEffect(() => {
     if (lunge) anim.current?.animate(lungeFrames(lunge.from, lunge.to, SIZE), { duration: LUNGE_MS, delay: lunge.delay });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one lunge for one attack
   }, [lunge?.key]);
   useLayoutEffect(() => {
     if (hit) anim.current?.animate(hit.crit ? CRIT_SHAKE : SHAKE, { duration: 320, delay: hit.delay });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one shake for one hit
   }, [hit?.key]);
   // falling and dying, when the blow that does it lands (declared after the shake: it plays over it)
   const fallen = t.dead ? 2 : t.down ? 1 : 0;
@@ -966,7 +951,7 @@ function TokenGlyph({
   useLayoutEffect(() => {
     if (animate && fallen > stood.current) anim.current?.animate(FALL, { duration: 600, delay: hit?.delay ?? 0 });
     stood.current = fallen;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the token falls
   }, [fallen]);
   const R = SIZE * 0.68;
   const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;

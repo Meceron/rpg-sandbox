@@ -1,7 +1,8 @@
 // Benchmark: the server-side cost of a big battle map (state size per client, time per action).
 //   npx tsx src/tools/bench-grid.ts 150 150      (columns rows; from the server folder)
 import { TERRAINS, hexKey, inBounds, offsetToAxial, reachable, terrainAt } from '@rpg/shared';
-import { addMap, addPlayer, buildView, createRoom, handleMessage, type Actor } from '../rooms';
+import { addMap, addPlayer, createRoom, handleMessage, type Actor } from '../rooms';
+import { buildView } from '../roomView';
 
 const COLS = Number(process.argv[2] ?? 150);
 const ROWS = Number(process.argv[3] ?? 150);

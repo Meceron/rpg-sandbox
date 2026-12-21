@@ -94,7 +94,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     takeRequest(wanted.n);
     setAttackId(wanted.id);
     setArmed(wanted);
-  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wanted?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once per request from the map
   useEffect(() => {
     if (!armed || attackId !== armed.id) return;
     const t = window.setTimeout(() => {
@@ -153,7 +153,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     const mode = combineMode({ ...m, dis: far ? [...m.dis, 'far'] : m.dis }, manual);
     return { melee, mode, problem, adv: m.adv.map(nm), dis: [...m.dis.map(nm), ...(far ? ['nagy távolság'] : [])], autoCrit: m.autoCrit };
   };
-  const rules = useMemo(() => (opt ? rulesOf(opt) : null), [token, target, opt, ft, manual, view.rulesetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rules = opt ? rulesOf(opt) : null; // cheap: worked out on every render, so it never lags behind the map
   const viewRef = useRef(view);
   viewRef.current = view; // a sequence of attacks reads the table as it is NOW, not as it was when it started
 
