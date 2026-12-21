@@ -193,9 +193,9 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### Javasolt sorrend
 
-1. Monster Manual import (ettől lesznek játszhatók a nem WoW-os asztalok).
-2. Az alosztály-képességek hatása (a vezetett szintlépés, az alosztály-választás, a Battle Master és a paladin esküvők kész).
-3. Mágikus tárgyak hatása (a fegyver-mesterség kész).
+1. A többi alosztály-képesség hatása (a vezetett szintlépés, az alosztály-választás, a Battle Master, a paladin esküvők, a Life Domain, az Evocation, a Champion, a Fiend, az Assassin, a Berserker, a Hunter és a Thief kész).
+2. Mágikus tárgyak hatása (a fegyver-mesterség kész).
+3. A szörny Spellcasting-blokkja és az aurák (a Monster Manual és a többi bestiary importja már kész: `npm run import:bestiary`, lásd `docs/IMPORT.md`).
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
 
