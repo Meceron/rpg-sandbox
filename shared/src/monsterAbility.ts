@@ -871,7 +871,7 @@ export function formsOnly(name: string): string[] | null {
   const m = /\(([^()]{1,60}?) Forms? Only\)/i.exec(name);
   return m
     ? m[1]
-        .split(/\s*(?:,|\bor\b)\s*/i)
+        .split(/,|\bor\b/i)
         .map((f) => f.trim().toLowerCase())
         .filter(Boolean)
     : null;
