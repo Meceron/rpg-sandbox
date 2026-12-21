@@ -2,7 +2,7 @@
 // options of the sheet ...), and the magic items' numbers in a fight.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
+import { chargeKey, mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
 import {
   addPlayer,
   attackOptionsForActor,
@@ -114,6 +114,7 @@ const spellOf = (id: string, name: string, level: number, extra: object = {}) =>
 });
 const SPELLS = [
   spellOf('burn-t', 'Burning Hands', 1, { save: { ability: 'dex', half: true }, damage: [{ dice: '2d6', flat: 0, type: 'fire' }] }),
+  spellOf('fireball-t', 'Fireball', 3, { save: { ability: 'dex', half: true }, damage: [{ dice: '8d6', flat: 0, type: 'fire' }] }),
   spellOf('armor-t', 'Mage Armor', 1, { school: 'A', range: 'Érintés', duration: '8 óra', text: 'You touch a willing creature.' }),
 ];
 
@@ -609,6 +610,40 @@ test('magic weapons by name: Flame Tongue adds 2d6 fire when attuned; a Giant Sl
     w.edit({ equipment: swap().map((e) => ({ ...e, attuned: false })) });
     const plain = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('Flame Tongue'))!;
     assert.equal(plain.damage.length, 1);
+  } finally {
+    done();
+  }
+});
+
+test('charged items: a Wand of Fireballs casts Fireball with its own DC 15 for charges (one more a level), refuses when empty or not attuned; a long rest regains 1d6+1', () => {
+  const w = setup('fighter-x', { equipment: [{ name: 'Wand of Fireballs', attuned: true, equipped: true }] });
+  const { room, player, me, ogre, done } = w;
+  try {
+    const wand = getCharacterBook()
+      .get(me.characterId!)!
+      .equipment.find((e) => e.name === 'Wand of Fireballs')!;
+    const cast = (slot: number) =>
+      handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'fireball-t', targetIds: [ogre.id], slot, itemId: wand.id });
+    // a fighter does not know Fireball: from the wand it is cast all the same
+    cast(4);
+    assert.equal(me.featureUsed?.[chargeKey(wand.id)], 2);
+    const text = log(room).slice(-6).join('\n');
+    assert.match(text, /DC 15/);
+    assert.match(text, /Wand of Fireballs: 2 töltet, 5\/7 maradt, 4\. szinten/);
+    me.featureUsed = { ...me.featureUsed, [chargeKey(wand.id)]: 6 };
+    failsWith(() => cast(4), /2 töltetet kér, 1 van benne/);
+    cast(3);
+    assert.match(log(room).join('\n'), /elfogyott az utolsó töltete/);
+    // a long rest: 1d6+1 back (the middle die: 4 + 1)
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.equal(me.featureUsed?.[chargeKey(wand.id)], 2);
+    // not attuned: refused
+    w.edit({
+      equipment: getCharacterBook()
+        .get(me.characterId!)!
+        .equipment.map((e) => ({ ...e, attuned: false })),
+    });
+    failsWith(() => cast(3), /hangolódnod kell/);
   } finally {
     done();
   }

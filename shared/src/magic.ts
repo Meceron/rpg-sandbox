@@ -84,6 +84,9 @@ export function magicTotals(equipment: { name: string; equipped: boolean; attune
   const seen = new Set<string>();
   let attuned = 0;
   for (const e of equipment) {
+    // a held, attuned staff's resistance (Staff of Fire, Staff of Frost)
+    const staff = e.equipped && e.attuned ? chargedItem(e.name)?.resist : undefined;
+    if (staff && !total.resist.includes(staff)) total.resist.push(staff);
     const m = magicEffect(e.name);
     const key = e.name.toLowerCase();
     if (!m || !e.equipped || seen.has(key) || (m.attune && (!e.attuned || ++attuned > ATTUNE_MAX))) continue;
@@ -143,6 +146,126 @@ export function weaponMagic(...names: (string | undefined)[]): WeaponMagic | und
 
 /** What the sheet shows of an item by its name: whether it needs attunement, and its note. */
 export function itemMagicInfo(name: string): { attune: boolean; note: string } | undefined {
-  const m = magicEffect(name) ?? weaponMagic(name);
+  const m = magicEffect(name) ?? weaponMagic(name) ?? chargedItem(name);
   return m && { attune: m.attune, note: m.note };
 }
+
+// ---------- items with charges: wands and staves that cast spells ----------
+
+/** A spell a charged item casts: its name, the charges it costs, and whether more charges raise its level (a wand's Fireball). */
+export interface ChargeSpell {
+  name: string;
+  cost: number;
+  /** Each charge over the cost raises the spell's level by one (up to the 9th). */
+  perLevel?: boolean;
+  /** The highest level the item casts it at (Staff of Healing's Cure Wounds: 4th). */
+  maxLevel?: number;
+}
+
+export interface ChargedItem {
+  attune: boolean;
+  max: number;
+  /** The charges it regains a day (at dawn; here with a long rest): "1d6+1". */
+  regain: string;
+  /** The item's own save DC (a wand of fireballs: 15); none: the wielder's. */
+  dc?: number;
+  /** Resistance while it is held, attuned (a Staff of Fire: fire). */
+  resist?: string;
+  spells: ChargeSpell[];
+  note: string;
+}
+
+const wand = (spell: string, dc: number, attune = true): ChargedItem => ({
+  attune,
+  max: 7,
+  regain: '1d6+1',
+  dc,
+  spells: [{ name: spell, cost: 1, perLevel: true }],
+  note: `7 töltet: ${spell} (DC ${dc}, töltetenként egy szinttel magasabb)`,
+});
+
+const CHARGED: Record<string, ChargedItem> = {
+  wandofmagicmissiles: { ...wand('Magic Missile', 0, false), dc: undefined, note: '7 töltet: Magic Missile (töltetenként egy szinttel magasabb)' },
+  wandoffireballs: wand('Fireball', 15),
+  wandoflightningbolts: wand('Lightning Bolt', 15),
+  wandofweb: { attune: true, max: 7, regain: '1d6+1', dc: 15, spells: [{ name: 'Web', cost: 1 }], note: '7 töltet: Web (DC 15)' },
+  wandofbinding: {
+    attune: true,
+    max: 7,
+    regain: '1d6+1',
+    dc: 17,
+    spells: [
+      { name: 'Hold Monster', cost: 5 },
+      { name: 'Hold Person', cost: 2 },
+    ],
+    note: '7 töltet: Hold Monster (5), Hold Person (2), DC 17',
+  },
+  wandoffear: {
+    attune: true,
+    max: 7,
+    regain: '1d6+1',
+    dc: 15,
+    spells: [
+      { name: 'Command', cost: 1 },
+      { name: 'Fear', cost: 2 },
+    ],
+    note: '7 töltet: Command (1), Fear (2), DC 15',
+  },
+  wandofpolymorph: { attune: true, max: 7, regain: '1d6+1', dc: 15, spells: [{ name: 'Polymorph', cost: 1 }], note: '7 töltet: Polymorph (DC 15)' },
+  wandofsecrets: { attune: false, max: 3, regain: '1d3', spells: [], note: '3 töltet: csapdák és titkos ajtók (a DM mondja meg)' },
+  staffofhealing: {
+    attune: true,
+    max: 10,
+    regain: '1d6+4',
+    spells: [
+      { name: 'Cure Wounds', cost: 1, perLevel: true, maxLevel: 4 },
+      { name: 'Lesser Restoration', cost: 2 },
+      { name: 'Mass Cure Wounds', cost: 5 },
+    ],
+    note: '10 töltet: Cure Wounds (szintenként 1), Lesser Restoration (2), Mass Cure Wounds (5)',
+  },
+  staffoffire: {
+    attune: true,
+    max: 10,
+    regain: '1d6+4',
+    spells: [
+      { name: 'Burning Hands', cost: 1 },
+      { name: 'Fireball', cost: 3 },
+      { name: 'Wall of Fire', cost: 4 },
+    ],
+    resist: 'fire',
+    note: '10 töltet: Burning Hands (1), Fireball (3), Wall of Fire (4); ellenállás tűzre',
+  },
+  staffoffrost: {
+    attune: true,
+    max: 10,
+    regain: '1d6+4',
+    spells: [
+      { name: 'Cone of Cold', cost: 5 },
+      { name: 'Fog Cloud', cost: 1 },
+      { name: 'Ice Storm', cost: 4 },
+      { name: 'Wall of Ice', cost: 4 },
+    ],
+    resist: 'cold',
+    note: '10 töltet: Cone of Cold (5), Fog Cloud (1), Ice Storm (4), Wall of Ice (4); ellenállás hidegre',
+  },
+};
+
+/** The charged item a name holds ("Wand of Fireballs", "Bot: Staff of Healing"), if any. */
+export function chargedItem(name: string): ChargedItem | undefined {
+  const key = keyOf(name);
+  const hit = Object.keys(CHARGED).find((k) => key.includes(k));
+  return hit ? CHARGED[hit] : undefined;
+}
+
+/** The charges a casting of the spell at the level costs from the item; null: the item does not cast it so (that level, that spell). */
+export function chargeCost(item: ChargedItem, spell: { name: string; level: number }, level: number): number | null {
+  const s = item.spells.find((x) => x.name.toLowerCase() === spell.name.toLowerCase());
+  if (!s || level < spell.level) return null;
+  if (level > spell.level && !s.perLevel) return null;
+  if (s.maxLevel && level > s.maxLevel) return null;
+  return s.cost + (level - spell.level);
+}
+
+/** The key an item's spent charges are counted under (Token.featureUsed), by its equipment entry. */
+export const chargeKey = (equipmentId: string): string => `charges:${equipmentId}`;

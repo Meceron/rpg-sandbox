@@ -778,6 +778,8 @@ export type ClientMsg =
       featFree?: boolean;
       /** Cast a ritual spell as a ritual: no slot, 10 minutes longer, so only out of combat. */
       ritual?: boolean;
+      /** Cast from a charged item of the hero (its equipment entry): no slot, the item's charges (a Wand of Fireballs). */
+      itemId?: string;
       /** The damage type chosen for a buff that offers some (Elemental Weapon: acid, cold, fire ...; Spirit Shroud). */
       riderType?: string;
       /** The weapon a spell touches (Magic Weapon, Elemental Weapon, Holy Weapon): an equipment entry of the target's sheet. */
