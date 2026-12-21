@@ -31,6 +31,7 @@ import {
   TURN_STATES,
   featSpellKey,
   featFreeLeft,
+  spellOnClassList,
   isSmiteSpell,
   smiteWaits,
   warMagicCost,
@@ -122,7 +123,7 @@ import {
 } from './zones5e';
 import { wakeUp } from './dying5e';
 import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
-import { heroOf, usesLeft, spendUses } from './features5e';
+import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 
 // ---------- spells ----------
@@ -204,6 +205,18 @@ function metamagicFor(room: Room, caster: Token, spell: SpellDef, slot: number, 
   const to = String(type ?? '').toLowerCase();
   if (o.key === 'transmuted' && !TRANSMUTABLE.includes(to)) throw new UserError(`Válaszd ki az új sebzéstípust: ${TRANSMUTABLE.join(', ')}.`);
   return { o, cost, rule, hero, to, n: Math.max(1, hero.d.mods.cha) };
+}
+/** Arcane Ward: the first Abjuration spell makes the ward (2 × the wizard's level + Intelligence), a later one gives it 2 × the slot's level back. */
+function arcaneWard(room: Room, t: Token, hero: Hero, slot: number): void {
+  const max = Math.max(1, 2 * hero.ctx.level + hero.d.mods.int);
+  if (!t.ward) {
+    t.ward = { hp: max, max };
+    addLog(room, `   🔷 Arcane Ward: ${publicName(t)} köré ${max} HP-s védőburok szövődik (hosszú pihenőig).`, t.hidden);
+    return;
+  }
+  const before = t.ward.hp;
+  t.ward = { hp: Math.min(max, before + 2 * slot), max };
+  if (t.ward.hp > before) addLog(room, `   🔷 Arcane Ward: a védőburok +${t.ward.hp - before} HP-t kapott (${t.ward.hp}/${max}).`, t.hidden);
 }
 /** A Metamagic option is put on a cast: the line of the log. */
 const metaLine = (o: MetamagicOption, cost: number, left: number): string =>
@@ -427,6 +440,31 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (disciple) parts[0] = { ...parts[0], flat: parts[0].flat + disciple };
   const evoke = !healDice && parts.length && spell.school === 'V' && casterHas('empowered-evocation') ? Math.max(0, casterHero!.d.mods.int) : 0;
   if (evoke) parts[0] = { ...parts[0], flat: parts[0].flat + evoke };
+  // Potent Spellcasting (a cleric): the Wisdom modifier on the damage of a Cleric cantrip
+  const potentWis =
+    !healDice && parts.length && spell.level === 0 && casterHas('potent-spellcasting') && (!spell.classes?.length || spellOnClassList(spell, 'Cleric'))
+      ? Math.max(0, casterHero!.d.mods.wis)
+      : 0;
+  if (potentWis) parts[0] = { ...parts[0], flat: parts[0].flat + potentWis };
+  // Elemental Affinity (Draconic Sorcerer): the Charisma modifier on one damage roll of the chosen type
+  const affinity = casterHero?.d.features
+    .map((f) => /^(acid|cold|fire|lightning|poison) affinity$/i.exec(f.name.trim())?.[1])
+    .find(Boolean)
+    ?.toLowerCase();
+  const affinityAt = !healDice && affinity ? parts.findIndex((p) => p.type.toLowerCase() === affinity) : -1;
+  const affinityCha = affinityAt >= 0 ? Math.max(0, casterHero!.d.mods.cha) : 0;
+  if (affinityCha) parts[affinityAt] = { ...parts[affinityAt], flat: parts[affinityAt].flat + affinityCha };
+  // Radiant Soul (2024 Celestial Patron): once a turn the Charisma modifier on a radiant or fire spell's damage, against one target
+  const soulTurn = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
+  const soulAt =
+    !healDice && casterHas('radiant-soul') && (msg.targetIds?.length ?? 0) <= 1 && !(soulTurn && caster.radiantSoulOn === soulTurn)
+      ? parts.findIndex((p) => /^(?:radiant|fire)$/i.test(p.type))
+      : -1;
+  const soulCha = soulAt >= 0 ? Math.max(0, casterHero!.d.mods.cha) : 0;
+  if (soulCha) {
+    parts[soulAt] = { ...parts[soulAt], flat: parts[soulAt].flat + soulCha };
+    if (soulTurn) caster.radiantSoulOn = soulTurn;
+  }
   // Potent Cantrip: a damage cantrip does half on a saved throw (2024: on a missed attack too)
   const potentText =
     spell.level === 0 && casterHas('potent-cantrip') ? (casterHero!.d.features.find((f) => /^potent cantrip$/i.test(f.name.trim()))?.text ?? ' ') : '';
@@ -511,6 +549,11 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
+  if (potentWis) addLog(room, `   🙏 Potent Spellcasting: +${potentWis} sebzés.`, caster.hidden);
+  if (affinityCha) addLog(room, `   🐉 Elemental Affinity: +${affinityCha} ${affinity} sebzés.`, caster.hidden);
+  if (soulCha) addLog(room, `   ☀️ Radiant Soul: +${soulCha} sebzés.`, caster.hidden);
+  // Arcane Ward (an Abjurer): an Abjuration spell of 1st level or higher, cast with a slot, weaves the ward or mends it
+  if (casterHas('arcane-ward') && spell.school === 'A' && slot >= 1 && !featFree && !ritual && !(isDm && msg.free)) arcaneWard(room, caster, casterHero!, slot);
   if (legend) addLog(room, `   ↳ ${spendLegendary(room, caster, legend)}`, caster.hidden);
   if (limited) addLog(room, `   ↳ ${spendUse(caster, limited)}`, true);
   if (lairCast) caster.lairLast = { index: ability!.index, round: b.combat.round };

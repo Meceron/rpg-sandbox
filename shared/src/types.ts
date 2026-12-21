@@ -312,6 +312,16 @@ export interface Token {
   hitDiceUsed?: number;
   /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
   tempHp?: number;
+  /** An Abjurer's Arcane Ward: it takes damage before the hit points (and the temporary ones); a long rest ends it. */
+  ward?: { hp: number; max: number };
+  /** The turn ("round:token") of a subclass's once-a-turn extra damage: Divine Fury, Divine Strike, Dreadful Strike(s). */
+  furyOn?: string;
+  divineStrikeOn?: string;
+  dreadOn?: string;
+  /** Fey Wanderer's Dreadful Strikes: the turn and the creatures it hurt in it (each only once a turn). */
+  feyStruck?: { turn: string; ids: string[] };
+  /** Radiant Soul: the turn its Charisma was added to a spell's damage (once a turn). */
+  radiantSoulOn?: string;
   /** A druid in a beast's shape. */
   wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */

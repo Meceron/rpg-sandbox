@@ -56,6 +56,7 @@ import {
   type LegendaryInfo,
   type LegendaryOption,
   type AttackOption,
+  type DamagePart,
   type RollMode,
   type TokenView,
   normalizeFeatureName,
@@ -67,7 +68,7 @@ import {
   type SpellHold,
 } from '@rpg/shared';
 import { registerEngine, type RulesEngine } from './engine';
-import { featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
+import { type Hero, featureViews, heroOf, hitDiceOf, spendUses, usesLeft } from './features5e';
 import { formOf, shedForm, syncUnderForm } from './wildshape5e';
 import { fxStrike } from '../fx';
 import {
@@ -788,6 +789,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       ? `${rageDamage(hero!.ctx.level)}d6`
       : '';
   if (frenzyDice) damage = [...damage, { dice: frenzyDice, flat: 0, type: kind0 }];
+  // the subclasses' once-a-turn extra damage of a weapon hit (added to the roll; spent only if it hits)
+  const strikes = hero ? subclassStrikes(room, att, tgt, hero, opt, kind0, turnKey, ownTurn || !b.combat.active) : [];
+  for (const s of strikes) damage = [...damage, s.part];
   // a maneuver's superiority die on the damage of a hit
   if (maneuver && maneuver.when !== 'miss') damage = [...damage, { dice: `1d${supDie}`, flat: 0, type: kind0 }];
   // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
@@ -1039,6 +1043,11 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (turnKey) att.preyOn = turnKey;
     addLog(room, `   🏹 Colossus Slayer: +1d8 sebzés a sebesült célpontnak.`, secret);
   }
+  if (res.hit)
+    for (const s of strikes) {
+      s.spend();
+      addLog(room, `   ${s.line}`, secret);
+    }
   if (res.hit && frenzyDice) {
     if (turnKey) att.frenzyOn = turnKey;
     addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
@@ -1207,6 +1216,70 @@ function maxSlotsOf(room: Room, t: Token): number[] | null {
   const slots = deriveStats(c, catalogOf(c.rulesetId, c.worldId)).spellSlots;
   return slots.some((n) => n > 0) ? slots : null;
 }
+
+/**
+ * The extra damage a subclass gives a weapon hit, once a turn: the Zealot's Divine Fury (raging, its own turn, a weapon or a fist), a
+ * cleric's Divine Strike (2014 domains, 2024 Blessed Strikes), the Fey Wanderer's Dreadful Strikes (a creature once a turn), the Gloom
+ * Stalker's Dreadful Strike (Wisdom-modifier times a long rest). `spend` marks the turn (and the use) once the attack hits.
+ */
+function subclassStrikes(
+  room: Room,
+  att: Token,
+  tgt: Token,
+  hero: Hero,
+  opt: AttackOption,
+  kind0: string,
+  turnKey: string | null,
+  ownTurn: boolean,
+): { part: DamagePart; line: string; spend: () => void }[] {
+  const out: { part: DamagePart; line: string; spend: () => void }[] = [];
+  const has = (key: string) => hero.rules.some((r) => r.key === key);
+  const weapon = opt.source === 'weapon';
+  const level = hero.ctx.level;
+  const text = (re: RegExp) => hero.d.features.find((f) => re.test(f.name.trim()))?.text ?? '';
+  const mark = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn') => () => {
+    if (turnKey) att[field] = turnKey;
+  };
+  const used = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn') => !!turnKey && att[field] === turnKey;
+  if (has('divine-fury') && att.raging && ownTurn && (weapon || opt.source === 'unarmed') && !used('furyOn')) {
+    const part = { dice: '1d6', flat: Math.floor(level / 2), type: 'radiant' };
+    out.push({ part, line: `✨ Divine Fury: +1d6+${part.flat} sugárzó sebzés.`, spend: mark('furyOn') });
+  }
+  if (has('divine-strike') && weapon && ownTurn && !used('divineStrikeOn')) {
+    const t = text(/^divine strike$/i);
+    // the type its text names (the War Domain: the weapon's own; "Necrotic or Radiant": radiant)
+    const named = /same type (?:of damage )?(?:dealt by|as) the weapon/i.test(t)
+      ? kind0
+      : /\bradiant\b/i.test(t)
+        ? 'radiant'
+        : (DAMAGE_WORDS.exec(t)?.[1]?.toLowerCase() ?? 'radiant');
+    const dice = level >= 14 ? '2d8' : '1d8';
+    out.push({ part: { dice, flat: 0, type: named }, line: `🙏 Divine Strike: +${dice} ${named} sebzés.`, spend: mark('divineStrikeOn') });
+  }
+  if (has('dreadful-strikes') && weapon && !(turnKey && att.feyStruck?.turn === turnKey && att.feyStruck.ids.includes(tgt.id))) {
+    const dice = level >= 11 ? '1d6' : '1d4';
+    out.push({
+      part: { dice, flat: 0, type: 'psychic' },
+      line: `🧚 Dreadful Strikes: +${dice} pszichikai sebzés.`,
+      spend: () => {
+        if (turnKey) att.feyStruck = { turn: turnKey, ids: [...(att.feyStruck?.turn === turnKey ? att.feyStruck.ids : []), tgt.id] };
+      },
+    });
+  }
+  const dread = hero.rules.find((r) => r.key === 'dreadful-strike');
+  if (dread && weapon && !used('dreadOn') && (usesLeft(att, dread, hero.ctx) ?? 0) > 0) {
+    out.push({
+      part: { dice: '2d6', flat: 0, type: 'psychic' },
+      line: `🌑 Dreadful Strike: +2d6 pszichikai sebzés (${(usesLeft(att, dread, hero.ctx) ?? 1) - 1} maradt a hosszú pihenőig).`,
+      spend: () => {
+        spendUses(att, dread, 1);
+        mark('dreadOn')();
+      },
+    });
+  }
+  return out;
+}
+const DAMAGE_WORDS = /\bextra \dd8 (acid|cold|fire|force|lightning|necrotic|poison|psychic|radiant|thunder)\b/i;
 
 /** Superior Hunter's Prey (2024 Hunter): the Hunter's Mark's extra dice on another creature within 30 feet of the marked one, once a turn. */
 function superiorPrey(

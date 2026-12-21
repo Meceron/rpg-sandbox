@@ -532,6 +532,10 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const defense = featureDefense(features.filter((f) => f.source !== 'Háttér'));
   for (const t of magic.resist) if (!defense.resist.includes(t) && !defense.immune.includes(t)) defense.resist.push(t);
   for (const name of magic.spellSaves) defense.saveAdv.push({ source: name, magic: true });
+  // the 2024 Draconic Sorcerer's Elemental Affinity: resistance to the chosen type
+  const affinity = features.map((f) => /^(acid|cold|fire|lightning|poison) affinity$/i.exec(f.name.trim())?.[1]?.toLowerCase()).find(Boolean);
+  if (affinity && features.some((f) => /^elemental affinity$/i.test(f.name.trim()) && /Resistance to that damage type/i.test(f.text ?? '')))
+    if (!defense.resist.includes(affinity)) defense.resist.push(affinity);
 
   return {
     race,
@@ -545,7 +549,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     maxHp,
     ac,
     speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus + fx.speed),
-    initiative: mods.dex + fx.initiative + (fx.initiativeProficiency ? prof : 0),
+    initiative: mods.dex + fx.initiative + (fx.initiativeProficiency ? prof : 0) + sx.initiative.reduce((n, a) => n + mods[a], 0),
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,
     spellSlots: spellSlotsFor(casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster), level),

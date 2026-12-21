@@ -18,6 +18,7 @@ import {
   type Room,
 } from '../src/rooms';
 import { saveEdge } from '../src/rules/damage5e';
+import { heroOf } from '../src/rules/features5e';
 
 const dm: Actor = { role: 'dm', playerId: null };
 let seq = 0;
@@ -95,8 +96,124 @@ const HUNTERS_MARK = {
   text: 'You magically mark one creature you can see within range as your quarry. Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.',
 };
 
+const spellOf = (id: string, name: string, level: number, extra: object = {}) => ({
+  id,
+  name,
+  source: 'builtin',
+  level,
+  school: 'V',
+  castingTime: 'action',
+  castingText: '1 akció',
+  range: '60 láb',
+  components: 'V',
+  duration: 'Azonnali',
+  concentration: false,
+  ritual: false,
+  text: '',
+  ...extra,
+});
+const SPELLS = [
+  spellOf('burn-t', 'Burning Hands', 1, { save: { ability: 'dex', half: true }, damage: [{ dice: '2d6', flat: 0, type: 'fire' }] }),
+  spellOf('armor-t', 'Mage Armor', 1, { school: 'A', range: 'Érintés', duration: '8 óra', text: 'You touch a willing creature.' }),
+];
+
 const CLASSES: ClassDef[] = [
   cls('fighter-x', 'Fighter', 10),
+  {
+    ...cls('zealot-x', 'Barbarian', 12),
+    features: [{ level: 1, name: 'Rage', text: 'You can imbue yourself with a primal power called Rage ...' }],
+    subclasses: [
+      {
+        id: 'zealot',
+        name: 'Path of the Zealot',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Divine Fury',
+            text: 'On each of your turns while your Rage is active, the first creature you hit with a weapon or an Unarmed Strike takes extra damage equal to 1d6 plus half your Barbarian level (round down).',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('cleric-x', 'Cleric', 8, { spellcasting: 'wis', caster: 'full', saves: ['wis', 'cha'] }),
+    features: [{ level: 7, name: 'Blessed Strikes', text: 'Divine power infuses you in battle. You gain one of the following options of your choice.' }],
+    subclasses: [
+      {
+        id: 'tempest',
+        name: 'Tempest Domain',
+        source: 'builtin',
+        features: [
+          {
+            level: 8,
+            name: 'Divine Strike',
+            text: 'Once on each of your turns when you hit a creature with a weapon attack, you can cause the attack to deal an extra 1d8 thunder damage to the target. When you reach 14th level, the extra damage increases to 2d8.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('ranger-sub', 'Ranger', 10),
+    subclasses: [
+      {
+        id: 'fey',
+        name: 'Fey Wanderer',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Dreadful Strikes',
+            text: 'When you hit a creature with a weapon, you can deal an extra 1d4 Psychic damage to the target, which can take this extra damage only once per turn.',
+          },
+        ],
+      },
+      {
+        id: 'gloom',
+        name: 'Gloom Stalker',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Dread Ambusher',
+            text: 'Dreadful Strike. When you attack a creature and hit it with a weapon, you can deal an extra 2d6 Psychic damage. You can use this benefit only once per turn, you can use it a number of times equal to your Wisdom modifier (minimum of once). Initiative Bonus. When you roll Initiative, you can add your Wisdom modifier to the roll.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('wizard-x', 'Wizard', 6, { spellcasting: 'int', caster: 'full', saves: ['int', 'wis'] }),
+    subclasses: [
+      {
+        id: 'abjurer',
+        name: 'Abjurer',
+        source: 'builtin',
+        features: [
+          { level: 3, name: 'Arcane Ward', text: 'When you cast an Abjuration spell with a spell slot, you can ... create a magical ward on yourself.' },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('sorcerer-x', 'Sorcerer', 6, { spellcasting: 'cha', caster: 'full', saves: ['con', 'cha'] }),
+    subclasses: [
+      {
+        id: 'draconic',
+        name: 'Draconic Sorcery',
+        source: 'builtin',
+        features: [
+          {
+            level: 6,
+            name: 'Elemental Affinity',
+            text: 'Choose one of those types: Acid, Cold, Fire, Lightning, or Poison.\nYou have Resistance to that damage type, and when you cast a spell that deals damage of that type, you can add your Charisma modifier to one damage roll of that spell.',
+          },
+        ],
+      },
+    ],
+  },
   cls('ranger-x', 'Ranger', 10, {
     spellcasting: 'wis',
     caster: 'half',
@@ -176,7 +293,7 @@ function setup(
   opts: { race?: string; level?: number; equipment?: Partial<Character['equipment'][number]>[]; sheet?: Partial<Character> } = {},
 ) {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS, races: RACES, spells: [HUNTERS_MARK] } as never));
+  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS, races: RACES, spells: [HUNTERS_MARK, ...SPELLS] } as never));
   setAttackRng(() => 0.5);
   const room: Room = createRoom(`HF${++seq}`, 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -339,6 +456,123 @@ test("2024 Ranger's Favored Enemy: Hunter's Mark is always prepared, cast withou
     cast();
     cast();
     failsWith(() => cast(), /már elhasználtad/);
+  } finally {
+    done();
+  }
+});
+
+test('subclass strikes: Divine Fury (raging, once a turn), Divine Strike (thunder, once a turn), Fey Wanderer, Gloom Stalker', () => {
+  const z = setup('zealot-x', { level: 6, sheet: { subclassId: 'zealot' }, equipment: [{ itemId: 'greatsword-t', name: 'Greatsword' }] });
+  try {
+    startOn(z.room, z.me.id);
+    handleMessage(z.room, z.player, { type: 'rule', action: 'feature', payload: { id: z.me.id, key: 'rage' } });
+    const sword = attackOptionsForActor(z.room, z.player, z.me.id).find((o) => o.name.startsWith('Greatsword'))!;
+    handleMessage(z.room, z.player, swing(z, sword.id));
+    assert.match(log(z.room).slice(-8).join('\n'), /Divine Fury: \+1d6\+3 sugárzó/);
+    const n = log(z.room).length;
+    delete z.me.actionUsed;
+    delete z.me.attacksLeft;
+    handleMessage(z.room, z.player, swing(z, sword.id));
+    assert.ok(
+      !log(z.room)
+        .slice(n)
+        .some((l) => l.includes('Divine Fury')),
+      'once a turn',
+    );
+  } finally {
+    z.done();
+  }
+  const c = setup('cleric-x', { level: 8, sheet: { subclassId: 'tempest' }, equipment: [{ itemId: 'longsword-t', name: 'Longsword' }] });
+  try {
+    startOn(c.room, c.me.id);
+    const sword = attackOptionsForActor(c.room, c.player, c.me.id).find((o) => o.name.startsWith('Longsword'))!;
+    handleMessage(c.room, c.player, swing(c, sword.id));
+    assert.match(log(c.room).slice(-8).join('\n'), /Divine Strike: \+1d8 thunder/);
+  } finally {
+    c.done();
+  }
+  const f = setup('ranger-sub', { level: 3, sheet: { subclassId: 'fey' }, equipment: [{ itemId: 'longsword-t', name: 'Longsword' }] });
+  try {
+    startOn(f.room, f.me.id);
+    const sword = attackOptionsForActor(f.room, f.player, f.me.id).find((o) => o.name.startsWith('Longsword'))!;
+    handleMessage(f.room, f.player, swing(f, sword.id));
+    assert.match(log(f.room).slice(-8).join('\n'), /Dreadful Strikes: \+1d4 pszichikai/);
+  } finally {
+    f.done();
+  }
+  const g = setup('ranger-sub', {
+    level: 3,
+    sheet: { subclassId: 'gloom', abilities: { str: 16, dex: 10, con: 14, int: 10, wis: 14, cha: 10 } },
+    equipment: [{ itemId: 'longsword-t', name: 'Longsword' }],
+  });
+  try {
+    assert.equal(heroOf(g.room, g.me)!.d.initiative, 0 + 2, 'Wisdom on the initiative');
+    startOn(g.room, g.me.id);
+    const sword = attackOptionsForActor(g.room, g.player, g.me.id).find((o) => o.name.startsWith('Longsword'))!;
+    handleMessage(g.room, g.player, swing(g, sword.id));
+    assert.match(log(g.room).slice(-8).join('\n'), /Dreadful Strike: \+2d6 pszichikai sebzés \(1 maradt/);
+  } finally {
+    g.done();
+  }
+});
+
+test('2024 Blessed Strikes: the chosen Divine Strike works like the domain one (radiant)', () => {
+  const c = setup('cleric-x', {
+    level: 7,
+    sheet: { options: { 'blessed strikes': 'blessed-divine-strike' } },
+    equipment: [{ itemId: 'longsword-t', name: 'Longsword' }],
+  });
+  try {
+    startOn(c.room, c.me.id);
+    const sword = attackOptionsForActor(c.room, c.player, c.me.id).find((o) => o.name.startsWith('Longsword'))!;
+    handleMessage(c.room, c.player, swing(c, sword.id));
+    assert.match(log(c.room).slice(-8).join('\n'), /Divine Strike: \+1d8 radiant/);
+  } finally {
+    c.done();
+  }
+});
+
+test('Arcane Ward: an Abjuration spell with a slot weaves it (2 × level + Int), it takes the damage first, a long rest ends it', () => {
+  const w = setup('wizard-x', {
+    level: 4,
+    sheet: { subclassId: 'abjurer', spells: ['armor-t'], abilities: { str: 10, dex: 10, con: 14, int: 16, wis: 10, cha: 10 } },
+  });
+  const { room, player, me, ogre, done } = w;
+  try {
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'armor-t', targetIds: [me.id], slot: 1 });
+    assert.deepEqual(me.ward, { hp: 11, max: 11 }, log(room).slice(-4).join('\n'));
+    const hp = me.hp;
+    handleMessage(room, dm, blow(ogre.id, me.id, 'slashing'));
+    assert.equal(me.hp, hp);
+    assert.equal(me.ward!.hp, 1);
+    handleMessage(room, dm, blow(ogre.id, me.id, 'slashing'));
+    assert.equal(me.hp, hp - 9);
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'armor-t', targetIds: [me.id], slot: 2 });
+    assert.equal(me.ward!.hp, 4);
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    assert.equal(me.ward, undefined);
+  } finally {
+    done();
+  }
+});
+
+test('2024 Elemental Affinity: the chosen type is resisted, and its spells add the Charisma modifier', () => {
+  const w = setup('sorcerer-x', {
+    level: 6,
+    sheet: {
+      subclassId: 'draconic',
+      options: { 'elemental affinity': 'affinity-fire' },
+      spells: ['burn-t'],
+      abilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 16 },
+    },
+  });
+  const { room, player, me, ogre, done } = w;
+  try {
+    assert.ok(heroOf(room, me)!.d.defense.resist.includes('fire'));
+    const hp = ogre.hp;
+    handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: 'burn-t', targetIds: [ogre.id], slot: 1 });
+    assert.match(log(room).join('\n'), /Elemental Affinity: \+3 fire/);
+    assert.ok(hp - ogre.hp >= 3);
   } finally {
     done();
   }

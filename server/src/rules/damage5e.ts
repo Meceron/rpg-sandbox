@@ -119,7 +119,12 @@ export function hurt(t: Token, total: number): { before: number; dropped: boolea
   fxDamage(t, total);
   if (t.raging && total > 0) t.rageFed = true; // damage taken keeps the rage going
   let before = t.hp;
-  // temporary hit points take the damage first
+  // an Abjurer's Arcane Ward takes the damage first (what is left of it goes on), then the temporary hit points
+  const warded = Math.min(t.ward?.hp ?? 0, Math.max(0, total));
+  if (warded) {
+    t.ward!.hp -= warded;
+    total -= warded;
+  }
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
   if (soak) {
     t.tempHp! -= soak;
