@@ -3337,3 +3337,25 @@ test('Interception: after a hit on the mate the hero is asked; its reaction take
     done();
   }
 });
+
+test('Riposte: a melee miss at the Battle Master offers it a reaction attack that carries the superiority die', () => {
+  const w = setup('fighter-bm', { str: 20 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSubclass(w, 'bm');
+    ogre.hp = ogre.maxHp = 500;
+    failsWith(() => handleMessage(room, player, swing(w, 'w0', { maneuver: 'riposte', dmg: [[4, 4]] })), /Riposte reakció/);
+    toOgre(w);
+    handleMessage(room, dm, { type: 'attack', attackerId: ogre.id, targetId: me.id, custom: { name: 'Bunkó', bonus: -20, damage: '1' }, d20: [2] });
+    assert.ok(me.opportunity?.some((o) => o.id === ogre.id && o.riposte));
+    assert.ok(log(room).some((l) => l.includes('mellé ütött Hős ellen: Riposte')));
+    // the reaction: 12 + 8 = 20 hits; 2d6 [4, 4] + 5 + d8 (5)
+    handleMessage(room, player, swing(w, 'w0', { reaction: true, dmg: [[4, 4]] }));
+    assert.equal(ogre.hp, 500 - 18);
+    assert.equal(me.reactionUsed, true);
+    assert.equal(featureOf(w, 'superiority')?.left, 3);
+    assert.ok(log(room).some((l) => l.includes('Riposte: +1d8 sebzés')));
+  } finally {
+    done();
+  }
+});

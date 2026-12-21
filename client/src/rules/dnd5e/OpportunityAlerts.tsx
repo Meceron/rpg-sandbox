@@ -58,7 +58,7 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
   const offers = mine.flatMap((t) =>
     (t.opportunity ?? []).flatMap((o) => {
       const mover = tokens.find((x) => x.id === o.id);
-      return mover && !mover.dead ? [{ t, mover }] : [];
+      return mover && !mover.dead ? [{ t, mover, riposte: !!o.riposte, react: !!o.react }] : [];
     }),
   );
   // the decisions after the dice (Uncanny Dodge, Indomitable, Legendary Resistance): the player's own; the DM may answer any of them
@@ -81,10 +81,11 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
           <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>Nem</button>
         </div>
       ))}
-      {offers.map(({ t, mover }) => (
+      {offers.map(({ t, mover, riposte, react }) => (
         <div key={`${t.id}-${mover.id}`} className="opportunity-alert">
           <span>
-            ⚠ <b>Lehetőségi támadás</b> {t.name}: {mover.name} ellen (reakció).
+            ⚠ <b>{riposte ? 'Riposte' : react ? 'Támadás reakcióval' : 'Lehetőségi támadás'}</b> {t.name}: {mover.name} ellen (reakció
+            {riposte ? ', fölénykockával' : ''}).
           </span>
           <button className="primary" onClick={() => onAct(t.id, mover.id)}>
             ⚔ Támadok

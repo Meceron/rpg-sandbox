@@ -612,8 +612,12 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (!hero.d.features.some((f) => /^two-weapon fighting$/i.test(f.name.trim())) && !dualCrossbow) opt = withoutAbilityMod(opt);
   }
   // a Battle Master's maneuver: a superiority die on this attack (checked now, spent when it is used)
-  const maneuver = msg.maneuver ? MANEUVERS.find((m) => m.key === msg.maneuver) : undefined;
-  if (msg.maneuver && !maneuver) throw new UserError('Ismeretlen manőver.');
+  // (Riposte: the reaction offered by a melee miss carries it by itself)
+  const maneuverKey = msg.maneuver || (offer?.riposte ? 'riposte' : '');
+  const maneuver = maneuverKey ? MANEUVERS.find((m) => m.key === maneuverKey) : undefined;
+  if (maneuverKey && !maneuver) throw new UserError('Ismeretlen manőver.');
+  if (maneuver?.reaction && !offer?.riposte) throw new UserError('A Riposte reakció: akkor jár, ha egy lény közelharcban mellé üt.');
+  if (maneuver?.reaction && !melee) throw new UserError('A Riposte közelharci támadás.');
   const supRule = maneuver ? hero?.rules.find((r) => r.key === 'superiority') : undefined;
   const supDie = supRule ? superiorityDie(hero!.ctx.level) : 0;
   if (maneuver) {
@@ -1179,6 +1183,14 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (offer && !offer.react && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
   // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
   if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
+  // Riposte: a melee miss at a Battle Master with a superiority die left offers it a reaction attack carrying the maneuver
+  if (!res.hit && melee && b.combat.active && att.kind !== tgt.kind && canReact(tgt) && distance(att, tgt) <= 1) {
+    const sup = tgtHero?.rules.find((r) => r.key === 'superiority');
+    if (sup && (usesLeft(tgt, sup, tgtHero!.ctx) ?? 0) > 0) {
+      offerOpportunity(room, tgt, att, `${A} mellé ütött ${T} ellen: Riposte`, true);
+      tgt.opportunity = tgt.opportunity!.map((o) => (o.id === att.id ? { ...o, riposte: true } : o));
+    }
+  }
   if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
 
   // the DM is told (a notification), like any throw of the table's dice

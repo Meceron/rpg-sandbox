@@ -477,7 +477,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
             <option value="">
               nincs ({superiority.left ?? 0} kocka, d{superiorityDie(sheet?.level ?? 1)})
             </option>
-            {MANEUVERS.map((m) => (
+            {MANEUVERS.filter((m) => !m.reaction).map((m) => (
               <option key={m.key} value={m.key} title={m.summary}>
                 {m.name} – {m.summary}
               </option>

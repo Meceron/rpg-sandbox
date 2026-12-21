@@ -233,7 +233,15 @@ export interface Token {
   bonusUsed?: boolean;
   reactionUsed?: boolean;
   /** Opportunity attacks on offer: creatures that left this token's reach this round, and the cell they left (the attack is made as if they still stood there). */
-  opportunity?: { id: string; q: number; r: number; /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */ react?: boolean }[];
+  opportunity?: {
+    id: string;
+    q: number;
+    r: number;
+    /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */
+    react?: boolean;
+    /** Riposte (Battle Master): the creature missed this one in melee; the attack carries the maneuver */
+    riposte?: boolean;
+  }[];
   /** Dash actions this turn: each one adds the base speed to the movement. */
   dashes?: number;
   /** Attacks left of the Attack action that was started (Multiattack / Extra Attack). */
