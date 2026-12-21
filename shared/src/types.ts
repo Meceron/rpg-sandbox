@@ -230,7 +230,7 @@ export interface Token {
   bonusUsed?: boolean;
   reactionUsed?: boolean;
   /** Opportunity attacks on offer: creatures that left this token's reach this round, and the cell they left (the attack is made as if they still stood there). */
-  opportunity?: { id: string; q: number; r: number }[];
+  opportunity?: { id: string; q: number; r: number; /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */ react?: boolean }[];
   /** Dash actions this turn: each one adds the base speed to the movement. */
   dashes?: number;
   /** Attacks left of the Attack action that was started (Multiattack / Extra Attack). */
@@ -304,6 +304,28 @@ export interface Token {
   raging?: boolean;
   /** The rage was fed in this turn (an attack made, damage taken): at the end of the turn it goes on; without it the rage ends. */
   rageFed?: boolean;
+  /** The turn ("round:token") the rage began in (the 2014 Frenzy is chosen then). */
+  rageOn?: string;
+  /** The 2014 Berserker's Frenzy: a melee weapon attack as a bonus action in each later turn of the rage; a level of exhaustion when it ends. */
+  frenzy?: boolean;
+  /** The 2014/2024 Berserker's Mindless Rage in this rage: no charmed or frightened while it lasts. */
+  mindless?: boolean;
+  /** Thief's Reflexes: the second turn of the first round was taken. */
+  reflexTurn?: boolean;
+  /** Reckless Attack: advantage on Strength attacks in this turn, attacks against the hero have advantage until its next turn. */
+  reckless?: boolean;
+  /** The turn ("round:token") the token last attacked in, in its own turn (Reckless Attack goes with the first attack only). */
+  attackedOn?: string;
+  /** The turn ("round:token") of a once-a-turn extra damage: the 2024 Frenzy, Colossus Slayer. */
+  frenzyOn?: string;
+  preyOn?: string;
+  /** Horde Breaker: after a weapon attack at `from`, one more with the same weapon at another creature next to it, in the same turn. */
+  horde?: { from: string; turn: string; attackId: string };
+  /** The turn Horde Breaker was used in (once a turn), and the creatures attacked in this turn (the second target is a new one). */
+  hordeOn?: string;
+  attackedIds?: { turn: string; ids: string[] };
+  /** Multiattack Defense: `by` hit the hero in this turn (`turn`): its other attacks at the hero in the turn are harder. */
+  mdef?: { by: string; turn: string };
   /** Indomitable is armed (a fighter): the next failed saving throw is rolled again, which spends a use. */
   indomitable?: boolean;
   /** A die of Bardic Inspiration the hero holds (its sides): it may turn a missed attack into a hit. Gone when the combat ends. */
@@ -385,6 +407,8 @@ export interface Combat {
   turnTokenId: string | null;
   /** The creature whose turn ended last (the turn before turnTokenId's): legendary actions go right after it (see legendaryWindow). */
   afterTurnOf?: string | null;
+  /** A turn taken out of the order (Thief's Reflexes): when it ends, the order goes on after this token. */
+  resumeAfter?: string | null;
 }
 
 export interface BattleState {
@@ -771,6 +795,12 @@ export type ClientMsg =
       smiteSlot?: number;
       /** Cleave: the second attack after a hit (no action; the creature must stand next to the first one). */
       cleave?: boolean;
+      /** Reckless Attack, with the first attack of the turn. */
+      reckless?: boolean;
+      /** The 2014 Frenzy's melee weapon attack (a bonus action while raging). */
+      frenzy?: boolean;
+      /** Horde Breaker's extra attack, at a creature next to the first target. */
+      horde?: boolean;
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */

@@ -3,6 +3,7 @@ export * from './push';
 export * from './mastery';
 export * from './training';
 export * from './classOrder';
+export * from './featureOptions';
 export * from './maneuvers';
 export * from './dice';
 export * from './modules';

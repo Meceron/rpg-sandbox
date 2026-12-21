@@ -427,7 +427,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
-  const free = !!msg.cleave || !!msg.offhand || msg.attackId === 'pole';
+  const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || msg.attackId === 'pole';
   if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
@@ -491,6 +491,41 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     if (!ownTurn) throw new UserError('A nyél végével a saját körödben üthetsz.');
     if (!att.actionUsed) throw new UserError('Előbb támadj az Attack akcióval a rúdfegyverrel.');
     if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+  }
+  if ([msg.cleave, msg.offhand, msg.horde, msg.frenzy].filter(Boolean).length > 1)
+    throw new UserError('Egy támadás csak egyféle plusz támadás lehet (Cleave, könnyű fegyver, Horde Breaker, Frenzy).');
+  // an attack with Strength: a melee or thrown weapon, a fist (a finesse weapon goes with the better of Strength and Dexterity)
+  const strAttack = !!hero && (opt.source === 'weapon' || opt.source === 'unarmed') && !opt.rangedWeapon && !(opt.finesse && hero.d.mods.dex > hero.d.mods.str);
+  // Reckless Attack: chosen with the first attack of the turn; this turn's Strength attacks go with advantage (2014: melee weapon ones)
+  if (msg.reckless && !att.reckless) {
+    if (!heroHas('reckless-attack')) throw new UserError('Ehhez nincs Vakmerő támadásod (Reckless Attack).');
+    if (b.combat.active && !ownTurn) throw new UserError('Vakmerően a saját körödben támadhatsz.');
+    if (turnKey && att.attackedOn === turnKey) throw new UserError('Vakmerően a kör első támadásától kezdve támadhatsz.');
+  }
+  // (2014: during this turn; 2024: until the start of the next turn, so a reaction attack too)
+  const reckless14 = !!hero && heroHas('reckless-attack') && /melee weapon attack rolls/i.test(featureTextOf(hero, 'reckless-attack'));
+  const recklessNow = !!hero && heroHas('reckless-attack') && (!!msg.reckless || (!!att.reckless && (ownTurn || !reckless14)));
+  const recklessAdv = recklessNow && strAttack && (!reckless14 || (melee && opt.source === 'weapon'));
+  // the 2014 Frenzy: a melee weapon attack as a bonus action, in the rage's turns after the first
+  if (msg.frenzy) {
+    if (!heroHas('frenzy-2014') || !att.frenzy || !att.raging) throw new UserError('Most nincs Frenzy-támadásod (dühöngés közben, Frenzy-vel jár).');
+    if (b.combat.active) {
+      if (!ownTurn) throw new UserError('A Frenzy-támadás a saját körödben jár.');
+      if (att.rageOn === turnKey) throw new UserError('A Frenzy-támadás a dühöngés kezdete utáni körökben jár.');
+      if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+    }
+    if (!melee || opt.source !== 'weapon') throw new UserError('A Frenzy-támadás közelharci fegyveres támadás.');
+  }
+  // Horde Breaker: once a turn, after a weapon attack, one more with the same weapon at another creature next to the first target
+  if (msg.horde) {
+    const h = att.horde;
+    if (!heroHas('horde-breaker') || !h || h.turn !== turnKey)
+      throw new UserError('Most nincs Horde Breaker-támadásod (egy fegyveres támadás után jár, ugyanabban a körben).');
+    if (opt.id !== h.attackId) throw new UserError('A Horde Breaker ugyanazzal a fegyverrel támad.');
+    const first = b.tokens.find((o) => o.id === h.from);
+    if (tgt.id === h.from || !first || distance({ q: first.q, r: first.r }, { q: tgt.q, r: tgt.r }) > 1)
+      throw new UserError('A Horde Breaker célpontja egy másik lény, amely az első célpont mellett (5 lábon belül) áll.');
+    if (att.attackedIds?.turn === turnKey && att.attackedIds.ids.includes(tgt.id)) throw new UserError('Erre a lényre ebben a körben már támadtál.');
   }
   if (msg.cleave && msg.offhand) throw new UserError('Egy támadás vagy Cleave, vagy a könnyű fegyver plusz támadása.');
   // Cleave (weapon mastery): after a hit, one more melee attack with the same weapon at a creature next to the first, without the
@@ -564,6 +599,17 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
   if (assassin && b.combat.active && !tgt.hadTurn && (!assassin24 || b.combat.round === 1)) mods.adv.push('Assassinate');
   if (att.sapped) mods.dis.push('sap');
+  // Reckless Attack: the barbarian's Strength attacks, and every attack at a reckless barbarian, go with advantage
+  if (recklessAdv) mods.adv.push('Reckless Attack');
+  if (tgt.reckless) mods.adv.push('Reckless Attack (célpont)');
+  // the Hunter's Defensive Tactics: Escape the Horde (an opportunity attack at the hunter), Multiattack Defense (a creature that hit it)
+  const tgtHero = tgt.kind === 'pc' ? heroOf(room, tgt) : null;
+  const tgtHas = (key: string) => !!tgtHero?.rules.some((r) => r.key === key);
+  if (offer && !offer.react && tgtHas('escape-the-horde')) mods.dis.push('Escape the Horde');
+  const mdef = tgt.mdef && tgt.mdef.by === att.id && tgt.mdef.turn === turnKey && tgtHas('multiattack-defense');
+  const mdef24 = mdef && tgtHero!.d.features.some((f) => /^defensive tactics$/i.test(f.name.trim()) && /\bMultiattack Defense\b/i.test(f.text ?? ''));
+  if (mdef24) mods.dis.push('Multiattack Defense');
+  const acPlus = mdef && !mdef24 ? 4 : 0; // the 2014 one: +4 AC against the creature for the rest of the turn
   // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
   if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
   const why = (ids: string[]) => ids.map(condName);
@@ -652,6 +698,11 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   else if (msg.cleave) {
     delete att.cleave;
     if (turnKey) att.cleaveOn = turnKey;
+  } else if (msg.horde) {
+    delete att.horde;
+    if (turnKey) att.hordeOn = turnKey;
+  } else if (msg.frenzy) {
+    if (b.combat.active) att.bonusUsed = true;
   } else if (opt.bonusAction) {
     if (b.combat.active) att.bonusUsed = true;
   } else if (msg.offhand) {
@@ -684,6 +735,14 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     addLog(room, `🜏 ${publicName(master)} egy támadása helyett ${publicName(att)} támad (reakció).`, master.hidden || att.hidden);
   }
   if (limited) addLog(room, `🔋 ${att.name}: ${spendUse(att, limited)}.`, true);
+  if (msg.reckless && !att.reckless && b.combat.active) {
+    att.reckless = true;
+    addLog(room, `😤 ${publicName(att)} vakmerően támad: ebben a körben előnnyel, de a következő köréig ellene is előnnyel támadnak.`, att.hidden);
+  }
+  if (turnKey && ownTurn) {
+    att.attackedOn = turnKey;
+    att.attackedIds = { turn: turnKey, ids: [...(att.attackedIds?.turn === turnKey ? att.attackedIds.ids : []), tgt.id] };
+  }
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
 
@@ -694,6 +753,15 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
     damage = [...damage, { dice: '', flat: rageDamage(hero.ctx.level), type: kind0 }];
   const sneakKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
   if (power) damage = [...damage, { dice: '', flat: 10, type: kind0 }];
+  // Colossus Slayer: once a turn, a weapon hit on a creature already hurt adds 1d8
+  const colossus = heroHas('colossus-slayer') && opt.source === 'weapon' && tgt.hp < tgt.maxHp && !(turnKey && att.preyOn === turnKey);
+  if (colossus) damage = [...damage, { dice: '1d8', flat: 0, type: kind0 }];
+  // Frenzy (2024): raging and reckless, the turn's first Strength hit adds as many d6 as the rage damage
+  const frenzyDice =
+    heroHas('frenzy') && att.raging && recklessNow && strAttack && (ownTurn || !b.combat.active) && !(turnKey && att.frenzyOn === turnKey)
+      ? `${rageDamage(hero!.ctx.level)}d6`
+      : '';
+  if (frenzyDice) damage = [...damage, { dice: frenzyDice, flat: 0, type: kind0 }];
   // a maneuver's superiority die on the damage of a hit
   if (maneuver && maneuver.when !== 'miss') damage = [...damage, { dice: `1d${supDie}`, flat: 0, type: kind0 }];
   // Great Weapon Master (2024): a heavy weapon's hit with the Attack action in the hero's own turn adds the proficiency bonus
@@ -736,7 +804,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   // a Champion's critical range, with a weapon or the fists
   const critFrom = hero && (opt.source === 'weapon' || opt.source === 'unarmed') ? hero.d.critFrom : 20;
   const attackWith = (bonus: number, d20?: number[]) =>
-    resolveAttack({ bonus, ac: acOf(tgt), mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
+    resolveAttack({ bonus, ac: acOf(tgt) + acPlus, mode, damage, ...dice, ...(d20 ? { d20 } : {}), autoCrit: mods.autoCrit, critFrom, rng: attackRng });
   // Bless: a d4 on the attack roll
   const blessed = blessDie(att);
   const powerHit = power ? -5 : 0;
@@ -760,7 +828,7 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   let inspired = 0;
   if (!res.hit && !res.fumble && att.inspiration) {
     const roll = 1 + Math.floor(attackRng() * att.inspiration);
-    if (res.toHit + roll >= acOf(tgt)) {
+    if (res.toHit + roll >= acOf(tgt) + acPlus) {
       res = attackWith(opt.bonus + blessed.add + riderHit + powerHit + precise + roll, res.d20);
       terms.push({ name: 'Inspiráció', die: `1d${att.inspiration}`, value: roll });
       inspired = roll;
@@ -921,8 +989,28 @@ function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'att
   if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
   if (precise) addLog(room, `   ⚔ Precision Attack: +${precise} a találatra (fölénykocka)${res.hit ? ', célba talált' : ', így sem talált'}.`, secret);
   if (maneuver && maneuver.when === 'hit' && res.hit) applyManeuver(room, att, tgt, maneuver, hero!, secret);
+  if (res.hit && colossus) {
+    if (turnKey) att.preyOn = turnKey;
+    addLog(room, `   🏹 Colossus Slayer: +1d8 sebzés a sebesült célpontnak.`, secret);
+  }
+  if (res.hit && frenzyDice) {
+    if (turnKey) att.frenzyOn = turnKey;
+    addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
+  }
+  if (msg.frenzy) addLog(room, `   😡 Frenzy: a támadás bónusz cselekvés volt.`, secret);
+  // Multiattack Defense: the creature that hit the hunter finds its other attacks at it this turn harder
+  if (res.hit && turnKey && tgtHas('multiattack-defense')) tgt.mdef = { by: att.id, turn: turnKey };
+  // Horde Breaker: after the turn's first weapon attack, one more at a creature next to the target (if there is one)
+  if (!msg.horde && ownTurn && turnKey && opt.source === 'weapon' && heroHas('horde-breaker') && att.hordeOn !== turnKey) {
+    att.horde = { from: tgt.id, turn: turnKey, attackId: opt.id };
+    const near = b.tokens.some((o) => o.id !== tgt.id && o.id !== att.id && o.kind !== att.kind && !o.dead && distance(o, tgt) <= 1);
+    if (near) addLog(room, `   🏹 Horde Breaker: ${A} még egyszer támadhat ugyanezzel a fegyverrel egy lényre ${T} mellett.`, secret);
+  }
+  // Giant Killer: a Large or larger creature next to the hunter attacked it: the hunter may strike back with its reaction
+  if (b.combat.active && tgtHas('giant-killer') && canReact(tgt) && att.kind !== tgt.kind && distance(att, tgt) <= 1 && 'LHG'.includes(sizeOf(room, att)))
+    offerOpportunity(room, tgt, att, `${A} megtámadta ${T}-t: Giant Killer`, true);
   // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
-  if (offer && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
+  if (offer && !offer.react && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
   // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
   if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
   if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
@@ -1084,8 +1172,8 @@ function sentinelDisengage(room: Room, t: Token): void {
 }
 
 /** An offer of a reaction attack, struck where the creature stands now (it lasts until the turn ends). */
-function offerOpportunity(room: Room, e: Token, t: Token, why: string): void {
-  e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: t.q, r: t.r }];
+function offerOpportunity(room: Room, e: Token, t: Token, why: string, react = false): void {
+  e.opportunity = [...(e.opportunity ?? []).filter((o) => o.id !== t.id), { id: t.id, q: t.q, r: t.r, ...(react ? { react } : {}) }];
   addLog(room, `⚠ ${why}, támadás reakcióval!`, t.hidden);
 }
 
@@ -1282,6 +1370,17 @@ function magicResistance(room: Room, t: Token): string {
   return hasTrait(room, t, /^magic resistance\b/i) ? 'Magic Resistance' : '';
 }
 
+/** Steel Will (2014 Hunter): advantage on a save against being frightened. */
+function steelWill(room: Room, t: Token, conditions: string[]): string {
+  return conditions.includes('frightened') && !!heroOf(room, t)?.rules.some((r) => r.key === 'steel-will') ? 'Steel Will' : '';
+}
+
+/** Evasion (a rogue, a monk, the 2014 Hunter): a Dexterity save for half damage gives none on a success, half on a failure. */
+function evades(room: Room, t: Token, ability: Ability, half: boolean): boolean {
+  if (!half || ability !== 'dex' || t.kind !== 'pc' || t.conditions.some((c) => CANNOT_ACT.includes(c))) return false;
+  return !!heroOf(room, t)?.rules.some((r) => r.key === 'evasion');
+}
+
 /** Whether a monster's statblock has a trait by this name (Pack Tactics, Magic Resistance ...). */
 function hasTrait(room: Room, t: Token, name: RegExp): boolean {
   return !!monsterOf(room, t)?.traits.some((tr) => name.test(tr.name.trim()));
@@ -1318,11 +1417,13 @@ function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: AttackOption
   const sv = fx.save;
   if (!sv || tgt.dead) return;
   const blessed = blessDie(tgt);
-  const { d20, note } = saveD20(tgt, sv.ability);
+  const { d20, note } = saveD20(tgt, sv.ability, false, steelWill(room, tgt, sv.conditions));
   saveThen(room, tgt, sv.ability, sv.dc, d20 + saveBonusOf(room, tgt, sv.ability) + blessed.add, (total) => {
     const ok = total >= sv.dc;
     const rolled = sv.damage.length ? rollDamage(sv.damage, undefined, attackRng) : { damage: [], total: 0 };
-    const taken = ok && !sv.half ? { total: 0, note: '' } : damageTaken(room, tgt, partsOf(rolled.damage), rolled.total, { half: ok });
+    const evade = sv.damage.length > 0 && evades(room, tgt, sv.ability, sv.half);
+    const taken = ok && (!sv.half || evade) ? { total: 0, note: '' } : damageTaken(room, tgt, partsOf(rolled.damage), rolled.total, { half: ok || evade });
+    if (evade) say(`${T}: Evasion – ${ok ? 'semmi sebzés' : 'csak a fele'}.`);
     const got = ok ? [] : sv.conditions.filter((c) => give(c, sv.conditionRounds));
     say(
       `${T} ${sv.ability.toUpperCase()}-mentője: ${d20}${note} → ${total} (DC ${sv.dc}) – ${ok ? 'sikeres' : 'sikertelen'}${taken.total ? `, ${taken.total} sebzés${ok ? ' (a fele)' : ''} (${describeParts(rolled.damage)})` : ''}${got.length ? `; ${got.map((c) => conditionName(room, c)).join(', ')}${sv.conditionRounds ? ` (${sv.conditionRounds} kör)` : ''}` : ''}.`,
@@ -1349,6 +1450,14 @@ function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: numb
     if (by) darkOnesBlessing(room, by, t);
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
   else if (total > 0) concentrationCheck(room, t, total);
+  if (by && total > 0) retaliation(room, t, by);
+}
+
+/** Retaliation (Berserker): a creature within 5 ft that hurt the barbarian draws a melee attack with its reaction. */
+function retaliation(room: Room, t: Token, by: Token): void {
+  if (!room.battle.combat.active || by.id === t.id || by.kind === t.kind || by.dead || !canReact(t) || distance(t, by) > 1) return;
+  if (!heroOf(room, t)?.rules.some((r) => r.key === 'retaliation')) return;
+  offerOpportunity(room, t, by, `${publicName(by)} megsebezte ${publicName(t)}-t: Retaliation`, true);
 }
 
 /** Dark One's Blessing (Fiend warlock): a hostile creature dropped to 0 gives Charisma + the warlock's level temporary hit points (at least 1). */
@@ -1427,7 +1536,7 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
     if (!h.save) continue;
     const { ability, dc } = h.save;
     const blessed = blessDie(t);
-    const { d20, note } = saveD20(t, ability, false, magicResistance(room, t));
+    const { d20, note } = saveD20(t, ability, false, [magicResistance(room, t), steelWill(room, t, h.conditions)].filter(Boolean).join(', '));
     const bonus = saveBonusOf(room, t, ability) + blessed.add;
     saveThen(room, t, ability, dc, d20 + bonus, (got) => {
       const ok = got >= dc;
@@ -1594,8 +1703,9 @@ function zoneStrike(room: Room, z: Zone, t: Token): void {
   const { d20, note: twice } = saveD20(t, save.ability);
   saveThen(room, t, save.ability, save.dc, d20 + bonus, (got) => {
     const saved = got >= save.dc;
-    const line = `${line0} – ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${save.dc}: ${saved ? 'sikeres' : 'sikertelen'}`;
-    zoneLands(room, z, t, line, saved && !save.half ? { total: 0, note: '' } : land(saved), saved, secret);
+    const evade = evades(room, t, save.ability, save.half);
+    const line = `${line0} – ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${save.dc}: ${saved ? 'sikeres' : 'sikertelen'}${evade ? ' (Evasion)' : ''}`;
+    zoneLands(room, z, t, line, saved && (!save.half || evade) ? { total: 0, note: '' } : land(saved || evade), saved, secret);
   });
 }
 
@@ -1804,7 +1914,8 @@ function dropRiders(t: Token, which: (r: TokenRider) => boolean): void {
 
 /** A condition a spell keeps off the creature (Heroism: frightened). The DM can still set it by hand. */
 function immuneTo(t: Token, condition: string): boolean {
-  return condition === 'frightened' && !!t.heroism;
+  // Heroism: no fear; Mindless Rage: no charm or fear while raging
+  return (condition === 'frightened' && !!t.heroism) || ((condition === 'frightened' || condition === 'charmed') && !!t.raging && !!t.mindless);
 }
 
 /** Heroism at the start of the creature's turn: its temporary hit points (they do not add up, the bigger stays). */
@@ -2243,7 +2354,7 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
   const ownTurn = combat && b.combat.turnTokenId === caster.id;
   // War Caster: a spell of one action at the one creature that left the reach, instead of the opportunity attack (the reaction)
   const oneTarget = msg.targetIds?.length === 1 && !spell.area ? String(msg.targetIds[0]) : '';
-  const offer = combat && !ownTurn && castingTime === 'action' ? caster.opportunity?.find((o) => o.id === oneTarget) : undefined;
+  const offer = combat && !ownTurn && castingTime === 'action' ? caster.opportunity?.find((o) => o.id === oneTarget && !o.react) : undefined;
   const warCast = !!offer && hasWarCaster(room, caster);
   // War Magic: the spell takes the place of attacks of the Attack action (a started one, or this very one), once an action
   const swap = ownTurn && castingTime === 'action' && !caster.warMagicUsed ? warMagicCost(warMagicOf(room, caster), spell.level) : 0;
@@ -2653,13 +2764,17 @@ function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast'
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, ability ? '' : magicResistance(room, t));
+      const advWhy = [ability ? '' : magicResistance(room, t), steelWill(room, t, spell.conditions ?? [])].filter(Boolean).join(', ');
+      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
         const ok = got >= dc;
         const halves = save.half || !!potentText; // Potent Cantrip: half on a saved throw
-        const taken = ok && !halves ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok });
+        const evade = evades(room, t, save.ability, save.half); // Evasion: none on a success, half on a failure
+        const taken =
+          ok && (!halves || evade) ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok || evade });
+        if (evade) addLog(room, `   🤸 ${publicName(t)}: Evasion – ${ok ? 'semmi sebzés' : 'csak a fele'}.`, secretOf(t));
         const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
         else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
@@ -3340,14 +3455,24 @@ function smiteLands(
 }
 
 function addCondition(t: Token, id: string): void {
+  if (immuneTo(t, id)) return;
   if (!t.conditions.includes(id)) t.conditions.push(id);
+}
+
+/** A rage is over (ended, run out, fallen, the fight or a rest over): the 2014 Frenzy leaves a level of exhaustion (the DM keeps it). */
+function rageEnds(room: Room, t: Token): void {
+  if (t.raging && t.frenzy) addLog(room, `🥵 ${publicName(t)}: a Frenzy után egy kimerültségi szint (Exhaustion – a DM vezeti).`, t.hidden);
+  delete t.raging;
+  delete t.rageFed;
+  delete t.rageOn;
+  delete t.frenzy;
+  delete t.mindless;
 }
 
 /** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
 function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
-  delete t.raging; // a fallen hero cannot rage on
-  delete t.rageFed;
+  rageEnds(room, t); // a fallen hero cannot rage on
   if (t.summon) {
     // a summoned thing or creature is not a hero: at 0 HP it is gone
     room.battle.tokens = room.battle.tokens.filter((x) => x.id !== t.id);
@@ -3509,7 +3634,7 @@ function doLongRest(room: Room, actor: Actor, msg: { id: string }): void {
     wakeUp(room, t);
     // the class features come back, a rage and a die of inspiration are over, and half of the hit dice (at least one) are back
     delete t.featureUsed;
-    delete t.raging;
+    rageEnds(room, t);
     delete t.inspiration;
     delete t.sneakOn;
     delete t.savageOn;
@@ -3899,8 +4024,8 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
       return;
     case 'rage':
       if (t.raging) {
-        delete t.raging;
         addLog(room, `😮‍💨 ${name} megnyugszik: a düh véget ért.`, t.hidden);
+        rageEnds(room, t);
         return;
       }
       // a rage cannot start in heavy armor (2014 and 2024 alike): an armor put on whose Dex bonus is capped at 0
@@ -3908,7 +4033,30 @@ function doFeature(room: Room, actor: Actor, payload: unknown): void {
         throw new UserError(`${t.name} nehéz páncélban nem dühönghet: előbb vegye le a páncélt.`);
       settle(1);
       t.raging = true;
+      if (inCombat) t.rageOn = `${b.combat.round}:${b.combat.turnTokenId}`;
       addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
+      // Mindless Rage: no charmed or frightened while the rage lasts (those on the barbarian end)
+      if (hero.rules.some((r) => r.key === 'mindless-rage')) {
+        t.mindless = true;
+        const gone: string[] = t.conditions.filter((c) => c === 'charmed' || c === 'frightened');
+        if (gone.length) {
+          t.conditions = t.conditions.filter((c) => !gone.includes(c));
+          addLog(room, `   🧠 Mindless Rage: ${gone.map((c) => conditionName(room, c)).join(', ')} lekerült ${name}-ról.`, t.hidden);
+        }
+      }
+      return;
+    case 'frenzy-2014':
+      // chosen as the rage begins (the turn it began in)
+      if (!t.raging) throw new UserError('A Frenzy dühöngés közben választható.');
+      if (t.frenzy) throw new UserError('Ez a düh már Frenzy.');
+      if (inCombat && t.rageOn !== `${b.combat.round}:${b.combat.turnTokenId}`)
+        throw new UserError('A Frenzy-t a dühöngés kezdetekor (ugyanabban a körben) választhatod.');
+      t.frenzy = true;
+      addLog(room, `😡 ${name} tombolni kezd (Frenzy): a düh további köreiben bónusz cselekvésként is támadhat; a düh végén egy kimerültségi szint.`, t.hidden);
+      return;
+    case 'fast-hands':
+      settle(0);
+      addLog(room, `🖐 ${name}: Fast Hands – Sleight of Hand, tolvajszerszám vagy tárgyhasználat bónusz cselekvésként.`, t.hidden);
       return;
     case 'lay-on-hands': {
       const who = p.targetId === undefined || p.targetId === '' ? t : target();
@@ -4129,6 +4277,27 @@ function rollInitiative5e(room: Room, t: Token): { value: number; text: string }
 }
 
 /** The sheet's text of a feature a rule is about (by the feature's name). */
+/**
+ * Thief's Reflexes: in the first round the thief has a second turn at its initiative − 10. It comes before the first creature whose
+ * initiative is lower (or at the end of the round).
+ */
+function thiefsReflexes(room: Room, _leaving: Token | undefined, next: Token, round: number, wrapped: boolean): Token | undefined {
+  if (round !== 1) return undefined;
+  const thief = room.battle.tokens.find(
+    (t) =>
+      !t.dead &&
+      !t.reflexTurn &&
+      t.initiative !== null &&
+      t.initiative !== undefined &&
+      (wrapped || (next.initiative ?? 0) < t.initiative - 10) &&
+      !!heroOf(room, t)?.rules.some((r) => r.key === 'thiefs-reflexes'),
+  );
+  if (!thief) return undefined;
+  thief.reflexTurn = true;
+  addLog(room, `🗡 Thief's Reflexes: ${publicName(thief)} második köre (kezdeményezés ${thief.initiative! - 10}).`, thief.hidden);
+  return thief;
+}
+
 function featureTextOf(hero: { d: { features: { name: string; text?: string }[] } }, key: string): string {
   const name = key.replace(/-/g, ' ');
   return hero.d.features.find((f) => normalizeFeatureName(f.name).replace(/['’]/g, ' ').replace(/\s+/g, ' ') === name)?.text ?? '';
@@ -4182,8 +4351,7 @@ export const dnd5e: RulesEngine = {
       resetEconomy(t);
       restoreUses(room, t, false); // a fight's breath weapons and legendary actions are back by the next one
       // the effects of a fight end with it: a rage, a die of inspiration, the turn of the last Sneak Attack
-      delete t.raging;
-      delete t.rageFed;
+      rageEnds(room, t);
       delete t.inspiration;
       delete t.sneakOn;
       delete t.savageOn;
@@ -4196,8 +4364,19 @@ export const dnd5e: RulesEngine = {
       delete t.distracted;
       delete t.hadTurn;
       delete t.burning;
+      delete t.reckless;
+      delete t.attackedOn;
+      delete t.attackedIds;
+      delete t.frenzyOn;
+      delete t.preyOn;
+      delete t.horde;
+      delete t.hordeOn;
+      delete t.mdef;
+      delete t.reflexTurn;
     }
+    delete room.battle.combat.resumeAfter;
   },
+  extraTurn: thiefsReflexes,
   turnEnded(room, t) {
     clearOpportunities(room); // the offers of this turn (its own moves, its summons') are over
     // a Vow of Enmity counts the paladin's turns (1 minute)
@@ -4220,8 +4399,8 @@ export const dnd5e: RulesEngine = {
       }
     // a rage ends early if the barbarian neither attacked nor took damage since its last turn (2014 and 2024)
     if (t.raging && !t.rageFed) {
-      delete t.raging;
       addLog(room, `😮‍💨 ${publicName(t)} dühe véget ér: ebben a körben nem támadott és nem sebződött.`, t.hidden);
+      rageEnds(room, t);
     }
     delete t.rageFed;
     zonesAtTurnEnd(room, t);
@@ -4231,6 +4410,8 @@ export const dnd5e: RulesEngine = {
   turnStarted(room, t) {
     resetEconomy(t);
     t.hadTurn = true;
+    delete t.reckless; // Reckless Attack: until the barbarian's next turn
+    delete t.horde;
     survivorAtTurnStart(room, t);
     regenAtTurnStart(room, t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn

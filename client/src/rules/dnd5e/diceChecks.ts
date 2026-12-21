@@ -35,6 +35,10 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
   const itemChecks = hero ? magicTotals(hero.equipment).checks : 0; // skills and saves already hold theirs
   // armor the hero is not trained with: Strength and Dexterity rolls (and the weapon attacks) go with disadvantage
   const armorDis = (ability: string) => (d?.untrainedArmor && (ability === 'str' || ability === 'dex') ? ' (hátrány: páncél)' : '');
+  // Supreme Sneak (2014 Thief): Stealth with advantage when the turn's move is at most half the speed
+  const sneakNote = d?.features.some((f) => /^supreme sneak$/i.test(f.name.trim()) && /half your speed/i.test(f.text ?? ''))
+    ? ' (előny: Supreme Sneak, ha legfeljebb fél sebességgel mozogtál)'
+    : '';
   return [
     { label: 'Kezdeményezés', mod: d?.initiative },
     ...attacks.flatMap((a) => {
@@ -47,7 +51,10 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
       ];
     }),
     ...(d?.spellAttack === undefined ? [] : [{ label: 'Varázstámadás', mod: d.spellAttack }]),
-    ...SKILLS.map((s) => ({ label: `${s.name}${armorDis(s.ability)}`, mod: d?.skills.find((x) => x.id === s.id)?.total })),
+    ...SKILLS.map((s) => ({
+      label: `${s.name}${armorDis(s.ability)}${s.id === 'stealth' ? sneakNote : ''}`,
+      mod: d?.skills.find((x) => x.id === s.id)?.total,
+    })),
     ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} mentődobás${armorDis(a)}`, mod: d?.saves[a].total })),
     ...ABILITIES.map((a) => ({ label: `${ABILITY_NAMES[a]} próba${armorDis(a)}`, mod: d && d.mods[a] + itemChecks })),
   ];
