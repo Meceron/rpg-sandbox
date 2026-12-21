@@ -184,6 +184,27 @@ export const FEATURE_RULES: FeatureRule[] = [
       'A Loading tulajdonság nem köt; az ellenfél közelsége nem ad hátrányt a távolsági támadásodra; a könnyű számszeríj plusz támadásához is jár a képességmódosító.',
   },
   {
+    key: 'mage-slayer-2014',
+    label: 'Mage Slayer',
+    names: ['mage slayer 2014'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      'Ha egy melletted álló lény varázsol, reakcióval megtámadhatod; akit megsebzel, hátránnyal dob koncentrációs mentőt; előny a melletted álló lény varázslata elleni mentőkre.',
+  },
+  {
+    key: 'mage-slayer',
+    label: 'Mage Slayer',
+    names: ['mage slayer'],
+    cost: 'none',
+    uses: () => 1,
+    recharge: 'short',
+    auto: true,
+    summary:
+      'Akit megsebzel, hátránnyal dob koncentrációs mentőt; Guarded Mind: egy sikertelen Intelligencia-, Bölcsesség- vagy Karizma-mentő sikeres lehet (rövid pihenőnként egyszer, a gép megkérdez).',
+  },
+  {
     key: 'spell-sniper',
     label: 'Spell Sniper',
     names: ['spell sniper'],

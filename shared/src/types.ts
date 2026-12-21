@@ -383,6 +383,8 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** Mage Slayer: the concentration saves waiting that go with disadvantage (by index, beside concentrationSaves). */
+  concentrationDis?: boolean[];
   /** A shot with a loading weapon was made in the Attack action going on: its other attacks cannot be loading shots (Crossbow Expert aside). */
   loaded?: boolean;
   /** Cover the DM marked by hand (a low wall, furniture, an arrow slit): it counts on top of what the map gives (see coverBetween). */
@@ -399,7 +401,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense';
+  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind';
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }

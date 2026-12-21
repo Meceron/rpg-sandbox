@@ -103,7 +103,18 @@ import {
   addLog,
 } from '../room-core';
 import { hostileNextTo, monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
-import { breakConcentration, hurt, afterHurt, incapacitatedEndsConcentration, damageTaken, partsOf, resistLine, saveEdge, evades } from './damage5e';
+import {
+  breakConcentration,
+  hurt,
+  afterHurt,
+  incapacitatedEndsConcentration,
+  damageTaken,
+  partsOf,
+  resistLine,
+  saveEdge,
+  evades,
+  mageSlayerWatch,
+} from './damage5e';
 import { summon } from './summons5e';
 import { saveThen } from './decisions5e';
 import {
@@ -815,7 +826,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add + (cover?.bonus ?? 0);
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability });
+      const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability, from: ability ? undefined : caster });
       const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
@@ -1069,6 +1080,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   }
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
+  if (!ability) mageSlayerWatch(room, caster);
 
   room.rollSeq += 1;
   room.rolls.push({

@@ -95,6 +95,13 @@ export function sentinelWatch(room: Room, att: Token, tgt: Token, hit: boolean):
     offerOpportunity(room, e, att, `${publicName(att)} ${hit ? 'eltalálta' : 'megtámadta'} ${publicName(tgt)} lényt ${publicName(e)} mellett: Sentinel`);
   }
 }
+/** Mage Slayer (2014): a creature casts a spell next to the hero: the hero may attack it in melee with its reaction. */
+export function mageSlayerWatch(room: Room, caster: Token): void {
+  if (caster.hidden || !room.battle.combat.active) return;
+  for (const e of room.battle.tokens)
+    if (e.kind !== caster.kind && canReact(e) && distance(e, caster) <= 1 && heroOf(room, e)?.rules.some((r) => r.key === 'mage-slayer-2014'))
+      offerOpportunity(room, e, caster, `${publicName(caster)} varázsol ${publicName(e)} mellett: Mage Slayer`, true);
+}
 /** Sentinel (2024): a creature next to the sentinel takes the Disengage action: the sentinel is offered an opportunity attack at it. */
 
 export function sentinelDisengage(room: Room, t: Token): void {
@@ -303,10 +310,17 @@ export function magicResistance(room: Room, t: Token): string {
  * Halfling's Brave against being frightened, Fey Ancestry against charm, Dwarven Resilience against poison, Gnome Cunning against magic,
  * Danger Sense on Dexterity ...). `magic`: the save is against a spell or a magical effect; `conditions`: what a failed save would bring.
  */
-export function saveEdge(room: Room, t: Token, ability: Ability, { conditions = [], magic = false }: { conditions?: string[]; magic?: boolean } = {}): string {
+export function saveEdge(
+  room: Room,
+  t: Token,
+  ability: Ability,
+  { conditions = [], magic = false, from }: { conditions?: string[]; magic?: boolean; from?: Token } = {},
+): string {
   const why: string[] = [];
   if (magic && magicResistance(room, t)) why.push('Magic Resistance');
   const hero = t.kind === 'pc' ? heroOf(room, t) : null;
+  // Mage Slayer (2014): a spell of a creature within 5 feet of the hero
+  if (from && from.id !== t.id && distance(from, t) <= 1 && hero?.rules.some((r) => r.key === 'mage-slayer-2014')) why.push('Mage Slayer');
   const fits = (e: SaveEdge) =>
     (!e.abilities || e.abilities.includes(ability)) &&
     (!e.conditions || e.conditions.some((c) => conditions.includes(c))) &&
@@ -388,7 +402,7 @@ export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, tota
     breakConcentration(room, t, 'elesett');
     if (by) darkOnesBlessing(room, by, t);
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
-  else if (total > 0) concentrationCheck(room, t, total);
+  else if (total > 0) concentrationCheck(room, t, total, by);
   if (by && total > 0) retaliation(room, t, by);
 }
 /** Retaliation (Berserker): a creature within 5 ft that hurt the barbarian draws a melee attack with its reaction. */

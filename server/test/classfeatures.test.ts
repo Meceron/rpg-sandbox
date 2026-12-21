@@ -3165,3 +3165,71 @@ test('Crossbow Expert (2014): a bonus-action shot with the hand crossbow after t
     done();
   }
 });
+
+COMBAT_FEATS.push(
+  {
+    id: 'ms14',
+    name: 'Mage Slayer',
+    source: 'builtin',
+    text: 'When a creature within 5 feet of you casts a spell, you can use your reaction to make a melee weapon attack against that creature. When you damage a creature that is concentrating on a spell, that creature has disadvantage on the saving throw it makes to maintain its concentration. You have advantage on saving throws against spells cast by creatures within 5 feet of you.',
+  },
+  {
+    id: 'ms24',
+    name: 'Mage Slayer',
+    source: 'builtin',
+    text: "Concentration Breaker. When you damage a creature that is concentrating, it has Disadvantage on the saving throw it makes to maintain Concentration. Guarded Mind. If you fail an Intelligence, a Wisdom, or a Charisma saving throw, you can cause yourself to succeed instead. Once you use this benefit, you can't use it again until you finish a Short or Long Rest.",
+  },
+);
+
+test("Mage Slayer (2014): a hurt caster's concentration save goes with disadvantage; a spell cast next to the hero draws its reaction; advantage on the save", () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ms14']);
+    ogre.hp = ogre.maxHp = 500;
+    ogre.conditions.push('concentrating');
+    ogre.concentration = 'Teszt';
+    handleMessage(room, player, swing(w, 'w0', { dmg: [[4, 4]] }));
+    assert.ok(log(room).some((l) => /Constitution mentő: 2d20 hátránnyal \(Mage Slayer\)/.test(l)));
+    // the ogre casts a spell next to the hero (a Wisdom save): the hero saves with advantage, and may strike back with its reaction
+    const scare = spellOf('scare-t', 'Scare', 1, 'The target must succeed on a Wisdom saving throw or be frightened.', {
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [scare] } as never));
+    handleMessage(room, dm, { type: 'startCombat' });
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.ok(
+      log(room).some((l) => l.includes('WIS mentő') && l.includes('Mage Slayer')),
+      'advantage on the save',
+    );
+    assert.ok(offeredTo(me, ogre.id));
+    assert.ok(log(room).some((l) => l.includes('Ogre varázsol Hős mellett: Mage Slayer')));
+  } finally {
+    done();
+  }
+});
+
+test('Mage Slayer (2024): Guarded Mind turns a failed mental save into a success, once until a short rest', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withFeats(w, ['ms24']);
+    setAttackRng(() => 0); // a 1 on every d20
+    const scare = spellOf('scare-t', 'Scare', 1, 'The target must succeed on a Wisdom saving throw or be frightened.', {
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+    });
+    setCatalog(mergeCatalogs(getCatalog(), { spells: [scare] } as never));
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.equal(me.asks?.[0]?.kind, 'guardedmind');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    assert.ok(!me.conditions.includes('frightened'), 'the save succeeded');
+    assert.ok(log(room).some((l) => l.includes('Guarded Mind: a sikertelen WIS-mentő')));
+    handleMessage(room, dm, { type: 'cast', casterId: ogre.id, spellId: 'scare-t', targetIds: [me.id], slot: 1 });
+    assert.equal(me.asks, undefined, 'spent: nothing to ask');
+    assert.ok(me.conditions.includes('frightened'));
+  } finally {
+    done();
+  }
+});
