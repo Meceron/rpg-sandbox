@@ -12,6 +12,7 @@ const ASK_NAMES: Record<PendingAsk['kind'], string> = {
   indomitable: 'Indomitable',
   legendary: 'Legendary Resistance',
   guardedmind: 'Guarded Mind (Mage Slayer)',
+  protect: 'Protection (pajzs, reakció)',
 };
 /** What waits on an answer, by the ask's id. In memory only: a restart forgets them (the token's ask then says so when it is answered). */
 const pendingAsks = new Map<string, (use: boolean) => void>();

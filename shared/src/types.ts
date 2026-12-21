@@ -383,6 +383,8 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** 2024 Protection: attacks at this creature have disadvantage until the protector's next turn, while it stays within 5 feet (its id). */
+  protectedBy?: string;
   /** Mage Slayer: the concentration saves waiting that go with disadvantage (by index, beside concentrationSaves). */
   concentrationDis?: boolean[];
   /** A shot with a loading weapon was made in the Attack action going on: its other attacks cannot be loading shots (Crossbow Expert aside). */
@@ -401,7 +403,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind';
+  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect';
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }

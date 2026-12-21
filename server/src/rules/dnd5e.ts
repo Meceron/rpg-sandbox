@@ -91,6 +91,7 @@ import {
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
+import { protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
@@ -429,7 +430,11 @@ export function hostileNextTo(room: Room, t: Token): Token | undefined {
   );
 }
 
-export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>): void {
+/**
+ * An attack. `guarded`: a Protection asked about already (the protector's id when it raised its shield, null when it did not): the attack
+ * waits for that answer first, and is made again with it.
+ */
+export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>, guarded?: string | null): void {
   const b = room.battle;
   const att = findToken(room, msg.attackerId);
   const tgt = findToken(room, msg.targetId);
@@ -670,6 +675,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const assassinCrit = assassin && !assassin24 && !!tgt.surprised && b.combat.active;
   if (assassinCrit) mods.autoCrit = true;
   if (att.sapped) mods.dis.push('sap');
+  // Protection (asked before the roll, below): the protector's raised shield; 2024: a shield still up since an earlier attack
+  const shieldUp = guarded ? b.tokens.find((o) => o.id === guarded) : undefined;
+  if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
   // Reckless Attack: the barbarian's Strength attacks, and every attack at a reckless barbarian, go with advantage
   if (recklessAdv) mods.adv.push('Reckless Attack');
   if (tgt.reckless) mods.adv.push('Reckless Attack (célpont)');
@@ -755,6 +763,27 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     smiteSlot = att.smiteReady!.slot;
     smiteInfo = casterInfo(room, att);
     armed = true;
+  }
+  // Protection: a companion of the target next to it may raise its shield (its reaction) before the roll: the attack waits for the answer
+  if (guarded === undefined && !stillProtected(room, tgt)) {
+    const guard = protectorOf(room, att, tgt);
+    if (guard) {
+      ask(room, guard, 'protect', `${publicName(att)} megtámadja ${publicName(tgt)} lényt (${opt.name})`, (use) => {
+        const raised = use && canReact(guard) ? guard.id : null;
+        try {
+          doAttack(room, actor, msg, raised);
+        } catch (e) {
+          if (!(e instanceof UserError)) throw e;
+          addLog(room, `⚠ ${publicName(att)} támadása elmaradt: ${e.message}`, att.hidden);
+        }
+      });
+      return;
+    }
+  }
+  if (shieldUp) {
+    shieldUp.reactionUsed = true;
+    if (protectionLasts(room, shieldUp)) tgt.protectedBy = shieldUp.id;
+    addLog(room, guardLine(shieldUp, `Protection (reakció) – a pajzsával védi ${publicName(tgt)} lényt, a támadás hátránnyal megy.`), att.hidden || tgt.hidden);
   }
   // the turn's economy is spent now that the attack is certain to happen
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
@@ -1526,6 +1555,7 @@ export const dnd5e: RulesEngine = {
       delete t.huntDefense;
       delete t.superiorPreyOn;
       delete t.surprised;
+      delete t.protectedBy;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1567,6 +1597,7 @@ export const dnd5e: RulesEngine = {
     resetEconomy(t);
     t.hadTurn = true;
     surpriseAtTurnStart(room, t);
+    protectionEnds(room, t); // 2024 Protection: until the protector's next turn
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
     delete t.horde;
     survivorAtTurnStart(room, t);

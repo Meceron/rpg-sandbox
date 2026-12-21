@@ -3233,3 +3233,85 @@ test('Mage Slayer (2024): Guarded Mind turns a failed mental save into a success
     done();
   }
 });
+
+COMBAT_FEATS.push(
+  {
+    id: 'prot24',
+    name: 'Protection',
+    source: 'builtin',
+    text: "When a creature you can see attacks a target other than you that is within 5 feet of you, you can take a Reaction to interpose your Shield if you're holding one. You impose Disadvantage on the triggering attack roll and all other attack rolls against the target until the start of your next turn if you remain within 5 feet of the target.",
+  },
+  {
+    id: 'icpt24',
+    name: 'Interception',
+    source: 'builtin',
+    text: 'When a creature you can see hits another creature within 5 feet of you with an attack roll, you can take a Reaction to reduce the damage dealt to the target by 1d10 plus your Proficiency Bonus. You must be holding a Shield or a Simple or Martial weapon to use this Reaction.',
+  },
+);
+/** The hero's mate stands next to both the hero and the ogre; the hero holds a shield (and its weapon). */
+const guardSetup = (feat: string) => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  const cell = neighbors(w.me).find((n) => distance(n, w.ogre) === 1 && !(n.q === w.ogre.q && n.r === w.ogre.r))!;
+  handleMessage(w.room, dm, { type: 'moveToken', id: w.friend.id, ...cell });
+  withFeats(w, [feat]);
+  const book = getCharacterBook();
+  const c = book.get(w.me.characterId!)!;
+  book.put({ ...c, equipment: [...c.equipment, { id: 'sh-t', name: 'Shield', qty: 1, kind: 'shield', equipped: true, ac: 2, dexCap: null }] });
+  w.ogre.hp = w.ogre.maxHp = 500;
+  toOgre(w);
+  return w;
+};
+const club = (w: Ctx, extra: object = {}) => ({
+  type: 'attack' as const,
+  attackerId: w.ogre.id,
+  targetId: w.friend.id,
+  custom: { name: 'Bunkó', bonus: 5, damage: '2d8+4', type: 'bludgeoning' },
+  d20: [12],
+  dmg: [[5, 5]],
+  ...extra,
+});
+
+test('Protection (2024): the hero is asked before the roll; its shield gives the attack disadvantage, and the others until its next turn', () => {
+  const w = guardSetup('prot24');
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    assert.equal(friend.hp, 30, 'the attack waits for the answer');
+    assert.equal(me.asks?.[0]?.kind, 'protect');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    assert.equal(me.reactionUsed, true);
+    assert.equal(friend.protectedBy, me.id);
+    assert.ok(log(room).some((l) => l.includes('Protection (reakció)')));
+    assert.ok(log(room).some((l) => l.includes('hátrány: Protection')));
+    // the next attack at the mate: no question, still disadvantage
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    room.log.length = 0;
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.ok(log(room).some((l) => l.includes('hátrány: Protection')));
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.equal(friend.protectedBy, undefined, "over at the protector's turn");
+  } finally {
+    done();
+  }
+});
+
+test('Protection: a "no" lets the attack go as it was; no shield, no question', () => {
+  const w = guardSetup('prot24');
+  const { room, player, me, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: false } });
+    assert.equal(friend.hp, 30 - 14, '12 + 5 hits AC 14: 5 + 5 + 4');
+    assert.ok(!me.reactionUsed);
+    const book = getCharacterBook();
+    const c = book.get(me.characterId!)!;
+    book.put({ ...c, equipment: c.equipment.filter((e) => e.kind !== 'shield') });
+    handleMessage(room, dm, { type: 'turnAction', id: w.ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.equal(friend.hp, 30 - 28);
+  } finally {
+    done();
+  }
+});
