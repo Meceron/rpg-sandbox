@@ -3315,3 +3315,25 @@ test('Protection: a "no" lets the attack go as it was; no shield, no question', 
     done();
   }
 });
+
+test('Interception: after a hit on the mate the hero is asked; its reaction takes 1d10 + proficiency off the damage', () => {
+  const w = guardSetup('icpt24');
+  const { room, player, me, ogre, friend, done } = w;
+  try {
+    handleMessage(room, dm, club(w));
+    assert.equal(friend.hp, 30, 'the damage waits for the answer');
+    assert.equal(me.asks?.[0]?.kind, 'intercept');
+    handleMessage(room, player, { type: 'rule', action: 'answerAsk', payload: { id: me.id, ask: me.asks![0].id, use: true } });
+    // 14 damage; 1d10 (6) + 3 = 9 off
+    assert.equal(friend.hp, 30 - 5);
+    assert.equal(me.reactionUsed, true);
+    assert.ok(log(room).some((l) => l.includes('Interception (reakció) – 1d10 [6] +3: 9-tel kevesebb sebzés (14 → 5)')));
+    // its reaction is gone: the next hit lands at once
+    handleMessage(room, dm, { type: 'turnAction', id: ogre.id, kind: 'refund', which: 'action' });
+    handleMessage(room, dm, club(w));
+    assert.equal(me.asks, undefined);
+    assert.equal(friend.hp, 25 - 14);
+  } finally {
+    done();
+  }
+});

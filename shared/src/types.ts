@@ -403,7 +403,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect';
+  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect' | 'intercept';
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }

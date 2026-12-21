@@ -91,7 +91,7 @@ import {
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
-import { protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { doCover, doSurprise, surpriseAtCombatStart, surpriseAtTurnStart, surpriseAtTurnEnd, surpriseRule } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
@@ -1036,10 +1036,13 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       ? ('hdefense' as const)
       : null;
   const dodging = !!defendKind;
+  // Interception: a companion next to the target may take some of the damage off with its reaction (asked first)
+  const interceptor = res.hit && dealt > 0 ? interceptorOf(room, att, tgt) : undefined;
+  const waits = dodging || !!interceptor;
   // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
   const lunges = melee && ft <= Math.max(15, feetPerHex(room));
   fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
-  const h = res.hit && !dodging ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
+  const h = res.hit && !waits ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
   const before = h.before;
 
   // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
@@ -1084,13 +1087,20 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(
     room,
-    `   ↳ AC ${acOf(tgt)}${acPlus ? ` +${acPlus}` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
+    `   ↳ AC ${acOf(tgt)}${acPlus ? ` +${acPlus}` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !waits ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
     true,
   );
-  if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit, att);
-  if (dodging) {
-    const full = dealt;
-    const crit = res.crit;
+  if (res.hit && !waits) afterHurt(room, tgt, h, dealt, res.crit, att);
+  // the damage waits: Interception (a companion's reaction takes 1d10 + proficiency off), then the target's own defence (Uncanny Dodge ...)
+  const crit = res.crit;
+  const defend = (full: number) => {
+    if (full <= 0) return;
+    if (!dodging) {
+      const hh = hurt(tgt, full);
+      addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+      afterHurt(room, tgt, hh, full, crit, att);
+      return;
+    }
     ask(room, tgt, defendKind!, `${A} találata: ${full} sebzés${defendKind === 'hdefense' && kind0 ? ` (${kind0})` : ''}`, (use) => {
       const can = use && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
       if (can) tgt.reactionUsed = true;
@@ -1110,7 +1120,24 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
       afterHurt(room, tgt, hh, taken, crit, att);
     });
-  }
+  };
+  if (interceptor)
+    ask(room, interceptor.t, 'intercept', `${A} eltalálta ${T} lényt: ${dealt} sebzés`, (use) => {
+      let full = dealt;
+      if (use && canReact(interceptor.t)) {
+        interceptor.t.reactionUsed = true;
+        const roll = 1 + Math.floor(attackRng() * 10);
+        const cut = Math.min(full, roll + interceptor.proficiency);
+        full -= cut;
+        addLog(
+          room,
+          guardLine(interceptor.t, `Interception (reakció) – 1d10 [${roll}] +${interceptor.proficiency}: ${cut}-tel kevesebb sebzés (${dealt} → ${full}).`),
+          secret,
+        );
+      }
+      defend(full);
+    });
+  else if (dodging) defend(dealt);
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
   // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
   if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
