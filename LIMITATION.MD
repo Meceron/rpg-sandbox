@@ -182,7 +182,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### DM
 
-- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration és az Undead Fortitude **kész**. Nincs gépesítve: a szörny **Spellcasting** blokkja (a varázslatait a DM a katalógusból mondja el), a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az aurák, az alakváltás, a lair actionök, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le).
+- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration, az Undead Fortitude, a **Spellcasting**-blokk, az **aurák** és az **odú-akciók** **kész**. Nincs gépesítve: az egymondatos innate varázslás („can innately cast Fireball … at will”, lista nélkül), a passzív aura (Aura of Authority: előny a szövetségeseknek), a tekintetek (gaze), a regionális hatások, a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az alakváltás, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le).
 - Találkozó-nehézség számítása.
 
 ### Könyvek kezelése
@@ -195,7 +195,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 1. A többi alosztály-képesség hatása (a vezetett szintlépés, az alosztály-választás, a Battle Master, a paladin esküvők, a Life Domain, az Evocation, a Champion, a Fiend, az Assassin, a Berserker, a Hunter és a Thief kész).
 2. Mágikus tárgyak hatása (a fegyver-mesterség kész).
-3. A szörny Spellcasting-blokkja és az aurák (a Monster Manual és a többi bestiary importja már kész: `npm run import:bestiary`, lásd `docs/IMPORT.md`).
+3. A szörnyek maradék képességei: a lenyelés, a passzív aurák és a tekintetek (a Spellcasting, az aurák és az odú-akciók kész).
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
 

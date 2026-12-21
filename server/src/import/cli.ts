@@ -169,6 +169,8 @@ for (const src of sources) {
   if (file) monsterFiles.push(await getJson(`bestiary/${file}`));
   else console.log(`  (nincs bestiary fájl a(z) ${src} forráshoz)`);
 }
+// the lair actions live apart from the stat blocks, in the legendary groups
+const legendaryGroups = monsterFiles.length ? (((await getJson('bestiary/legendarygroups.json')) as { legendaryGroup?: unknown[] }).legendaryGroup ?? []) : [];
 
 // Items: mundane gear lives in items-base.json (mostly under the 2024 PHB source), magic items in items.json.
 // --items picks the item sources independently (default: the main sources plus XPHB for the basic gear).
@@ -191,7 +193,10 @@ for (const src of spellSources) {
   else console.log(`  (nincs varázslat-fájl a(z) ${src} forráshoz)`);
 }
 
-const { catalog, report } = convertCatalog({ races, classFiles, monsterFiles, itemFiles, spellFiles }, { sources, itemSources, spellSources, subclassSources });
+const { catalog, report } = convertCatalog(
+  { races, classFiles, monsterFiles, legendaryGroups, itemFiles, spellFiles },
+  { sources, itemSources, spellSources, subclassSources },
+);
 const listed = addSpellClasses(catalog.spells ?? [], await spellLookup());
 console.log(`${listed} varázslat kapott osztálylistát`);
 const invocationFeats = await invocations();

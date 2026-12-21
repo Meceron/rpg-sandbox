@@ -15,6 +15,7 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
   shedForm(t);
   delete t.slotsUsed;
   delete t.tempHp;
+  delete t.auraSafe; // a monster aura's 24 hours of immunity
   delete t.heroism;
   delete t.riders;
   delete t.burning;

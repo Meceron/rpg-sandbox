@@ -292,8 +292,14 @@ export interface Token {
   resistArmed?: boolean;
   /** Legendary Resistances used today (a long rest gives them back). */
   resistUsed?: number;
-  /** The monster fights in its lair: the Legendary Resistance trait may give one more a day there. */
+  /** The monster fights in its lair: the Legendary Resistance trait may give one more a day there, it takes lair actions (see lairActionsOf). */
   inLair?: boolean;
+  /** The lair action the monster took last: its index in the lair list and the round (one a round, not the same one two rounds in a row). */
+  lairLast?: { index: number; round: number };
+  /** The DM turned the monster's auras off (it suppresses them, or the DM applies them by hand). */
+  aurasOff?: boolean;
+  /** Auras this creature saved against and is immune to for a day: `<aura owner token id>:<trait index>`. A long rest ends the list. */
+  auraSafe?: string[];
   /** Hit dice spent since the last long rest (a hero has as many as its level). */
   hitDiceUsed?: number;
   /** Temporary hit points: damage takes them first; they do not add up (the bigger stays) and a long rest ends them. */
@@ -409,6 +415,8 @@ export interface Combat {
   afterTurnOf?: string | null;
   /** A turn taken out of the order (Thief's Reflexes): when it ends, the order goes on after this token. */
   resumeAfter?: string | null;
+  /** The round whose initiative count 20 was already announced for the lair actions. */
+  lairNoted?: number;
 }
 
 export interface BattleState {

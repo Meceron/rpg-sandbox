@@ -8,9 +8,9 @@ import type { MonsterDef } from './monster';
 import type { SpellArea, SpellDef } from './spell';
 import type { Combat, Token } from './types';
 
-/** The parts of a stat block whose entries a monster uses (the traits are not used: they just are). */
-export type AbilitySection = 'actions' | 'bonus' | 'reactions' | 'legendary';
-export const ABILITY_SECTIONS: AbilitySection[] = ['actions', 'bonus', 'reactions', 'legendary'];
+/** The parts of a stat block whose entries a monster uses (the traits are not used: they just are; the lair actions only in its lair). */
+export type AbilitySection = 'actions' | 'bonus' | 'reactions' | 'legendary' | 'lair';
+export const ABILITY_SECTIONS: AbilitySection[] = ['actions', 'bonus', 'reactions', 'legendary', 'lair'];
 
 /** How often an ability can be used: it comes back on a d6 roll at the start of the monster's turn, after a rest, or so many times a day. */
 export type AbilityLimit = { kind: 'recharge'; min: number } | { kind: 'rest' } | { kind: 'day'; per: number };
@@ -199,7 +199,7 @@ export const monsterSpellId = (section: AbilitySection, index: number): string =
 
 /** "monster:actions:5" -> the section and the place; null for a catalog spell's id. */
 export function monsterSpellRef(id: string): { section: AbilitySection; index: number } | null {
-  const m = /^monster:(actions|bonus|reactions|legendary):(\d{1,3})$/.exec(id);
+  const m = /^monster:(actions|bonus|reactions|legendary|lair):(\d{1,3})$/.exec(id);
   return m ? { section: m[1] as AbilitySection, index: Number(m[2]) } : null;
 }
 
@@ -209,7 +209,7 @@ export function monsterSpellRef(id: string): { section: AbilitySection; index: n
  */
 export function monsterAbilitySpell(m: MonsterDef, section: AbilitySection, index: number): (SpellDef & { saveDc: number }) | null {
   const entry: Trait | undefined = m[section]?.[index];
-  if (!entry) return null;
+  if (!entry || (section === 'lair' && isLairIntro(entry))) return null;
   // an attack with a save on a hit (a poisoned bite) is an attack: the attack panel makes it
   if (isAttackText(entry.text)) return null;
   const eff = monsterSaveEffect(entry.text);
@@ -281,8 +281,10 @@ export interface LegendaryOption {
 }
 
 export interface LegendaryInfo {
-  /** Legendary actions a round (they come back at the start of the monster's turn). */
+  /** Legendary actions a round (they come back at the start of the monster's turn); in its lair the lair's number when the book gives one. */
   uses: number;
+  /** "Legendary Action Uses: 3 (4 in Lair)": the number in the lair. */
+  lairUses?: number;
   options: LegendaryOption[];
 }
 
@@ -291,17 +293,20 @@ const isLegendaryIntro = (t: Trait): boolean =>
   /^legendary actions?$/i.test(t.name.trim()) ||
   (/\blegendary actions?\b|Legendary Action Uses/i.test(t.text ?? '') && /can take \d+|Uses:\s*\d+/i.test(t.text ?? ''));
 
-/** A monster's legendary actions: how many a round, and the options with their cost. Null for a monster that has none. */
-export function legendaryOf(m: MonsterDef): LegendaryInfo | null {
+/** A monster's legendary actions: how many a round (in its lair: the lair's number), and the options with their cost. Null for none. */
+export function legendaryOf(m: MonsterDef, inLair?: boolean): LegendaryInfo | null {
   const list = m.legendary ?? [];
   if (!list.length) return null;
   let uses = m.legendaryUses ?? 3;
+  let lairUses: number | undefined;
   const attacks = monsterAttacks(m.actions ?? []);
   const options: LegendaryOption[] = [];
   list.forEach((t, index) => {
     if (isLegendaryIntro(t)) {
       const n = /can take (\d+) legendary actions|Legendary Action Uses:\s*(\d+)/i.exec(t.text ?? '');
       if (n && m.legendaryUses === undefined) uses = Number(n[1] ?? n[2]);
+      const lair = /\((\d+) in lair\)/i.exec(t.text ?? '');
+      if (lair) lairUses = Math.max(1, Math.min(9, Number(lair[1])));
       return;
     }
     const cost = Number(/\(costs (\d+) actions?\)/i.exec(t.name)?.[1] ?? 1);
@@ -319,7 +324,9 @@ export function legendaryOf(m: MonsterDef): LegendaryInfo | null {
       save: !own && !!monsterSaveEffect(t.text),
     });
   });
-  return options.length ? { uses: Math.max(1, Math.min(9, uses)), options } : null;
+  if (!options.length) return null;
+  const base = Math.max(1, Math.min(9, uses));
+  return { uses: inLair && lairUses ? lairUses : base, ...(lairUses ? { lairUses } : {}), options };
 }
 
 /** The turn end a legendary action belongs to: the turn that comes next, by round and token. */
@@ -389,4 +396,291 @@ export function monsterHitEffect(text: string | undefined): MonsterHitEffect | n
   const size = /\bif the target is (?:a |an )?(Tiny|Small|Medium|Large|Huge)(?: creature)? or smaller\b/i.exec(hit);
   if (!grapple && !conditions.length && !save) return null;
   return { ...(grapple ? { grapple } : {}), conditions, ...(size ? { maxSize: SIZE_LETTER[size[1].toLowerCase()] } : {}), ...(save ? { save } : {}) };
+}
+
+// ---------- Spellcasting ----------
+
+/** How often a monster may cast a spell of its Spellcasting block: at will, so many times a day, or with a slot of its spell level. */
+export type MonsterSpellUse = { kind: 'will' } | { kind: 'day'; per: number } | { kind: 'slot'; level: number };
+
+export interface MonsterSpell {
+  /** The spell's name as the block writes it, without the notes in brackets ("Fireball"). */
+  name: string;
+  /** The name to look the spell up by (see spellNameKey). */
+  key: string;
+  use: MonsterSpellUse;
+  /** "Fireball (level 5 version)": the level it is cast at (a warlock's slots: the level of those). */
+  upcast?: number;
+  /** Where the daily uses are counted on the token (`Token.abilityUsed`): a "1/Day Each" spell its own, a shared "2/Day" list one key. */
+  useKey?: string;
+  /** The words in brackets the block adds ("as an action", "self only", "included in AC"). */
+  note?: string;
+}
+
+export interface MonsterSpellcasting {
+  ability?: Ability;
+  saveDc?: number;
+  attackBonus?: number;
+  /** "The lich is an 18th-level spellcaster": the level the cantrips grow with. */
+  casterLevel?: number;
+  /** Spell slots by level (index 0 = 1st level). */
+  slots: number[];
+  spells: MonsterSpell[];
+}
+
+/** A spell's name to compare by: lower case, one kind of apostrophe, single spaces. */
+export const spellNameKey = (name: string): string => name.toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
+
+/** The list of a line: "fireball (level 5 version), Melf's acid arrow*, dream (as an action)" -> the spells (commas in brackets kept). */
+function spellList(text: string, use: MonsterSpellUse, useKey: string | undefined, upcastAll?: number): MonsterSpell[] {
+  const out: MonsterSpell[] = [];
+  let depth = 0;
+  let cur = '';
+  const push = () => {
+    const raw = cur.replace(/\*/g, '').trim();
+    cur = '';
+    if (!raw) return;
+    const notes = [...raw.matchAll(/\(([^)]*)\)/g)].map((x) => x[1].trim());
+    const name = raw.replace(/\s*\([^)]*\)/g, '').trim();
+    if (!name || name.length > 60) return;
+    const lv = notes.map((n) => /^level (\d) version$/i.exec(n)).find(Boolean);
+    const other = notes.filter((n) => !/^level \d version$/i.test(n));
+    out.push({
+      name,
+      key: spellNameKey(name),
+      use,
+      ...(lv ? { upcast: Number(lv[1]) } : upcastAll ? { upcast: upcastAll } : {}),
+      ...(useKey ? { useKey } : {}),
+      ...(other.length ? { note: other.join('; ') } : {}),
+    });
+  };
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) push();
+    else cur += ch;
+  }
+  push();
+  return out;
+}
+
+/** Does the entry cast spells from a list (a Spellcasting block, or "Misty Step (3/Day)" with its "3/Day: Misty Step" line)? */
+const isSpellBlock = (t: Trait): boolean =>
+  /spellcasting/i.test(t.name) || /^(?:tetszés szerint|at will|cantrips|\d+\s*\/\s*(?:nap|day))\b/im.test((t.text ?? '').split('\n').slice(1).join('\n'));
+
+/**
+ * A monster's Spellcasting: the DC and attack bonus, the slots and every spell it may cast, read from its Spellcasting blocks (traits in
+ * 2014, actions in 2024; the innate one, a 2024 "Misty Step (3/Day)" too). The lines the importers write: "Tetszés szerint:", "At will:",
+ * "2/nap (egyenként):", "1/Day Each:", "3. szint (3 hely):", "3rd level (3 slots):", "1st-5th level (3 5th-level slots):". Null for none.
+ */
+export function monsterSpellcasting(m: Pick<MonsterDef, 'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary'>): MonsterSpellcasting | null {
+  const out: MonsterSpellcasting = { slots: Array(9).fill(0), spells: [] };
+  const seen = new Set<string>();
+  const sections = ['traits', 'actions', 'bonus', 'reactions', 'legendary'] as const;
+  for (const section of sections)
+    (m[section] ?? []).forEach((entry, index) => {
+      if (!isSpellBlock(entry)) return;
+      const [head, ...lines] = (entry.text ?? '').split('\n');
+      // the entry's own limit ("Protective Magic (3/Day)") counts its uses where the stat block counts them (abilityKey)
+      const own = section !== 'traits' && abilityLimit(entry.name)?.kind === 'day' ? abilityKey(section as AbilitySection, index) : undefined;
+      if (out.saveDc === undefined) {
+        const dc = /spell save DC (\d+)/i.exec(head);
+        if (dc) out.saveDc = Number(dc[1]);
+      }
+      if (out.attackBonus === undefined) {
+        const hit = /([+-]\d+) to hit with spell attacks/i.exec(head);
+        if (hit) out.attackBonus = Number(hit[1]);
+      }
+      if (!out.ability) {
+        const ab = /\b(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b/i.exec(head);
+        if (ab) out.ability = ABILITY_WORDS[ab[1].toLowerCase()];
+      }
+      if (out.casterLevel === undefined) {
+        const lv = /(\d+)(?:st|nd|rd|th)-level spellcaster/i.exec(head);
+        if (lv) out.casterLevel = Number(lv[1]);
+      }
+      lines.forEach((line, li) => {
+        const l = line.trim().replace(/^[A-Z][a-z]+,\s*(?=\d)/, ''); // "Red, 1/day each:" (a dragon's colours)
+        const colon = l.indexOf(':');
+        if (colon < 0) return;
+        const label = l.slice(0, colon).trim();
+        const list = l.slice(colon + 1);
+        let found: MonsterSpell[] = [];
+        let m1: RegExpExecArray | null;
+        if (/^(?:tetszés szerint|at will|cantrips(?: \(at will\))?|0\. szint)$/i.test(label) || /\(at will\)$/i.test(label))
+          found = spellList(list, { kind: 'will' }, undefined);
+        else if ((m1 = /^(\d+)\s*\/\s*(?:nap|day)(\s*\(egyenként\)|\s+each)?$/i.exec(label))) {
+          const per = Math.max(1, Number(m1[1]));
+          const each = !!m1[2];
+          const shared = own ?? `spell:${section}:${index}:${li}`;
+          found = spellList(list, { kind: 'day', per }, each ? undefined : shared);
+          if (each) for (const s of found) s.useKey = own ?? `spell:${s.key}`;
+        } else if (
+          (m1 = /^(\d+)\.\s*szint(?:\s*\((\d+)\s*hely\))?$/i.exec(label) ?? /^(\d+)\s*(?:st|nd|rd|th)\s+level(?:\s*\((\d+)\s*slots?\))?$/i.exec(label))
+        ) {
+          const level = Number(m1[1]);
+          if (level === 0) found = spellList(list, { kind: 'will' }, undefined);
+          else {
+            if (m1[2] && level <= 9) out.slots[level - 1] = Math.max(out.slots[level - 1], Number(m1[2]));
+            found = spellList(list, { kind: 'slot', level }, undefined);
+          }
+        } else if ((m1 = /^\d+\s*(?:st|nd|rd|th)?\s*[-–]\s*(\d+)\s*(?:st|nd|rd|th)\s+level\s*\((\d+)\s+\d+\s*(?:st|nd|rd|th)-level slots?\)$/i.exec(label))) {
+          // a warlock's slots: all of the top level, every spell of the line is cast with one of them
+          const level = Number(m1[1]);
+          if (level >= 1 && level <= 9) out.slots[level - 1] = Math.max(out.slots[level - 1], Number(m1[2]));
+          found = spellList(list, { kind: 'slot', level }, undefined, level);
+        }
+        for (const s of found) {
+          if (seen.has(s.key)) continue;
+          seen.add(s.key);
+          out.spells.push(s);
+        }
+      });
+    });
+  return out.spells.length ? out : null;
+}
+
+/** The monster's entry for a spell (by its name); undefined when the block does not list it. */
+export const monsterSpellEntry = (sc: MonsterSpellcasting | null, spellName: string): MonsterSpell | undefined =>
+  sc?.spells.find((s) => s.key === spellNameKey(spellName));
+
+/** The entry's use in words, for the panels: "tetszés szerint", "2/nap", "3. szintű hely". */
+export const monsterSpellUseLabel = (s: MonsterSpell): string =>
+  s.use.kind === 'will' ? 'tetszés szerint' : s.use.kind === 'day' ? `${s.use.per}/nap` : `${s.use.level}. szintű hely`;
+
+/** The key the daily uses of an entry are counted under. */
+export const monsterSpellKey = (s: MonsterSpell): string => s.useKey ?? `spell:${s.key}`;
+
+// ---------- auras ----------
+
+/** When an aura strikes: a creature starts its turn in it, or the monster's own turn starts / ends (everyone in it). */
+export type AuraTrigger = 'enter' | 'ownStart' | 'ownEnd';
+
+/** A trait that strikes the creatures around the monster by itself (Fire Aura, Fear Aura, Stench, a Cold Aura ...). */
+export interface MonsterAura {
+  /** The trait's place in the traits list. */
+  index: number;
+  name: string;
+  trigger: AuraTrigger;
+  rangeFt: number;
+  /** The damage it deals (on a failed save when it asks for one). */
+  damage: DamagePart[];
+  save?: { ability: Ability; dc: number; half: boolean };
+  /** Conditions on a failed save (no save: always). */
+  conditions: string[];
+  /** Rounds the conditions last ("until the start of its next turn" = 1, "for 1 minute" = 10); absent: until removed. */
+  conditionRounds?: number;
+  /** Only the monster's enemies ("any enemy", "hostile to", "of its choice"). */
+  enemiesOnly: boolean;
+  /** A creature that saves is immune to it for a day. */
+  immuneOnSave: boolean;
+  /** Creature types it spares ("other than a devil", "isn't a demon", "Undead are immune"). */
+  spares: string[];
+}
+
+/** The sentence about touching / hitting the monster (and its damage), cut out of the aura's text. */
+function touchPart(text: string): { rest: string; touch?: DamagePart[] } {
+  const at = /\bA creature that touches\b/i.exec(text);
+  if (!at) return { rest: text };
+  const end = text.indexOf('.', at.index);
+  const sentence = text.slice(at.index, end < 0 ? undefined : end + 1);
+  const touch = damageParts(sentence);
+  return { rest: text.slice(0, at.index) + (end < 0 ? '' : text.slice(end + 1)), ...(touch.length ? { touch } : {}) };
+}
+
+/** The creature types an aura spares, read from its words. */
+function sparedTypes(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/\b(?:other than an?|isn't an?|that isn't an?|unless the creature is an?|non-)\s*([a-z]+)(?:\s+or\s+an?\s+([a-z]+))?/gi))
+    for (const w of [m[1], m[2]]) if (w && !/^(?:you|the|it|its|creature)$/i.test(w)) out.add(w.toLowerCase().replace(/s$/, ''));
+  for (const m of text.matchAll(/\b([A-Z][a-z]+)s? (?:are|is) immune to this aura/g)) out.add(m[1].toLowerCase().replace(/s$/, ''));
+  return [...out];
+}
+
+/** A monster's auras that the game applies by itself: the ones with damage or a known condition, and a range. */
+export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
+  const out: MonsterAura[] = [];
+  (m.traits ?? []).forEach((t, index) => {
+    const full = (t.text ?? '').replace(/\[Area of Effect\]/gi, '').replace(/\s+/g, ' ');
+    // an aura the monster turns on with its action / bonus action is not always there; a gaze needs the eyes to meet (the DM's call)
+    if (/\buse (?:a|an|its) (?:bonus )?action to\b/i.test(full) || /\bgaze\b/i.test(t.name)) return;
+    const trigger: AuraTrigger | null = /\bstarts? (?:its|their) turn (?:within|in (?:the|its|that|a))\b/i.test(full)
+      ? 'enter'
+      : /\bAt the start of each of [^.]{0,60}?turns,? (?:each|every|all|any)\b/i.test(full)
+        ? 'ownStart'
+        : /\bAt the end of each of [^.]{0,60}?turns,? (?:each|every|all|any)\b/i.test(full)
+          ? 'ownEnd'
+          : null;
+    if (!trigger) return;
+    const range =
+      /(\d+)-foot Emanation/i.exec(full) ?? /\bwithin (\d+) (?:feet|ft\.?)/i.exec(full) ?? /aura of [^.]{0,40}?(\d+) feet in every direction/i.exec(full);
+    if (!range) return;
+    // "unless the pit fiend is incapacitated" is about the monster, not a condition the aura gives
+    const rest = touchPart(full).rest.replace(/\b(?:unless|provided(?: that)?|while|if|as long as)\b[^.;]{0,60}?\bincapacitated\b(?: condition)?/gi, '');
+    const eff = monsterSaveEffect(rest);
+    const damage = eff ? eff.damage : damageParts(rest.split(/\bOn a successful save\b|\bSuccess:/i)[0]);
+    const conditions = eff ? eff.conditions : [];
+    if (!damage.length && !conditions.length) return;
+    const untilStart = /\buntil the (?:start|end) of (?:its|their|the (?:creature|target|enemy)'s) next turn\b/i.test(rest);
+    const conditionRounds = /\bfor 1 minute\b/i.test(rest) ? 10 : untilStart ? 1 : eff?.conditionRounds;
+    out.push({
+      index,
+      name: abilityBaseName(t.name),
+      trigger,
+      rangeFt: Number(range[1]),
+      damage,
+      ...(eff ? { save: { ability: eff.ability, dc: eff.dc, half: eff.half } } : {}),
+      conditions,
+      ...(conditions.length && conditionRounds ? { conditionRounds } : {}),
+      enemiesOnly: /\bhostile\b|\benem(?:y|ies)\b|\bof (?:its|the [\w-]+'s|his|her) choice\b|\bcan (?:magically )?force\b/i.test(rest),
+      immuneOnSave: /\bimmune to (?:this|the|any|its)\b[^.]{0,60}?(?:for (?:the next )?24 hours|aura|presence)/i.test(rest),
+      spares: sparedTypes(rest),
+    });
+  });
+  return out;
+}
+
+/**
+ * The traits that hurt whoever touches the monster or hits it in melee ("A creature that touches the balor or hits it with a melee attack
+ * while within 5 feet of it takes 10 (3d6) fire damage": a Fire Aura, an azer's Heated Body).
+ */
+export function monsterTouchAuras(m: Pick<MonsterDef, 'traits'>): { index: number; name: string; touch: DamagePart[] }[] {
+  const out: { index: number; name: string; touch: DamagePart[] }[] = [];
+  (m.traits ?? []).forEach((t, index) => {
+    const { touch } = touchPart((t.text ?? '').replace(/\s+/g, ' '));
+    if (touch) out.push({ index, name: abilityBaseName(t.name), touch });
+  });
+  return out;
+}
+
+// ---------- lair actions ----------
+
+/** The entry that only explains the lair actions ("On initiative count 20 (losing initiative ties), the dragon takes a lair action ..."). */
+export const isLairIntro = (t: Trait): boolean =>
+  /^lair actions?$/i.test(t.name.trim()) || /\binitiative count 20\b[^.]{0,80}\btakes? a lair action\b/i.test(t.text ?? '');
+
+export interface LairOption {
+  index: number;
+  name: string;
+  /** It asks for a saving throw (cast as a spell, see monsterAbilitySpell with the 'lair' section). */
+  save: boolean;
+}
+
+/** A monster's lair actions (taken on initiative count 20 while it is in its lair, one a round); null for a monster that has none. */
+export function lairActionsOf(m: Pick<MonsterDef, 'lair'>): LairOption[] | null {
+  const out: LairOption[] = [];
+  (m.lair ?? []).forEach((t, index) => {
+    if (isLairIntro(t)) return;
+    out.push({ index, name: abilityBaseName(t.name), save: !isAttackText(t.text) && !!monsterSaveEffect(t.text) });
+  });
+  return out.length ? out : null;
+}
+
+/** May the monster take this lair action now? '' = yes. One a round; the same one not two rounds in a row (2014's rule). */
+export function lairWindow(combat: Pick<Combat, 'active' | 'round'>, t: Pick<Token, 'inLair' | 'lairLast'>, index: number): string {
+  if (!t.inLair) return 'Odú-akció csak az odújában jár (a szörnypanelen jelöld be).';
+  if (!combat.active) return '';
+  if (t.lairLast?.round === combat.round) return 'Ebben a körben már volt odú-akció.';
+  if (t.lairLast && t.lairLast.index === index && t.lairLast.round === combat.round - 1) return 'Ugyanaz az odú-akció két egymást követő körben nem jár.';
+  return '';
 }

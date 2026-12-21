@@ -45,6 +45,9 @@ import {
   legendaryKey,
   legendaryOf,
   legendaryWindow,
+  lairActionsOf,
+  lairWindow,
+  monsterSpellcasting,
   resistancePerDay,
   type AbilityLimit,
   type AbilitySection,
@@ -82,6 +85,7 @@ import {
   type Room,
 } from '../room-core';
 import { CasterInfo, casterInfo, doCast } from './spells5e';
+import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import {
   attacksPerAction,
   doTurnAction,
@@ -197,7 +201,7 @@ export function spendUse(t: Token, u: LimitedUse): string {
 /** The legendary option a monster takes now: there is one, it is not the monster's own turn, the pool has enough left. */
 export function legendaryChoice(room: Room, t: Token, index: unknown): { info: LegendaryInfo; option: LegendaryOption } {
   const m = monsterOf(room, t);
-  const info = m ? legendaryOf(m) : null;
+  const info = m ? legendaryOf(m, t.inLair) : null;
   const option = info?.options.find((o) => o.index === Number(index));
   if (!info || !option) throw new UserError(`${t.name}: nincs ilyen legendás akciója.`);
   const late = legendaryWindow(room.battle.combat, room.battle.tokens, t);
@@ -241,6 +245,8 @@ export function restoreUses(room: Room, t: Token, long: boolean): void {
   if (long) delete t.abilityUsed;
   else {
     for (const key of Object.keys(t.abilityUsed)) {
+      // the daily spells of a Spellcasting block ("spell:fireball") come back with a long rest only
+      if (key.startsWith('spell:')) continue;
       const [section, index] = key.split(':');
       if (limitedUse(room, t, section as AbilitySection, Number(index))?.limit.kind !== 'day') delete t.abilityUsed[key];
     }
@@ -281,6 +287,26 @@ function doMonsterUses(room: Room, actor: Actor, payload: unknown): void {
     const n = clampInt(p.legendaryUsed, 0, 9, 0);
     if (n) t.legendaryUsed = n;
     else delete t.legendaryUsed;
+    return;
+  }
+  if (p.aurasOff !== undefined) {
+    if (p.aurasOff) t.aurasOff = true;
+    else delete t.aurasOff;
+    addLog(room, `🔥 ${t.name}: az aurái ${p.aurasOff ? 'kikapcsolva (a DM kezeli)' : 'újra működnek'}.`, true);
+    return;
+  }
+  if (p.lairUsed !== undefined) {
+    const name = takeLair(room, t, clampInt(p.lairUsed, 0, 99, 0));
+    addLog(room, `🏰 ${publicName(t)} odú-akciója: ${name}.`, t.hidden);
+    return;
+  }
+  // in the lair or not: the lair actions and the lair's legendary numbers follow it, a lair Legendary Resistance too
+  if (p.inLair !== undefined && p.resistArmed === undefined && p.resistUsed === undefined) {
+    const m = monsterOf(room, t);
+    const lairy = !!m && (!!lairActionsOf(m) || !!legendaryOf(m)?.lairUses || !!resistanceOf(room, t)?.lair);
+    if (p.inLair && lairy) t.inLair = true;
+    else delete t.inLair;
+    if (resistanceOf(room, t)) setResistance(room, t, {});
     return;
   }
   if (p.resistArmed !== undefined || p.resistUsed !== undefined || p.inLair !== undefined) {
@@ -622,7 +648,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (smite) {
       if (!hero?.rules.some((r) => r.key === 'divine-smite')) throw new UserError('Ehhez nincs Isteni sújtásod.');
       if (!melee || opt.source !== 'weapon') throw new UserError('Az Isteni sújtás közelharci fegyveres találatra jár.');
-      const slots = maxSlotsOf(att) ?? [];
+      const slots = maxSlotsOf(room, att) ?? [];
       if ((slots[smite - 1] ?? 0) - (att.slotsUsed?.[smite - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${smite}. szintű varázshelyed.`);
     }
   }
@@ -966,6 +992,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
   // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:")
   if (res.hit && opt.source === 'monster' && !msg.custom) monsterHitFollows(room, att, tgt, opt, secret);
+  // a body that burns whoever hits it in melee (a balor's Fire Aura, an azer's Heated Body)
+  if (res.hit && melee && tgt.monsterId) touchAuras(room, att, tgt, secret);
   // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
   if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
   if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
@@ -1130,12 +1158,43 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
 // ---------- the engine ----------
 
 /** The spell slots of a caster hero (null for everything else): the maximum by spell level. */
-function maxSlotsOf(t: Token): number[] | null {
+function maxSlotsOf(room: Room, t: Token): number[] | null {
+  // a monster's Spellcasting block with slots ("3rd level (3 slots)")
+  if (t.monsterId && !t.characterId) {
+    const m = monsterOf(room, t);
+    const slots = m ? monsterSpellcasting(m)?.slots : undefined;
+    return slots?.some((n) => n > 0) ? slots : null;
+  }
   if (t.kind !== 'pc' || !t.characterId) return null;
   const c = getCharacterBook().get(t.characterId);
   if (!c) return null;
   const slots = deriveStats(c, catalogOf(c.rulesetId, c.worldId)).spellSlots;
   return slots.some((n) => n > 0) ? slots : null;
+}
+
+/**
+ * Initiative count 20 (losing ties): the first turn of a round below 20 tells the DM which monsters in their lair may take a lair action
+ * now. The action itself is taken on the monster panel (a saving-throw one aimed in the spell panel).
+ */
+function lairAtTurnStart(room: Room, t: Token): void {
+  const c = room.battle.combat;
+  if (!c.active || c.lairNoted === c.round || (t.initiative ?? 0) >= 20) return;
+  c.lairNoted = c.round;
+  for (const o of room.battle.tokens) {
+    const m = o.inLair && !o.dead ? monsterOf(room, o) : undefined;
+    if (m && lairActionsOf(m)) addLog(room, `🏰 Kezdeményezés 20: ${o.name} odú-akciót tehet (szörnypanel).`, true);
+  }
+}
+
+/** The DM takes a lair action that the game does not resolve (no saving throw in it): it is booked for the round. */
+export function takeLair(room: Room, t: Token, index: number): string {
+  const m = monsterOf(room, t);
+  const option = m ? lairActionsOf(m)?.find((o) => o.index === index) : undefined;
+  if (!option) throw new UserError(`${t.name}: nincs ilyen odú-akciója.`);
+  const why = lairWindow(room.battle.combat, t, index);
+  if (why) throw new UserError(why);
+  t.lairLast = { index, round: room.battle.combat.round };
+  return option.name;
 }
 
 /** Survivor (Champion, Heroic Rally): bloodied but up, the hero regains 5 + Constitution at the start of the turn. */
@@ -1261,6 +1320,7 @@ export const dnd5e: RulesEngine = {
       delete t.hordeOn;
       delete t.mdef;
       delete t.reflexTurn;
+      delete t.lairLast;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1292,10 +1352,12 @@ export const dnd5e: RulesEngine = {
     }
     delete t.rageFed;
     zonesAtTurnEnd(room, t);
+    aurasAtTurnEnd(room, t);
     tickConditionTimers(room, t);
     holdSavesAtTurnEnd(room, t);
   },
   turnStarted(room, t) {
+    lairAtTurnStart(room, t);
     resetEconomy(t);
     t.hadTurn = true;
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
@@ -1310,6 +1372,7 @@ export const dnd5e: RulesEngine = {
     announceDying(room, t);
     heroismAtTurnStart(room, t); // before the fire and the zones: the temporary hit points take their damage
     zonesAtTurnStart(room, t);
+    aurasAtTurnStart(room, t);
     burnAtTurnStart(room, t);
   },
   conditionsChanged(room, t, before) {
@@ -1337,7 +1400,7 @@ export const dnd5e: RulesEngine = {
   },
   viewToken(room, t) {
     const out: Partial<TokenView> = {};
-    const slots = maxSlotsOf(t);
+    const slots = maxSlotsOf(room, t);
     if (slots) out.slotsMax = slots;
     const hero = heroOf(room, t);
     if (hero) {

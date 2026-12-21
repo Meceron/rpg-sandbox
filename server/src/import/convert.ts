@@ -691,8 +691,36 @@ const speedPart = (k: string, v: J): string => {
   return `${k === 'walk' ? '' : k + ' '}${n} ft.${cond}`;
 };
 
-export function convertMonsters(files: J[], opts: ConvertOptions, report: ConvertReport): MonsterDef[] {
+/**
+ * A legendary group's lair actions (5e.tools `legendarygroups.json`) as entries: the intro ("On initiative count 20 ...") and one entry per
+ * option of its list, named "Lair Action 1", "Lair Action 2" ... (or by the option's own name).
+ */
+export function lairEntries(group: J | undefined): Trait[] {
+  const out: Trait[] = [];
+  const walk = (node: J) => {
+    if (node == null) return;
+    if (typeof node === 'string') {
+      const text = stripTags(node);
+      if (text) out.push({ name: /initiative count 20[^.]{0,80}lair action/i.test(text) ? 'Lair Actions' : `Lair Action ${out.length}`, text: clip(text) });
+      return;
+    }
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (node.type === 'list') {
+      for (const it of node.items ?? []) {
+        const text = clip(flattenEntries(typeof it === 'object' && it?.name ? (it.entries ?? it.entry) : it).replace(/\n/g, ' '));
+        if (text) out.push({ name: typeof it === 'object' && it?.name ? stripTags(it.name) : `Lair Action ${out.length}`, text });
+      }
+      return;
+    }
+    if (node.entries) walk(node.entries);
+  };
+  walk(group?.lairActions);
+  return out;
+}
+
+export function convertMonsters(files: J[], opts: ConvertOptions, report: ConvertReport, legendaryGroups: J[] = []): MonsterDef[] {
   const all: J[] = files.flatMap((f) => f.monster ?? []);
+  const groups = new Map(legendaryGroups.map((g) => [keyOf(g.name, g.source), g]));
   const index = new Map(all.map((m) => [keyOf(m.name, m.source), m]));
   const wanted = new Set(opts.sources.map((x) => x.toLowerCase()));
   const out: MonsterDef[] = [];
@@ -704,6 +732,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
       continue;
     }
     const crRaw = typeof m.cr === 'object' ? m.cr?.cr : m.cr;
+    const lair = m.legendaryGroup ? lairEntries(groups.get(keyOf(m.legendaryGroup.name, m.legendaryGroup.source))) : [];
     const crNum = crToNumber(crRaw);
     const firstAc = Array.isArray(m.ac) ? m.ac[0] : m.ac;
     const speedObj = typeof m.speed === 'number' ? { walk: m.speed } : (m.speed ?? {});
@@ -742,6 +771,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
       bonus: traitList(m.bonus),
       reactions: traitList(m.reaction),
       legendary: traitList(m.legendary),
+      ...(lair.length ? { lair } : {}),
       ...(typeof m.legendaryActions === 'number' && m.legendaryActions !== 3 && m.legendary?.length ? { legendaryUses: m.legendaryActions } : {}),
     });
   }
@@ -902,7 +932,7 @@ export function convertItems(raw: { items: J; base: J }, sources: string[], repo
 }
 
 export function convertCatalog(
-  raw: { races: J; classFiles: J[]; monsterFiles?: J[]; itemFiles?: { items: J; base: J }; spellFiles?: J[] },
+  raw: { races: J; classFiles: J[]; monsterFiles?: J[]; legendaryGroups?: J[]; itemFiles?: { items: J; base: J }; spellFiles?: J[] },
   opts: ConvertOptions & { itemSources?: string[]; spellSources?: string[] },
 ): { catalog: Catalog; report: ConvertReport } {
   const report: ConvertReport = { warnings: [] };
@@ -910,7 +940,7 @@ export function convertCatalog(
     catalog: {
       races: convertRaces(raw.races, opts, report),
       classes: convertClasses(raw.classFiles, opts, report),
-      monsters: convertMonsters(raw.monsterFiles ?? [], opts, report),
+      monsters: convertMonsters(raw.monsterFiles ?? [], opts, report, raw.legendaryGroups ?? []),
       items: raw.itemFiles ? convertItems(raw.itemFiles, opts.itemSources ?? opts.sources, report) : [],
       spells: convertSpells(raw.spellFiles ?? [], opts.spellSources ?? opts.sources),
     },

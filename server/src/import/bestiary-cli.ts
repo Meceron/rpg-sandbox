@@ -209,7 +209,9 @@ if (from.includes('5etools')) {
   }
   const report = { warnings: [] as string[] };
   // the first source would get bare ids: a placeholder there keeps every id "<name>-<book>" (no clash with the WoW import's bare ids)
-  const all = convertMonsters([...files.values()], { sources: ['-', ...wanted] } as ConvertOptions, report);
+  // the lair actions live apart from the stat blocks, in the legendary groups
+  const groups = ((await getJson('bestiary/legendarygroups.json')) as { legendaryGroup?: any[] }).legendaryGroup ?? [];
+  const all = convertMonsters([...files.values()], { sources: ['-', ...wanted] } as ConvertOptions, report, groups);
   const known = knownKeys(['bestiary-5etools.json', 'bestiary-dd2024.json', 'bestiary-dndroll.json']);
   const monsters = all.filter((m) => !known.has(keyOf(m.name, m.source)));
   if (all.length > monsters.length) console.log(`  ${all.length - monsters.length} kimaradt: egy másik katalógusfájl már tartalmazza (pl. a PHB-import)`);
