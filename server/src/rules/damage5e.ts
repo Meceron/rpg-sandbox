@@ -187,6 +187,9 @@ function damageModsOf(room: Room, t: Token): DamageMods {
     take(m.vulnerable, out.vulnerable, null);
   }
   if (t.raging) out.resist.push(...RAGE_RESISTED);
+  // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
+  const c = room.battle.combat;
+  if (t.huntDefense && c.active && t.huntDefense.on === `${c.round}:${c.turnTokenId}`) out.resist.push(t.huntDefense.type.toLowerCase());
   return out;
 }
 /**

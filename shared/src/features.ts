@@ -464,7 +464,53 @@ export const FEATURE_RULES: FeatureRule[] = [
     auto: true,
     summary: 'Ha egy melletted (5 láb) álló lény megsebez, reakcióval közelharci támadást tehetsz ellene (a felajánlás megjelenik).',
   },
+  {
+    key: 'intimidating-presence',
+    names: ['intimidating presence'],
+    text: /\bEmanation\b/i,
+    cost: 'bonus',
+    uses: () => 1,
+    recharge: 'long',
+    summary:
+      'Bónusz cselekvés: a 30 lábon belüli ellenfeleid Bölcsesség-mentőt dobnak (DC 8 + Erő + jártasság), sikertelennél 1 percig megrémülnek (a köreik végén újra menthetnek). Hosszú pihenőnként egyszer.',
+  },
+  {
+    key: 'intimidating-presence-2014',
+    names: ['intimidating presence'],
+    text: /\bchoose one creature\b|\byour action to frighten\b/i,
+    cost: 'action',
+    target: 'creature',
+    recharge: 'long',
+    summary:
+      'Akció: egy lény 30 lábon belül Bölcsesség-mentőt dob (DC 8 + jártasság + Karizma), sikertelennél a következő köröd végéig megrémül (akcióval meghosszabbíthatod); ha sikerül, 24 óráig nem próbálhatod rajta újra.',
+  },
   // the Hunter (the options of Hunter's Prey, Defensive Tactics and the 2014 Superior Hunter's Defense come from the sheet's choice)
+  {
+    key: 'hunters-lore',
+    names: ["hunter's lore", 'hunter’s lore'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: "Amíg egy lényen a Hunter's Markod van, látod az immunitásait, ellenállásait és sebezhetőségeit (a jel mellett).",
+  },
+  {
+    key: 'superior-hunters-prey',
+    names: ["superior hunter's prey", 'superior hunter’s prey'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary:
+      "Körönként egyszer, ha sebzed a Hunter's Markkal jelölt lényt, a jel többletsebzése egy másik, tőle 30 lábon belüli lényt is ér (a Támadás panelen választod).",
+  },
+  {
+    key: 'superior-hunters-defense',
+    names: ["superior hunter's defense", 'superior hunter’s defense'],
+    text: /\bResistance\b/,
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Ha sebzés ér, reakcióval ellenállást kapsz rá és az azonos típusú sebzésre a kör végéig (a játék a találatnál megkérdez).',
+  },
   {
     key: 'colossus-slayer',
     names: ['colossus slayer'],

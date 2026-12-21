@@ -2,7 +2,7 @@
 //   dndroll.wikidot.com/creatures:<slug>   a wikidot page per creature, 2014 rules, the book on a "Source: ..." line
 //   dd2024.fr/monsters/<slug>              the SRD 5.2.1 (CC BY 4.0) monsters, 2024 rules; the page's pre-rendered HTML is a field list
 // Both give a MonsterDef with the same field meanings as the 5e.tools converter (English text, the 2014 / 2024 wording of the book).
-import { ABILITIES, crToNumber, modifier, type Ability, type MonsterDef, type Trait } from '@rpg/shared';
+import { ABILITIES, crToNumber, isLairIntroText, modifier, type Ability, type MonsterDef, type Trait } from '@rpg/shared';
 import { blocks, decode, pageContent, pageTitle, tableRows, textOf } from './wikidot';
 
 export const SRD52_SOURCE = 'SRD52';
@@ -97,7 +97,7 @@ function assemble(
     conditionImmune?: string[];
     initiative?: number;
   },
-  sections: Record<'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary', Trait[]>,
+  sections: Record<'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary', Trait[]> & { lair?: Trait[] },
 ): MonsterDef {
   const ac = Number(/\d+/.exec(f.ac)?.[0] ?? 10);
   const acNote = /\(([^)]*)\)/.exec(f.ac)?.[1]?.trim();
@@ -156,15 +156,17 @@ function assemble(
     bonus: clean(sections.bonus),
     reactions: clean(sections.reactions),
     legendary: clean(sections.legendary),
+    ...(sections.lair?.length ? { lair: clean(sections.lair) } : {}),
   };
 }
 
-type SectionKey = 'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary';
-const emptySections = (): Record<SectionKey, Trait[]> => ({ traits: [], actions: [], bonus: [], reactions: [], legendary: [] });
+type SectionKey = 'traits' | 'actions' | 'bonus' | 'reactions' | 'legendary' | 'lair';
+const emptySections = (): Record<SectionKey, Trait[]> => ({ traits: [], actions: [], bonus: [], reactions: [], legendary: [], lair: [] });
 
-/** A heading of a stat block -> the section it opens; null for what is not part of the stat block (lair actions, description...). */
+/** A heading of a stat block -> the section it opens; null for what is not part of the stat block (description, regional effects ...). */
 function sectionOf(heading: string): SectionKey | null {
   const h = heading.trim().toLowerCase();
+  if (h.startsWith('lair action')) return 'lair';
   if (h.startsWith('trait')) return 'traits';
   if (h.startsWith('bonus')) return 'bonus';
   if (h.startsWith('reaction')) return 'reactions';
@@ -281,6 +283,17 @@ export function parseDndrollCreature(html: string, slug: string, bookCode: (book
       continue;
     }
     if (!current || b.kind === 'table') continue;
+    // the lair actions: an intro paragraph, then the options as a list (or paragraphs), mostly with no names
+    if (current === 'lair' && !(isEntry && named)) {
+      const items = b.kind === 'list' ? b.text.split('\n').map((x) => x.replace(/^•\s*/, '')) : [b.text];
+      for (const text of items)
+        sections.lair.push({
+          name: isLairIntroText(text) ? 'Lair Actions' : `Lair Action #${sections.lair.filter((t) => t.name !== 'Lair Actions').length + 1}`,
+          text,
+        });
+      last = null;
+      continue;
+    }
     if (isEntry && named) {
       last = { name: oneLine(textOf(named[1])).replace(/\.$/, ''), text: textOf(named[2]).replace(/^\.\s*/, '') };
       sections[current].push(last);

@@ -43,12 +43,18 @@ import {
   legendaryOf,
   legendaryWindow,
   monsterAbilitySpells,
+  monsterSpellcasting,
+  monsterSpellEntry,
+  monsterSpellKey,
+  monsterSpellUseLabel,
+  monsterBlockSpells,
   monsterSpellRef,
   type ClientMsg,
   type DamagePart,
   type RoomView,
   type SpellDef,
   type TokenView,
+  exhaustionStates,
 } from '@rpg/shared';
 import { api } from '../../api';
 import { foldTable, showBubble, throwDiceOnTable } from '../../diceTable';
@@ -79,6 +85,8 @@ export function SpellPanel({
   // a monster's saving-throw abilities (a breath, a Wing Attack): the DM casts them like spells, with their own DC and template
   const monster = useMonster(view.code, token?.monsterId, isDm);
   const abilitySpells = useMemo(() => (monster ? monsterAbilitySpells(monster) : []), [monster]);
+  // the monster's Spellcasting block: its spells are listed (and counted) like a hero's
+  const casting = useMemo(() => (monster ? monsterSpellcasting(monster) : null), [monster]);
   const [sel, setSel] = useState<string | null>(null);
   const [lvl, setLvl] = useState<number | null>(null); // the level chip shown in the picker (null: all)
   const [slot, setSlot] = useState(0);
@@ -122,6 +130,9 @@ export function SpellPanel({
   useEffect(() => {
     if (!spell) return;
     if (spell.level === 0) return setSlot(0);
+    // a monster's "Fireball (level 5 version)": its own level
+    const up = casting ? monsterSpellEntry(casting, spell.name)?.upcast : undefined;
+    if (up && up > spell.level) return setSlot(up);
     // the lowest free slot of the spell's level or above (none free: the spell's own level, the cast is refused with the reason)
     let l = spell.level;
     if (max)
@@ -287,9 +298,10 @@ export function SpellPanel({
   }, [splitN, targetsKey]);
 
   const known = useMemo(() => {
+    if (casting) return monsterBlockSpells(casting, spells ?? []);
     const ids = new Set(sheet?.spells ?? []);
     return (spells ?? []).filter((s) => ids.has(s.id)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  }, [spells, sheet?.spells]);
+  }, [spells, sheet?.spells, casting]);
 
   if (!token || !allowed || (!known.length && !isDm && !max)) return null;
 
@@ -395,7 +407,7 @@ export function SpellPanel({
           const ft = distance({ q: token.q, r: token.r }, { q: t0.q, r: t0.r }) * feet;
           mode = combineMode(
             attackModifiers(
-              token.helpedBy ? [...token.conditions, 'helped'] : token.conditions,
+              [...token.conditions, ...(token.helpedBy ? ['helped'] : []), ...exhaustionStates(token.exhaustion)],
               t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
               ft,
               spell.attack === 'melee',
@@ -575,12 +587,18 @@ export function SpellPanel({
             <optgroup key={l} label={levelLabel(l)}>
               {known
                 .filter((s) => s.level === l)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {s.concentration ? ' (konc.)' : ''}
-                  </option>
-                ))}
+                .map((s) => {
+                  const e = casting ? monsterSpellEntry(casting, s.name) : undefined;
+                  const used = e?.use.kind === 'day' ? (token.abilityUsed?.[monsterSpellKey(e)] ?? 0) : 0;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.concentration ? ' (konc.)' : ''}
+                      {e ? ` – ${monsterSpellUseLabel(e)}${e.upcast && e.upcast > s.level ? `, ${e.upcast}. szinten` : ''}` : ''}
+                      {e?.use.kind === 'day' ? ` (${Math.max(0, e.use.per - used)} maradt)` : ''}
+                    </option>
+                  );
+                })}
             </optgroup>
           ))}
         </select>

@@ -14,7 +14,7 @@ import {
 } from '@rpg/shared';
 import { type Room, type Actor, UserError, publicName, feetPerHex, findToken, addLog, clampInt } from '../room-core';
 import { CANNOT_ACT, monsterOf, addHold, attackRng } from './dnd5e';
-import { hurt, afterHurt, sentinelDisengage } from './damage5e';
+import { hurt, afterHurt, sentinelDisengage, steelWill } from './damage5e';
 import { saveThen } from './decisions5e';
 import { blessDie, saveD20, saveBonusOf, immuneTo, dropRiders } from './zones5e';
 import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
@@ -156,6 +156,48 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
         healed.push(`${publicName(o)} +${give} (${o.hp}/${o.maxHp})`);
       }
       addLog(room, `💚 ${name}: Channel Divinity – Preserve Life (${5 * level} HP): ${healed.join(', ')}.`, t.hidden);
+      return;
+    }
+    // Intimidating Presence (Berserker): 2024 every enemy in 30 feet, 1 minute with a save at the end of each turn; 2014 one creature until
+    // the end of the barbarian's next turn, and a creature that saved is safe from it for a day
+    case 'intimidating-presence':
+    case 'intimidating-presence-2014': {
+      const new24 = rule.key === 'intimidating-presence';
+      const dc = 8 + hero.d.proficiency + (new24 ? hero.d.mods.str : hero.d.mods.cha);
+      const near = (o: Token) => distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= 30;
+      const safeKey = `ip:${t.id}`;
+      let who: Token[];
+      if (new24) {
+        who = b.tokens.filter((o) => !o.dead && o.hp > 0 && o.kind !== t.kind && !(strict && o.hidden) && near(o));
+        if (!who.length) throw new UserError('Nincs ellenfél 30 lábon belül.');
+      } else {
+        const o = target();
+        if (o.id === t.id) throw new UserError('Egy másik lényt rémíts meg.');
+        if (!near(o)) throw new UserError('A célpont túl messze van (30 láb).');
+        if (o.auraSafe?.includes(safeKey)) throw new UserError(`${o.name} 24 óráig ellenáll a fenyegetésednek (sikeresen mentett).`);
+        who = [o];
+      }
+      settle(1);
+      addLog(room, `😠 ${name} félelmetes jelenléte (Intimidating Presence, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
+      for (const o of who) {
+        const blessed = blessDie(o);
+        const { d20, note } = saveD20(o, 'wis', false, steelWill(room, o, ['frightened']));
+        saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
+          const failed = total < dc;
+          const scared = failed && !immuneTo(o, 'frightened');
+          if (scared) {
+            addCondition(o, 'frightened');
+            (o.conditionTurns ??= {}).frightened = new24 ? 10 : 1;
+            if (new24) addHold(o, { by: t.id, spell: 'Intimidating Presence', conditions: ['frightened'], save: { ability: 'wis', dc } });
+          }
+          if (!failed && !new24) o.auraSafe = [...(o.auraSafe ?? []), safeKey];
+          addLog(
+            room,
+            `   ↳ ${publicName(o)}: ${d20}${note} → ${total} – ${scared ? (new24 ? 'megrémült (1 perc, a körei végén újra ment)' : 'megrémült (a következő köröd végéig)') : failed ? 'nem rémíthető meg' : new24 ? 'ellenáll' : 'ellenáll (24 óráig nem próbálhatod rajta)'}.`,
+            t.hidden || o.hidden,
+          );
+        });
+      }
       return;
     }
     // the paladin's oaths (Channel Divinity): Sacred Weapon, Vow of Enmity, Nature's Wrath

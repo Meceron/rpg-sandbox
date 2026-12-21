@@ -1,13 +1,14 @@
 import type { ClientMsg, PendingAsk, RoomView, TokenView } from '@rpg/shared';
 import { useConcentrationRoll } from './ConcentrationSavePanel';
 
-const ASK_ICON: Record<PendingAsk['kind'], string> = { dodge: '🤸', indomitable: '🛡', legendary: '🐲' };
+const ASK_ICON: Record<PendingAsk['kind'], string> = { dodge: '🤸', hdefense: '🏹', indomitable: '🛡', legendary: '🐲' };
 const ASK_QUESTION: Record<PendingAsk['kind'], string> = {
   dodge: 'Rendkívüli kitérés (reakció): a sebzés fele?',
+  hdefense: "Superior Hunter's Defense (reakció): ellenállás erre a sebzésre (és a típusára a kör végéig)?",
   indomitable: 'Indomitable: újradobod a mentőt?',
   legendary: 'Legendary Resistance: a mentő sikeres legyen?',
 };
-const ASK_YES: Record<PendingAsk['kind'], string> = { dodge: '🤸 Kitérek', indomitable: '🛡 Újradobom', legendary: '🐲 Használom' };
+const ASK_YES: Record<PendingAsk['kind'], string> = { dodge: '🤸 Kitérek', hdefense: '🏹 Védekezem', indomitable: '🛡 Újradobom', legendary: '🐲 Használom' };
 
 /** A concentration save the viewer has to roll, whichever creature is selected (the token panel has the same button). */
 function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: ClientMsg) => void }) {
