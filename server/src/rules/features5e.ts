@@ -37,9 +37,10 @@ const FEAT_RULE_NAMES: Record<string, (text: string) => string> = {
   // 2024: "Guardian. Immediately after a creature within 5 feet of you takes the Disengage action ..."
   sentinel: (text) => (/guardian|takes the disengage action/i.test(text) ? 'sentinel' : 'sentinel 2014'),
   polearmmaster: () => 'polearm master',
+  spellsniper: () => 'spell sniper',
 };
 /** Their names as a sheet's feature (a fighting-style feat is listed there too): only the feat above counts. */
-const FEAT_FEATURES = ['lucky', 'great weapon master', 'sharpshooter', 'savage attacker', 'sentinel', 'polearm master'];
+const FEAT_FEATURES = ['lucky', 'great weapon master', 'sharpshooter', 'savage attacker', 'sentinel', 'polearm master', 'spell sniper'];
 
 export function heroOf(room: Room, t: Token): Hero | null {
   if (t.kind !== 'pc' || !t.characterId) return null;

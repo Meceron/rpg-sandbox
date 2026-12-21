@@ -90,6 +90,8 @@ import {
 } from '../room-core';
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
+import { coverOf } from './cover5e';
+import { doCover } from './tactics5e';
 import { doExhaustion, exhaustionAfterSync } from './exhaustion5e';
 import {
   attacksPerAction,
@@ -496,6 +498,11 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // Sharpshooter: a shot at long range has no disadvantage
   const sharpshooter = farShot && opt.source === 'weapon' && (heroHas('sharpshooter') || heroHas('sharpshooter-power'));
   if (sharpshooter) farShot = false;
+  // cover between the attacker and the target: +2 / +5 AC, total cover cannot be attacked (Sharpshooter's ranged weapon shots ignore the
+  // half and the three-quarters one)
+  const sharpCover = !melee && opt.source === 'weapon' && (heroHas('sharpshooter') || heroHas('sharpshooter-power'));
+  const cover = coverOf(room, att, tgt, [att.id], sharpCover, tgtAt);
+  if (cover.mark === 'total') throw new UserError(`${publicName(tgt)} teljes fedezékben van: nem támadható.`);
   // the turn an once-a-turn thing is counted by (none out of combat)
   const turnKey = b.combat.active ? `${b.combat.round}:${b.combat.turnTokenId}` : null;
   // Polearm Master: the strike with the butt end is the bonus action after the Attack action
@@ -638,7 +645,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const mdef = tgt.mdef && tgt.mdef.by === att.id && tgt.mdef.turn === turnKey && tgtHas('multiattack-defense');
   const mdef24 = mdef && tgtHero!.d.features.some((f) => /^defensive tactics$/i.test(f.name.trim()) && /\bMultiattack Defense\b/i.test(f.text ?? ''));
   if (mdef24) mods.dis.push('Multiattack Defense');
-  const acPlus = mdef && !mdef24 ? 4 : 0; // the 2014 one: +4 AC against the creature for the rest of the turn
+  const acPlus = (mdef && !mdef24 ? 4 : 0) + cover.bonus; // the 2014 one: +4 AC against the creature for the rest of the turn; the cover
   // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
   if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
   const why = (ids: string[]) => ids.map(condName);
@@ -974,8 +981,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const T = publicName(tgt);
   const secret = att.hidden || tgt.hidden;
   const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
-  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res, terms)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
+  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res, terms)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt) + acPlus}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
   addLog(room, shown, secret);
+  if (cover.bonus) addLog(room, `   🧱 ${T}: ${cover.label} az AC-re.`, secret);
+  else if (sharpCover && coverOf(room, att, tgt, [att.id], false, tgtAt).bonus) addLog(room, '   🏹 Sharpshooter: a fedezék nem védi a célpontot.', secret);
   if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
   if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
   if (res.hit && sneak)
@@ -1008,7 +1017,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
   addLog(
     room,
-    `   ↳ AC ${acOf(tgt)}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
+    `   ↳ AC ${acOf(tgt)}${acPlus ? ` +${acPlus}` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !dodging ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
     true,
   );
   if (res.hit && !dodging) afterHurt(room, tgt, h, dealt, res.crit, att);
@@ -1408,6 +1417,7 @@ export const dnd5e: RulesEngine = {
     passOpportunity: doPassOpportunity,
     switchWeapons: doSwitchWeapons,
     exhaustion: doExhaustion,
+    cover: doCover,
   },
   slowCells: slowCellsFor,
   settle: shedWhereForced,

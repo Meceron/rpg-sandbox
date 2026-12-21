@@ -12,6 +12,7 @@ import type { SpellArea } from './spell';
 import type { FeatureView, HitDiceView } from './features';
 import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
+import type { CoverMark } from './cover';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -382,6 +383,8 @@ export interface Token {
   savageOn?: string;
   /** Unarmed strikes left of a Flurry of Blows (they cost no action). */
   flurry?: number;
+  /** Cover the DM marked by hand (a low wall, furniture, an arrow slit): it counts on top of what the map gives (see coverBetween). */
+  cover?: CoverMark;
   hidden: boolean;
   movementUsed: number; // in movement cost units (hexes), this turn
   /** Which way the token looks: a hex direction (see FACINGS, an index into DIRECTIONS). It matters only when the map's field of view is narrower than 360. Absent = 0. */

@@ -51,6 +51,7 @@ export * from './race';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './vision';
+export * from './cover';
 export * from './atlas';
 export * from './catalogEdit';
 export * from './area';

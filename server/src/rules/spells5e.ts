@@ -128,6 +128,7 @@ import { wakeUp } from './dying5e';
 import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
+import { NO_COVER, coverOf } from './cover5e';
 
 // ---------- spells ----------
 export interface CasterInfo {
@@ -380,6 +381,13 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       : area && area.origin === 'self' && ['sphere', 'emanation', 'cylinder'].includes(area.shape)
         ? from
         : null;
+  // cover: a spell attack against the target's AC, a Dexterity save from the area's point of origin (the caster, the aimed point); Spell
+  // Sniper ignores the half and the three-quarters one of a spell attack, Sacred Flame's kind ("no benefit from cover") all but total cover
+  const sniper = !!heroOf(room, caster)?.rules.some((r) => r.key === 'spell-sniper');
+  const bareTarget = /\bno benefit from cover\b/i.test(spell.text ?? '');
+  const coverFrom = area && aim && area.origin === 'point' ? aim : from;
+  const coverFor = (t: Token, attack: boolean) =>
+    t.id === caster.id ? NO_COVER : coverOf(room, attack ? from : coverFrom, t, [caster.id], attack ? sniper : bareTarget);
   if (area && aim) {
     if (!inBounds(b.cols, b.rows, aim.q, aim.r)) throw new UserError('A célpont a pályán kívül van.');
     if (area.origin === 'point') {
@@ -407,6 +415,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const d = distance(from, warCast && t.id === offer!.id ? offer! : { q: t.q, r: t.r }) * feet;
       if (reachFt === 0 && t.id !== caster.id) throw new UserError('Ez a varázslat csak magadra hat.');
       if (reachFt !== null && d > reachFt) throw new UserError(`${t.name} túl messze van (${d} láb, a hatótáv ${reachFt}).`);
+      if ((spell.attack || spell.save) && t.id !== caster.id && coverFor(t, !!spell.attack).mark === 'total')
+        throw new UserError(`${publicName(t)} teljes fedezékben van: a varázslat nem éri el.`);
       // Hold Person, Charm Person: only a humanoid; Animal Friendship: only a beast
       const kind = wanted ? creatureTypeOf(room, t) : null;
       if (wanted && kind !== null && !isCreatureType(kind, wanted))
@@ -709,9 +719,10 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         ...(marked ? [{ dice: marked.dice, flat: 0, type: marked.type || (parts[0]?.type ?? '') }] : []),
         ...riderParts(riders, parts[0]?.type ?? ''),
       ];
+      const cover = coverFor(t, true);
       const roll = {
         bonus: bonus + riders.reduce((n, r) => n + (r.attackBonus ?? 0), 0),
-        ac: acOf(t),
+        ac: acOf(t) + cover.bonus,
         mode,
         damage,
         autoCrit: mods.autoCrit,
@@ -738,15 +749,20 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const h = res.hit ? hurt(t, taken.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
-        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res, terms)}${t.kind === 'pc' ? ` vs AC ${acOf(t)}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
+        `⚔ ${A} → ${publicName(t)} (${spell.name}${beamTargets && beamTargets.length > 1 ? `, ${i + 1}. sugár` : ''}): ${describeToHit(res, terms)}${t.kind === 'pc' ? ` vs AC ${acOf(t) + cover.bonus}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`,
         secretOf(t),
       );
+      if (cover.bonus) addLog(room, `   🧱 ${publicName(t)}: ${cover.label} az AC-re.`, secretOf(t));
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered} (a fenti sebzés már az új kockákkal).`, secretOf(t));
       if (res.hit && marked)
         addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secretOf(t));
       for (const r of riders) if ((res.hit && (r.dice || r.flat)) || r.attackBonus) addLog(room, riderLine(r), secretOf(t));
       if (taken.note) resistLine(room, t, res.total, taken, secretOf(t));
-      addLog(room, `   ↳ AC ${acOf(t)}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`, true);
+      addLog(
+        room,
+        `   ↳ AC ${acOf(t)}${cover.bonus ? ` +${cover.bonus}` : ''}${res.hit ? `; ${publicName(t)}: ${h.before} → ${t.hp}/${t.maxHp} HP` : ''}`,
+        true,
+      );
       if (res.hit) {
         afterHurt(room, t, h, taken.total, res.crit, caster);
         applyConditions(t);
@@ -792,7 +808,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         continue;
       }
       const blessed = blessDie(t);
-      const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
+      // cover from the point of origin helps a Dexterity save
+      const cover = spell.save.ability === 'dex' ? coverFor(t, false) : null;
+      const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add + (cover?.bonus ?? 0);
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
       const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability });
@@ -809,7 +827,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
         else if (ok && !total) fxPulse(t, 'saved', parts[0]?.type);
-        const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
+        const line = `✨ ${publicName(t)}: ${save.ability.toUpperCase()} mentő d20 [${d20}]${twice} ${signed(bonus)}${blessed.note}${cover?.bonus ? ` (${cover.label})` : ''} = ${d20 + bonus}${rescueNote(t, d20 + bonus, got)} vs DC ${dc} – ${ok ? 'sikeres' : 'sikertelen'}`;
         if (total > 0) {
           const h = inflictOn(t, total, false);
           addLog(room, `${line}, ${total} sebzés${ok ? (save.half ? ' (a fele)' : ' (a fele: Potent Cantrip)') : ''}`, secretOf(t));

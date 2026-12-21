@@ -164,6 +164,15 @@ export const FEATURE_RULES: FeatureRule[] = [
       'Rúdfegyverrel (glaive, halberd, pike, quarterstaff, spear, nehéz és hosszú fegyver) lehetőségi támadás jár arra, aki a hatókörödbe lép; az Attack akció után bónusz ütés a nyél végével (1d4).',
   },
   {
+    key: 'spell-sniper',
+    label: 'Spell Sniper',
+    names: ['spell sniper'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'A varázslattámadásodat a fél- és a háromnegyed fedezék nem zavarja.',
+  },
+  {
     key: 'savage-attacker',
     label: 'Savage Attacker',
     names: ['savage attacker'],
