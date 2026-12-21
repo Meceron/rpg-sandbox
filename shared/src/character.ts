@@ -46,7 +46,7 @@ import { subclassEffects } from './subclassEffects';
 import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
-import { ATTUNE_MAX, magicTotals } from './magic';
+import { ATTUNE_MAX, magicPlus, magicTotals } from './magic';
 import { featureDefense, type HeroDefense } from './heroDefense';
 import { sanitizeCoins, type Coins } from './money';
 import type { HistoryEntry } from './history';
@@ -260,7 +260,7 @@ export interface EquipmentItem {
  * 10 + Dex, and a second shield would add up. Everything else is carried.
  */
 export function equipmentFromItem(
-  item: { id: string; name: string; kind: EquipmentKind; ac?: number | null; dexCap?: number | null },
+  item: { id: string; name: string; kind: EquipmentKind; ac?: number | null; dexCap?: number | null; bonus?: string },
   existing: EquipmentItem[],
   id: string,
 ): EquipmentItem {
@@ -271,11 +271,20 @@ export function equipmentFromItem(
     qty: 1,
     kind: item.kind,
     equipped: (item.kind === 'armor' || item.kind === 'shield') && !wornAlready,
-    ac: item.ac ?? 0,
+    ac: Math.max(0, (item.ac ?? 0) - acPlusOf(item)), // the base: the "+1" of the name adds the magic bonus (see deriveStats)
     dexCap: item.dexCap ?? null,
     itemId: item.id,
   };
 }
+
+/** The magic AC bonus a catalog armor's (shield's) AC already holds ("+1 AC" of a "+1 Plate Armor"), when its name says it too. */
+export const acPlusOf = (item: { name: string; bonus?: string }): number => {
+  const n = Number(/\+([1-3]) AC\b/.exec(item.bonus ?? '')?.[1] ?? 0);
+  return n && magicPlus(item.name) === n ? n : 0;
+};
+
+/** An armor's or a shield's AC with the magic bonus of its name ("Plate Armor +1", "+2 Shield"). */
+export const wornAc = (e: Pick<EquipmentItem, 'ac' | 'name'>): number => e.ac + magicPlus(e.name);
 
 export interface Character {
   id: string;
@@ -461,13 +470,14 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const maxHp = Math.max(1, hitDie + mods.con + (level - 1) * Math.max(1, perLevel) + (fx.hpPerLevel + sx.hpPerLevel) * level + c.hpBonus);
 
   // AC: best equipped armor (or 10 + Dex), + equipped shields, + manual bonus.
-  const armor = c.equipment.filter((e) => e.kind === 'armor' && e.equipped).sort((a, b) => b.ac - a.ac)[0];
+  // a magic armor or shield: its "+1" (in its name) on top of its base AC
+  const armor = c.equipment.filter((e) => e.kind === 'armor' && e.equipped).sort((a, b) => wornAc(b) - wornAc(a))[0];
   const dexPart = armor ? (armor.dexCap === null ? mods.dex : Math.min(mods.dex, armor.dexCap)) : mods.dex;
-  const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + e.ac, 0);
+  const shield = c.equipment.filter((e) => e.kind === 'shield' && e.equipped).reduce((s, e) => s + wornAc(e), 0);
   // a natural armor (scales, an unarmored defense) counts only with no armor on, and only if it is better than 10
   const natural =
     !armor && sx.naturalAc && !(sx.naturalAc.noShield && shield) ? sx.naturalAc.base + sx.naturalAc.plus.reduce((s, a) => s + mods[a], 0) - 10 : 0;
-  const base = armor ? armor.ac : 10 + Math.max(0, natural);
+  const base = armor ? wornAc(armor) : 10 + Math.max(0, natural);
   const ac = base + dexPart + shield + c.acBonus + (armor ? fx.armoredAc : 0) + magic.ac + (!armor && !shield ? magic.bareAc : 0);
 
   const spellMod = cls?.spellcasting ? mods[cls.spellcasting] : undefined;
@@ -585,6 +595,9 @@ export function sanitizeCharacter(
   let attuned = 0;
   const equipment = (Array.isArray(i.equipment) ? i.equipment : []).slice(0, 80).map((e: any): EquipmentItem => {
     const kind: EquipmentKind = e?.kind === 'armor' || e?.kind === 'shield' ? e.kind : 'item';
+    // an older sheet's magic armor from the catalog kept the bonus in its AC ("+1 Plate Armor": 19): now the name adds it, so the base stays
+    const from = kind !== 'item' && typeof e?.itemId === 'string' ? catalog.items?.find((x) => x.id === e.itemId) : undefined;
+    const plusIn = from && from.ac !== undefined && Number(e?.ac) === from.ac ? acPlusOf(from) : 0;
     return {
       id: str(e?.id, 24) || makeId(),
       name: str(e?.name, 60, 'Tárgy'),
@@ -592,7 +605,7 @@ export function sanitizeCharacter(
       kind,
       equipped: !!e?.equipped,
       ...(e?.attuned && ++attuned <= ATTUNE_MAX ? { attuned: true } : {}),
-      ac: kind === 'item' ? 0 : clamp(e?.ac, 0, 30, kind === 'shield' ? 2 : 11),
+      ac: kind === 'item' ? 0 : clamp(Number(e?.ac) - plusIn, 0, 30, kind === 'shield' ? 2 : 11),
       dexCap: kind === 'armor' && e?.dexCap !== null && e?.dexCap !== undefined && e?.dexCap !== '' ? clamp(e.dexCap, 0, 10, 2) : null,
       ...(typeof e?.itemId === 'string' && e.itemId ? { itemId: e.itemId.slice(0, 80) } : {}),
     };

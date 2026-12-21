@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { damageTypesInName, featureDefense, magicTotals, optionsFor } from '../src';
+import { damageTypesInName, deriveStats, equipmentFromItem, featureDefense, magicTotals, optionsFor, sanitizeCharacter, wornAc } from '../src';
 
 test('hero defense: plain resistances of the race traits (2014 and 2024 wording), none from a sentence with a condition', () => {
   const d = featureDefense([
@@ -45,4 +45,31 @@ test('hero defense: the Dragonborn chooses an ancestry; resistance items take th
   assert.deepEqual(magicTotals([item('Ring of Resistance (Cold)', true), item('Plate Armor of Resistance (Fire)', true)]).resist, ['cold', 'fire']);
   assert.deepEqual(magicTotals([item('Ring of Resistance (Cold)', false)]).resist, []);
   assert.deepEqual(magicTotals([item('Mantle of Spell Resistance', true)]).spellSaves, ['Mantle of Spell Resistance']);
+});
+
+test('magic armor: the "+1" of the name adds to the AC of an armor and a shield; a catalog "+1 Plate Armor" keeps its base AC', () => {
+  const cat = { races: [], classes: [], monsters: [], items: [], spells: [] };
+  const sheet = (equipment: object[]) =>
+    deriveStats(
+      sanitizeCharacter({ name: 'X', abilities: { dex: 14 }, equipment }, cat as never, { id: 'x', ownerId: null, rulesetId: 'x' }, () => 'e'),
+      cat as never,
+    );
+  const chain = { name: 'Chain Mail', kind: 'armor', ac: 16, dexCap: 0, equipped: true, qty: 1 };
+  assert.equal(sheet([chain]).ac, 16);
+  assert.equal(sheet([{ ...chain, name: 'Chain Mail +2' }]).ac, 18);
+  assert.equal(
+    sheet([
+      { ...chain, name: 'Chain Mail +2' },
+      { name: '+1 Shield', kind: 'shield', ac: 2, equipped: true, qty: 1 },
+    ]).ac,
+    21,
+  );
+  const plate = { id: 'p1', name: '+1 Plate Armor', kind: 'armor' as const, ac: 19, dexCap: 0, bonus: '+1 AC' };
+  const e = equipmentFromItem(plate, [], 'e1');
+  assert.equal(e.ac, 18);
+  assert.equal(wornAc(e), 19);
+  // an older sheet that kept 19 for it: saved again with the catalog, the base becomes 18
+  const withItem = { ...cat, items: [plate] };
+  const old = sanitizeCharacter({ name: 'X', equipment: [{ ...e, ac: 19 }] }, withItem as never, { id: 'x', ownerId: null, rulesetId: 'x' }, () => 'e');
+  assert.equal(old.equipment[0].ac, 18);
 });

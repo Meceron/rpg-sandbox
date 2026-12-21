@@ -14,6 +14,7 @@ import {
   ABILITY_NAMES,
   ATTUNE_MAX,
   magicEffect,
+  magicPlus,
   type Ability,
   type Catalog,
   type Character,
@@ -479,6 +480,11 @@ export function CharacterSheet({
               <>
                 <span className="muted small">{e.kind === 'armor' ? 'AC' : '+AC'}</span>
                 <Num width={44} value={e.ac} min={0} onChange={(n) => setEquip(e.id, { ac: n })} />
+                {magicPlus(e.name) > 0 && (
+                  <span className="muted small" title="A név „+1” / „+2” / „+3” része varázsbónusz: hozzáadódik az alap AC-hez">
+                    +{magicPlus(e.name)} varázs
+                  </span>
+                )}
               </>
             )}
             {e.kind === 'armor' && (
