@@ -4,6 +4,7 @@ import { SpellBook } from '../../Spells';
 import { BackgroundField, FeatField } from './BackgroundFields';
 import { LanguageField } from './LanguageField';
 import { MasteryField } from './MasteryField';
+import { DefenseLine } from './DefenseLine';
 import { OptionsField } from './OptionsField';
 import { OrderField } from './OrderField';
 import {
@@ -391,6 +392,7 @@ export function CharacterSheet({
           </div>
         )}
       </div>
+      <DefenseLine d={d} rulesetId={draft.rulesetId} />
 
       <h4>
         Képzettségek{' '}

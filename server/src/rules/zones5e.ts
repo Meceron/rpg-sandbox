@@ -29,7 +29,7 @@ import {
 import { fxPulse, fxMove } from '../fx';
 import { type Room, addLog, feetPerHex, publicName, catalogOf, getCharacterBook } from '../room-core';
 import { attackRng, monsterOf } from './dnd5e';
-import { damageTaken, partsOf, evades, hurt, afterHurt, incapacitatedEndsConcentration, breakConcentration } from './damage5e';
+import { damageTaken, partsOf, evades, hurt, afterHurt, incapacitatedEndsConcentration, breakConcentration, saveEdge } from './damage5e';
 import { saveThen, indomitable } from './decisions5e';
 import { heroOf } from './features5e';
 import { describeParts } from './spells5e';
@@ -75,7 +75,7 @@ export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolea
   const save = z.save;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, save.ability) + blessed.add;
-  const { d20, note: twice } = saveD20(t, save.ability);
+  const { d20, note: twice } = saveD20(t, save.ability, false, saveEdge(room, t, save.ability, { conditions: z.conditions ?? [], magic: true }));
   saveThen(room, t, save.ability, save.dc, d20 + bonus, (got) => {
     const saved = got >= save.dc;
     const evade = evades(room, t, save.ability, save.half);

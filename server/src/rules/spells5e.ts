@@ -98,18 +98,7 @@ import {
   addLog,
 } from '../room-core';
 import { monsterOf, limitedUse, checkUsable, legendaryChoice, CANNOT_ACT, spendLegendary, spendUse, addHold, attackRng } from './dnd5e';
-import {
-  breakConcentration,
-  hurt,
-  afterHurt,
-  incapacitatedEndsConcentration,
-  damageTaken,
-  partsOf,
-  resistLine,
-  magicResistance,
-  steelWill,
-  evades,
-} from './damage5e';
+import { breakConcentration, hurt, afterHurt, incapacitatedEndsConcentration, damageTaken, partsOf, resistLine, saveEdge, evades } from './damage5e';
 import { summon } from './summons5e';
 import { saveThen } from './decisions5e';
 import {
@@ -733,7 +722,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add;
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const advWhy = [ability ? '' : magicResistance(room, t), steelWill(room, t, spell.conditions ?? [])].filter(Boolean).join(', ');
+      const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability });
       const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
@@ -876,7 +865,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       holders = holders.filter((h) => {
         if (h.kind === caster.kind) return true;
         const blessed = blessDie(h);
-        const { d20, note } = saveD20(h, save.ability);
+        const { d20, note } = saveD20(h, save.ability, false, saveEdge(room, h, save.ability, { conditions: spell.conditions ?? [], magic: true }));
         const total = failedSave(room, h, save.ability, info.saveDc, d20 + saveBonusOf(room, h, save.ability) + blessed.add);
         const ok = total >= info.saveDc;
         addLog(

@@ -36,7 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import { sanitizeMasteries } from './mastery';
 import { heroTraining, untrainedArmor, type Training } from './training';
 import { CLASS_ORDERS, chosenOrder, orderFeatureOf, sanitizeOrder } from './classOrder';
-import { chosenOptions, sanitizeOptions } from './featureOptions';
+import { chosenOptions, normalizeOptionFeature, sanitizeOptions } from './featureOptions';
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
@@ -47,6 +47,7 @@ import type { MonsterDef } from './monster';
 import { casterKind, spellOnClassList, spellSlotsFor, type CasterKind, type SpellDef } from './spell';
 import type { ItemDef } from './item';
 import { ATTUNE_MAX, magicTotals } from './magic';
+import { featureDefense, type HeroDefense } from './heroDefense';
 import { sanitizeCoins, type Coins } from './money';
 import type { HistoryEntry } from './history';
 import { backgroundToolText } from './backgroundChoices';
@@ -419,6 +420,8 @@ export interface Derived {
   untrainedArmor?: string;
   /** With no armor on: the base the AC is built on (10, or a better natural armor), which Mage Armor's 13 replaces. */
   bareBase?: number;
+  /** Resistances, immunities and saves with advantage, from the features (race, subclass, feats) and the worn magic items. */
+  defense: HeroDefense;
 }
 
 export function deriveStats(c: Character, catalog: Catalog): Derived {
@@ -474,7 +477,10 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   for (const f of (cls?.features ?? []).filter((f) => f.level <= level).sort((a, b) => a.level - b.level))
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
   // the chosen options of a feature (Hunter's Prey: Colossus Slayer ...) join the features under their own names
-  for (const o of chosenOptions(features, c.options)) features.push({ source: cls!.name, name: o.name, text: o.text });
+  for (const o of chosenOptions(features, c.options)) {
+    const from = features.find((f) => normalizeOptionFeature(f.name) === o.feature);
+    features.push({ source: from?.source ?? cls?.name ?? '', name: o.name, text: o.text });
+  }
 
   if (background) {
     const gives = [
@@ -522,6 +528,11 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   const tools = Object.values(c.featChoices ?? {}).flatMap((choice) => toolPicks(choice));
   if (tools.length) features.push({ source: 'Feat', name: 'Szerszám-jártasság', text: tools.join(', ') });
 
+  // what protects the hero: its features' plain statements, and the worn magic items
+  const defense = featureDefense(features.filter((f) => f.source !== 'Háttér'));
+  for (const t of magic.resist) if (!defense.resist.includes(t) && !defense.immune.includes(t)) defense.resist.push(t);
+  for (const name of magic.spellSaves) defense.saveAdv.push({ source: name, magic: true });
+
   return {
     race,
     cls,
@@ -543,6 +554,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     ...(training ? { training } : {}),
     ...(untrained ? { untrainedArmor: untrained } : {}),
     ...(armor ? {} : { bareBase: base }),
+    defense,
   };
 }
 

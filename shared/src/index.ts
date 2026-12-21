@@ -25,6 +25,7 @@ export * from './spellEffects';
 export * from './background';
 export * from './featRules';
 export * from './magic';
+export * from './heroDefense';
 export * from './money';
 export * from './history';
 export * from './chests';

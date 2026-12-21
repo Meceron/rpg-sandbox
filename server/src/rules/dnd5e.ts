@@ -151,8 +151,7 @@ import {
   offerOpportunity,
   halt,
   sentinelWatch,
-  magicResistance,
-  steelWill,
+  saveEdge,
   regenAtTurnStart,
   breakConcentration,
   incapacitatedEndsConcentration,
@@ -605,6 +604,22 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     );
     if (packMate) mods.adv.push('Pack Tactics');
   }
+  // the Wolf of a raging barbarian (Totem Warrior 2014: melee; Wild Heart 2024: any attack): its allies attack an enemy next to it with advantage
+  if (att.kind !== tgt.kind && !tgt.dead) {
+    const wolf = b.tokens.find(
+      (o) =>
+        o.id !== att.id &&
+        o.kind === att.kind &&
+        o.raging &&
+        !o.dead &&
+        distance({ q: o.q, r: o.r }, { q: tgt.q, r: tgt.r }) <= 1 &&
+        heroOf(room, o)?.d.features.some((f) => /^(?:totem: wolf|wolf)$/i.test(f.name.trim()) && (melee || f.name.trim().toLowerCase() === 'wolf')),
+    );
+    if (wolf) mods.adv.push(`Wolf (${publicName(wolf)})`);
+  }
+  // the Eagle totem (2014): opportunity attacks at a raging barbarian go with disadvantage
+  if (offer && !offer.react && tgt.raging && tgt.kind === 'pc' && heroOf(room, tgt)?.d.features.some((f) => /^totem: eagle$/i.test(f.name.trim())))
+    mods.dis.push('Eagle Totem');
   // Assassinate: a creature that has not had a turn in this fight yet is attacked with advantage (2024: in the first round)
   const assassin = !!hero && heroHas('assassinate');
   const assassin24 = assassin && /\binitiative\b/i.test(featureTextOf(hero!, 'assassinate'));
@@ -1162,7 +1177,7 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
     if (!h.save) continue;
     const { ability, dc } = h.save;
     const blessed = blessDie(t);
-    const { d20, note } = saveD20(t, ability, false, [magicResistance(room, t), steelWill(room, t, h.conditions)].filter(Boolean).join(', '));
+    const { d20, note } = saveD20(t, ability, false, saveEdge(room, t, ability, { conditions: h.conditions, magic: true }));
     const bonus = saveBonusOf(room, t, ability) + blessed.add;
     saveThen(room, t, ability, dc, d20 + bonus, (got) => {
       const ok = got >= dc;
