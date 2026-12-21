@@ -6,7 +6,7 @@ import {
   asCast,
   warMagicCost,
   deriveStats,
-  featSpellKey,
+  featFreeLeft as featFreeLeftOf,
   featSpellsOf,
   castableSpells,
   heroFeats,
@@ -198,7 +198,8 @@ export function SpellPanel({
   const featSpells = useMemo(() => (sheet && withSpells ? featSpellsOf(sheet, withSpells) : null), [sheet, withSpells]);
   const castable = useMemo(() => (sheet && withSpells ? castableSpells(sheet, withSpells) : null), [sheet, withSpells]);
   const fsp = spell && spell.level > 0 ? featSpells?.get(spell.id) : undefined;
-  const featFreeLeft = fsp?.free === 'atwill' || (fsp?.free === 'long' && !token?.featureUsed?.[featSpellKey(fsp.spellId)]);
+  const freeLeft = fsp ? featFreeLeftOf(fsp, token?.featureUsed) : 0; // null: at will
+  const featFreeLeft = freeLeft === null || freeLeft > 0;
   const useFeatFree = !!fsp?.free && featFree && featFreeLeft;
   // a ritual spell may be cast as a ritual: no slot, 10 minutes longer, only out of combat
   const canRitual = !!spell?.ritual && spell.level > 0 && !useFeatFree;
@@ -627,10 +628,17 @@ export function SpellPanel({
           {fsp?.free && (
             <label
               className="inline small"
-              title={`${fsp.feat}: ${fsp.free === 'atwill' ? 'tetszés szerint, hely nélkül' : 'hosszú pihenőnként egyszer hely nélkül'}`}
+              title={`${fsp.feat}: ${fsp.free === 'atwill' ? 'tetszés szerint, hely nélkül' : `hosszú pihenőnként ${fsp.uses ?? 1}× hely nélkül`}`}
             >
               <input type="checkbox" checked={useFeatFree} disabled={!featFreeLeft} onChange={(e) => setFeatFree(e.target.checked)} /> Hely nélkül ({fsp.feat}
-              {fsp.free === 'long' ? (featFreeLeft ? ', 1/hosszú pihenő' : ', elhasználva') : ', tetszés szerint'})
+              {fsp.free === 'long'
+                ? featFreeLeft
+                  ? (fsp.uses ?? 1) > 1
+                    ? `, még ${freeLeft}/${fsp.uses} a hosszú pihenőig`
+                    : ', 1/hosszú pihenő'
+                  : ', elhasználva'
+                : ', tetszés szerint'}
+              )
             </label>
           )}
           {canRitual && (

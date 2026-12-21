@@ -25,7 +25,7 @@ export interface SpellChoice {
 }
 
 export interface SpellGrant {
-  /** "race", "subclass", "feat:<id>". */
+  /** "race", "subclass", "class" (a class feature's always prepared spell), "feat:<id>". */
   key: string;
   /** Where it comes from, for the sheet. */
   label: string;
@@ -65,6 +65,17 @@ export function spellsInText(text: string, spells: readonly Spell[]): string[] {
   return out;
 }
 
+/** The spells a class feature keeps prepared ("You always have the Hunter's Mark spell prepared": the 2024 Ranger's Favored Enemy). */
+export function alwaysPreparedIn(text: string, spells: readonly Spell[]): string[] {
+  const names = new Set(spells.map((s) => s.name.toLowerCase()));
+  const out: string[] = [];
+  for (const m of text.matchAll(/\balways have\s+(?:the\s+)?([A-Za-z'’ /]+?)\s+spells?\s+prepared\b/gi)) {
+    const name = m[1].replace(/’/g, "'").trim().toLowerCase();
+    if (names.has(name) && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
 /** Feats that let the hero pick spells; the rest give only what their text names. */
 const FEAT_CHOICES: Record<string, (feat: { name: string; text: string }, list?: string) => SpellChoice[]> = {
   // the 2024 feat names its three lists (whatever the book is called: XPHB, PHB24); the 2014 one names the class lists of six. All the spells
@@ -97,6 +108,9 @@ export function spellGrants(
     const sub = plain?.subclasses?.find((s) => s.id === c.subclassId);
     out.push({ key: 'subclass', label: sub?.name ?? 'Alosztály', spells: idsOf(byLevel(cls.grantedSpells, c.level), spells, cls.source), choices: [] });
   }
+  // the class's own features that keep a spell prepared (the 2024 Ranger's Favored Enemy: Hunter's Mark)
+  const always = (plain?.features ?? []).filter((f) => f.level <= c.level).flatMap((f) => alwaysPreparedIn(f.text ?? '', spells));
+  if (always.length) out.push({ key: 'class', label: plain!.name, spells: idsOf(always, spells, plain!.source), choices: [] });
   for (const feat of heroFeats(c, catalog)) {
     const choices = FEAT_CHOICES[featKey(feat.name)]?.(feat, featListOf(c, feat, catalog)) ?? [];
     const fixed = idsOf(spellsInText(feat.text, spells), spells, feat.source);

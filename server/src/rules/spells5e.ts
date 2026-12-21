@@ -30,6 +30,7 @@ import {
   getRuleset,
   TURN_STATES,
   featSpellKey,
+  featFreeLeft,
   isSmiteSpell,
   smiteWaits,
   warMagicCost,
@@ -254,7 +255,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const featFree = !!msg.featFree && spell.level > 0;
   if (featFree) {
     if (!featSpell?.free) throw new UserError('Ezt a varázslatot nem adja feat vagy a fajod hely nélküli kasztolásra.');
-    if (featSpell.free === 'long' && caster.featureUsed?.[featSpellKey(spell.id)])
+    if (featSpell.free === 'long' && !featFreeLeft(featSpell, caster.featureUsed))
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
@@ -490,7 +491,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     caster.slotsUsed ??= Array(9).fill(0);
     caster.slotsUsed[slot - 1] += 1;
   }
-  if (featFree && featSpell?.free === 'long') caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: 1 };
+  if (featFree && featSpell?.free === 'long')
+    caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: (caster.featureUsed?.[featSpellKey(spell.id)] ?? 0) + 1 };
   if (meta) spendUses(caster, meta.rule, meta.cost);
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;

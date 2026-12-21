@@ -78,8 +78,37 @@ const weapon = (id: string, name: string, damage: string, properties: string[] =
   text: '',
 });
 
+const HUNTERS_MARK = {
+  id: 'hunters-mark-t',
+  name: "Hunter's Mark",
+  source: 'builtin',
+  level: 1,
+  school: 'D',
+  castingTime: 'bonus',
+  castingText: '1 bónusz akció',
+  range: '90 láb',
+  components: 'V',
+  duration: '1 óra',
+  concentration: true,
+  ritual: false,
+  classes: ['Ranger'],
+  text: 'You magically mark one creature you can see within range as your quarry. Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll.',
+};
+
 const CLASSES: ClassDef[] = [
   cls('fighter-x', 'Fighter', 10),
+  cls('ranger-x', 'Ranger', 10, {
+    spellcasting: 'wis',
+    caster: 'half',
+    spellPrep: { mode: 'list', count: [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15] },
+    features: [
+      {
+        level: 1,
+        name: 'Favored Enemy',
+        text: "You always have the Hunter's Mark spell prepared. You can cast it twice without expending a spell slot, and you regain all expended uses of this ability when you finish a Long Rest.",
+      },
+    ],
+  }),
   {
     ...cls('barbarian-x', 'Barbarian', 12),
     features: [{ level: 1, name: 'Rage', text: 'You can imbue yourself with a primal power called Rage ...' }],
@@ -147,7 +176,7 @@ function setup(
   opts: { race?: string; level?: number; equipment?: Partial<Character['equipment'][number]>[]; sheet?: Partial<Character> } = {},
 ) {
   const prev = getCatalog();
-  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS, races: RACES }));
+  setCatalog(mergeCatalogs(prev, { monsters: [OGRE], classes: CLASSES, items: ITEMS, races: RACES, spells: [HUNTERS_MARK] } as never));
   setAttackRng(() => 0.5);
   const room: Room = createRoom(`HF${++seq}`, 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -289,6 +318,27 @@ test('Totem Warrior Bear / Wild Heart Bear: raging, resistance to nearly all; Wo
       dmg: [[4]],
     });
     assert.match(log(room).slice(-3).join('\n'), /előny: Wolf/);
+  } finally {
+    done();
+  }
+});
+
+test("2024 Ranger's Favored Enemy: Hunter's Mark is always prepared, cast without a slot as often as the level gives (2, then 3 at level 5)", () => {
+  const w = setup('ranger-x', { level: 1, sheet: { abilities: { str: 10, dex: 16, con: 14, int: 10, wis: 14, cha: 10 } } });
+  const { room, player, me, ogre, done } = w;
+  try {
+    const cast = (extra: object = {}) =>
+      handleMessage(room, player, { type: 'cast', casterId: me.id, spellId: HUNTERS_MARK.id, targetIds: [ogre.id], featFree: true, ...extra });
+    cast();
+    assert.match(log(room).join('\n'), /Favored Enemy/);
+    cast();
+    failsWith(() => cast(), /már elhasználtad/);
+    handleMessage(room, player, { type: 'longRest', id: me.id });
+    w.edit({ level: 5 });
+    cast();
+    cast();
+    cast();
+    failsWith(() => cast(), /már elhasználtad/);
   } finally {
     done();
   }
