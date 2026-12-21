@@ -36,6 +36,7 @@ export const SKILLS: { id: string; name: string; ability: Ability }[] = [
 import { sanitizeMasteries } from './mastery';
 import { heroTraining, untrainedArmor, type Training } from './training';
 import { CLASS_ORDERS, chosenOrder, orderFeatureOf, sanitizeOrder } from './classOrder';
+import { chosenOptions, sanitizeOptions } from './featureOptions';
 import type { SpellPrep } from './spellPrep';
 import type { ClassGearGroup } from './classGear';
 import { withSubclass } from './subclass';
@@ -331,6 +332,8 @@ export interface Character {
   masteries?: string[];
   /** The 2024 cleric's Divine Order or druid's Primal Order: protector / thaumaturge, warden / magician (classOrder.ts). */
   order?: string;
+  /** The options chosen for a feature that offers some (the Hunter's Prey ...): feature name (lower case) -> option key (featureOptions.ts). */
+  options?: Record<string, string>;
   /** The base language of a WoW hero of no side (Pandaren, Dracthyr ...): Common or Orcish; the others have their side's. */
   baseLanguage?: BaseLanguage;
   /** The rule system's own sheet data (a system other than 5e keeps its attributes, skills, gear ... here). Plain JSON, size limited (see cleanExt). */
@@ -470,6 +473,8 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   for (const t of race?.traits ?? []) features.push({ source: race!.name, name: t.name, text: t.text });
   for (const f of (cls?.features ?? []).filter((f) => f.level <= level).sort((a, b) => a.level - b.level))
     features.push({ source: cls!.name, name: f.name, text: f.text, level: f.level });
+  // the chosen options of a feature (Hunter's Prey: Colossus Slayer ...) join the features under their own names
+  for (const o of chosenOptions(features, c.options)) features.push({ source: cls!.name, name: o.name, text: o.text });
 
   if (background) {
     const gives = [
@@ -616,6 +621,7 @@ export function sanitizeCharacter(
       : {}),
     ...(sanitizeMasteries(i.masteries).length ? { masteries: sanitizeMasteries(i.masteries) } : {}),
     ...(sanitizeOrder(i.order) ? { order: sanitizeOrder(i.order) } : {}),
+    ...(Object.keys(sanitizeOptions(i.options)).length ? { options: sanitizeOptions(i.options) } : {}),
     // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
   };

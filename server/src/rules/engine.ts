@@ -36,6 +36,11 @@ export interface RulesEngine {
   /** A token's turn ends (timed effects tick) / begins (its per-turn state resets, the table is told what it needs). */
   turnEnded(room: Room, t: Token): void;
   turnStarted(room: Room, t: Token): void;
+  /**
+   * A turn out of the initiative order, before `next` (Thief's Reflexes: a second turn in the first round). `round` is the round going on;
+   * `wrapped`: `next` would begin the next round. When the extra turn ends, the order goes on from the turn before it.
+   */
+  extraTurn?(room: Room, leaving: Token | undefined, next: Token, round: number, wrapped: boolean): Token | undefined;
 
   /** Someone set a token's hit points by hand (the DM, or a player on their own token): falling, waking up. */
   hpChanged(room: Room, t: Token, before: number): void;

@@ -65,7 +65,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [maneuver, setManeuver] = useState(''); // a Battle Master's maneuver on the next attack
   const [push, setPush] = useState(true); // the Push mastery: the hit pushes the creature 10 ft
   // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
-  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand'>('');
+  // Horde Breaker's attack at a creature next to the first target, the 2014 Frenzy's bonus-action attack
+  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy'>('');
+  const [reckless, setReckless] = useState(false); // Reckless Attack, with the turn's first attack
   const spells = useSpells(view.rulesetId, view.worldId);
   const catalog = useCatalog(view.rulesetId, view.worldId);
   const sheet = token?.characterId ? view.characters.find((c) => c.id === token.characterId) : undefined;
@@ -190,7 +192,12 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     !!opt?.light &&
     opt.source === 'weapon' &&
     (!inCombat || (ownTurn && token.lightOn?.turn === turnKey && token.lightOn.equipmentId !== opt.equipmentId && token.offhandOn !== turnKey));
-  const extraOn = (extra === 'cleave' && cleaveOpen) || (extra === 'offhand' && lightOpen);
+  const hordeOpen = !!token.horde && token.horde.turn === turnKey && ownTurn && hasFeature('horde-breaker');
+  const frenzyOpen = inCombat && ownTurn && hasFeature('frenzy-2014') && !!token.frenzy && !!token.raging && token.rageOn !== turnKey && !token.bonusUsed;
+  // Reckless Attack: offered before the turn's first attack (once chosen it holds for the turn)
+  const recklessOpen = hasFeature('reckless-attack') && !token.reckless && (!inCombat || (ownTurn && token.attackedOn !== turnKey));
+  const extraOn =
+    (extra === 'cleave' && cleaveOpen) || (extra === 'offhand' && lightOpen) || (extra === 'horde' && hordeOpen) || (extra === 'frenzy' && frenzyOpen);
   const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn && !opt?.bonusAction; // the butt end of a polearm is the bonus action
   const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
   const block = notYourTurn
@@ -246,6 +253,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...((o.mastery ?? '').toLowerCase() === 'push' && !push ? { noPush: true } : {}),
       ...(extra === 'cleave' && cleaveOpen ? { cleave: true } : {}),
       ...(extra === 'offhand' && lightOpen ? { offhand: true } : {}),
+      ...(extra === 'horde' && hordeOpen ? { horde: true } : {}),
+      ...(extra === 'frenzy' && frenzyOpen ? { frenzy: true } : {}),
+      ...(reckless && recklessOpen ? { reckless: true } : {}),
       ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
         : {}),
@@ -253,6 +263,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       dmg,
     });
     if (smite) setSmite(0); // it belongs to this one attack
+    if (reckless) setReckless(false); // chosen once: the token keeps it for the turn
     if (extra) setExtra(''); // so does a Cleave or the extra attack
     if (maneuver) setManeuver(''); // and a maneuver
     if (sSpell) setSmiteSpell(''); // so does a smite spell (spent on a hit; on a miss it may be chosen again)
@@ -480,6 +491,37 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           fegyverrel{(opt?.mastery ?? '').toLowerCase() === 'nick' ? ' (Nick: nem bónusz cselekvés)' : ' (bónusz cselekvés)'}
         </label>
       )}
+      {recklessOpen && (
+        <label
+          className="inline small"
+          title="Reckless Attack: a kör első támadásától ebben a körben előnnyel támadsz Erővel (2014: közelharci fegyverrel), de a következő körödig ellened is előnnyel támadnak"
+        >
+          <input type="checkbox" checked={reckless} onChange={(e) => setReckless(e.target.checked)} /> 😤 vakmerő támadás
+        </label>
+      )}
+      {token.reckless && <p className="muted small">😤 Vakmerő: ebben a körben előnnyel támadsz Erővel; ellened is előnnyel támadnak.</p>}
+      {hordeOpen && (
+        <label
+          className="inline small"
+          title="Horde Breaker: körönként egyszer még egy támadás ugyanazzal a fegyverrel egy másik lényre, amely az első célpont mellett áll"
+        >
+          <input
+            type="checkbox"
+            checked={extra === 'horde'}
+            onChange={(e) => {
+              setExtra(e.target.checked ? 'horde' : '');
+              if (e.target.checked) setAttackId(token.horde!.attackId);
+            }}
+          />{' '}
+          🏹 Horde Breaker-támadás
+        </label>
+      )}
+      {frenzyOpen && (
+        <label className="inline small" title="Frenzy (2014): dühöngés közben egy közelharci fegyveres támadás bónusz cselekvésként">
+          <input type="checkbox" checked={extra === 'frenzy'} onChange={(e) => setExtra(e.target.checked ? 'frenzy' : '')} /> 😡 Frenzy-támadás (bónusz
+          cselekvés)
+        </label>
+      )}
       {token.smiteReady && (
         <p className="muted small" title="Az előre elmondott (2014-es) sújtás: a következő fegyveres találatod viszi">
           ✨ {token.smiteReady.spell} vár a következő találatra ({token.smiteReady.slot}. szintű hely).
@@ -529,7 +571,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
           {busy
             ? 'Gurul…'
-            : `${opt?.steps && !extraOn ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : extraOn ? (extra === 'cleave' ? ' (Cleave)' : ' (plusz támadás)') : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
+            : `${opt?.steps && !extraOn ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : extraOn ? (extra === 'cleave' ? ' (Cleave)' : extra === 'horde' ? ' (Horde Breaker)' : extra === 'frenzy' ? ' (Frenzy)' : ' (plusz támadás)') : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
         {master && (
           <label

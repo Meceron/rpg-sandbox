@@ -1362,8 +1362,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         dm: actor.role === 'dm',
       });
       const saved = actor.role === 'dm' ? typed : lockProgress(c, typed, catalog);
-      if (actor.role !== 'dm' && b.combat.active && b.tokens.some((t) => t.characterId === c.id))
+      if (actor.role !== 'dm' && b.combat.active && b.tokens.some((t) => t.characterId === c.id)) {
         saved.equipment = keepHands(c.equipment, saved.equipment, catalog.items);
+        // a feature's options (Hunter's Prey ...) are changed between fights, not in one
+        if (c.options) saved.options = c.options;
+        else delete saved.options;
+      }
       // a purse rewritten on the sheet shows in the log, so the table can follow the money
       if (coinValue(saved.coins) !== coinValue(c.coins)) addLog(room, `💰 ${saved.name} erszénye: ${coinText(c.coins)} → ${coinText(saved.coins)}`);
       getCharacterBook().put(saved);
@@ -1695,7 +1699,11 @@ function advanceTurn(room: Room, currentId: string | null): void {
     b.combat = { active: false, round: 0, turnTokenId: null };
     return;
   }
-  const idx = currentId ? order.findIndex((t) => t.id === currentId) : -1;
+  // a turn out of the order (Thief's Reflexes) ended: the order goes on after the token whose turn came before it
+  const from = b.combat.resumeAfter !== undefined ? b.combat.resumeAfter : currentId;
+  delete b.combat.resumeAfter;
+  const idx = from ? order.findIndex((t) => t.id === from) : -1;
+  const roundBefore = b.combat.round;
   let next = idx + 1;
   if (idx === -1) next = 0; // the current token vanished (deleted / initiative cleared): continue with the first one
   // the dead are skipped (when everybody is dead the turn goes on regardless)
@@ -1708,7 +1716,15 @@ function advanceTurn(room: Room, currentId: string | null): void {
     next += 1;
   }
   if (next >= order.length) next = 0;
-  const t = order[next];
+  let t = order[next];
+  const wrapped = b.combat.round > roundBefore;
+  const extra = engineFor(room).extraTurn?.(room, leaving, t, roundBefore, wrapped);
+  if (extra) {
+    // the extra turn comes before `next`: in the round that was going on
+    b.combat.resumeAfter = from ?? null;
+    if (wrapped) b.combat.round = roundBefore;
+    t = extra;
+  }
   b.combat.afterTurnOf = leaving?.id ?? null; // the turn that just ended: legendary actions go right after it
   b.combat.turnTokenId = t.id;
   resetMovement(room, t.id);

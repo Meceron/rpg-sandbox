@@ -170,7 +170,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 | Hiány | Mit jelent most | Munka |
 | --- | --- | --- |
-| Alosztály-képességek | az alosztály a vezetett szintlépésben választható, a varázslatait megkapja; a Battle Master manőverei, a paladin esküvők Channel Divinity-je, a Life Domain, az Evocation, a Champion, a Fiend és az Assassin fő képességei hatnak; a többi képesség (néhány számszerű kivétellel) csak szöveg. Kimaradt: a Hunter (a Hunter's Prey választását a lap nem tárolja), a Draconic Sorcerer Elemental Affinity-je (a sárkányős nincs a lapon), a Berserker Frenzy-je (a Reckless Attack nincs gépesítve), a Thief (tárgyhasználat, mászás nincs a motorban), a 2014-es Remarkable Athlete (fél jártasság a próbákra) és az Assassin meglepetés-kritikusa (meglepetés nincs). A kezdeményezés-előny csak a szerver dobásánál (a 🎲 Kezdeményezés gomb) számít, a kézzel beírt értéknél nem. | nagy |
+| Alosztály-képességek | az alosztály a vezetett szintlépésben választható, a varázslatait megkapja; a Battle Master manőverei, a paladin esküvők Channel Divinity-je, a Life Domain, az Evocation, a Champion, a Fiend, az Assassin, a Berserker, a Hunter és a Thief fő képességei hatnak; a többi képesség (néhány számszerű kivétellel) csak szöveg. Kimaradt: a Berserker Intimidating Presence-e, a 2014-es Frenzy kimerültsége (a kimerültség nincs a motorban: a napló jelzi, a DM vezeti), a Hunter's Lore és a 2024-es Superior Hunter's Prey (a Hunter's Mark sebzése egy második lényre) és Superior Hunter's Defense (reakció-ellenállás), a 2014-es Multiattack (Volley, Whirlwind Attack) és Stand Against the Tide, a Thief Second-Story Work-je (mászás, ugrás nincs a motorban), a 2024-es Supreme Sneak (Cunning Strike nincs) és a Use Magic Device (töltések, tekercsek), a Draconic Sorcerer Elemental Affinity-je (a sárkányős nincs a lapon), a 2014-es Remarkable Athlete (fél jártasság a próbákra) és az Assassin meglepetés-kritikusa (meglepetés nincs). A kezdeményezés-előny csak a szerver dobásánál (a 🎲 Kezdeményezés gomb) számít, a kézzel beírt értéknél nem. | nagy |
 
 ### Harc
 
@@ -182,7 +182,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### DM
 
-- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration és az Undead Fortitude **kész**. Nincs gépesítve: a szörny **Spellcasting** blokkja (a varázslatait a DM a katalógusból mondja el), a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az aurák, az alakváltás, a lair actionök, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), és a több célpontra ható, támadásban rejlő speciális hatások.
+- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration és az Undead Fortitude **kész**. Nincs gépesítve: a szörny **Spellcasting** blokkja (a varázslatait a DM a katalógusból mondja el), a Sunlight Sensitivity (nincs fényviszony), a lenyelés (Swallow), az aurák, az alakváltás, a lair actionök, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le).
 - Találkozó-nehézség számítása.
 
 ### Könyvek kezelése

@@ -224,6 +224,92 @@ const CLASSES = [
     ],
   },
   {
+    ...cls('barbarian-bz', 'Barbarian', 12, ['Rage']),
+    features: [
+      { level: 1, name: 'Rage', text: 'You can imbue yourself with a primal power called Rage ...' },
+      {
+        level: 2,
+        name: 'Reckless Attack',
+        text: 'When you make your first attack roll on your turn, you can decide to attack recklessly. Doing so gives you Advantage on attack rolls using Strength until the start of your next turn, but attack rolls against you have Advantage during that time.',
+      },
+    ],
+    subclasses: [
+      {
+        id: 'berserker',
+        name: 'Path of the Berserker',
+        source: 'builtin',
+        features: [
+          { level: 3, name: 'Frenzy', text: 'If you use Reckless Attack while your Rage is active, you deal extra damage ...' },
+          { level: 6, name: 'Mindless Rage', text: 'You have Immunity to the Charmed and Frightened conditions while your Rage is active.' },
+          { level: 10, name: 'Retaliation', text: 'When you take damage from a creature that is within 5 feet of you, you can take a Reaction ...' },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('barbarian-bz14', 'Barbarian', 12, ['Rage']),
+    features: [
+      { level: 1, name: 'Rage', text: 'In battle, you fight with primal ferocity.' },
+      {
+        level: 2,
+        name: 'Reckless Attack',
+        text: 'Doing so gives you advantage on melee weapon attack rolls using Strength during this turn, but attack rolls against you have advantage until your next turn.',
+      },
+    ],
+    subclasses: [
+      {
+        id: 'berserker14',
+        name: 'Path of the Berserker',
+        source: 'builtin',
+        features: [
+          {
+            level: 3,
+            name: 'Frenzy',
+            text: 'You can go into a frenzy when you rage. If you do so, for the duration of your rage you can make a single melee weapon attack as a bonus action on each of your turns after this one.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('ranger-h', 'Ranger', 10, []),
+    subclasses: [
+      {
+        id: 'hunter',
+        name: 'Hunter',
+        source: 'builtin',
+        features: [
+          { level: 3, name: "Hunter's Prey", text: 'Colossus Slayer. ... Horde Breaker. ...' },
+          { level: 7, name: 'Defensive Tactics', text: 'Escape the Horde. ... Multiattack Defense. When a creature hits you ...' },
+        ],
+      },
+      {
+        id: 'hunter14',
+        name: 'Hunter',
+        source: 'builtin',
+        features: [
+          { level: 3, name: "Hunter's Prey", text: 'At 3rd level, you gain one of the following features of your choice.' },
+          { level: 7, name: 'Defensive Tactics', text: 'At 7th level, you gain one of the following features of your choice.' },
+          { level: 15, name: "Superior Hunter's Defense", text: 'At 15th level, you gain one of the following features of your choice.' },
+        ],
+      },
+    ],
+  },
+  {
+    ...cls('rogue-th', 'Rogue', 8, ['Sneak Attack']),
+    subclasses: [
+      {
+        id: 'thief',
+        name: 'Thief',
+        source: 'builtin',
+        features: [
+          { level: 3, name: 'Fast Hands', text: 'As a Bonus Action, you can do one of the following ...' },
+          { level: 17, name: 'Thief’s Reflexes', text: 'You can take two turns during the first round of any combat ...' },
+        ],
+      },
+    ],
+  },
+  {
     ...cls('fighter-wm', 'Fighter', 10, []),
     features: [{ level: 1, name: 'Weapon Mastery', text: 'You can use the mastery properties of three kinds of Simple or Martial weapons of your choice.' }],
   },
@@ -2631,6 +2717,10 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
           name: 'Bite',
           text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. On a failed save, the target is poisoned for 1 minute.',
         },
+        {
+          name: 'Claws',
+          text: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) slashing damage. If the target is a creature other than an elf or undead, it must succeed on a DC 10 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.',
+        },
       ],
     };
     setCatalog(mergeCatalogs(getCatalog(), { monsters: [beast] } as never));
@@ -2705,6 +2795,164 @@ test('monster statblocks: Pack Tactics, a hit that grapples or asks a save, Magi
       log(room).some((l) => l.includes('előny – Magic Resistance')),
       log(room).slice(-4).join('\n'),
     );
+    // the ghoul's claws: a failed save paralyzes, and the hero repeats it at the end of each of its turns
+    setAttackRng(() => 0);
+    handleMessage(room, dm, { type: 'attack', attackerId: mate.id, targetId: me.id, attackId: 'm2', d20: [15, 15] });
+    assert.ok(me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
+    setAttackRng(() => 0.99);
+    while (room.battle.combat.turnTokenId !== me.id) handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, dm, { type: 'nextTurn' });
+    assert.ok(!me.conditions.includes('paralyzed'), log(room).slice(-4).join('\n'));
+  } finally {
+    done();
+  }
+});
+
+test('Berserker (2024): Reckless Attack, Frenzy, Mindless Rage, Retaliation', () => {
+  const w = setup('barbarian-bz', { str: 16 }, ['greatsword-t'], 10);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSub(w, 'berserker');
+    me.conditions.push('frightened');
+    startOn(room, me.id);
+    use(room, player, me, 'rage');
+    assert.ok(!me.conditions.includes('frightened'), 'Mindless Rage ends the fear');
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    handleMessage(room, player, swing(w, sword.id, { reckless: true, d20: [12, 3] }));
+    let lines = log(room).slice(-8).join('\n');
+    assert.match(lines, /vakmerően támad/);
+    assert.match(lines, /előny: Reckless Attack/);
+    assert.match(lines, /Frenzy: \+3d6/); // rage damage +3 at level 10
+    assert.ok(me.reckless);
+    // the ogre attacks the reckless barbarian with advantage; its hit draws Retaliation
+    handleMessage(room, dm, slash(ogre.id, me.id, { d20: [15, 2] }));
+    lines = log(room).slice(-6).join('\n');
+    assert.match(lines, /Reckless Attack \(célpont\)/);
+    assert.ok(me.opportunity?.some((o) => o.id === ogre.id && o.react));
+    assert.match(lines, /Retaliation/);
+    // the rage keeps fear away while it lasts
+    assert.ok(me.mindless);
+  } finally {
+    done();
+  }
+});
+
+test('Berserker (2014): Frenzy is chosen with the rage, a bonus-action attack in later turns, exhaustion at the end', () => {
+  const w = setup('barbarian-bz14', { str: 16 }, ['greatsword-t'], 5);
+  const { room, player, me, done } = w;
+  try {
+    withSub(w, 'berserker14');
+    startOn(room, me.id);
+    use(room, player, me, 'rage');
+    use(room, player, me, 'frenzy-2014');
+    assert.ok(me.frenzy);
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    failsWith(() => handleMessage(room, player, swing(w, sword.id, { frenzy: true })), /dühöngés kezdete utáni/);
+    // Reckless Attack 2014: a melee weapon attack with Strength
+    handleMessage(room, player, swing(w, sword.id, { reckless: true, d20: [12, 3] }));
+    assert.match(log(room).slice(-6).join('\n'), /előny: Reckless Attack/);
+    failsWith(() => handleMessage(room, player, swing(w, sword.id, { reckless: true })), /első támadásától|elhasználtad/);
+    while (room.battle.combat.turnTokenId !== me.id || room.battle.combat.round < 2) handleMessage(room, dm, { type: 'nextTurn' });
+    assert.ok(me.raging, log(room).slice(-5).join('\n'));
+    handleMessage(room, player, swing(w, sword.id, { frenzy: true }));
+    assert.ok(me.bonusUsed && !me.actionUsed);
+    handleMessage(room, dm, { type: 'endCombat' });
+    assert.ok(log(room).some((l) => l.includes('kimerültségi szint')));
+    assert.ok(!me.raging && !me.frenzy);
+  } finally {
+    done();
+  }
+});
+
+test("Hunter: the sheet's Hunter's Prey and Defensive Tactics options – Colossus Slayer, Horde Breaker, Multiattack Defense, Giant Killer", () => {
+  const w = setup('ranger-h', { str: 16 }, ['greatsword-t'], 7);
+  const { room, player, me, ogre, done } = w;
+  try {
+    withSub(w, 'hunter', { options: { "hunter's prey": 'colossus-slayer', 'defensive tactics': 'multiattack-defense' } });
+    startOn(room, me.id);
+    const sword = attackOptionsForActor(room, player, me.id).find((o) => o.name.startsWith('greatsword-t'))!;
+    // a hurt ogre: +1d8, once a turn
+    ogre.hp = 50;
+    handleMessage(room, player, swing(w, sword.id));
+    assert.match(log(room).slice(-6).join('\n'), /Colossus Slayer/);
+    delete me.actionUsed;
+    const n = log(room).length;
+    handleMessage(room, player, swing(w, sword.id));
+    assert.ok(
+      !log(room)
+        .slice(n)
+        .some((l) => l.includes('Colossus Slayer')),
+    );
+    // Multiattack Defense (2024): after a hit, the ogre's other attacks at the hunter this turn go with disadvantage
+    handleMessage(room, dm, slash(ogre.id, me.id));
+    handleMessage(room, dm, slash(ogre.id, me.id, { d20: [15, 3] }));
+    assert.match(log(room).slice(-4).join('\n'), /hátrány: Multiattack Defense/);
+    // Horde Breaker: one more attack at another creature next to the first target
+    withSub(w, 'hunter', { options: { "hunter's prey": 'horde-breaker' } });
+    handleMessage(room, dm, { type: 'spawnMonster', monsterId: 'ogre' });
+    const second = room.battle.tokens.filter((t) => t.monsterId === 'ogre').find((t) => t.id !== ogre.id)!;
+    handleMessage(room, dm, { type: 'moveToken', id: second.id, ...offsetToAxial(6, 6) });
+    while (room.battle.combat.turnTokenId !== me.id || room.battle.combat.round < 2) handleMessage(room, dm, { type: 'nextTurn' });
+    handleMessage(room, player, swing(w, sword.id));
+    failsWith(() => handleMessage(room, player, { ...swing(w, sword.id), horde: true }), /másik lény/);
+    handleMessage(room, player, { ...swing(w, sword.id), targetId: second.id, horde: true });
+    assert.ok(me.actionUsed && me.hordeOn);
+    failsWith(() => handleMessage(room, player, { ...swing(w, sword.id), targetId: second.id, horde: true }), /Horde Breaker/);
+  } finally {
+    done();
+  }
+  // 2014: the options of the rulebook's text; Giant Killer answers a Large creature's attack
+  const h = setup('ranger-h', { str: 16 }, ['greatsword-t'], 15);
+  try {
+    withSub(h, 'hunter14', { options: { "hunter's prey": 'giant-killer', "superior hunter's defense": 'uncanny-dodge' } });
+    startOn(h.room, h.me.id);
+    handleMessage(h.room, dm, slash(h.ogre.id, h.me.id, { d20: [2] }));
+    assert.ok(h.me.opportunity?.some((o) => o.id === h.ogre.id && o.react));
+    assert.match(log(h.room).slice(-3).join('\n'), /Giant Killer/);
+  } finally {
+    h.done();
+  }
+  // Evasion (the 2014 Superior Hunter's Defense): a Dexterity save for half damage gives none on a success
+  const e = setup('ranger-h', { str: 16, dex: 16 }, ['greatsword-t'], 15);
+  try {
+    withSub(e, 'hunter14', { options: { "superior hunter's defense": 'evasion' } });
+    const beast = {
+      ...OGRE,
+      actions: [
+        {
+          name: 'Fire Spit',
+          text: 'Melee Weapon Attack: +6 to hit, reach 5 ft., one creature. Hit: 4 (1d8) piercing damage, and the target must make a DC 5 Dexterity saving throw, taking 9 (2d8) fire damage on a failed save, or half as much damage on a successful one.',
+        },
+      ],
+    };
+    setCatalog(mergeCatalogs(getCatalog(), { monsters: [beast] } as never));
+    e.me.hp = e.me.maxHp = 100;
+    handleMessage(e.room, dm, { type: 'attack', attackerId: e.ogre.id, targetId: e.me.id, attackId: 'm0', d20: [15] });
+    const lines = log(e.room).slice(-5).join('\n');
+    assert.match(lines, /Evasion – semmi sebzés/, lines);
+    assert.equal(e.me.hp, 100 - 5); // only the bite: 1d8 [5]
+  } finally {
+    e.done();
+  }
+});
+
+test("Thief: Fast Hands is a bonus action; Thief's Reflexes gives a second turn in the first round at initiative − 10", () => {
+  const w = setup('rogue-th', { dex: 16 }, ['dagger-t'], 17);
+  const { room, player, me, friend, ogre, done } = w;
+  try {
+    withSub(w, 'thief');
+    friend.initiative = 4; // the thief 15, the ogre 5, the mate 4: the second turn (5) comes before the mate
+    startOn(room, me.id);
+    use(room, player, me, 'fast-hands');
+    assert.ok(me.bonusUsed);
+    failsWith(() => use(room, player, me, 'fast-hands'), /bónusz/);
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      handleMessage(room, dm, { type: 'nextTurn' });
+      order.push(`${room.battle.combat.round}:${room.battle.combat.turnTokenId}`);
+    }
+    assert.deepEqual(order, [`1:${ogre.id}`, `1:${me.id}`, `1:${friend.id}`, `2:${me.id}`, `2:${ogre.id}`]);
+    assert.ok(log(room).some((l) => l.includes("Thief's Reflexes")));
   } finally {
     done();
   }
