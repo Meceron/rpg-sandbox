@@ -1,6 +1,16 @@
 // A monster's auras (Fire Aura, Fear Aura, Stench, Cold Aura ...): read from its traits (see monsterAuras) and struck the way a spell's
 // lasting area strikes (zoneStrike: the save, the damage, the conditions). And the traits that burn whoever touches or hits the monster.
-import { type Token, type Zone, type MonsterAura, creatureTypeText, distance, monsterAuras, monsterTouchAuras, rollDamage } from '@rpg/shared';
+import {
+  type Token,
+  type Zone,
+  type MonsterAura,
+  creatureTypeText,
+  distance,
+  monsterAllyAuras,
+  monsterAuras,
+  monsterTouchAuras,
+  rollDamage,
+} from '@rpg/shared';
 import { type Room, addLog, feetPerHex, publicName } from '../room-core';
 import { CANNOT_ACT, attackRng, monsterOf } from './dnd5e';
 import { damageTaken, partsOf, hurt, afterHurt } from './damage5e';
@@ -84,6 +94,27 @@ export function aurasAtTurnEnd(room: Room, t: Token): void {
   if (!room.battle.combat.active) return;
   for (const a of activeAuras(room, t))
     if (a.trigger === 'ownEnd') for (const o of [...room.battle.tokens]) if (auraReaches(room, t, a, o)) strike(room, t, a, o);
+}
+
+/**
+ * The auras of the creature's allies (and its own) that give it advantage now: on an attack roll, or on a saving throw (`turning`: one
+ * against turning undead, Marshal Undead). The names, for the log; the owner must be able to act.
+ */
+export function allyAuraEdge(room: Room, t: Token, kind: 'attack' | 'save', turning = false): string[] {
+  const out: string[] = [];
+  for (const owner of room.battle.tokens) {
+    if (!owner.monsterId || owner.aurasOff || owner.dead || owner.hp <= 0 || owner.conditions.some((c) => CANNOT_ACT.includes(c))) continue;
+    if (owner.id === t.id ? false : sideOf(room, owner) !== sideOf(room, t)) continue;
+    const m = monsterOf(room, owner);
+    for (const a of m ? monsterAllyAuras(m) : []) {
+      if (owner.id === t.id && !a.self) continue;
+      if (kind === 'attack' ? !a.attacks : !a.saves || (a.turningOnly && !turning)) continue;
+      if (a.type && !typeOf(room, t).includes(a.type)) continue;
+      if (distance(owner, t) > Math.max(1, Math.floor(a.rangeFt / feetPerHex(room)))) continue;
+      if (!out.includes(a.name)) out.push(a.name);
+    }
+  }
+  return out;
 }
 
 /** A melee hit on a monster whose body burns ("A creature that touches the balor or hits it with a melee attack ... takes 10 (3d6) fire damage"). */

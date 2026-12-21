@@ -685,6 +685,48 @@ export function monsterAuras(m: Pick<MonsterDef, 'traits'>): MonsterAura[] {
   return out;
 }
 
+/** A trait that helps the monster's allies near it (Aura of Authority, Marshal Undead): advantage on their attacks and / or saves. */
+export interface MonsterAllyAura {
+  index: number;
+  name: string;
+  rangeFt: number;
+  attacks: boolean;
+  saves: boolean;
+  /** Only the saves against turning undead ("against features that turn undead"). */
+  turningOnly: boolean;
+  /** Only allies of this creature type ("undead creatures of its choice"). */
+  type?: string;
+  /** The monster itself too ("the hobgoblin and its allies"). */
+  self: boolean;
+}
+
+/** The monster's traits that give its allies near it advantage (its incapacitation suppresses them). */
+export function monsterAllyAuras(m: Pick<MonsterDef, 'traits'>): MonsterAllyAura[] {
+  const out: MonsterAllyAura[] = [];
+  (m.traits ?? []).forEach((t, index) => {
+    const text = (t.text ?? '').replace(/\[Area of Effect\]/gi, '').replace(/\s+/g, ' ');
+    if (/\bstarts? (?:its|their) turn\b/i.test(text) || !/\ballies\b|\bally\b|\bcreatures of (?:its|his|her) choice\b/i.test(text)) return;
+    const range = /(\d+)-foot Emanation/i.exec(text) ?? /\bwithin (\d+) feet of (?:it|him|her|the [\w -]+?)\b/i.exec(text);
+    const adv = /\bha(?:ve|s) advantage on ([^.]*)/i.exec(text);
+    if (!range || !adv) return;
+    const attacks = /\battack rolls\b/i.test(adv[1]);
+    const saves = /\bsaving throws\b/i.test(adv[1]);
+    if (!attacks && !saves) return;
+    const type = /\b(undead|fiend|devil|demon|giant|goblinoid|dragon) (?:ally|allies|creatures)\b/i.exec(text);
+    out.push({
+      index,
+      name: abilityBaseName(t.name),
+      rangeFt: Number(range[1]),
+      attacks,
+      saves,
+      turningOnly: /\bturns? undead\b/i.test(adv[1]),
+      ...(type ? { type: type[1].toLowerCase() } : {}),
+      self: /\b(?:the [\w -]+|it|he|she) and (?:its|his|her|each|undead|the)\b/i.test(text) || /^(?:The [\w -]+|It) and\b/i.test(text),
+    });
+  });
+  return out;
+}
+
 /**
  * The traits that hurt whoever touches the monster or hits it in melee ("A creature that touches the balor or hits it with a melee attack
  * while within 5 feet of it takes 10 (3d6) fire damage": a Fire Aura, an azer's Heated Body).

@@ -89,7 +89,7 @@ import {
   type Room,
 } from '../room-core';
 import { CasterInfo, casterInfo, doCast } from './spells5e';
-import { aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
+import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
 import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { doAvert, hasGaze } from './gaze5e';
@@ -695,6 +695,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // Protection (asked before the roll, below): the protector's raised shield; 2024: a shield still up since an earlier attack
   const shieldUp = guarded ? b.tokens.find((o) => o.id === guarded) : undefined;
   if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
+  // an ally's aura (Aura of Authority)
+  for (const name of allyAuraEdge(room, att, 'attack')) mods.adv.push(name);
   // averted eyes: the gazer is not seen
   if (att.averting && !att.surprised && hasGaze(room, tgt)) mods.dis.push('elfordított tekintet');
   if (tgt.averting && !tgt.surprised && hasGaze(room, att)) mods.adv.push('elfordított tekintet');

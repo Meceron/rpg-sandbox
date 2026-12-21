@@ -19,6 +19,7 @@ import { fxMove, fxDamage } from '../fx';
 import { type Room, publicName, addLog, catalogOf } from '../room-core';
 import { saveThen, concentrationCheck } from './decisions5e';
 import { hurtFromInside, swallowOnFailedSave } from './swallow5e';
+import { allyAuraEdge } from './auras5e';
 import { CANNOT_ACT, monsterOf, attackRng, addHold, releaseHolds } from './dnd5e';
 import { addCondition, conditionName, fallToZero, damageWhileDown } from './dying5e';
 import { type Hero, heroOf } from './features5e';
@@ -315,9 +316,11 @@ export function saveEdge(
   room: Room,
   t: Token,
   ability: Ability,
-  { conditions = [], magic = false, from }: { conditions?: string[]; magic?: boolean; from?: Token } = {},
+  { conditions = [], magic = false, from, turning = false }: { conditions?: string[]; magic?: boolean; from?: Token; turning?: boolean } = {},
 ): string {
   const why: string[] = [];
+  // an ally's aura (Aura of Authority, Marshal Undead against turning)
+  why.push(...allyAuraEdge(room, t, 'save', turning));
   if (magic && magicResistance(room, t)) why.push('Magic Resistance');
   const hero = t.kind === 'pc' ? heroOf(room, t) : null;
   // Mage Slayer (2014): a spell of a creature within 5 feet of the hero

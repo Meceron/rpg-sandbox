@@ -182,7 +182,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 ### DM
 
-- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration, az Undead Fortitude, a **Spellcasting**-blokk, az **aurák**, az **odú-akciók**, a **lenyelés (Swallow)** és a **tekintetek (gaze)** **kész**. Nincs gépesítve: az egymondatos innate varázslás („can innately cast Fireball … at will”, lista nélkül), a passzív aura (Aura of Authority: előny a szövetségeseknek), a regionális hatások, a Sunlight Sensitivity (nincs fényviszony), az alakváltás, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le). Az aura „a következő köre elejéig” tartó állapota (Fear Aura, Stench) a sújtott lény saját körének végén ér véget, nem a következő kör elején: a köztes körökben (pl. lehetőségi támadásnál) már nem hat. Az odú-akciók „ugyanazt nem kétszer egymás után” szabálya nincs ellenőrizve. A tekintetből az Umber Hulk zavarodott d8-as táblája és a „ha a tükörképét látja” szabály a DM-é. A 2024-es vándor Favored Enemy-je (mindig előkészített Hunter's Mark, szint szerinti ingyenes használatok) **kész**.
+- **Szörny-képességek:** a támadás találat-hatása (megragadás, állapot, mentő), a Pack Tactics, a Magic Resistance, a Regeneration, az Undead Fortitude, a **Spellcasting**-blokk, az **aurák**, az **odú-akciók**, a **lenyelés (Swallow)**, a **tekintetek (gaze)** és a **passzív aurák** (Aura of Authority, Marshal Undead) **kész**. Nincs gépesítve: az egymondatos innate varázslás („can innately cast Fireball … at will”, lista nélkül), a regionális hatások, a Sunlight Sensitivity (nincs fényviszony), az alakváltás, a megragadás vége (a szabadulást és a fogás végét a DM veszi le), a több célpontra ható, támadásban rejlő speciális hatások, és a hatás alóli kivételek („other than an elf or undead”: a ghoul bénítása ezekre is mentőt kér, a DM veszi le). Az aura „a következő köre elejéig” tartó állapota (Fear Aura, Stench) a sújtott lény saját körének végén ér véget, nem a következő kör elején: a köztes körökben (pl. lehetőségi támadásnál) már nem hat. Az odú-akciók „ugyanazt nem kétszer egymás után” szabálya nincs ellenőrizve. A tekintetből az Umber Hulk zavarodott d8-as táblája és a „ha a tükörképét látja” szabály a DM-é. A 2024-es vándor Favored Enemy-je (mindig előkészített Hunter's Mark, szint szerinti ingyenes használatok) **kész**.
 - Találkozó-nehézség számítása.
 
 ### Könyvek kezelése
@@ -195,7 +195,7 @@ A könyvek és az eddigi adatok szerint ami még hiányzik (2026. december).
 
 1. A többi alosztály-képesség hatása (a leggyakoribbak kész, a hiányzók listája a Karakter táblázatban).
 2. A ritkább mágikus tárgyak (tekercsek, italok, a többi töltetes tárgy; a gyakoriak és a töltetes pálcák / botok kész).
-3. A szörnyek maradék képességei: a passzív aurák (a Spellcasting, az aurák, az odú-akciók, a lenyelés és a tekintetek kész).
+3. A szörnyek maradék képességei: az alakváltás és a regionális hatások (a Spellcasting, az aurák, az odú-akciók, a lenyelés, a tekintetek és a passzív aurák kész).
 
 Előtte egy végigjátszott ülés a hoston megmutatja, mi zavar valójában. A sorrendet eldönti: melyik kiadással játszunk (2014, 2024, WoW), és a játékos- vagy a DM-oldalt erősítjük.
 

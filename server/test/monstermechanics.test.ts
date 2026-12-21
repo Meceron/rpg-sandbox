@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gazeNeedsEyes, mergeCatalogs, monsterAuras, monsterSwallow, stoneGaze, offsetToAxial, type MonsterDef } from '@rpg/shared';
+import { gazeNeedsEyes, mergeCatalogs, monsterAllyAuras, monsterAuras, monsterSwallow, stoneGaze, offsetToAxial, type MonsterDef } from '@rpg/shared';
 import { addPlayer, createRoom, getCatalog, handleMessage, setAttackRng, setCatalog, type Actor } from '../src/rooms';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -304,4 +304,66 @@ test('a save failed by 5 or more petrifies at once; a gaze action passes a blind
   } finally {
     done();
   }
+});
+
+// an aura that helps the allies (2024 wording), and a 2014 one against turning
+const CHIEF = monster('war-chief', 'War Chief', {
+  size: 'M',
+  type: 'humanoid',
+  traits: [
+    {
+      name: 'Aura of Authority',
+      text: "While in a 10-foot Emanation originating from the chief, the chief and its allies have Advantage on attack rolls and saving throws, provided the chief doesn't have the Incapacitated condition.",
+    },
+  ],
+  actions: [{ name: 'Spear', text: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage.' }],
+});
+
+test('an ally aura: the chief and its allies within 10 feet attack and save with advantage, not while it is incapacitated', async () => {
+  const { allyAuraEdge } = await import('../src/rules/auras5e');
+  const { room, spawn, add, log, done } = setup([CHIEF]);
+  try {
+    const chief = spawn('war-chief', 5);
+    const jaina = add('Jaina', 7);
+    handleMessage(room, dm, { type: 'addToken', token: { name: 'Goblin', kind: 'npc', ownerId: null, hp: 10, maxHp: 10, ac: 12, ...offsetToAxial(6, 5) } });
+    handleMessage(room, dm, {
+      type: 'addToken',
+      token: { name: 'Far Goblin', kind: 'npc', ownerId: null, hp: 10, maxHp: 10, ac: 12, ...offsetToAxial(12, 5) },
+    });
+    const goblin = room.battle.tokens.find((t) => t.name === 'Goblin')!;
+    const far = room.battle.tokens.find((t) => t.name === 'Far Goblin')!;
+    assert.deepEqual(allyAuraEdge(room, goblin, 'attack'), ['Aura of Authority']);
+    assert.deepEqual(allyAuraEdge(room, chief, 'save'), ['Aura of Authority']);
+    assert.deepEqual(allyAuraEdge(room, far, 'attack'), []);
+    assert.deepEqual(allyAuraEdge(room, jaina, 'save'), [], 'not the enemies');
+    handleMessage(room, dm, {
+      type: 'attack',
+      attackerId: goblin.id,
+      targetId: jaina.id,
+      custom: { name: 'Kés', bonus: 4, damage: '1d4', type: 'piercing' },
+      d20: [5, 15],
+      dmg: [[2]],
+    });
+    assert.ok(log().some((l) => l.includes('Aura of Authority')));
+    chief.conditions.push('stunned');
+    assert.deepEqual(allyAuraEdge(room, goblin, 'attack'), []);
+  } finally {
+    done();
+  }
+});
+
+test('ally auras read from the statblock: the range, attacks or saves, only against turning, only undead allies', () => {
+  assert.deepEqual(monsterAllyAuras(CHIEF), [{ index: 0, name: 'Aura of Authority', rangeFt: 10, attacks: true, saves: true, turningOnly: false, self: true }]);
+  const marshal = {
+    name: 'Marshal Undead',
+    text: 'Unless the knight is incapacitated, it and undead creatures of its choice within 60 feet of it have advantage on saving throws against features that turn undead.',
+  };
+  assert.deepEqual(monsterAllyAuras({ traits: [marshal] }), [
+    { index: 0, name: 'Marshal Undead', rangeFt: 60, attacks: false, saves: true, turningOnly: true, type: 'undead', self: true },
+  ]);
+  const pack = {
+    name: 'Pack Tactics',
+    text: "The wolf has advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature.",
+  };
+  assert.deepEqual(monsterAllyAuras({ traits: [pack] }), []);
 });

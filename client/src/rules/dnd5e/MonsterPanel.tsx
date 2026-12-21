@@ -13,6 +13,7 @@ import {
   monsterAbilitySpell,
   monsterAuras,
   monsterSpellcasting,
+  monsterAllyAuras,
   monsterSwallow,
   monsterSpellKey,
   monsterSpellUseLabel,
@@ -46,10 +47,11 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
   const casting = monsterSpellcasting(monster);
   const auras = monsterAuras(monster);
   const touches = monsterTouchAuras(monster);
+  const allies = monsterAllyAuras(monster);
   const lair = lairActionsOf(monster);
   const lairy = !!lair || !!legend?.lairUses || resist?.lair !== undefined;
   const swallow = monsterSwallow(monster);
-  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !lair && !swallow) return null;
+  if (!limited.length && !legend && !resist && !casting && !auras.length && !touches.length && !allies.length && !lair && !swallow) return null;
   const resistPer = resist ? resistancePerDay(resist, token.inLair) : 0;
   const resistLeft = Math.max(0, resistPer - (token.resistUsed ?? 0));
   const setResist = (change: { resistArmed?: boolean; resistUsed?: number; inLair?: boolean }) =>
@@ -104,7 +106,7 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
           <p className="small muted">A Varázslatok panelen mondod el: a használat és a helyek maguktól fogynak.</p>
         </details>
       )}
-      {(auras.length > 0 || touches.length > 0) && (
+      {(auras.length > 0 || touches.length > 0 || allies.length > 0) && (
         <div className="monster-auras small">
           <b>🔥 Aurák</b>{' '}
           <label className="inline">
@@ -127,6 +129,12 @@ export function MonsterPanel({ view, send, token, targetId }: { view: RoomView; 
             {touches.map((a) => (
               <li key={`t${a.index}`} title={monster.traits[a.index]?.text}>
                 {a.name}: aki közelharcban eltalálja, megsérül
+              </li>
+            ))}
+            {allies.map((a) => (
+              <li key={`a${a.index}`} title={monster.traits[a.index]?.text}>
+                {a.name}: {a.rangeFt} láb, {a.type ? `${a.type} ` : ''}szövetségesei{a.self ? ' és ő' : ''} előnnyel{' '}
+                {[a.attacks ? 'támadnak' : '', a.saves ? (a.turningOnly ? 'mentenek az élőholt-űzés ellen' : 'mentenek') : ''].filter(Boolean).join(' és ')}
               </li>
             ))}
           </ul>
