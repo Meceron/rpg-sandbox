@@ -1,24 +1,19 @@
 import http from 'node:http';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   defaultRulesetId,
-  PACK_KINDS,
-  PACK_LIMITS,
   getRuleset,
   hasRuleset,
   listRulesets,
   modules,
   isMundane,
-  type PackKind,
   type ClientMsg,
   type ServerMsg,
-  type WorldModule,
   withHistory,
   mergeSheet,
   lockProgress,
@@ -32,13 +27,12 @@ import {
 import { fxForView, type MapFx } from './fx';
 import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
-import { AtlasError, DEFAULT_WORLD, atlasMapView, type AtlasStore } from './atlas';
+import { DEFAULT_WORLD, type AtlasStore } from './atlas';
 import { Worlds } from './worlds';
-import { ROLES, Roles, setRole, type Role } from './roles';
+import { Roles, setRole } from './roles';
 import { ensureAdmin } from './admin';
-import { generatePassword } from './passwords';
 import { buildInfo } from './buildinfo';
-import { CatalogError, WorldCatalog, type EditableKind } from './worldcatalog';
+import { WorldCatalog } from './worldcatalog';
 import { SqliteBook } from './characters';
 import {
   type Actor,
@@ -71,7 +65,6 @@ import {
   leaveRoom,
   newCode,
   unbanPlayer,
-  roomUsesAtlasMap,
   setCatalog,
   setMapImage,
   usedMapFiles,
@@ -84,16 +77,18 @@ import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
-import { MAX_PACKS, PackError, exportPack, packImages, installPack, listPacks, loadPacks, readPack, removePack, updatePack } from './packs';
-import { ICON_LIMITS, IconPackError, iconPacksDir, installIconPack, listIconPacks, removeIconPack } from './iconpacks';
-import { THEME_ZIP_BYTES, ThemePackError, installThemePack, listThemePacks, removeThemePack, themeAssetsDir } from './themepacks';
-import { WorldBooksError, loadWorldBooks, saveWorldBooks, saveWorldSubclasses } from './worldbooks';
+import { packImages, loadPacks } from './packs';
+import { themeAssetsDir } from './themepacks';
+import { loadWorldBooks } from './worldbooks';
 import { backupData, backupDue } from './backup';
-import { openDb } from './db';
 import { deletePortrait, readPortrait, savePortrait } from './portraits';
 import { Tickets } from './tickets';
 import { RateLimiter, limit, securityHeaders } from './ratelimit';
-import { MAX_IMAGE_BYTES, MIME_BY_EXT, catalogImagesDir, detectImage, imageProblem, isSafeImageName, pruneUploads, uploadsDir } from './images';
+import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, imageProblem, isSafeImageName, pruneUploads, uploadsDir } from './images';
+import { adminRoutes } from './routes/admin';
+import { catalogRoutes } from './routes/catalog';
+import { packsRoutes } from './routes/packs';
+import { atlasRoutes } from './routes/atlas';
 
 await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
 const PORT = Number(process.env.PORT ?? 3001);
@@ -117,6 +112,11 @@ const usedCatalogPictures = (): Set<string> =>
   ]);
 let importedCatalog = loadCatalog(DATA_DIR);
 const rebuildCatalog = () => setCatalog(worldCatalog.apply(importedCatalog));
+/** Read the importer's files again (a new file, an installed or removed lexicon pack) and rebuild the catalog on top of them. */
+const reloadImported = () => {
+  importedCatalog = loadCatalog(DATA_DIR);
+  rebuildCatalog();
+};
 rebuildCatalog();
 
 // Reload the rules catalog when the importer writes a new file into DATA_DIR/catalog.
@@ -125,10 +125,7 @@ mkdirSync(catalogDir, { recursive: true });
 let reloadTimer: NodeJS.Timeout | undefined;
 watch(catalogDir, () => {
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => {
-    importedCatalog = loadCatalog(DATA_DIR);
-    rebuildCatalog();
-  }, 400);
+  reloadTimer = setTimeout(reloadImported, 400);
 });
 const app = express();
 // Behind a reverse proxy (Caddy, Traefik, Cloudflare ...) the client IP comes in X-Forwarded-For: say how many proxies to trust
@@ -861,94 +858,36 @@ function requireAdmin(req: express.Request, res: express.Response) {
   return user;
 }
 
-/** Run an atlas edit: AtlasErrors become their HTTP status, everything else a 500. */
-function atlasCall(res: express.Response, fn: () => unknown): void {
-  try {
-    res.json(fn());
-  } catch (e) {
-    if (e instanceof AtlasError) res.status(e.status).json({ error: e.message });
-    else {
-      console.error('atlas error', e);
-      res.status(500).json({ error: 'Szerverhiba.' });
-    }
-  }
-}
+// what the route files share with this one
+const ctx = {
+  DATA_DIR,
+  MAX_ACCOUNTS,
+  accounts,
+  roles,
+  store,
+  worlds,
+  worldCatalog,
+  characterBook,
+  importedCatalog: () => importedCatalog,
+  reloadImported,
+  rebuildCatalog,
+  usedCatalogPictures,
+  authFail,
+  requireUser,
+  requireEditor,
+  requireAdmin,
+  imageUser,
+  listAdmins,
+  accountBlock,
+  removeAccount,
+  dropConnections,
+  flushAll,
+  worldOfRequest,
+  sendAtlasImage,
+};
+export type Ctx = typeof ctx;
 
-// every atlas route works on one world: ?world=<id> (default: azeroth)
-/** The atlas of the requested world for an editor call, or the answer that says why not (nothing is returned then). */
-function editorAtlas(req: express.Request, res: express.Response, image = false): AtlasStore | null {
-  if (!requireEditor(req, res, image)) return null;
-  const atlas = worldOfRequest(req);
-  if (!atlas) res.status(404).json({ error: 'Nincs ilyen világ.' });
-  return atlas;
-}
-
-app.get('/api/atlas', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) res.json({ maps: atlas.views() });
-});
-
-app.post('/api/atlas/maps', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) atlasCall(res, () => atlasMapView(atlas.create(req.body ?? {})));
-});
-
-app.put('/api/atlas/maps/:id', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) atlasCall(res, () => atlasMapView(atlas.update(req.params.id, req.body ?? {})));
-});
-
-app.delete('/api/atlas/maps/:id', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (!atlas) return;
-  atlasCall(res, () => {
-    const removed = atlas.remove(req.params.id);
-    pruneUploads(atlas.imageDir, atlas.usedFiles());
-    return { ok: true, id: removed.id };
-  });
-});
-
-app.post('/api/atlas/maps/:id/pins', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) atlasCall(res, () => atlas.addPin(req.params.id, req.body ?? {}));
-});
-
-app.put('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) atlasCall(res, () => atlas.updatePin(req.params.id, req.params.pinId, req.body ?? {}));
-});
-
-app.delete('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (atlas) atlasCall(res, () => (atlas.deletePin(req.params.id, req.params.pinId), { ok: true }));
-});
-
-// Image upload: the raw body is the picture (checked by its magic bytes, like the adventure maps).
-app.post('/api/atlas/maps/:id/image', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
-  const atlas = editorAtlas(req, res);
-  if (!atlas) return;
-  const body = req.body as Buffer;
-  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
-  const img = detectImage(body);
-  if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  {
-    const bad = imageProblem(body, img);
-    if (bad) return res.status(400).json({ error: bad });
-  }
-  if (!atlas.get(req.params.id)) return res.status(404).json({ error: 'Nincs ilyen térkép.' });
-  const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-  writeFileSync(path.join(atlas.imageDir, file), body);
-  atlasCall(res, () => {
-    atlas.setImage(req.params.id, file);
-    pruneUploads(atlas.imageDir, atlas.usedFiles());
-    return { id: req.params.id, file };
-  });
-});
-
-app.get('/api/atlas/maps/:id/image', (req, res) => {
-  const atlas = editorAtlas(req, res, true);
-  if (atlas) sendAtlasImage(res, atlas, atlas.get(req.params.id)?.file);
-});
+atlasRoutes(app, ctx);
 
 function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string | null | undefined): void {
   if (!file || !isSafeImageName(file)) {
@@ -961,61 +900,11 @@ function sendAtlasImage(res: express.Response, atlas: AtlasStore, file: string |
   res.sendFile(path.join(atlas.imageDir, file));
 }
 
-// ---------- data packs: worlds and lexicons from .zip files (world editors) ----------
+// ---------- removing accounts and adventures (the admin and the account owner) ----------
 
-// ---------- the admin: roles, accounts, backup ----------
-
-/** What the admin screen shows: every account with its roles and how many adventures it runs. */
-const adminView = () => ({
-  users: accounts.listUsers().map((u) => ({
-    ...u,
-    roles: roles.granted(u.username),
-    adventures: store.all().filter((r) => r.ownerUserId === u.id).length,
-    characters: characterBook.byOwner(u.id).length,
-  })),
-  roles: ROLES,
-});
-const listAdmins = () => accounts.listUsers().filter((u) => roles.granted(u.username).includes('admin'));
-
-app.get('/api/admin/users', (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  res.json(adminView());
-});
-
-// the admin makes an account for somebody (no sign-up form, no limit of the form): a name, a password (or a generated one, shown once), an
-// optional e-mail address and the roles to start with. Everything is checked before anything is made.
-app.post('/api/admin/users', async (req, res) => {
-  const admin = requireAdmin(req, res);
-  if (!admin) return;
-  try {
-    if (accounts.userCount() >= MAX_ACCOUNTS) throw new AuthError('A fiókok száma elérte a határt (MAX_ACCOUNTS).', 403);
-    const body = (req.body ?? {}) as { username?: unknown; password?: unknown; email?: unknown; roles?: unknown };
-    const wanted = Array.isArray(body.roles) ? body.roles : [];
-    if (wanted.some((r) => typeof r !== 'string' || !ROLES.includes(r as Role))) throw new AuthError('Ismeretlen szerep.');
-    const generated = body.password === undefined || body.password === null || body.password === '';
-    const password = generated ? generatePassword() : body.password;
-    const user = await accounts.createUser(body.username as string, password as string, { email: body.email });
-    for (const r of new Set(wanted as Role[])) setRole(DATA_DIR, user.username, r, true);
-    console.log(`Fiók létrehozva: ${user.username} (${admin.username})`);
-    res.json({ ...adminView(), created: { username: user.username, ...(generated ? { password } : {}) } });
-  } catch (e) {
-    authFail(res, e);
-  }
-});
-
-app.put('/api/admin/roles', (req, res) => {
-  const admin = requireAdmin(req, res);
-  if (!admin) return;
-  const { username, role, on } = (req.body ?? {}) as { username?: unknown; role?: unknown; on?: unknown };
-  if (typeof username !== 'string' || !accounts.hasUser(username)) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
-  if (typeof role !== 'string' || !ROLES.includes(role as Role)) return res.status(400).json({ error: 'Ismeretlen szerep.' });
-  if (typeof on !== 'boolean') return res.status(400).json({ error: 'Add meg, hogy adod vagy veszed a szerepet (on).' });
-  if (!on && role === 'admin' && listAdmins().length <= 1 && roles.granted(username).includes('admin'))
-    return res.status(409).json({ error: 'Az utolsó admint nem veheted le: utána senki nem adhatna szerepet.' });
-  setRole(DATA_DIR, username, role as Role, on);
-  console.log(`Szerep: ${username} ${on ? '+' : '-'}${role} (${admin.username})`);
-  res.json(adminView());
-});
+function listAdmins() {
+  return accounts.listUsers().filter((u) => roles.granted(u.username).includes('admin'));
+}
 
 /** Tell the open connections of an account to go (its account is gone, or its password was reset). */
 function dropConnections(userId: string, message: string): void {
@@ -1070,374 +959,11 @@ function removeAccount(userId: string, username: string): void {
   accounts.deleteUser(userId);
 }
 
-// the admin sets a new (generated) password for somebody who lost theirs: it is shown once, every session of the account ends
-app.post('/api/admin/users/:username/password', async (req, res) => {
-  const admin = requireAdmin(req, res);
-  if (!admin) return;
-  const id = accounts.userIdOf(req.params.username);
-  if (!id) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
-  const password = generatePassword();
-  try {
-    await accounts.adminSetPassword(id, password);
-  } catch (e) {
-    return authFail(res, e);
-  }
-  dropConnections(id, 'A jelszavadat az admin visszaállította: lépj be újra.');
-  console.log(`Jelszó visszaállítva: ${req.params.username} (${admin.username})`);
-  res.json({ password });
-});
+adminRoutes(app, ctx);
 
-// the admin removes an account (and, when asked, the adventures it runs)
-app.delete('/api/admin/users/:username', (req, res) => {
-  const admin = requireAdmin(req, res);
-  if (!admin) return;
-  const id = accounts.userIdOf(req.params.username);
-  const user = id ? accounts.getUser(id) : null;
-  if (!id || !user) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' });
-  const block = accountBlock(id, user.username, req.body?.withAdventures === true);
-  if (block) return res.status(409).json({ error: block });
-  removeAccount(id, user.username);
-  console.log(`Fiók törölve: ${user.username} (${admin.username})`);
-  res.json(adminView());
-});
+packsRoutes(app, ctx);
 
-// a snapshot of the database (accounts, characters, adventures, atlases, roles ...): the admin keeps it OFF the server. The pictures are
-// not in it (they come back from the zip packs and the uploads); a restore is copying the file over data/rpg.db with the server stopped.
-app.get('/api/admin/backup', (req, res) => {
-  const admin = requireAdmin(req, res);
-  if (!admin) return;
-  const file = path.join(tmpdir(), `hexarpg-backup-${randomBytes(6).toString('hex')}.sqlite`);
-  try {
-    flushAll();
-    openDb(DATA_DIR).exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-    const when = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-    console.log(`Adatbázis-mentés letöltve (${admin.username})`);
-    res.download(file, `hexarpg-${when}.sqlite`, () => rmSync(file, { force: true }));
-  } catch (e) {
-    rmSync(file, { force: true });
-    console.error('backup download failed', e);
-    res.status(500).json({ error: 'A mentés nem sikerült.' });
-  }
-});
-
-const packLimit = limit(new RateLimiter(12, 12 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors; a several-file upload goes one by one)
-let packBusy = false; // one install at a time (reading a pack is synchronous work)
-const editorOnly: express.RequestHandler = (req, res, next) => {
-  if (requireEditor(req, res)) next();
-};
-const reloadCatalog = () => {
-  importedCatalog = loadCatalog(DATA_DIR);
-  rebuildCatalog();
-  pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures()); // the pictures of a removed or replaced lexicon go
-};
-function packCall(res: express.Response, fn: () => unknown): void {
-  try {
-    res.json(fn());
-  } catch (e) {
-    if (e instanceof PackError) res.status(e.status).json({ error: e.message });
-    else {
-      console.error('pack error', e);
-      res.status(500).json({ error: 'Szerverhiba.' });
-    }
-  }
-}
-const packKind = (v: string): PackKind | null => (PACK_KINDS.includes(v as PackKind) ? (v as PackKind) : null);
-
-// the world editor's 📚 Szabályok tab: which books each world is made of
-const worldBooksView = () => ({
-  worlds: modules.list('world').map((w) => ({
-    id: w.id,
-    name: w.name,
-    rules: (w as WorldModule).rules ?? [],
-    books: modules.booksOf(w.id),
-    custom: modules.hasOwnBooks(w.id),
-    subclasses: modules.subclassesAllowed(w.id),
-  })),
-  lexicons: lexiconStatus(modules, getCatalog()).map(({ id, name, source, provides, rules, counts }) => ({ id, name, source, provides, rules, counts })),
-});
-app.get('/api/world-books', editorOnly, (_req, res) => res.json(worldBooksView()));
-app.put('/api/world-books/:worldId', editorOnly, (req, res) => {
-  try {
-    saveWorldBooks(DATA_DIR, req.params.worldId, req.body?.books);
-    console.log(`Világ-könyvek: ${req.params.worldId} (${requireUser(req, res)?.username ?? '?'})`);
-    res.json(worldBooksView());
-  } catch (e) {
-    if (e instanceof WorldBooksError) return res.status(400).json({ error: e.message });
-    console.error('world books error', e);
-    res.status(500).json({ error: 'Szerverhiba.' });
-  }
-});
-
-app.put('/api/world-books/:worldId/subclasses', editorOnly, (req, res) => {
-  try {
-    saveWorldSubclasses(DATA_DIR, req.params.worldId, req.body?.allowed !== false);
-    console.log(`Világ-alosztályok: ${req.params.worldId} (${requireUser(req, res)?.username ?? '?'})`);
-    res.json(worldBooksView());
-  } catch (e) {
-    if (e instanceof WorldBooksError) return res.status(400).json({ error: e.message });
-    console.error('world subclasses error', e);
-    res.status(500).json({ error: 'Szerverhiba.' });
-  }
-});
-
-// theme picture packs (the pictures of a theme from a zip)
-const themeCall = (res: express.Response, fn: () => unknown) => {
-  try {
-    res.json(fn());
-  } catch (e) {
-    if (e instanceof ThemePackError) return res.status(400).json({ error: e.message });
-    console.error('theme pack error', e);
-    res.status(500).json({ error: 'Szerverhiba.' });
-  }
-};
-app.get('/api/theme-packs', editorOnly, (_req, res) => themeCall(res, () => listThemePacks(DATA_DIR)));
-app.post('/api/theme-packs', editorOnly, express.raw({ type: () => true, limit: THEME_ZIP_BYTES }), (req, res) =>
-  themeCall(res, () => installThemePack(DATA_DIR, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))),
-);
-app.delete('/api/theme-packs/:theme', editorOnly, (req, res) =>
-  themeCall(res, () => {
-    removeThemePack(DATA_DIR, req.params.theme);
-    return listThemePacks(DATA_DIR);
-  }),
-);
-
-app.get('/api/packs', editorOnly, (_req, res) => res.json({ packs: listPacks(DATA_DIR), limits: PACK_LIMITS, max: MAX_PACKS }));
-
-/** What an update needs to know of the server: a world's atlas, whether a room stands on one of its maps. */
-const packUpdateHooks = (by: string) => ({
-  atlasOf: (id: string) => worlds.atlas(id),
-  mapInUse: (worldId: string, mapId: string) => store.all().some((r) => worldOf(r) === worldId && roomUsesAtlasMap(r, mapId)),
-  by,
-});
-
-// the raw body is the zip file (?replace=1: update a pack installed before)
-app.post('/api/packs', editorOnly, packLimit, express.raw({ type: () => true, limit: PACK_LIMITS.zipBytes }), (req, res) => {
-  const user = requireEditor(req, res);
-  if (!user) return;
-  if (packBusy) return res.status(429).json({ error: 'Egy másik csomag telepítése még tart, próbáld újra egy perc múlva.' });
-  packBusy = true;
-  packCall(res, () => {
-    try {
-      const body = req.body as Buffer;
-      if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
-      const pack = readPack(body);
-      // ?replace=1 (the tab's several-file upload): a pack installed before is updated instead (the same as its ⬆ Frissítés)
-      const m = pack.manifest;
-      if (req.query.replace === '1' && modules.get(m.kind, m.id) && modules.isPack(m.kind, m.id)) {
-        const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
-        if (info.kind === 'lexicon') reloadCatalog();
-        console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
-        return { ...info, updated: true };
-      }
-      const info = installPack(DATA_DIR, pack, user.username);
-      if (info.kind === 'lexicon') reloadCatalog();
-      console.log(`Csomag telepítve: ${info.kind}:${info.id} (${user.username})`);
-      return info;
-    } finally {
-      packBusy = false;
-    }
-  });
-});
-
-// a newer version of an installed pack: the body is the zip, its pack.json must name the same kind and id
-app.put('/api/packs/:kind/:id', editorOnly, packLimit, express.raw({ type: () => true, limit: PACK_LIMITS.zipBytes }), (req, res) => {
-  const user = requireEditor(req, res);
-  if (!user) return;
-  const kind = packKind(req.params.kind);
-  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
-  if (packBusy) return res.status(429).json({ error: 'Egy másik csomag telepítése még tart, próbáld újra egy perc múlva.' });
-  packBusy = true;
-  packCall(res, () => {
-    try {
-      const body = req.body as Buffer;
-      if (!Buffer.isBuffer(body) || !body.length) throw new PackError('Üres fájl.');
-      const pack = readPack(body);
-      if (pack.manifest.kind !== kind || pack.manifest.id !== req.params.id)
-        throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
-      const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
-      if (info.kind === 'lexicon') reloadCatalog();
-      console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
-      return info;
-    } finally {
-      packBusy = false;
-    }
-  });
-});
-
-app.delete('/api/packs/:kind/:id', editorOnly, (req, res) => {
-  const kind = packKind(req.params.kind);
-  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
-  packCall(res, () => {
-    removePack(DATA_DIR, kind, req.params.id, (worldId) => store.all().some((r) => worldOf(r) === worldId));
-    if (kind === 'world') worlds.forget(req.params.id);
-    else reloadCatalog();
-    return { ok: true };
-  });
-});
-
-app.get('/api/packs/:kind/:id/export', editorOnly, (req, res) => {
-  const kind = packKind(req.params.kind);
-  if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
-  try {
-    const zip = exportPack(DATA_DIR, kind, req.params.id, (id) => worlds.atlas(id));
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id.replace(/[^a-z0-9-]/g, '')}.zip"`);
-    res.send(zip);
-  } catch (e) {
-    if (e instanceof PackError) res.status(e.status).json({ error: e.message });
-    else {
-      console.error('pack export error', e);
-      res.status(500).json({ error: 'Szerverhiba.' });
-    }
-  }
-});
-
-// ---------- items and bestiary, edited by world editors ----------
-
-const KIND_NAME: Record<EditableKind, string> = { items: 'tárgy', monsters: 'szörny', spells: 'varázslat' };
-
-/** Editor call on the catalog: errors keep their status; afterwards every adventure uses the new catalog. */
-function catalogCall(res: express.Response, fn: () => unknown): void {
-  try {
-    res.json(fn());
-  } catch (e) {
-    if (e instanceof CatalogError) res.status(e.status).json({ error: e.message });
-    else {
-      console.error('catalog error', e);
-      res.status(500).json({ error: 'Szerverhiba.' });
-    }
-  }
-}
-
-for (const kind of ['items', 'monsters', 'spells'] as EditableKind[]) {
-  const imported = (id: string) => importedCatalog[kind].some((e) => e.id === id);
-  const current = (id: string) => getCatalog()[kind].find((e) => e.id === id);
-
-  // everything, for every rulebook: editors work across rulesets
-  app.get(`/api/world/${kind}`, (req, res) => {
-    if (requireEditor(req, res)) res.json({ entries: getCatalog()[kind], edited: worldCatalog.editedIds()[kind] });
-  });
-
-  const save = (req: express.Request, res: express.Response, id: string | null) => {
-    if (!requireEditor(req, res)) return;
-    catalogCall(res, () => {
-      const existing = id ? current(id) : undefined;
-      if (id && !existing) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
-      const input = req.body?.entry ?? {};
-      const saved =
-        kind === 'items'
-          ? worldCatalog.saveItem(input, existing as never)
-          : kind === 'spells'
-            ? worldCatalog.saveSpell(input, existing as never)
-            : worldCatalog.saveMonster(input, existing as never);
-      rebuildCatalog();
-      return saved;
-    });
-  };
-  app.post(`/api/world/${kind}`, (req, res) => save(req, res, null));
-  app.put(`/api/world/${kind}/:id`, (req, res) => save(req, res, req.params.id));
-
-  app.delete(`/api/world/${kind}/:id`, (req, res) => {
-    if (!requireEditor(req, res)) return;
-    catalogCall(res, () => {
-      if (!current(req.params.id)) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
-      worldCatalog.remove(kind, req.params.id, new Set(importedCatalog[kind].map((e) => e.id)));
-      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
-      rebuildCatalog();
-      return { ok: true };
-    });
-  });
-
-  // the entry's picture: upload (the raw body) and removal
-  app.post(`/api/world/${kind}/:id/image`, express.raw({ type: () => true, limit: 2 * 1024 * 1024 }), (req, res) => {
-    if (!requireEditor(req, res)) return;
-    const body = req.body as Buffer;
-    if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
-    const img = detectImage(body);
-    if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-    {
-      const bad = imageProblem(body, img);
-      if (bad) return res.status(400).json({ error: bad });
-    }
-    const entry = current(req.params.id);
-    if (!entry) return res.status(404).json({ error: `Nincs ilyen ${KIND_NAME[kind]}.` });
-    const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-    writeFileSync(path.join(catalogImagesDir(DATA_DIR), file), body);
-    catalogCall(res, () => {
-      worldCatalog.setImage(kind, entry, file);
-      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
-      rebuildCatalog();
-      return { id: entry.id, image: file };
-    });
-  });
-
-  app.delete(`/api/world/${kind}/:id/image`, (req, res) => {
-    if (!requireEditor(req, res)) return;
-    catalogCall(res, () => {
-      const entry = current(req.params.id);
-      if (!entry) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
-      worldCatalog.setImage(kind, entry, null);
-      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
-      rebuildCatalog();
-      return { ok: true };
-    });
-  });
-
-  // back to the imported original (or just gone, for an entry the editors made)
-  app.post(`/api/world/${kind}/:id/reset`, (req, res) => {
-    if (!requireEditor(req, res)) return;
-    catalogCall(res, () => {
-      if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
-      pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
-      rebuildCatalog();
-      return { ok: true, restored: imported(req.params.id) };
-    });
-  });
-}
-
-// Item / monster pictures: any logged-in user (the file names are random and only appear in the catalog entries one may see).
-app.get('/api/catalog-images/:file', (req, res) => {
-  if (!imageUser(req)) return res.status(401).end();
-  const file = req.params.file;
-  if (!isSafeImageName(file)) return res.status(404).end();
-  res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=86400');
-  res.sendFile(path.join(catalogImagesDir(DATA_DIR), file), (err) => err && !res.headersSent && res.status(404).end());
-});
-
-// icon packs (the small pictures a spell can name): list, install (the same id replaces), remove
-const iconCall = (res: express.Response, fn: () => unknown) => {
-  try {
-    res.json(fn());
-  } catch (e) {
-    if (e instanceof IconPackError) return res.status(e.status).json({ error: e.message });
-    console.error('icon pack error', e);
-    res.status(500).json({ error: 'Szerverhiba.' });
-  }
-};
-app.get('/api/icon-packs', editorOnly, (_req, res) => iconCall(res, () => ({ packs: listIconPacks(DATA_DIR), limits: ICON_LIMITS })));
-app.post('/api/icon-packs', editorOnly, packLimit, express.raw({ type: () => true, limit: ICON_LIMITS.zipBytes }), (req, res) =>
-  iconCall(res, () => installIconPack(DATA_DIR, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))),
-);
-app.delete('/api/icon-packs/:id', editorOnly, (req, res) =>
-  iconCall(res, () => {
-    removeIconPack(DATA_DIR, req.params.id);
-    return { packs: listIconPacks(DATA_DIR), limits: ICON_LIMITS };
-  }),
-);
-// the icons themselves (public like the theme pictures: the list of packs needs a sign-in, a picture does not)
-app.use(
-  '/icon-packs',
-  express.static(iconPacksDir(DATA_DIR), {
-    index: false,
-    dotfiles: 'ignore',
-    redirect: false,
-    maxAge: '1d',
-    setHeaders: (r) => r.setHeader('X-Content-Type-Options', 'nosniff'),
-  }),
-);
-app.use('/icon-packs', (_req, res) => res.status(404).end()); // a missing icon is a 404, not the client's page
+catalogRoutes(app, ctx);
 
 // the pictures of the installed theme packs (public, as a stylesheet asks for them with no sign-in), before the client's own files
 app.use('/theme-assets', express.static(themeAssetsDir(DATA_DIR), { index: false, dotfiles: 'ignore', redirect: false }));
