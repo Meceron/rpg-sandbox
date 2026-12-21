@@ -120,6 +120,7 @@ export function catalogRoutes(app: express.Express, c: Ctx): void {
     res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.sendFile(path.join(catalogImagesDir(DATA_DIR), file), (err) => err && !res.headersSent && res.status(404).end());
+    // root: send refuses anything outside the folder (the name is checked above too)
+    res.sendFile(file, { root: catalogImagesDir(DATA_DIR) }, (err) => err && !res.headersSent && res.status(404).end());
   });
 }
