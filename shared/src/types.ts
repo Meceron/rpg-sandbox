@@ -110,6 +110,8 @@ export interface TokenRider {
   noReact?: 'all' | 'opportunity';
   /** Mage Armor: the AC the holder has with the spell's base (13 + Dex) in place of its own unarmored base. */
   acBase?: number;
+  /** Knowledge of the Ages: the skill (SKILLS id) the holder is proficient with meanwhile. */
+  skill?: string;
 }
 
 /** The feet a lasting spell adds to its target's Speed ("The target's Speed increases by 10 feet": Longstrider), 0 for any other text. */
@@ -357,6 +359,15 @@ export interface Token {
   tides?: boolean;
   /** The turn of the last Wild Magic roll. */
   surgedOn?: string;
+  /** Tamed Surge may be used: the turn of the last spell cast with a slot ('free' out of combat). */
+  tameOn?: string;
+  /** The turn of the last Spell Bombardment. */
+  bombOn?: string;
+  /** The Avenging Angels (2014) whose aura it has met in this fight. */
+  menaced?: string[];
+  /** The turn a Living Legend's miss was made a hit, and the one an Arcane Apotheosis paid for a Metamagic. */
+  unerringOn?: string;
+  apotheosisOn?: string;
   /** Bastion of Law: the d8s left, and whose they are. */
   bastion?: { dice: number; by: string };
   /** Clairvoyant Combatant: the creature the warlock's mind is tied to. */
@@ -889,6 +900,8 @@ export type ClientMsg =
       free?: boolean;
       /** Cast a feat's spell without a slot (once per long rest, or at will, as the feat says). */
       featFree?: boolean;
+      /** Psionic Sorcery: a psionic spell paid with sorcery points (its level) in place of a slot. */
+      points?: boolean;
       /** Cast a ritual spell as a ritual: no slot, 10 minutes longer, so only out of combat. */
       ritual?: boolean;
       /** Cast from a charged item of the hero (its equipment entry): no slot, the item's charges (a Wand of Fireballs). */

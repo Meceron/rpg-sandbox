@@ -20,9 +20,10 @@ import { hurt, afterHurt, sentinelDisengage, saveEdge } from './damage5e';
 import { saveThen } from './decisions5e';
 import { blessDie, saveD20, saveBonusOf, immuneTo, dropRiders } from './zones5e';
 import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
-import { usesLeft, spendUses, hitDiceOf, type Hero } from './features5e';
+import { usesLeft, spendUses, reviveOf, hitDiceOf, type Hero } from './features5e';
 import { heroForUse, healToken } from './rest5e';
 import { casterInfo } from './spells5e';
+import { capstoneFeature, turn } from './capstone5e';
 import { eagle, giveTemp, inState, roll, subclassFeature, treeRage } from './subclass5e';
 import { isWildRule, wildChoices, takeForm, isMoon, shedForm } from './wildshape5e';
 
@@ -53,7 +54,9 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
   }
   const left = usesLeft(t, rule, hero.ctx);
   // Font of Magic with no points left can still turn a slot into points
-  if (!ending && left !== null && left <= 0 && !(rule.key === 'font-of-magic' && p.mode !== 'toSlot'))
+  const revive = !ending && left === 0 ? reviveOf(t, hero, rule) : null;
+  if (revive && !revive.pay) throw new UserError(`${rule.names[0]}: nincs több használat, és újra használni ${revive.what} kellene.`);
+  if (!ending && left !== null && left <= 0 && !revive && !(rule.key === 'font-of-magic' && p.mode !== 'toSlot'))
     throw new UserError(`${rule.names[0]}: nincs több használat (${featureRecharge(rule, hero.ctx) === 'short' ? 'rövid' : 'hosszú'} pihenőig).`);
   // what the use costs in the turn (only once it is certain to happen)
   const settle = (spent: number): void => {
@@ -64,7 +67,8 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
         delete t.attacksLeft;
       }
     }
-    if (!ending && left !== null) spendUses(t, rule, spent);
+    if (revive?.pay) revive.pay();
+    else if (!ending && left !== null) spendUses(t, rule, spent);
   };
   const target = (): Token => {
     const o = findToken(room, String(p.targetId ?? ''));
@@ -95,40 +99,9 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       );
       return;
     case 'turn-undead':
-    case 'turn-undead-2014': {
-      const dc = hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.wis;
-      const undead = b.tokens.filter(
-        (o) =>
-          !o.dead &&
-          o.hp > 0 &&
-          o.kind !== t.kind &&
-          !(strict && o.hidden) &&
-          distance({ q: t.q, r: t.r }, { q: o.q, r: o.r }) * feet <= 30 &&
-          /\bundead\b/i.test(monsterOf(room, o)?.type ?? ''),
-      );
-      if (!undead.length) throw new UserError('Nincs ellenséges élőholt 30 lábon belül.');
-      settle(1);
-      addLog(room, `☀️ ${name} élőholtakat űz (Channel Divinity, Bölcsesség-mentő, DC ${dc}):`, t.hidden);
-      for (const o of undead) {
-        const blessed = blessDie(o);
-        const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { magic: true, turning: true }));
-        saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
-          const failed = total < dc;
-          if (failed)
-            for (const c of ['frightened', 'incapacitated']) {
-              if (immuneTo(room, o, c)) continue;
-              addCondition(room, o, c);
-              (o.conditionTurns ??= {})[c] = 10;
-            }
-          addLog(
-            room,
-            `   ↳ ${publicName(o)}: ${d20}${note} → ${total} – ${failed ? 'elűzve (Megrémült, Cselekvésképtelen, 10 kör)' : 'ellenáll'}.`,
-            t.hidden || o.hidden,
-          );
-        });
-      }
+    case 'turn-undead-2014':
+      turn(room, t, hero, strict, { name: 'Turn Undead', kinds: /\bundead\b/i, who: 'élőholt' }, () => settle(1));
       return;
-    }
     // Preserve Life (Life Domain): 5 × the cleric's level shared among the hurt creatures of the hero's side within 30 feet, the worst hurt
     // first, none healed above half its hit point maximum (not the undead or the constructs)
     case 'preserve-life':
@@ -272,7 +245,8 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       if (mode === 'heal' && who.hp >= who.maxHp) throw new UserError(`${who.name} életereje már tele van.`);
       const n = level >= 18 ? 4 : level >= 13 ? 3 : level >= 7 ? 2 : 1;
       const wis = hero.d.mods.wis;
-      const rolls = Array.from({ length: n }, () => 1 + Math.floor(attackRng() * 8));
+      const best = mode === 'heal' && hero.rules.some((r) => r.key === 'supreme-healing'); // Supreme Healing (2024)
+      const rolls = Array.from({ length: n }, () => (best ? 8 : 1 + Math.floor(attackRng() * 8)));
       const sum = Math.max(0, rolls.reduce((a, r) => a + r, 0) + wis);
       settle(1);
       const W = publicName(who);
@@ -506,7 +480,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       return;
     }
     default:
-      if (subclassFeature({ room, t, hero, rule, p, strict, settle, target })) return;
+      if (capstoneFeature({ room, t, hero, rule, p, strict, settle, target }) || subclassFeature({ room, t, hero, rule, p, strict, settle, target })) return;
       throw new UserError('Ez a képesség még nem használható gombbal.');
   }
 }

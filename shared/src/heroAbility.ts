@@ -5,6 +5,8 @@ import { featureRulesFor, martialDie } from './features';
 import type { SpellArea, SpellDef } from './spell';
 import { psiDie } from './subclassRules';
 import type { Token } from './types';
+import { stateOn } from './heroStates';
+import { WILD } from './wildSurge';
 
 export interface HeroAbility extends SpellDef {
   saveDc: number;
@@ -35,6 +37,12 @@ export interface HeroAbility extends SpellDef {
   strike?: boolean;
   /** It costs nothing of the turn. */
   noCost?: boolean;
+  /** The state of the hero it uses up. */
+  spends?: string;
+  /** Whoever stood near the space left behind is crushed and pulled there. */
+  implode?: boolean;
+  /** Free once until a long rest, then this many sorcery points. */
+  orPoints?: number;
 }
 
 const PREFIX = 'hero:';
@@ -57,7 +65,7 @@ const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
 const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
 
 /** What of the hero's token decides which abilities it has now. */
-export type HeroState = Pick<Token, 'duplicate' | 'charge' | 'bewitch' | 'raging' | 'travel' | 'travelFar'>;
+export type HeroState = Partial<Pick<Token, 'id' | 'riders' | 'duplicate' | 'charge' | 'bewitch' | 'raging' | 'travel' | 'travelFar'>>;
 /** One cell picked on the map. */
 const CELL: SpellArea = { shape: 'sphere', size: 0, origin: 'point' };
 
@@ -195,6 +203,16 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
         fragile: true,
       });
   }
+  // Abjure Foes: as many creatures as the Charisma modifier
+  if (has('abjure-foes'))
+    add('abjure-foes', 'Abjure Foes', 'abjure-foes', '', {
+      range: '60 láb',
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+      conditionRounds: 10,
+      effects: { '5e': { targets: { base: Math.max(1, d.mods.cha), perSlot: 0 } } },
+      fragile: true,
+    });
   if (has('steps-of-the-fey'))
     for (const [step, name] of [
       ['refresh', 'Refreshing Step: 1d10 ideiglenes HP'],
@@ -212,6 +230,12 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
     teleport('travel', 'Travel Along the Tree', 'travel-along-the-tree', 60, free);
     if (!state.travelFar) teleport('travel:far', 'Travel Along the Tree (dühönként egyszer)', 'travel-along-the-tree', 150, { ...free, far: true });
   }
+  // the wild magic's teleports
+  const now = (name: string) => !!state.id && stateOn({ id: state.id, riders: state.riders }, name);
+  if (now(WILD.teleport)) teleport('wild-teleport', 'Vad mágia: teleport', 'wild-magic-surge', 60, { noCost: true, uses: 0, spends: WILD.teleport });
+  if (now(WILD.step)) teleport('wild-step', 'Vad mágia: villanás', 'wild-magic-surge', 20, { uses: 0 });
+  if (has('warping-implosion'))
+    teleport('implosion', 'Warping Implosion', 'warping-implosion', 120, { castingTime: 'action', uses: 0, implode: true, orPoints: 5 });
   if (has('moonlight-step')) teleport('moonlight-step', 'Moonlight Step', 'moonlight-step', 30, { edge: 'any' });
   return out;
 }

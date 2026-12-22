@@ -1,4 +1,5 @@
 import {
+  CAPSTONE,
   type Token,
   type Maneuver,
   pushableSize,
@@ -14,6 +15,7 @@ import {
   type Ability,
   monsterHitEffect,
   rollDamage,
+  WILD,
 } from '@rpg/shared';
 import { fxMove, fxDamage } from '../fx';
 import { type Room, publicName, addLog, catalogOf } from '../room-core';
@@ -25,9 +27,10 @@ import { addCondition, conditionName, fallToZero, damageWhileDown } from './dyin
 import { type Hero, heroOf } from './features5e';
 import { auraSpellWarding, auraWarding } from './heroauras5e';
 import { describeParts } from './spells5e';
+import { inState } from './subclass5e';
 import { dismissSummons } from './summons5e';
 import { shedForm } from './wildshape5e';
-import { sizeOf, blessDie, saveD20, saveBonusOf, immuneTo, repel, dropRiders, endHeroism, dropZones } from './zones5e';
+import { sizeOf, blessDie, saveD20, saveBonusOf, immuneTo, repel, creatureTypeOf, dropRiders, endHeroism, dropZones } from './zones5e';
 
 // ---------- damage in general: HP, the dying state, concentration ----------
 /** The effect of a Battle Master's maneuver on a hit: a save against the maneuver DC (8 + proficiency + Strength or Dexterity). */
@@ -217,6 +220,10 @@ function damageModsOf(room: Room, t: Token): DamageMods {
       if (bear) out.resist.push(...DAMAGE_TYPES.filter((ty) => !spared.includes(ty)));
     }
   }
+  if (inState(t, WILD.resist)) out.resist.push(...DAMAGE_TYPES);
+  if (inState(t, CAPSTONE.empty) || inState(t, CAPSTONE.defense)) out.resist.push(...DAMAGE_TYPES.filter((ty) => ty !== 'force'));
+  if (inState(t, WILD.plant)) out.vulnerable.push(...DAMAGE_TYPES);
+  if (t.riders?.some((r) => r.spell === WILD.pierced)) out.vulnerable.push('piercing');
   out.resist.push(...auraWarding(room, t)); // a paladin's Aura of Warding (2024)
   // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
   const c = room.battle.combat;
@@ -336,7 +343,21 @@ export function saveEdge(
   room: Room,
   t: Token,
   ability: Ability,
-  { conditions = [], magic = false, from, turning = false }: { conditions?: string[]; magic?: boolean; from?: Token; turning?: boolean } = {},
+  {
+    conditions = [],
+    magic = false,
+    from,
+    by,
+    turning = false,
+  }: {
+    conditions?: string[];
+    magic?: boolean;
+    /** The caster of the spell it saves against. */
+    from?: Token;
+    /** Whoever makes it save in another way (a monster's ability, its hit). */
+    by?: Token;
+    turning?: boolean;
+  } = {},
 ): string {
   const why: string[] = [];
   // an ally's aura (Aura of Authority, Marshal Undead against turning)
@@ -345,6 +366,9 @@ export function saveEdge(
   const hero = t.kind === 'pc' ? heroOf(room, t) : null;
   // Mage Slayer (2014): a spell of a creature within 5 feet of the hero
   if (from && from.id !== t.id && distance(from, t) <= 1 && hero?.rules.some((r) => r.key === 'mage-slayer-2014')) why.push('Mage Slayer');
+  // Holy Nimbus: 2014 the spells of fiends and undead, 2024 every save one of them asks for
+  const who = from ?? (hero?.rules.some((r) => r.key === 'holy-nimbus') ? by : undefined);
+  if (who && inState(t, CAPSTONE.nimbus) && /\b(?:fiend|undead)\b/i.test(creatureTypeOf(room, who) ?? '')) why.push(CAPSTONE.nimbus);
   const fits = (e: SaveEdge) =>
     (!e.abilities || e.abilities.includes(ability)) &&
     (!e.conditions || e.conditions.some((c) => conditions.includes(c))) &&
@@ -395,7 +419,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   const sv = fx.save;
   if (!sv || tgt.dead) return;
   const blessed = blessDie(tgt);
-  const { d20, note } = saveD20(tgt, sv.ability, false, saveEdge(room, tgt, sv.ability, { conditions: sv.conditions }));
+  const { d20, note } = saveD20(tgt, sv.ability, false, saveEdge(room, tgt, sv.ability, { conditions: sv.conditions, by: att }));
   saveThen(room, tgt, sv.ability, sv.dc, d20 + saveBonusOf(room, tgt, sv.ability) + blessed.add, (total) => {
     const ok = total >= sv.dc;
     const rolled = sv.damage.length ? rollDamage(sv.damage, undefined, attackRng) : { damage: [], total: 0 };
@@ -423,6 +447,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
 export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
   if (h.bastion) addLog(room, `   ⚖ Bastion of Law: ${publicName(t)} védelme ${h.bastion.length}d8 [${h.bastion.join(', ')}] sebzést fog fel.`, t.hidden);
   if (total > 0 && t.spellHolds?.some((x) => x.fragile)) releaseHolds(room, t, (x) => !!x.fragile, ': sebzést kapott');
+  if (total > 0) dropRiders(t, (r) => r.spell === CAPSTONE.abjured);
   thoughtShield(room, t, by);
   hurtFromInside(t, total, by);
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
@@ -465,6 +490,7 @@ function darkOnesBlessing(room: Room, by: Token, t: Token): void {
 
 export function incapacitatedEndsConcentration(room: Room, t: Token): void {
   const stuck = t.conditions.find((c) => CANNOT_ACT.includes(c));
+  if (stuck) dropRiders(t, (r) => r.spell === CAPSTONE.defense && r.by === t.id); // Superior Defense
   if (stuck && (t.conditions.includes('concentrating') || t.concentration)) breakConcentration(room, t, conditionName(room, stuck));
 }
 

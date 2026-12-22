@@ -2,6 +2,12 @@
 import { useState } from 'react';
 import { distance, hexToPixel, type BattleFx, type Hex } from '@rpg/shared';
 
+/** The token that stands on a cell. A swallowed creature shares the monster's: a click there means the monster. */
+export const atCell = <T extends { q: number; r: number; swallowedBy?: unknown }>(tokens: readonly T[], at: { q: number; r: number }): T | undefined => {
+  const here = tokens.filter((t) => t.q === at.q && t.r === at.r);
+  return here.find((t) => !t.swallowedBy) ?? here[0];
+};
+
 /** The effects that came with the latest state message; `n` grows with every message, so each is played once. */
 export interface FxBatch {
   n: number;

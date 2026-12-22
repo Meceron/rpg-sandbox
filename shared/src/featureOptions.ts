@@ -14,6 +14,8 @@ export interface FeatureOption {
   /** In the 2014 book (the 2024 options are the ones the feature's text names). */
   y2014: boolean;
   text: string;
+  /** Skills it makes the hero proficient with, the proficiency bonus doubled. */
+  skills?: string[];
 }
 
 export const FEATURE_OPTIONS: FeatureOption[] = [
@@ -276,6 +278,25 @@ export const FEATURE_OPTIONS: FeatureOption[] = [
     y2014: true,
     text: 'Add your Wisdom modifier to the damage you deal with any Cleric cantrip.',
   },
+  // Blessings of Knowledge (Knowledge Domain): two skills of the four, as one choice
+  ...(
+    [
+      ['arcana', 'history', 'Arkánum és Történelem'],
+      ['arcana', 'nature', 'Arkánum és Természet'],
+      ['arcana', 'religion', 'Arkánum és Vallás'],
+      ['history', 'nature', 'Történelem és Természet'],
+      ['history', 'religion', 'Történelem és Vallás'],
+      ['nature', 'religion', 'Természet és Vallás'],
+    ] as const
+  ).map(([a, b, label]) => ({
+    key: `knowledge-${a}-${b}`,
+    feature: 'blessings of knowledge',
+    name: `Knowledge: ${label}`,
+    label: `${label} (jártasság, dupla jártassági bónusszal)`,
+    y2014: true,
+    text: 'You are proficient in the two chosen skills, and your proficiency bonus is doubled for any ability check you make that uses either of them.',
+    skills: [a, b],
+  })),
 ];
 
 const nameOf = (s: string) => s.trim().toLowerCase().replace(/’/g, "'");

@@ -2,6 +2,7 @@
 // abilities aimed on the map that are neither a save nor damage (heroSpecial, from doCast).
 import {
   areaBounds,
+  CAPSTONE,
   distance,
   hexLine,
   inBounds,
@@ -19,9 +20,13 @@ import {
   type HeroAbility,
   type Hex,
   type Token,
+  FLESH,
+  SKILLS,
+  WILD,
 } from '@rpg/shared';
 import { fxMove } from '../fx';
 import { addLog, feetPerHex, publicName, UserError, type Actor, type Room } from '../room-core';
+import { menacedByAngel } from './capstone5e';
 import { callCompanion, companionOf } from './companion5e';
 import { afterHurt, canReact, incapacitatedEndsConcentration, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
 import { ask, saveThen } from './decisions5e';
@@ -30,6 +35,7 @@ import { addCondition, conditionName } from './dying5e';
 import { healToken } from './rest5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
 import { describeParts } from './spells5e';
+import { freeSpell, isAway, surge, tamedSurge } from './surge5e';
 import { blessDie, dropRiders, immuneTo, repel, saveBonusOf, saveD20 } from './zones5e';
 
 /** The turn going on ("round:token"), '' out of combat. */
@@ -274,6 +280,77 @@ export function subclassFeature(u: FeatureUse): boolean {
       addLog(room, `🐾 ${name} parancsára ${publicName(beast)} ${did}.`, t.hidden);
       return true;
     }
+    case 'tamed-surge':
+      tamedSurge(room, t, String(u.p.mode ?? ''), () => settle(1));
+      return true;
+    case 'knowledge-of-the-ages': {
+      const skill = SKILLS.find((s) => s.id === u.p.mode);
+      if (!skill) throw new UserError('Válassz egy jártasságot.');
+      settle(1);
+      state(t, 'Knowledge of the Ages', 100, `jártas: ${skill.name}`);
+      t.riders!.at(-1)!.skill = skill.id;
+      addLog(room, `📚 ${name}: Knowledge of the Ages – 10 percig jártas: ${skill.name}.`, t.hidden);
+      return true;
+    }
+    case 'read-thoughts': {
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 60) throw new UserError('A célpont túl messze van (60 láb).');
+      const safe = `rt:${t.id}`;
+      if (o.auraSafe?.includes(safe)) throw new UserError(`${o.name} ellenállt: a következő hosszú pihenőig nem próbálhatod újra.`);
+      settle(1);
+      for (const x of b.tokens) dropRiders(x, (r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      burst(room, t, o, {
+        name: 'Read Thoughts',
+        ability: 'wis',
+        dc: hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.wis,
+        parts: [],
+        failed: () => {
+          const note = `${name} olvassa a gondolatait (60 lábon belül)`;
+          (o.riders ??= []).push({ spell: 'Read Thoughts', by: t.id, dice: '', type: '', note, rounds: 10 });
+          return `${note}, 1 percig`;
+        },
+        passed: () => {
+          o.auraSafe = [...(o.auraSafe ?? []), safe];
+        },
+      });
+      return true;
+    }
+    case 'thoughts-suggestion': {
+      const open = (o: Token) => !o.dead && !!o.riders?.some((r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      const o = b.tokens.find(open);
+      if (!o) throw new UserError('Most senkinek nem olvasod a gondolatait (előbb Read Thoughts).');
+      settle(0);
+      dropRiders(o, (r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      addLog(room, `🧠 ${name} parancsot ad ${publicName(o)} elméjének.`, t.hidden || o.hidden);
+      if (!freeSpell(room, t, 'Suggestion', 2, { targetIds: [o.id] }, { sureFail: true, concentration: true }))
+        addLog(room, '   ↳ Suggestion: nincs a katalógusban, a DM vezeti (a célpont nem ment ellene).', t.hidden);
+      return true;
+    }
+    case 'visions-of-the-past':
+      settle(1);
+      addLog(room, `📚 ${name}: Visions of the Past – meditálni kezd, a látomásokat a DM meséli el.`, t.hidden);
+      return true;
+    case 'telepathic-speech': {
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 30) throw new UserError('A célpont túl messze van (30 láb).');
+      settle(0);
+      state(t, 'Telepathic Speech', 10 * level, `gondolatban beszél vele: ${publicName(o)}`);
+      addLog(room, `🧠 ${name}: Telepathic Speech – ${level} percig gondolatban beszélhet vele: ${publicName(o)}.`, t.hidden || o.hidden);
+      return true;
+    }
+    case 'revelation-in-flesh': {
+      const set = String(u.p.mode ?? '')
+        .split('+')
+        .filter((k) => FLESH[k]);
+      if (!set.length || new Set(set).size !== set.length) throw new UserError('Válaszd ki, miben változik a tested.');
+      if ((usesLeft(t, rule, hero.ctx) ?? 0) < set.length) throw new UserError(`Ehhez ${set.length} varázslópont kell.`);
+      settle(set.length);
+      state(t, 'Revelation in Flesh', 100, set.map((k) => FLESH[k]).join('; '));
+      addLog(room, `🐙 ${name}: Revelation in Flesh (10 perc) – ${set.map((k) => FLESH[k]).join('; ')}.`, t.hidden);
+      return true;
+    }
     case 'trickery-cloak':
       settle(1);
       veil(room, t, 'Cloak of Shadows', 2);
@@ -430,7 +507,7 @@ export function standable(room: Room, t: Token, at: Hex): boolean {
 
 // ---------- the psionic powers that are free once, then cost dice (until a long rest) ----------
 // (the Trance of Order costs sorcery points the same way)
-const poolRule = (hero: Hero, pool: string) => hero.rules.find((r) => r.pool === pool && r.uses);
+export const poolRule = (hero: Hero, pool: string) => hero.rules.find((r) => r.pool === pool && r.uses);
 /** Whether it can be used now: not used yet, or enough Psionic Energy Dice left. */
 export function canPay(t: Token, hero: Hero, key: string, dice: number, poolKey = 'psi'): boolean {
   const pool = poolRule(hero, poolKey);
@@ -449,6 +526,11 @@ export function spellSaveDis(room: Room, caster: Token, o: Token, types: string[
     return 'Eldritch Strike';
   }
   if (isSpell && ambush && o.id !== caster.id) return 'Magical Ambush';
+  // Elder Champion: the enemies near the paladin (2014: 10 feet, 2024: its aura), against its spells and its Channel Divinity
+  if (inState(caster, CAPSTONE.champion) && o.kind !== caster.kind) {
+    const old = heroOf(room, caster)?.rules.some((r) => r.key === 'elder-champion-2014');
+    if (distance(caster, o) * feetPerHex(room) <= (old ? 10 : 30)) return CAPSTONE.champion;
+  }
   // Corona of Light: the enemies within 60 feet of the light, against any spell that deals fire or radiant damage
   if (types.some((x) => /^(?:fire|radiant)$/i.test(x))) {
     const light = room.battle.tokens.find((c) => inState(c, 'Corona of Light') && c.kind !== o.kind && distance(c, o) * feetPerHex(room) <= 60);
@@ -486,7 +568,9 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
   )
     throw new UserError('Oda nem látsz.');
   if (own.special === 'duplicate' && t.duplicate && distance(t.duplicate, at) * ft > 30) throw new UserError('Az illúzió egyszerre 30 lábat mozog.');
+  if (own.orPoints && !canPay(t, hero, own.feature, own.orPoints, 'sorcery')) throw new UserError(`${own.name}: ehhez már ${own.orPoints} varázslópont kell.`);
   // from here on nothing fails
+  if (own.orPoints) payOnce(t, hero, own.feature, own.orPoints, 'sorcery');
   if (inCombat && !own.noCost) {
     if (bonus) t.bonusUsed = true;
     else {
@@ -520,9 +604,36 @@ function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number):
   if (own.strike) t.flurry = (t.flurry ?? 0) + 1;
   delete t.charge;
   delete t.bewitch;
+  if (own.spends) dropRiders(t, (r) => r.spell === own.spends && r.by === t.id);
   if (own.feature === 'travel-along-the-tree') delete t.travel;
   if (own.far) t.travelFar = true;
   if (own.step) feyStep(room, t, own.step, own.saveDc, from);
+  if (own.implode) implode(room, t, own.saveDc, from);
+}
+/** Warping Implosion: everybody within 30 feet of the space left is crushed, and pulled as close to it as there is room. */
+function implode(room: Room, t: Token, dc: number, from: Hex): void {
+  const ft = feetPerHex(room);
+  const near = room.battle.tokens
+    .filter((o) => o.id !== t.id && !o.dead && !isAway(o) && distance(o, from) * ft <= 30)
+    .sort((x, y) => distance(x, from) - distance(y, from));
+  for (const o of near)
+    burst(room, t, o, {
+      name: 'Warping Implosion',
+      ability: 'str',
+      dc,
+      parts: [{ dice: '3d10', flat: 0, type: 'force' }],
+      half: true,
+      failed: () => {
+        let to: Hex | undefined;
+        for (const h of hexLine(o, from).slice(1)) {
+          if (!standable(room, o, h)) break;
+          to = h;
+        }
+        if (!to) return '';
+        jump(room, o, to);
+        return 'odarántja';
+      },
+    });
 }
 
 function placeDuplicate(room: Room, t: Token, hero: Hero, own: HeroAbility, at: Hex): void {
@@ -603,6 +714,7 @@ export function featureEdges(att: Token, tgt: Token, mods: { adv: string[]; dis:
   if (att.bond === tgt.id) mods.adv.push('Clairvoyant Combatant');
   if (tgt.bond === att.id) mods.dis.push('Clairvoyant Combatant');
   if (att.wardEdge === tgt.id) mods.adv.push('Entropic Ward');
+  if (menacedByAngel(tgt)) mods.adv.push(CAPSTONE.angel);
   if (att.riders?.some((r) => r.spell === 'Taunting Step' && r.by !== tgt.id)) mods.dis.push('Taunting Step');
   if (inState(tgt, 'Trance of Order')) mods.adv.length = 0;
 }
@@ -622,6 +734,19 @@ export function fatedD20(t: Token, mode: 'adv' | 'dis' | 'normal', given?: numbe
   const d20 = given?.length === n ? given : roll(n, 20);
   return (mode === 'dis' ? Math.min(...d20) : Math.max(...d20)) < 10 ? d20.map(() => 10) : d20;
 }
+
+/** The conditions of a creature as another one meets them: the invisible one is seen by who sees the invisible. */
+export function seenConditions(room: Room, viewer: Token, o: Token, attacking = false): string[] {
+  if (!o.conditions.includes('invisible')) return o.conditions;
+  const ft = distance(viewer, o) * feetPerHex(room);
+  // Feral Senses: 2024 sees it within 30 feet; 2014 only attacks it as if it did
+  const feral = (key: string) => !!heroOf(room, viewer)?.rules.some((r) => r.key === key);
+  if (!seesInvisible(viewer, ft) && !(ft <= 30 && feral('feral-senses')) && !(attacking && feral('feral-senses-2014'))) return o.conditions;
+  return o.conditions.filter((c) => c !== 'invisible');
+}
+const seesInvisible = (t: Token, ft: number): boolean =>
+  inState(t, WILD.see) ||
+  !!t.riders?.some((r) => r.spell === 'See Invisibility' || (ft <= 60 && r.spell === 'Revelation in Flesh' && r.note?.includes(FLESH.see)));
 
 /** Portent (a Diviner): the d20s of the long rest. */
 export function rollPortent(room: Room, t: Token): void {
@@ -646,6 +771,7 @@ export function afterSlotSpell(room: Room, t: Token, hero: Hero, spell: { school
       }
   }
   if (rule('bewitching-magic') && /^[EI]$/.test(spell.school) && spell.castingTime === 'action') t.bewitch = true;
+  if (rule('tamed-surge')) t.tameOn = turnOf(room) || 'free';
   // the Wild Magic: a d20 once a turn; a used Tides of Chaos comes back with a sure surge
   const wild = rule('wild-magic-surge');
   const tides = t.featureUsed?.['tides-of-chaos'];
@@ -661,20 +787,6 @@ export function afterSlotSpell(room: Room, t: Token, hero: Hero, spell: { school
   }
 }
 const textOf = (hero: Hero, name: string): string => hero.d.features.find((f) => f.name.trim().toLowerCase() === name)?.text ?? '';
-/** The row of the table in the feature's own text ("01–04: ..."), for a d100. */
-function surgeRow(text: string, n: number): string {
-  for (const m of text.matchAll(/(\d{2,3})(?:\s*[–-]\s*(\d{2,3}))?:\s*([\s\S]*?)(?=\s*[\n/|]\s*\d{2,3}(?:\s*[–-]\s*\d{2,3})?:|$)/g)) {
-    const from = Number(m[1]) || 100;
-    if (n >= from && n <= (m[2] === undefined ? from : Number(m[2]) || 100)) return m[3].trim();
-  }
-  return '';
-}
-function surge(room: Room, t: Token, hero: Hero, why: string): void {
-  const text = textOf(hero, 'wild magic surge');
-  const rolls = roll(hero.rules.some((r) => r.key === 'controlled-chaos') ? 2 : 1, 100);
-  addLog(room, `🌈 ${publicName(t)}: Wild Magic Surge! (${why}) d100 [${rolls.join(', ')}]${rolls.length > 1 ? ' – az egyiket választja' : ''}`, t.hidden);
-  for (const n of new Set(rolls)) addLog(room, `   ↳ ${n}: ${surgeRow(text, n) || 'a táblázat sorát a DM olvassa fel'}`, t.hidden);
-}
 
 // ---------- the World Tree ----------
 /** The rage starts: Vitality Surge, and the way of the tree is open. */

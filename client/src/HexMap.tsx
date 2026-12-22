@@ -12,6 +12,7 @@ import {
   type Pulse,
   SHAKE,
   type Timeline,
+  atCell,
   batchTimeline,
   FLIGHT_MS,
   lungeFrames,
@@ -459,7 +460,7 @@ export function HexMap({
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
       if (e.key === 'Escape') return onPickTarget?.('off');
       if (e.key.toLowerCase() !== 't') return;
-      const tok = hover && tokens.find((t) => t.q === hover.q && t.r === hover.r);
+      const tok = hover && atCell(tokens, hover);
       if (tok) onTarget?.(tok.id);
       else onPickTarget?.('toggle');
     };
@@ -541,7 +542,7 @@ export function HexMap({
     }
     if (onPickCell && h) return onPickCell(h.q, h.r);
     if (!h) return onSelect(null);
-    const tok = tokens.find((t) => t.q === h.q && t.r === h.r);
+    const tok = atCell(tokens, h);
     // a second click takes the DM's selection back; a player's own hero stays selected (it is selected by itself, the first click must not drop it)
     if (tok) return onSelect(tok.id === selectedId && isDm ? null : tok.id);
     if (selected && canControl(selected)) onMove(selected.id, h.q, h.r);
@@ -621,7 +622,7 @@ export function HexMap({
         onPointerLeave={() => setHover(null)}
         onDoubleClick={(e) => {
           const h = !aim && !paintBrush && !onPickCell ? hexFromEvent(e) : null;
-          const tok = h && tokens.find((t) => t.q === h.q && t.r === h.r);
+          const tok = h && atCell(tokens, h);
           if (tok && onOpen) {
             onSelect(tok.id);
             onOpen(tok.id);
@@ -637,7 +638,7 @@ export function HexMap({
           }
           const h = hexFromEvent(e);
           if (!h) return;
-          const tok = !aim && !paintBrush && !onPickCell && tokens.find((t) => t.q === h.q && t.r === h.r);
+          const tok = !aim && !paintBrush && !onPickCell && atCell(tokens, h);
           if (tok && onTarget) return onTarget(tok.id);
           if (!isDoor(terrainAt(terrain, h.q, h.r))) return;
           const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];

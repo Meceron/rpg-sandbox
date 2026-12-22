@@ -1,3 +1,4 @@
+import { sorcerousRestoration } from './capstone5e';
 import { rollPortent } from './subclass5e';
 import { applyPendingPrepared, type Token, usageKey, featureRecharge, casterKind, chargedItem, chargeKey } from '@rpg/shared';
 import { type Room, type Actor, findToken, UserError, addLog, publicName, getCharacterBook, clampInt } from '../room-core';
@@ -174,6 +175,8 @@ export function doShortRest(room: Room, actor: Actor, payload: unknown): void {
       if (!back.includes(label)) back.push(label);
     }
   }
+  const points = sorcerousRestoration(t, hero);
+  if (points) back.push(points);
   if (t.featureUsed && !Object.keys(t.featureUsed).length) delete t.featureUsed;
   const cls = hero.d.cls;
   if (casterKind(cls?.id ?? '', cls?.spellcasting, cls?.caster) === 'pact' && t.slotsUsed) {

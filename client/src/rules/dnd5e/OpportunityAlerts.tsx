@@ -1,5 +1,8 @@
-import { ASKS, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { ASKS, type AskKind, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { useConcentrationRoll } from './ConcentrationSavePanel';
+
+/** The button that declines: a plain no, or the other choice. */
+const noOf = (kind: AskKind): string => (ASKS[kind] as { no?: string }).no ?? 'Nem';
 
 /** A concentration save the viewer has to roll, whichever creature is selected (the token panel has the same button). */
 function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: ClientMsg) => void }) {
@@ -51,7 +54,7 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
           <button className="primary" onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: true } })}>
             {ASKS[a.kind].icon} {ASKS[a.kind].yes}
           </button>
-          <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>Nem</button>
+          <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>{noOf(a.kind)}</button>
         </div>
       ))}
       {offers.map(({ t, mover, riposte, react }) => (
