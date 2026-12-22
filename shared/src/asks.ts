@@ -50,6 +50,12 @@ export const ASKS = {
     question: 'Beguiling Defenses (reakció): a sebzés fele, és visszafordítod rá?',
     yes: 'Visszafordítom',
   },
+  branches: {
+    name: 'Branches of the Tree (reakció)',
+    icon: '🌳',
+    question: 'Branches of the Tree (reakció): Erő-mentő, kudarc: melléd kerül, és nem mozoghat?',
+    yes: 'Megragadom',
+  },
   illusory: { name: 'Illusory Self (reakció)', icon: '🎭', question: 'Illusory Self (reakció): a támadás mellémegy?', yes: 'Hasonmás' },
 } as const satisfies Record<string, AskText>;
 

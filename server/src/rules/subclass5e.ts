@@ -7,6 +7,7 @@ import {
   inBounds,
   martialDie,
   parseDice,
+  rageDamage,
   rollDamage,
   spellReachFeet,
   terrainAt,
@@ -21,8 +22,9 @@ import {
 } from '@rpg/shared';
 import { fxMove } from '../fx';
 import { addLog, feetPerHex, publicName, UserError, type Actor, type Room } from '../room-core';
-import { afterHurt, incapacitatedEndsConcentration, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
-import { saveThen } from './decisions5e';
+import { callCompanion, companionOf } from './companion5e';
+import { afterHurt, canReact, incapacitatedEndsConcentration, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
+import { ask, saveThen } from './decisions5e';
 import { addHold, attackRng, releaseHolds } from './dnd5e';
 import { addCondition, conditionName } from './dying5e';
 import { healToken } from './rest5e';
@@ -231,6 +233,45 @@ export function subclassFeature(u: FeatureUse): boolean {
       if (turnOf(room)) t.portentOn = turnOf(room);
       o.foretold = n;
       addLog(room, `🔮 ${name}: Portent – ${publicName(o)} következő támadó- vagy mentődobása ${n} lesz.`, t.hidden || o.hidden);
+      return true;
+    }
+    case 'vitality-of-the-tree': {
+      if (!t.raging) throw new UserError('A Life-Giving Force dühöngés közben jár.');
+      if (b.combat.active && b.combat.turnTokenId !== t.id) throw new UserError('Nem a te köröd.');
+      if (t.lifeOn && t.lifeOn === turnOf(room)) throw new UserError('A Life-Giving Force körönként egyszer jár.');
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 10) throw new UserError('A célpont túl messze van (10 láb).');
+      settle(0);
+      if (turnOf(room)) t.lifeOn = turnOf(room);
+      const dice = roll(rageDamage(level), 6);
+      if (sum(dice) > (o.tempHp ?? 0)) {
+        o.tempHp = sum(dice);
+        o.treeGift = { by: t.id, hp: sum(dice) };
+      }
+      addLog(room, `🌳 ${name}: Life-Giving Force – ${publicName(o)} ${dice.length}d6 [${dice.join(', ')}] ideiglenes HP-t kap.`, t.hidden || o.hidden);
+      return true;
+    }
+    case 'primal-companion':
+      callCompanion(room, t, hero, String(u.p.mode ?? ''));
+      return true;
+    case 'companion-command': {
+      const beast = companionOf(room, t);
+      if (!beast) throw new UserError('Nincs melletted a bestiád (harcon kívül idézheted meg).');
+      if (!b.combat.active || b.combat.turnTokenId !== t.id) throw new UserError('Parancsot harcban, a saját körödben adhatsz.');
+      const how = String(u.p.mode ?? '');
+      if (!['dash', 'disengage', 'dodge'].includes(how)) throw new UserError('Válassz parancsot: rohan, kitér vagy védekezik.');
+      const cmd = t.command?.turn === turnOf(room) ? t.command : undefined;
+      if (cmd?.order) delete cmd.order;
+      else {
+        if (t.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
+        t.bonusUsed = true;
+      }
+      if (how === 'dash') beast.dashes = (beast.dashes ?? 0) + 1;
+      else if (how === 'disengage') beast.disengaged = true;
+      else beast.dodging = true;
+      const did = { dash: 'rohan (Dash)', disengage: 'kitér (Disengage)', dodge: 'védekezik (Dodge)' }[how];
+      addLog(room, `🐾 ${name} parancsára ${publicName(beast)} ${did}.`, t.hidden);
       return true;
     }
     case 'trickery-cloak':
@@ -475,10 +516,12 @@ function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number):
   }
   if (to) jump(room, t, to);
   addLog(room, `✨ ${publicName(t)} ${to ? 'teleportál' : 'helyben marad'} (${own.name}${note}).`, t.hidden);
-  if (own.edge) t.edge = { turn: turnOf(room), name: 'Shadow Step', ...(own.edge === 'melee' ? { melee: true } : {}) };
+  if (own.edge) t.edge = { turn: turnOf(room), name: own.edge === 'melee' ? 'Shadow Step' : own.name, ...(own.edge === 'melee' ? { melee: true } : {}) };
   if (own.strike) t.flurry = (t.flurry ?? 0) + 1;
   delete t.charge;
   delete t.bewitch;
+  if (own.feature === 'travel-along-the-tree') delete t.travel;
+  if (own.far) t.travelFar = true;
   if (own.step) feyStep(room, t, own.step, own.saveDc, from);
 }
 
@@ -631,4 +674,57 @@ function surge(room: Room, t: Token, hero: Hero, why: string): void {
   const rolls = roll(hero.rules.some((r) => r.key === 'controlled-chaos') ? 2 : 1, 100);
   addLog(room, `🌈 ${publicName(t)}: Wild Magic Surge! (${why}) d100 [${rolls.join(', ')}]${rolls.length > 1 ? ' – az egyiket választja' : ''}`, t.hidden);
   for (const n of new Set(rolls)) addLog(room, `   ↳ ${n}: ${surgeRow(text, n) || 'a táblázat sorát a DM olvassa fel'}`, t.hidden);
+}
+
+// ---------- the World Tree ----------
+/** The rage starts: Vitality Surge, and the way of the tree is open. */
+export function treeRage(room: Room, t: Token, hero: Hero): void {
+  if (hero.rules.some((r) => r.key === 'vitality-of-the-tree')) {
+    giveTemp(t, hero.ctx.level);
+    addLog(room, `   🌳 Vitality Surge: ${publicName(t)} ${hero.ctx.level} ideiglenes HP-t kap.`, t.hidden);
+  }
+  if (hero.rules.some((r) => r.key === 'travel-along-the-tree')) t.travel = 'free';
+}
+/** The rage is over: what is left of the Life-Giving Force vanishes. */
+export function treeWithers(room: Room, t: Token): void {
+  delete t.travel;
+  delete t.travelFar;
+  delete t.lifeOn;
+  for (const o of room.battle.tokens) {
+    if (o.treeGift?.by !== t.id) continue;
+    // a bigger gift of somebody else took its place meanwhile: that one stays
+    if (o.tempHp && o.tempHp <= o.treeGift.hp) delete o.tempHp;
+    delete o.treeGift;
+  }
+}
+/** Branches of the Tree: an enemy starts its turn within 30 feet of a raging barbarian. */
+export function branchesAtTurnStart(room: Room, o: Token): void {
+  if (!room.battle.combat.active || o.dead || o.hp <= 0 || o.hidden) return;
+  for (const t of room.battle.tokens) {
+    if (!t.raging || t.kind === o.kind || !canReact(t) || distance(t, o) * feetPerHex(room) > 30) continue;
+    const hero = heroOf(room, t);
+    if (!hero?.rules.some((r) => r.key === 'branches-of-the-tree')) continue;
+    ask(room, t, 'branches', `${publicName(o)} köre kezdődik`, (use) => {
+      if (!use || !canReact(t) || !t.raging || o.dead) return;
+      t.reactionUsed = true;
+      burst(room, t, o, {
+        name: 'Branches of the Tree',
+        ability: 'str',
+        dc: 8 + hero.d.proficiency + hero.d.mods.str,
+        parts: [],
+        failed: () => {
+          const spot = distance(t, o) > 1 ? cellNextTo(room, t, o) : undefined;
+          if (spot) jump(room, o, spot);
+          o.halted = true;
+          return `${spot ? `${publicName(t)} mellé kerül, és ` : ''}ebben a körben nem mozoghat`;
+        },
+      });
+    });
+  }
+}
+/** The free cell next to `t` that is the nearest to where `o` stands. */
+function cellNextTo(room: Room, t: Token, o: Token): Hex | undefined {
+  const around: Hex[] = [];
+  for (let q = t.q - 1; q <= t.q + 1; q++) for (let r = t.r - 1; r <= t.r + 1; r++) if (distance(t, { q, r }) === 1) around.push({ q, r });
+  return around.filter((h) => standable(room, o, h)).sort((a, b) => distance(o, a) - distance(o, b))[0];
 }

@@ -65,6 +65,7 @@ import {
   type RollMode,
   type TokenView,
   normalizeFeatureName,
+  scaleCompanion,
   scaleSpirit,
   type MonsterDef,
   type SpellDef,
@@ -99,7 +100,20 @@ import { protectionLasts, stillProtected, protectionEnds, guardLine } from './gu
 import { alacrity } from './heroauras5e';
 import { shieldsOf, hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
 import { bonusAttack, bonusAttacksOf, hitFollows, hitOptions, hitOptionsOf, subclassAttacks, type Strike } from './strikes5e';
-import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, burst, fatedD20, featureEdges, inState, spendEdges, unveil } from './subclass5e';
+import { beastMark, companionStrike, forgoAttack, isCompanion, trainedStrikes } from './companion5e';
+import {
+  branchesAtTurnStart,
+  destructive,
+  distracts,
+  duplicateAtTurnEnd,
+  endDuplicate,
+  burst,
+  fatedD20,
+  featureEdges,
+  inState,
+  spendEdges,
+  unveil,
+} from './subclass5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -184,6 +198,7 @@ export const setAttackRng = (f: () => number) => (attackRng = f);
 /** The bestiary entry behind a token; a Summon spirit as it was scaled when the spell was cast. */
 export function monsterOf(room: Room, t: Token): MonsterDef | undefined {
   const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === t.monsterId);
+  if (m && t.summon?.wis !== undefined) return scaleCompanion(m, t.summon.level ?? 1, t.summon.attackBonus ?? 0, t.summon.wis) ?? m;
   return m && t.summon?.level !== undefined ? (scaleSpirit(m, t.summon.level, t.summon.attackBonus ?? 0, t.summon.variant) ?? m) : m;
 }
 
@@ -355,7 +370,7 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       // a shapechanger: only what its present form can use ("Bite (Wolf or Hybrid Form Only)")
       const shapes = t.wild ? null : monsterShapes(m);
       const actions = shapes ? m.actions.map((a) => (formAllows(a.name, shapes, t.form) ? a : { ...a, text: '' })) : m.actions;
-      const singles = withSwallow(room, t, radiantToo(room, t, monsterAttacks(actions)));
+      const singles = withSwallow(room, t, trainedStrikes(room, t, radiantToo(room, t, monsterAttacks(actions))));
       const plan = multiattackPlan(actions, singles);
       if (plan.length < 2) return singles;
       // the whole Multiattack as the first choice: one click runs every attack of the action
@@ -372,6 +387,7 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
       const d = deriveStats(c, cat);
       // in a fight: with what is in hand
       const singles = subclassAttacks(
+        room,
         t,
         heroOf(room, t)!,
         shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items, { heldOnly: room.battle.combat.active })),
@@ -403,7 +419,10 @@ function withSwallow(room: Room, t: Token, options: AttackOption[]): AttackOptio
 }
 
 /** The 2024 Circle of the Moon from level 6 (Lunar Radiance): every attack of the form also as Radiant damage. */
-function radiantToo(room: Room, t: Token, options: AttackOption[]): AttackOption[] {
+function radiantToo(room: Room, t: Token, all: AttackOption[]): AttackOption[] {
+  if (!t.wild) return all;
+  // the 2014 Moon from level 6 (Primal Strike): the form's attacks are magical
+  const options = heroOf(room, t)?.rules.some((r) => r.key === 'primal-strike-2014') ? all.map((o) => ({ ...o, magical: true })) : all;
   if (!t.wild?.moon || t.wild.edition !== '2024' || (heroOf(room, t)?.ctx.level ?? 0) < 6) return options;
   return options.flatMap((o) => [
     o,
@@ -471,11 +490,13 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // in combat an attack is the Attack action (the first one; Multiattack / Extra Attack give more), or a reaction out of turn
   const ownTurn = b.combat.active && b.combat.turnTokenId === att.id;
   // Pact of the Chain / the Legion: the familiar's reaction attack, one of its master's attacks given up for it
-  const master = msg.forgo ? forgoMaster(room, att) : null;
+  // a Beast Master's beast strikes on a command in its ranger's turn
+  const beast = companionStrike(room, att, msg, actor.role === 'dm');
+  const master = msg.forgo && !beast ? forgoMaster(room, att) : null;
   const asReaction = b.combat.active && !ownTurn && (!!msg.reaction || !!master) && (msg.legendary === undefined || msg.legendary === null);
   if (actor.role !== 'dm') {
     if (att.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
-    if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction && !master)
+    if (b.combat.active && b.combat.turnTokenId !== att.id && !msg.reaction && !master && !beast)
       throw new UserError('Nem a te köröd. (Lehetőségi támadásnál jelöld a reakciót.)');
     const stuck = att.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${att.name} most nem tud támadni (${condName(stuck)}).`);
@@ -886,16 +907,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     }
     if (opt.loading && inAction) att.loaded = true;
   } else if (asReaction) att.reactionUsed = true;
+  beast?.pay();
   if (master) {
     // one attack of the master's Attack action goes (its first one starts the action)
-    if (master.attacksLeft) {
-      master.attacksLeft -= 1;
-      if (master.attacksLeft <= 0) delete master.attacksLeft;
-    } else {
-      master.actionUsed = true;
-      const more = attacksPerAction(room, master) - 1;
-      if (more > 0) master.attacksLeft = more;
-    }
+    forgoAttack(room, master);
     addLog(room, `🜏 ${publicName(master)} egy támadása helyett ${publicName(att)} támad (reakció).`, master.hidden || att.hidden);
   }
   if (limited) addLog(room, `🔋 ${att.name}: ${spendUse(att, limited)}.`, true);
@@ -928,6 +943,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (frenzyDice) damage = [...damage, { dice: frenzyDice, flat: 0, type: kind0 }];
   // the subclasses' once-a-turn extra damage of a weapon hit (added to the roll; spent only if it hits)
   const strikes = hero ? subclassStrikes(room, att, tgt, hero, opt, kind0, turnKey, ownTurn || !b.combat.active) : [];
+  if (isCompanion(att)) strikes.push(...beastMark(room, att, tgt));
   for (const s of strikes) damage = [...damage, s.part];
   for (const x of extras) if (x.part) damage = [...damage, x.part];
   // a slayer weapon (Dragon Slayer, Sun Blade, Holy Avenger, Mace of Disruption): its dice against the creature types it names
@@ -1314,7 +1330,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
 }
 
 /** The mastery of a weapon (2024). Vex, Sap, Topple and Graze are applied; the others move tokens or add attacks, so the table is told. */
-function applyMastery(
+export function applyMastery(
   room: Room,
   att: Token,
   tgt: Token,
@@ -1476,10 +1492,10 @@ function subclassStrikes(
   const weapon = opt.source === 'weapon';
   const level = hero.ctx.level;
   const text = (re: RegExp) => hero.d.features.find((f) => re.test(f.name.trim()))?.text ?? '';
-  const mark = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn') => () => {
+  const mark = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn' | 'lunarOn') => () => {
     if (turnKey) att[field] = turnKey;
   };
-  const used = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn') => !!turnKey && att[field] === turnKey;
+  const used = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn' | 'lunarOn') => !!turnKey && att[field] === turnKey;
   if (has('divine-fury') && att.raging && ownTurn && (weapon || opt.source === 'unarmed') && !used('furyOn')) {
     const part = { dice: '1d6', flat: Math.floor(level / 2), type: 'radiant' };
     out.push({ part, line: `✨ Divine Fury: +1d6+${part.flat} sugárzó sebzés.`, spend: mark('furyOn') });
@@ -1509,6 +1525,8 @@ function subclassStrikes(
     const dice = `1d${martialDie(level)}`;
     out.push({ part: { dice, flat: 0, type: kind0 }, line: `🌊 Elemental Epitome: +${dice} sebzés.`, spend: mark('epitomeOn') });
   }
+  if (has('lunar-form') && att.wild && opt.source === 'monster' && !used('lunarOn'))
+    out.push({ part: { dice: '2d10', flat: 0, type: 'radiant' }, line: '🌙 Improved Lunar Radiance: +2d10 sugárzó sebzés.', spend: mark('lunarOn') });
   const dread = hero.rules.find((r) => r.key === 'dreadful-strike');
   if (dread && weapon && !used('dreadOn') && (usesLeft(att, dread, hero.ctx) ?? 0) > 0) {
     out.push({
@@ -1741,6 +1759,9 @@ export const dnd5e: RulesEngine = {
       delete t.foretold;
       delete t.charge;
       delete t.bladeOn;
+      delete t.command;
+      delete t.lunarOn;
+      delete t.beastMarkOn;
       delete t.psiOn;
       delete t.epitomeOn;
       delete t.duplicate;
@@ -1778,6 +1799,7 @@ export const dnd5e: RulesEngine = {
     delete t.edge;
     delete t.charge;
     delete t.bewitch;
+    delete t.travel;
     if (t.wardEdge) delete t.wardEdge;
     duplicateAtTurnEnd(room, t);
     zonesAtTurnEnd(room, t);
@@ -1790,6 +1812,8 @@ export const dnd5e: RulesEngine = {
   turnStarted(room, t) {
     lairAtTurnStart(room, t);
     resetEconomy(t);
+    // what it summoned acts in this turn: a new one for them too
+    for (const o of room.battle.tokens) if (o.summon?.by === t.id && o.initiative === null) resetEconomy(o);
     t.hadTurn = true;
     surpriseAtTurnStart(room, t);
     protectionEnds(room, t); // 2024 Protection: until the protector's next turn
@@ -1810,6 +1834,7 @@ export const dnd5e: RulesEngine = {
     aurasAtTurnStart(room, t);
     burnAtTurnStart(room, t);
     swallowAtTurnStart(room, t);
+    branchesAtTurnStart(room, t);
   },
   conditionsChanged(room, t, before) {
     // the DM took 'concentrating' off by hand: it counts as losing the concentration

@@ -47,6 +47,8 @@ export interface AttackOption {
   light?: boolean;
   /** A weapon with the heavy property (Great Weapon Master). */
   heavy?: boolean;
+  /** A versatile melee weapon (Battering Roots). */
+  versatile?: boolean;
   /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
   rangedWeapon?: boolean;
   /** A weapon with the loading property: one shot with it per action, bonus action or reaction (Crossbow Expert ignores it). */
@@ -278,6 +280,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(plus > 0 || wmOn || item.rarity ? { magical: true } : {}),
         ...(wmOn?.slayer ? { slayer: { dice: wmOn.slayer.dice, type: wmOn.slayer.type ?? (m[2] ?? '').toLowerCase(), vs: wmOn.slayer.vs, name: e.name } } : {}),
         ...(has('heavy') ? { heavy: true } : {}),
+        ...(melee && has('versatile') ? { versatile: true } : {}),
         ...(has('light') ? { light: true } : {}),
         ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),

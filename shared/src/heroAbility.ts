@@ -29,6 +29,8 @@ export interface HeroAbility extends SpellDef {
   step?: 'refresh' | 'taunt' | 'vanish' | 'dread';
   /** Any damage ends its conditions. */
   fragile?: boolean;
+  /** The longer way of Travel Along the Tree: once a rage. */
+  far?: boolean;
   /** An Unarmed Strike comes with it. */
   strike?: boolean;
   /** It costs nothing of the turn. */
@@ -55,7 +57,7 @@ const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
 const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
 
 /** What of the hero's token decides which abilities it has now. */
-export type HeroState = Pick<Token, 'duplicate' | 'charge' | 'bewitch'>;
+export type HeroState = Pick<Token, 'duplicate' | 'charge' | 'bewitch' | 'raging' | 'travel' | 'travelFar'>;
 /** One cell picked on the map. */
 const CELL: SpellArea = { shape: 'sphere', size: 0, origin: 'point' };
 
@@ -203,5 +205,13 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
       if ((step === 'vanish' || step === 'dread') && !has('misty-escape')) continue;
       teleport(`steps:${step}`, `Misty Step – ${name}`, 'steps-of-the-fey', 30, { step, ...(state.bewitch ? { noCost: true, uses: 0 } : {}) });
     }
+
+  // Travel Along the Tree: only in a rage; free as it starts
+  if (has('travel-along-the-tree') && state.raging) {
+    const free = state.travel ? { noCost: true } : {};
+    teleport('travel', 'Travel Along the Tree', 'travel-along-the-tree', 60, free);
+    if (!state.travelFar) teleport('travel:far', 'Travel Along the Tree (dühönként egyszer)', 'travel-along-the-tree', 150, { ...free, far: true });
+  }
+  if (has('moonlight-step')) teleport('moonlight-step', 'Moonlight Step', 'moonlight-step', 30, { edge: 'any' });
   return out;
 }

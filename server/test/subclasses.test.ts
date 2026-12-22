@@ -2,7 +2,18 @@
 // abilities aimed on the map (a breath, a teleport), the choices a hit offers. Every hero here is made of the features the test names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
+import {
+  acOf,
+  distance,
+  mergeCatalogs,
+  offsetToAxial,
+  sanitizeCharacter,
+  speedOf,
+  type Character,
+  type ClassDef,
+  type ItemDef,
+  type RaceDef,
+} from '@rpg/shared';
 import {
   addPlayer,
   catalogOf,
@@ -16,6 +27,7 @@ import {
   type Actor,
   type Room,
 } from '../src/rooms';
+import { attackOptionsFor } from '../src/rules/dnd5e';
 import { immuneTo, saveBonusOf } from '../src/rules/zones5e';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -49,6 +61,40 @@ const monster = (id: string, extra: object = {}) => ({
   legendary: [],
   actions: [],
   ...extra,
+});
+/** The three beasts of a Beast Master, as the importer writes them (the numbers of the ranger are still words). */
+const COMPANIONS = (
+  [
+    [
+      'Land',
+      'M',
+      40,
+      '1d8 + 2 plus your Wisdom modifier Bludgeoning, Piercing, or Slashing damage (your choice). If the beast moved at least 20 feet straight toward the target before the hit, the target takes an extra 1d6 damage, and the target has the Prone condition if it is a Large or smaller creature.',
+    ],
+    [
+      'Sea',
+      'M',
+      5,
+      '1d6 + 2 plus your Wisdom modifier Bludgeoning or Piercing damage (your choice), and the target has the Grappled condition (escape DC equals your spell save DC).',
+    ],
+    ['Sky', 'S', 10, '1d4 + 3 plus your Wisdom modifier Slashing damage.'],
+  ] as const
+).map(([kind, size, speed, hit]) =>
+  monster(`beast-${kind.toLowerCase()}-t`, {
+    name: `Beast of the ${kind}`,
+    size,
+    type: 'beast',
+    ac: 10,
+    hp: 1,
+    speed,
+    abilities: { str: 14, dex: 14, con: 15, int: 8, wis: 14, cha: 11 },
+    actions: [{ name: "Beast's Strike", text: `Közelharci támadás: Bonus equals your spell attack modifier, reach 5 ft. Találat: ${hit}` }],
+  }),
+);
+const CLAW_BEAST = monster('claw-t', {
+  name: 'Claw Beast',
+  type: 'beast',
+  actions: [{ name: 'Claw', text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) slashing damage.' }],
 });
 const weapon = (id: string, name: string, damage: string, properties: string[] = [], mastery: string[] = []): ItemDef => ({
   id,
@@ -140,7 +186,9 @@ function setup(features: Feature[], opts: Opts = {}) {
     features: features.map(([name, text]) => ({ level: 1, name, text: text ?? '' })),
     ...opts.cls,
   };
-  setCatalog(mergeCatalogs(prev, { monsters: [monster('ogre')], classes: [made], items: ITEMS, races: RACES, spells: SPELLS } as never));
+  setCatalog(
+    mergeCatalogs(prev, { monsters: [monster('ogre'), CLAW_BEAST, ...COMPANIONS], classes: [made], items: ITEMS, races: RACES, spells: SPELLS } as never),
+  );
   setAttackRng(() => 0.5);
   const room: Room = createRoom(`SC${++seq}`, 'Teszt', 'dnd5e-wow', 'u-dm');
   const p = addPlayer(room, 'Lyra', `u-lyra-${++seq}`);
@@ -1365,5 +1413,257 @@ hero(
     answer(w, w.me, 'illusory');
     assert.equal(w.me.hp, 100, tail(w.room));
     assert.equal(w.me.featureUsed?.['illusory-self'], 1);
+  },
+);
+
+// ---------- the World Tree ----------
+
+const BARBARIAN = {
+  className: 'Barbarian',
+  equipment: [{ itemId: 'longsword-t' }],
+  sheet: { abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 10 } },
+};
+const RAGE: Feature = ['Rage', 'You can enter a Rage as a Bonus Action.'];
+hero(
+  'Vitality of the Tree: temporary hit points as the rage starts; each turn some for a creature within 10 feet, gone with the rage',
+  [RAGE, ['Vitality of the Tree', 'Vitality Surge. Life-Giving Force.']],
+  { ...BARBARIAN, level: 5 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => feature(w, 'vitality-of-the-tree', { targetId: w.friend.id }), /dühöngés/i);
+    feature(w, 'rage');
+    assert.equal(w.me.tempHp, 5, tail(w.room));
+    feature(w, 'vitality-of-the-tree', { targetId: w.friend.id }); // 2d6 of 4s, two hexes away
+    assert.equal(w.friend.tempHp, 8);
+    failsWith(() => feature(w, 'vitality-of-the-tree', { targetId: w.friend.id }), /körönként/i);
+    feature(w, 'rage'); // the rage ends
+    assert.equal(w.friend.tempHp ?? 0, 0, 'the gift vanishes with the rage');
+    assert.equal(w.me.tempHp, 5, 'the surge stays');
+  },
+);
+hero(
+  'Branches of the Tree: the reaction pulls a creature starting its turn next to the barbarian, and stops it',
+  [RAGE, ['Branches of the Tree', 'you can take a Reaction to summon spectral branches of the World Tree around it.']],
+  { ...BARBARIAN, level: 6 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    assert.equal(w.ogre.asks, undefined);
+    assert.equal(w.me.asks, undefined, 'not without a rage');
+    startOn(w.room, w.me.id);
+    feature(w, 'rage');
+    w.me.rageFed = true;
+    place(w, w.ogre, 10, 5);
+    startOn(w.room, w.friend.id);
+    assert.equal(w.me.asks, undefined, 'a companion is not asked about');
+    startOn(w.room, w.ogre.id);
+    setAttackRng(() => 0.1); // the save: 3 + 4 against 8 + 3 + 3
+    answer(w, w.me, 'branches');
+    assert.equal(distance(w.me, w.ogre), 1, tail(w.room));
+    assert.equal(w.ogre.halted, true);
+    assert.equal(w.me.reactionUsed, true);
+  },
+);
+hero(
+  'Battering Roots: on its own turn 10 feet more reach with a heavy or versatile weapon, and a Push or a Topple with the hit',
+  [['Battering Roots', 'During your turn, your reach is 10 feet greater with any Melee weapon that has the Heavy or Versatile property.']],
+  { ...BARBARIAN, level: 10, equipment: [{ itemId: 'longsword-t' }, { itemId: 'dagger-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'w1', { onHit: ['roots-push'] }), /Heavy/i);
+    place(w, w.ogre, 8, 5);
+    swing(w, 'w0', { onHit: ['roots-push'] });
+    assert.equal(w.ogre.hp < 59, true, tail(w.room));
+    assert.equal(distance(w.me, w.ogre), 5, 'pushed 10 feet');
+    startOn(w.room, w.friend.id);
+    place(w, w.ogre, 8, 5);
+    failsWith(() => swing(w, 'w0', { reaction: true }), /messze/i);
+    startOn(w.room, w.me.id);
+    setAttackRng(() => 0.1);
+    swing(w, 'w0', { onHit: ['roots-topple'] });
+    assert.ok(w.ogre.conditions.includes('prone'), tail(w.room));
+  },
+);
+hero(
+  'Travel Along the Tree: a teleport free as the rage starts, a bonus action later, 150 feet once a rage',
+  [RAGE, ['Travel Along the Tree', 'When you activate your Rage and as a Bonus Action while your Rage is active, you can teleport up to 60 feet.']],
+  { ...BARBARIAN, level: 14 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => cast(w, 'hero:travel', { aim: at(5, 12) }), /nincs ilyen/i);
+    feature(w, 'rage');
+    cast(w, 'hero:travel', { aim: at(5, 12) }); // the bonus action went with the rage: this one is free
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(5, 12), tail(w.room));
+    failsWith(() => cast(w, 'hero:travel', { aim: at(5, 5) }), /bónusz cselekvésedet/i);
+    w.me.rageFed = true;
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:travel:far', { aim: at(25, 12) });
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(25, 12));
+    assert.equal(w.me.bonusUsed, true);
+    delete w.me.bonusUsed;
+    failsWith(() => cast(w, 'hero:travel:far', { aim: at(5, 12) }), /nincs ilyen/i);
+  },
+);
+
+// ---------- the Beast Master ----------
+
+const RANGER = { className: 'Ranger', cls: { spellcasting: 'wis', caster: 'half' } as Partial<ClassDef>, equipment: [{ itemId: 'longsword-t' }] };
+const COMPANION: Feature = [
+  'Primal Companion',
+  'You magically summon a primal beast. Choose its stat block: Beast of the Land, Beast of the Sea, or Beast of the Sky.',
+];
+const TRAINING: Feature = [
+  'Exceptional Training',
+  'whenever it hits with an attack roll and deals damage, it can deal your choice of Force damage or its normal damage type.',
+];
+const beastOf = (w: Ctx) => w.room.battle.tokens.find((t) => t.summon?.by === w.me.id)!;
+const maul = (w: Ctx, extra: object = {}) =>
+  handleMessage(w.room, w.player, { type: 'attack', attackerId: beastOf(w).id, targetId: w.ogre.id, attackId: 'm0', d20: [12], ...extra } as never);
+
+hero("Primal Companion: the beast comes with the ranger's numbers, one at a time, out of a fight", [COMPANION], { ...RANGER, level: 5 }, (w) => {
+  feature(w, 'primal-companion', { mode: 'land' });
+  const land = beastOf(w);
+  // AC 13 + 3, 5 + 5 a level, attack +3 +3, Wisdom 3
+  assert.deepEqual([land.name.includes('Beast of the Land'), land.ac, land.maxHp, land.speed], [true, 16, 30, 40], tail(w.room));
+  assert.equal(land.ownerId, w.me.ownerId);
+  const strike = attackOptionsFor(w.room, land)[0];
+  assert.deepEqual([strike.bonus, strike.damage], [6, [{ dice: '1d8', flat: 5, type: 'bludgeoning' }]]);
+  assert.equal(saveBonusOf(w.room, land, 'str'), 2 + 3, 'Primal Bond: the proficiency bonus on every save');
+  feature(w, 'primal-companion', { mode: 'sky' });
+  assert.equal(w.room.battle.tokens.filter((t) => t.summon).length, 1, 'the new one replaces the old');
+  assert.deepEqual([beastOf(w).maxHp, attackOptionsFor(w.room, beastOf(w))[0].damage[0].type], [24, 'slashing']);
+  startOn(w.room, w.me.id);
+  failsWith(() => feature(w, 'primal-companion', { mode: 'sea' }), /harcon kívül/i);
+});
+hero(
+  "The beast strikes in the ranger's turn: for the bonus action or for one attack of the Attack action",
+  [COMPANION, ['Extra Attack', 'You can attack twice instead of once whenever you take the Attack action on your turn.']],
+  { ...RANGER, level: 5 },
+  (w) => {
+    feature(w, 'primal-companion', { mode: 'sky' });
+    place(w, beastOf(w), 6, 4);
+    startOn(w.room, w.ogre.id);
+    failsWith(() => maul(w, { command: true }), /köröd/i);
+    startOn(w.room, w.me.id);
+    failsWith(() => maul(w), /parancs/i);
+    maul(w, { command: true });
+    // 1d4 (3) + 3 + 3
+    assert.equal(w.ogre.hp, 59 - 9, tail(w.room));
+    assert.equal(w.me.bonusUsed, true);
+    failsWith(() => maul(w, { command: true }), /bónusz cselekvésedet/i);
+    maul(w, { forgo: true });
+    assert.equal(w.me.attacksLeft, 1);
+    assert.equal(beastOf(w).reactionUsed, undefined, 'a command takes no reaction');
+    swing(w, 'w0');
+    failsWith(() => maul(w, { forgo: true }), /akciója/i);
+  },
+);
+hero(
+  "Bestial Fury: two strikes for a command, and the force of the ranger's Hunter's Mark once a turn; Exceptional Training: force damage",
+  [
+    COMPANION,
+    TRAINING,
+    [
+      'Bestial Fury',
+      "the beast can use it twice. In addition, the first time each turn it hits a creature under the effect of your Hunter's Mark spell, the beast deals extra Force damage.",
+    ],
+  ],
+  { ...RANGER, level: 11 },
+  (w) => {
+    feature(w, 'primal-companion', { mode: 'sky' });
+    place(w, beastOf(w), 6, 4);
+    startOn(w.room, w.me.id);
+    w.me.mark = { targetId: w.ogre.id, spell: "Hunter's Mark", dice: '1d6', type: 'force' };
+    const force = attackOptionsFor(w.room, beastOf(w)).find((o) => o.damage[0].type === 'force');
+    assert.ok(force, 'the strike as force damage too');
+    maul(w, { command: true, attackId: force.id });
+    // 9 + the mark's d6 (4)
+    assert.equal(w.ogre.hp, 59 - 13, tail(w.room));
+    maul(w);
+    assert.equal(w.ogre.hp, 59 - 13 - 9, 'the second strike is part of the command, the mark went with the first');
+    failsWith(() => maul(w), /parancs/i);
+  },
+);
+hero('The charge of the Beast of the Land: 1d6 more and prone, after 20 feet of way', [COMPANION], { ...RANGER, level: 3 }, (w) => {
+  feature(w, 'primal-companion', { mode: 'land' });
+  const beast = beastOf(w);
+  place(w, beast, 6, 4);
+  startOn(w.room, w.me.id);
+  failsWith(() => maul(w, { command: true, onHit: ['charge'] }), /20 láb/);
+  beast.movementUsed = 4;
+  maul(w, { command: true, onHit: ['charge'] });
+  // 1d8 (5) + 5, 1d6 (4)
+  assert.equal(w.ogre.hp, 59 - 14, tail(w.room));
+  assert.ok(w.ogre.conditions.includes('prone'));
+});
+hero('The strike of the Beast of the Sea grapples, with the save DC of the ranger', [COMPANION], { ...RANGER, level: 5 }, (w) => {
+  feature(w, 'primal-companion', { mode: 'sea' });
+  place(w, beastOf(w), 6, 4);
+  startOn(w.room, w.me.id);
+  maul(w, { command: true });
+  assert.deepEqual([w.ogre.grappledBy?.by, w.ogre.grappledBy?.escape], [beastOf(w).id, 14], tail(w.room));
+});
+hero(
+  'A command may be a Dash, a Disengage or a Dodge; with Exceptional Training it comes beside the strike; it is over with the next turn',
+  [COMPANION, TRAINING],
+  { ...RANGER, level: 7 },
+  (w) => {
+    feature(w, 'primal-companion', { mode: 'sky' });
+    const beast = beastOf(w);
+    place(w, beast, 6, 4);
+    startOn(w.room, w.me.id);
+    maul(w, { command: true });
+    feature(w, 'companion-command', { mode: 'disengage' });
+    assert.equal(beast.disengaged, true, tail(w.room));
+    failsWith(() => feature(w, 'companion-command', { mode: 'dash' }), /bónusz cselekvésedet/i);
+    beast.reactionUsed = true;
+    startOn(w.room, w.me.id);
+    assert.deepEqual([beast.disengaged, beast.reactionUsed], [undefined, undefined], 'a new turn for the beast too');
+    feature(w, 'companion-command', { mode: 'dodge' });
+    assert.deepEqual([beast.dodging, w.me.bonusUsed], [true, true]);
+  },
+);
+
+// ---------- the Moon ----------
+
+const DRUID = { className: 'Druid', cls: { spellcasting: 'wis', caster: 'full' } as Partial<ClassDef>, equipment: [{ itemId: 'dagger-t' }] };
+hero(
+  'Moonlight Step: a teleport as a bonus action, advantage on the next attack, as many as Wisdom',
+  [['Moonlight Step', 'As a Bonus Action, you teleport up to 30 feet, and you have Advantage on the next attack roll you make before the end of this turn.']],
+  { ...DRUID, level: 10 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:moonlight-step', { aim: at(6, 4) });
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(6, 4), tail(w.room));
+    assert.equal(w.me.featureUsed?.['moonlight-step'], 1);
+    swing(w, 'w0', { d20: [3, 12] });
+    assert.match(tail(w.room), /előny: Moonlight Step/);
+  },
+);
+hero(
+  "Lunar Form: 2d10 radiant with the form's attack, once a turn, only in a form",
+  [['Lunar Form', "Improved Lunar Radiance. Once per turn, you can deal an extra 2d10 Radiant damage to a target you hit with a Wild Shape form's attack."]],
+  { ...DRUID, level: 14 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    swing(w, 'w0');
+    assert.doesNotMatch(tail(w.room), /Lunar/);
+    delete w.me.actionUsed;
+    w.me.wild = { monsterId: 'claw-t', name: 'Claw Beast', edition: '2024', moon: true, own: { ac: 12, speed: 30, initBonus: 2 } };
+    const hp = w.ogre.hp;
+    swing(w, 'm0');
+    // 7 (1d8 + 2, the die 5), 2d10 of 6s
+    assert.equal(w.ogre.hp, hp - 7 - 12, tail(w.room));
+    delete w.me.actionUsed;
+    swing(w, 'm0');
+    assert.equal(w.ogre.hp, hp - 7 - 12 - 7);
+  },
+);
+hero(
+  "Primal Strike (2014): the form's attacks are magical",
+  [['Primal Strike', 'your attacks in beast form count as magical for the purpose of overcoming resistance and immunity.']],
+  { ...DRUID, level: 6 },
+  (w) => {
+    w.me.wild = { monsterId: 'claw-t', name: 'Claw Beast', edition: '2014', own: { ac: 12, speed: 30, initBonus: 2 } };
+    assert.equal(attackOptionsFor(w.room, w.me)[0].magical, true);
   },
 );

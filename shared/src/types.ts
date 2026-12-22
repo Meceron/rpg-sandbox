@@ -217,6 +217,8 @@ export interface Token {
     attackBonus?: number;
     /** The variant a Summon spirit was cast as (Air, Devil, Skeletal ...). */
     variant?: string;
+    /** A Beast Master's Primal Companion: the ranger's Wisdom modifier (`level` is the ranger's own then). */
+    wis?: number;
   };
   q: number;
   r: number;
@@ -361,6 +363,17 @@ export interface Token {
   bond?: string;
   /** Entropic Ward: the creature whose miss gives advantage against it. */
   wardEdge?: string;
+  /** Life-Giving Force (Vitality of the Tree): whose gift the temporary hit points are, how many; the turn the barbarian gave one in. */
+  treeGift?: { by: string; hp: number };
+  lifeOn?: string;
+  /** Travel Along the Tree: the free teleport of a rage just started is open; the 150 feet one of this rage is used. */
+  travel?: 'free';
+  travelFar?: boolean;
+  /** A Beast Master's command in this turn: the strikes of the beast left; a bonus-action command brings one more order (Exceptional Training). */
+  command?: { turn: string; strikes: number; order?: boolean };
+  /** The turn an Improved Lunar Radiance, a Bestial Fury's mark went off in. */
+  lunarOn?: string;
+  beastMarkOn?: string;
   /** Bewitching Magic: a free Steps of the Fey is open (until the turn ends). */
   bewitch?: boolean;
   /** Portent: the d20s rolled at the long rest that are left, and the turn one was used in. */
@@ -945,6 +958,8 @@ export type ClientMsg =
       power?: boolean;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */
       forgo?: boolean;
+      /** A Beast Master's beast strikes on its ranger's bonus action (`forgo`: in place of one of the ranger's attacks). */
+      command?: boolean;
       /** A legendary action (the place of the option in the monster's legendary list): the attack it makes, paid from the legendary pool. */
       legendary?: number;
     }

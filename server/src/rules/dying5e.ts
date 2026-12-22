@@ -16,6 +16,7 @@ import {
 import { type Room, publicName, addLog, UserError, type Actor, findToken } from '../room-core';
 import { addExhaustion } from './exhaustion5e';
 import { attackRng, CANNOT_ACT, featureTextOf } from './dnd5e';
+import { treeWithers } from './subclass5e';
 import { hurt, afterHurt, breakConcentration, incapacitatedEndsConcentration, saveEdge } from './damage5e';
 import { dismissSummons } from './summons5e';
 import { saveThen } from './decisions5e';
@@ -173,6 +174,7 @@ export function rageEnds(room: Room, t: Token): void {
   delete t.rageOn;
   delete t.frenzy;
   delete t.mindless;
+  treeWithers(room, t);
 }
 /** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
 export function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {

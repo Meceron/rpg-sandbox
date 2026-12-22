@@ -340,7 +340,7 @@ function ownSaveBonus(room: Room, t: Token, ability: Ability): number {
     if (c) return deriveStats(c, cat).saves[ability].total;
   }
   if (t.monsterId) {
-    const m = cat.monsters.find((x) => x.id === t.monsterId);
+    const m = monsterOf(room, t);
     if (m) {
       const named = m.saves.map((s) => /^(\w+)\s*([+-]\d+)/.exec(s)).find((x) => x && x[1].toLowerCase().startsWith(ability));
       return named ? Number(named[2]) : abilityMod(m, ability);

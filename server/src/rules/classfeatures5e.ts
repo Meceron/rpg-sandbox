@@ -21,7 +21,7 @@ import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
 import { usesLeft, spendUses, hitDiceOf, type Hero } from './features5e';
 import { heroForUse, healToken } from './rest5e';
 import { casterInfo } from './spells5e';
-import { eagle, inState, subclassFeature } from './subclass5e';
+import { eagle, inState, subclassFeature, treeRage } from './subclass5e';
 import { isWildRule, wildChoices, takeForm, isMoon, shedForm } from './wildshape5e';
 
 // ---------- class features ----------
@@ -333,6 +333,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       t.raging = true;
       if (inCombat) t.rageOn = `${b.combat.round}:${b.combat.turnTokenId}`;
       addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
+      treeRage(room, t, hero);
       if (hero.rules.some((r) => r.key === 'wilds-eagle')) eagle(room, t); // the Wild Heart's Eagle: part of the same bonus action
       // Mindless Rage: no charmed or frightened while the rage lasts (those on the barbarian end)
       if (hero.rules.some((r) => r.key === 'mindless-rage')) {
