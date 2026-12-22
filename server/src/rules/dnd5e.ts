@@ -127,6 +127,7 @@ import {
   doSwitchWeapons,
   reachPenalty,
   warnOpportunity,
+  noteStruck,
   clearOpportunities,
   resetEconomy,
   hasWarCaster,
@@ -756,6 +757,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const tgtHero = tgt.kind === 'pc' ? heroOf(room, tgt) : null;
   const tgtHas = (key: string) => !!tgtHero?.rules.some((r) => r.key === key);
   if (offer && !offer.react && tgtHas('escape-the-horde')) mods.dis.push('Escape the Horde');
+  if (offer && !offer.react && tgtHas('speedy')) mods.dis.push('Speedy');
   const mdef = tgt.mdef && tgt.mdef.by === att.id && tgt.mdef.turn === turnKey && tgtHas('multiattack-defense');
   const mdef24 = mdef && tgtHero!.d.features.some((f) => /^defensive tactics$/i.test(f.name.trim()) && /\bMultiattack Defense\b/i.test(f.text ?? ''));
   if (mdef24) mods.dis.push('Multiattack Defense');
@@ -921,6 +923,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (turnKey && ownTurn) {
     att.attackedOn = turnKey;
     att.attackedIds = { turn: turnKey, ids: [...(att.attackedIds?.turn === turnKey ? att.attackedIds.ids : []), tgt.id] };
+    if (melee) noteStruck(room, att, tgt);
   }
   if (offer) att.opportunity = att.opportunity!.filter((o) => o !== offer); // taken
   if (att.opportunity && !att.opportunity.length) delete att.opportunity;
@@ -1735,6 +1738,7 @@ export const dnd5e: RulesEngine = {
       delete t.reckless;
       delete t.attackedOn;
       delete t.attackedIds;
+      delete t.struckAt;
       delete t.frenzyOn;
       delete t.preyOn;
       delete t.horde;
@@ -1886,12 +1890,12 @@ export const dnd5e: RulesEngine = {
       const m = marked ? monsterOf(room, marked) : undefined;
       if (m) out.markLore = { resist: m.resist, immune: [...m.immune, ...m.conditionImmune], vulnerable: m.vulnerable };
     }
+    const auras = auraNotes(room, t);
+    if (auras.length) out.auras = auras;
     const hits = hitOptionsOf(room, t);
     if (hits.length) out.hitOptions = hits;
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);
-    const auras = auraNotes(room, t);
-    if (auras.length) out.auras = auras;
     if (form?.image) {
       out.portrait = undefined;
       out.monsterImage = form.image;

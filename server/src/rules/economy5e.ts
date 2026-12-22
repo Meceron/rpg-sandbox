@@ -11,9 +11,10 @@ import {
   type ClientMsg,
   getRuleset,
   speedOf,
+  leavesFreely,
 } from '@rpg/shared';
 import { type Room, catalogOf, feetPerHex, addLog, publicName, UserError, type Actor, findToken, getCharacterBook, sheetChanged, cleanStr } from '../room-core';
-import { attackOptionsFor, CANNOT_ACT, doAttack } from './dnd5e';
+import { attackOptionsFor, CANNOT_ACT, doAttack, monsterOf } from './dnd5e';
 import { sentinelDisengage } from './damage5e';
 import { heroOf } from './features5e';
 import { formOf } from './wildshape5e';
@@ -60,15 +61,48 @@ const movesInTurn = (room: Room, t: Token): boolean => {
   const acting = combat.turnTokenId === t.id || combat.turnTokenId === t.summon?.by || (!!t.follows && t.initiative === null);
   return combat.active && acting;
 };
+const turnOf = (room: Room): string => `${room.battle.combat.round}:${room.battle.combat.turnTokenId}`;
+/** A melee attack made in the attacker's own turn, a hit or a miss: Mobile and Fancy Footwork look at whom it went at. */
+export function noteStruck(room: Room, att: Token, tgt: Token): void {
+  const { combat } = room.battle;
+  if (!combat.active || combat.turnTokenId !== att.id) return;
+  const turn = turnOf(room);
+  att.struckAt = { turn, ids: [...(att.struckAt?.turn === turn ? att.struckAt.ids : []), tgt.id] };
+}
+/** Whether the enemy sees the mover: an opportunity attack needs it (a hidden mover is not told of at all, see warnOpportunity). */
+function sees(room: Room, e: Token, t: Token): boolean {
+  if (!e.conditions.includes('blinded') && !t.conditions.includes('invisible')) return true;
+  const senses = (formOf(room, e) ?? monsterOf(room, e))?.senses ?? [];
+  if (senses.some((s) => /blindsight/i.test(s))) return true;
+  return (
+    !e.conditions.includes('blinded') &&
+    (senses.some((s) => /truesight/i.test(s)) || !!e.riders?.some((r) => /^(?:see invisibility|true seeing)$/i.test(r.spell)))
+  );
+}
+/** Flyby and its like: the mover leaves anybody's reach freely (stepping into a polearm's reach still counts). */
+const slipsAway = (room: Room, t: Token): boolean => {
+  const m = formOf(room, t) ?? monsterOf(room, t);
+  return !!m && leavesFreely(m);
+};
 /** The enemies that could strike a token leaving their reach, with that reach in hexes. */
 function watchersOf(room: Room, t: Token): { e: Token; reach: number }[] {
   const ft = feetPerHex(room);
   // the reach of an enemy in hexes: its longest melee reach, at least the next hex (a hex may be 10 ft)
   const reachHexes = (e: Token): number => Math.max(1, Math.floor(Math.max(5, ...attackOptionsFor(room, e).map((o) => o.reach ?? 0)) / ft));
+  // Mobile, Fancy Footwork: whoever it made a melee attack at in this turn does not get to strike
+  const struck =
+    t.struckAt?.turn === turnOf(room) && heroOf(room, t)?.rules.some((r) => r.key === 'mobile' || r.key === 'fancy-footwork') ? t.struckAt.ids : [];
   return room.battle.tokens
     .filter(
       (e) =>
-        e.kind !== t.kind && !e.dead && e.hp > 0 && !e.reactionUsed && !e.riders?.some((r) => r.noReact) && !e.conditions.some((c) => CANNOT_ACT.includes(c)),
+        e.kind !== t.kind &&
+        !e.dead &&
+        e.hp > 0 &&
+        !e.reactionUsed &&
+        !e.riders?.some((r) => r.noReact) &&
+        !e.conditions.some((c) => CANNOT_ACT.includes(c)) &&
+        !struck.includes(e.id) &&
+        sees(room, e, t),
     )
     .map((e) => ({ e, reach: reachHexes(e) }));
 }
@@ -82,11 +116,12 @@ export function warnOpportunity(room: Room, t: Token, from: { q: number; r: numb
   const who: Token[] = [];
   const monsters: Token[] = [];
   const entered: Token[] = [];
+  const free = slipsAway(room, t);
   for (const { e, reach } of watchersOf(room, t)) {
     const rules = heroOf(room, e)?.rules ?? [];
     // Disengage keeps the mover safe, but not from a 2014 Sentinel
     if (t.disengaged && !rules.some((r) => r.key === 'sentinel-2014')) continue;
-    const i = steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
+    const i = free ? -1 : steps.findIndex((s, n) => n + 1 < steps.length && distance(e, s) <= reach && distance(e, steps[n + 1]) > reach);
     let at = i >= 0 ? steps[i] : undefined;
     // Polearm Master: stepping into the reach of a held polearm draws the attack too, struck where it came in
     if (!at && rules.some((r) => r.key === 'polearm-master') && attackOptionsFor(room, e).some((o) => o.polearm)) {
@@ -131,7 +166,7 @@ function takeOpportunity(room: Room, foe: Token, mover: Token): boolean {
 }
 /** Of two equally long ways the one that does not leave an enemy's reach is walked: a step out of it costs a hair more. */
 export function reachPenalty(room: Room, t: Token): ((from: { q: number; r: number }, to: { q: number; r: number }) => number) | null {
-  if (!provokes(room, t)) return null;
+  if (!provokes(room, t) || slipsAway(room, t)) return null;
   const watchers = watchersOf(room, t);
   if (!watchers.length) return null;
   return (from, to) => (watchers.some(({ e, reach }) => distance(e, from) <= reach && distance(e, to) > reach) ? 0.001 : 0);
