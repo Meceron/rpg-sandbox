@@ -9,20 +9,130 @@
   "initiativeDie": 20,
   "spellEffects": ["mark", "rider", "darts", "targets", "bless", "heroism", "smite", "note"],
   "conditions": [
-    { "id": "blinded", "name": "Vak", "short": "Va", "icon": "🕶️" },
-    { "id": "charmed", "name": "Elbűvölt", "short": "El", "icon": "💘" },
-    { "id": "deafened", "name": "Süket", "short": "Sü", "icon": "🔇" },
-    { "id": "frightened", "name": "Rémült", "short": "Ré", "icon": "😱" },
-    { "id": "grappled", "name": "Megragadott", "short": "Mr", "icon": "🤝" },
-    { "id": "incapacitated", "name": "Cselekvésképtelen", "short": "Cs", "icon": "💫" },
-    { "id": "invisible", "name": "Láthatatlan", "short": "Lá", "icon": "👻" },
-    { "id": "paralyzed", "name": "Megbénult", "short": "Mb", "icon": "⚡" },
-    { "id": "petrified", "name": "Kővé vált", "short": "Kő", "icon": "🗿" },
-    { "id": "poisoned", "name": "Mérgezett", "short": "Mé", "icon": "🤢" },
-    { "id": "prone", "name": "Földön fekvő", "short": "Fö", "icon": "⬇️" },
-    { "id": "restrained", "name": "Lefogott", "short": "Lf", "icon": "⛓️" },
-    { "id": "stunned", "name": "Kábult", "short": "Kb", "icon": "😵" },
-    { "id": "unconscious", "name": "Eszméletlen", "short": "Es", "icon": "💤" },
-    { "id": "concentrating", "name": "Koncentrál", "short": "Ko", "icon": "🧠" }
+    {
+      "id": "blinded",
+      "name": "Vak",
+      "short": "Va",
+      "icon": "🕶️",
+      "text": "Nem lát: minden látást igénylő képességpróbája kudarc. A támadásai hátránnyal, az ellene indított támadások előnnyel mennek."
+    },
+    {
+      "id": "charmed",
+      "name": "Elbűvölt",
+      "short": "El",
+      "icon": "💘",
+      "text": "Nem támadhatja meg azt, aki elbűvölte, és ártó képességgel vagy varázslattal sem célozhatja. Az elbűvölője előnnyel dob a vele szembeni társas próbákra."
+    },
+    { "id": "deafened", "name": "Süket", "short": "Sü", "icon": "🔇", "text": "Nem hall: minden hallást igénylő képességpróbája kudarc." },
+    {
+      "id": "frightened",
+      "name": "Rémült",
+      "short": "Ré",
+      "icon": "😱",
+      "text": "Amíg látja a félelme forrását, hátránnyal dob a képességpróbákra és a támadásokra, és önszántából nem mehet közelebb hozzá."
+    },
+    {
+      "id": "grappled",
+      "name": "Megragadott",
+      "short": "Mr",
+      "icon": "🤝",
+      "text": "A sebessége 0, és semmi nem növelheti. Véget ér, ha a fogója cselekvésképtelen lesz, vagy valami a fogás hatókörén kívülre viszi. 2024: hátránnyal támad mindenkit, aki nem a fogója."
+    },
+    {
+      "id": "incapacitated",
+      "name": "Cselekvésképtelen",
+      "short": "Cs",
+      "icon": "💫",
+      "text": "Nem cselekedhet, nincs bónusz akciója és reakciója, a koncentrációja megszakad. 2024: beszélni sem tud, és hátránnyal dob kezdeményezést, ha így éri a harc."
+    },
+    {
+      "id": "invisible",
+      "name": "Láthatatlan",
+      "short": "Lá",
+      "icon": "👻",
+      "text": "Különleges érzék vagy varázslat nélkül nem látható. A támadásai előnnyel, az ellene indított támadások hátránnyal mennek, kivéve az ellen, aki mégis látja."
+    },
+    {
+      "id": "paralyzed",
+      "name": "Megbénult",
+      "short": "Mb",
+      "icon": "⚡",
+      "text": "Cselekvésképtelen, nem mozoghat és nem beszélhet. Az Erő- és Ügyesség-mentője kudarc. Az ellene indított támadások előnnyel mennek, és az 5 lábon belülről érkező találat kritikus."
+    },
+    {
+      "id": "petrified",
+      "name": "Kővé vált",
+      "short": "Kő",
+      "icon": "🗿",
+      "text": "Kővé dermedt a felszerelésével együtt: cselekvésképtelen, nem mozoghat. Az Erő- és Ügyesség-mentője kudarc, az ellene indított támadások előnnyel mennek. Minden sebzésnek ellenáll, és a mérgezés nem hat rá."
+    },
+    { "id": "poisoned", "name": "Mérgezett", "short": "Mé", "icon": "🤢", "text": "Hátránnyal dob a támadásokra és a képességpróbákra." },
+    {
+      "id": "prone",
+      "name": "Földön fekvő",
+      "short": "Fö",
+      "icon": "⬇️",
+      "text": "Csak kúszhat, vagy a sebessége felét elköltve felállhat. A támadásai hátránnyal mennek. Az ellene indított támadás 5 lábon belülről előnnyel, távolabbról hátránnyal megy."
+    },
+    {
+      "id": "restrained",
+      "name": "Lefogott",
+      "short": "Lf",
+      "icon": "⛓️",
+      "text": "A sebessége 0. A támadásai és az Ügyesség-mentői hátránnyal, az ellene indított támadások előnnyel mennek."
+    },
+    {
+      "id": "stunned",
+      "name": "Kábult",
+      "short": "Kb",
+      "icon": "😵",
+      "text": "Cselekvésképtelen. Az Erő- és Ügyesség-mentője kudarc, az ellene indított támadások előnnyel mennek."
+    },
+    {
+      "id": "unconscious",
+      "name": "Eszméletlen",
+      "short": "Es",
+      "icon": "💤",
+      "text": "Cselekvésképtelen és földön fekszik, elejti, amit fogott, és nem tud a környezetéről. A sebessége 0, az Erő- és Ügyesség-mentője kudarc. Az ellene indított támadások előnnyel mennek, és az 5 lábon belülről érkező találat kritikus."
+    },
+    {
+      "id": "concentrating",
+      "name": "Koncentrál",
+      "short": "Ko",
+      "icon": "🧠",
+      "text": "Egy varázslatot tart fenn. Ha sebződik, Állóképesség-mentőt dob: a nehézség 10 vagy a sebzés fele, a nagyobbik (2024: legfeljebb 30). Megszakad, ha másik koncentrációs varázslatba kezd, cselekvésképtelen lesz vagy meghal."
+    }
+  ],
+  "glossary": [
+    {
+      "name": "Kimerültség",
+      "alias": "exhaustion",
+      "text": "2014: hat fokozat, egymásra épülve: 1. hátrány a képességpróbákra; 2. fele sebesség; 3. hátrány a támadásokra és a mentőkre; 4. fele maximális életerő; 5. a sebesség 0; 6. halál. 2024: fokozatonként −2 minden d20-próbára és −5 láb sebesség, a hatodik fokozat halál. Egy hosszú pihenő egy fokozatot vesz le."
+    },
+    {
+      "name": "Fedezék",
+      "alias": "cover",
+      "text": "Fél fedezék: +2 a Védettségre és az Ügyesség-mentőkre. Háromnegyed fedezék: +5 ugyanezekre. Teljes fedezék: közvetlenül nem célozható. Csak a legjobb fedezék számít, nem adódnak össze."
+    },
+    {
+      "name": "Lehetőségi támadás",
+      "alias": "opportunity attack",
+      "text": "Ha egy látható ellenség kilép a közelharci hatókörödből, reakcióként egy közelharci támadást tehetsz ellene, mielőtt elhagyja. Nem jár, ha az ellenség Disengage akciót használt, teleportált, vagy más mozdította el."
+    },
+    {
+      "name": "Halálmentő",
+      "alias": "death saving throw",
+      "text": "0 életerőnél a hős a köre elején d20-at dob: 10 vagy több siker, kevesebb kudarc. Három siker: stabil. Három kudarc: meghal. A természetes 20 1 életerővel talpra állítja, a természetes 1 két kudarc. A földön elszenvedett sebzés egy kudarc, kritikus találatnál kettő."
+    },
+    {
+      "name": "Rövid pihenő",
+      "alias": "short rest",
+      "text": "Legalább egy óra könnyű tevékenység. A végén a hős Hit Die-kat költhet: mindegyik dobása + az Állóképesség módosítója gyógyít."
+    },
+    {
+      "name": "Hosszú pihenő",
+      "alias": "long rest",
+      "text": "Legalább nyolc óra. Visszajön az összes életerő és a varázshelyek, és eggyel csökken a kimerültség. 2014: a Hit Die-k fele jön vissza, 2024: mind."
+    }
   ]
 }

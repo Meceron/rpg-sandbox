@@ -15,6 +15,7 @@ import { PartyPanel } from './Party';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap, LocationBar } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
+import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
 import { ShopModal } from './Shop';
@@ -115,6 +116,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [rewardOpen, setRewardOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [pickingChest, setPickingChest] = useState(false); // the next click on the map puts a chest there
   const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
@@ -226,6 +228,9 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         )}
         {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
         {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
+        <button onClick={() => setRulesOpen(true)} title="Keresés a szabályokban: állapotok, varázslatok, tárgyak, feat-ek …">
+          🔎 Szabályok
+        </button>
         {isDm && <button onClick={() => setRewardOpen(true)}>🏆 Jutalom</button>}
         {(isDm || view.shop) && (
           <button className={!isDm && view.shop ? 'primary' : ''} onClick={() => setShopOpen(true)}>
@@ -369,6 +374,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
       {bestiaryOpen && <BestiaryModal view={view} monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
+      {rulesOpen && <RulesSearchModal view={view} items={items} monsters={isDm ? monsters : null} onClose={() => setRulesOpen(false)} />}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && (
