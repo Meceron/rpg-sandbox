@@ -8,6 +8,7 @@ import {
   heroFeats,
   pactFamiliarForms,
   pactFixesFamiliar,
+  type MonsterDef,
   type SpellDef,
   type SummonInfo,
   summonChoices,
@@ -58,6 +59,41 @@ export function familiarFormsOf(room: Room, caster: Token): { forms: string[]; o
   const picked = Object.values(c.spellPicks ?? {}).flat();
   return { forms, only: !familiar.some((s) => picked.includes(s.id)) };
 }
+/** Put one summoned creature on the free cell nearest to its caster; null when there is none. Without a stat block: a plain placeholder. */
+export function placeSummon(
+  room: Room,
+  caster: Token,
+  m: MonsterDef | undefined,
+  name: string,
+  summon: NonNullable<Token['summon']>,
+  hp = m?.hp ?? 1,
+): Token | null {
+  const spot = freeNear(room, caster);
+  if (!spot) return null;
+  const t: Token = {
+    id: randomBytes(4).toString('hex'),
+    name: cleanStr(`${name} (${caster.name})`, 40, name),
+    kind: caster.kind,
+    ownerId: caster.ownerId,
+    characterId: null,
+    monsterId: m?.id ?? null,
+    summon,
+    q: spot.q,
+    r: spot.r,
+    color: caster.color,
+    hp,
+    maxHp: hp,
+    ac: m ? m.ac : 10,
+    speed: m ? m.speed : 30,
+    initBonus: m ? m.initBonus : 0,
+    initiative: null,
+    conditions: [],
+    hidden: caster.hidden,
+    movementUsed: 0,
+  };
+  room.battle.tokens.push(t);
+  return t;
+}
 /** A summoning spell was cast: its token (a pack spell: its tokens) appears next to the caster (a new cast of the same spell replaces the old ones). */
 
 export function summon(
@@ -87,34 +123,20 @@ export function summon(
   const name = m ? m.name : info.name;
   let placed = 0;
   for (let i = 1; i <= n; i++) {
-    const spot = freeNear(room, caster);
-    if (!spot) break;
-    room.battle.tokens.push({
-      id: randomBytes(4).toString('hex'),
-      name: cleanStr(`${name}${n > 1 ? ` ${i}` : ''} (${caster.name})`, 40, name),
-      kind: caster.kind,
-      ownerId: caster.ownerId,
-      characterId: null,
-      monsterId: m?.id ?? null,
-      summon: {
+    const made = placeSummon(
+      room,
+      caster,
+      m,
+      `${name}${n > 1 ? ` ${i}` : ''}`,
+      {
         by: caster.id,
         spell: spell.name,
         ...(spell.concentration ? { concentration: true } : {}),
         ...(scaled ? { level: slot, attackBonus, ...(variant ? { variant } : {}) } : {}),
       },
-      q: spot.q,
-      r: spot.r,
-      color: caster.color,
       hp,
-      maxHp: hp,
-      ac: m ? m.ac : 10,
-      speed: m ? m.speed : 30,
-      initBonus: m ? m.initBonus : 0,
-      initiative: null,
-      conditions: [],
-      hidden: caster.hidden,
-      movementUsed: 0,
-    });
+    );
+    if (!made) break;
     placed += 1;
   }
   if (!placed) {

@@ -130,6 +130,16 @@ const FEATURES: [RegExp, string][] = [
   [/^(flurry|patient|step-)/, 'ability_monk_roundhousekick'],
   [/^(font-of-magic|arcane)/, 'spell_arcane_arcane04'],
   [/^health-funnel/, 'spell_shadow_lifedrain'],
+  [/^breath-weapon/, 'spell_fire_flamebolt'],
+  [/^(radiance|corona)/, 'spell_holy_holybolt'],
+  [/^destructive-wrath/, 'spell_nature_lightning'],
+  [/^(invoke-duplicity|trickery-cloak|shadow-cloak|psychic-veil)/, 'spell_magic_lesserinvisibilty'],
+  [/^(shadow-step|psychic-teleportation|steps-of-the-fey|travel-|moonlight-step)/, 'spell_arcane_blink'],
+  [/^elemental-/, 'spell_nature_starfall'],
+  [/^(portent|clairvoyant)/, 'spell_holy_mindvision'],
+  [/^(primal-companion|companion-)/, 'spell_nature_spiritwolf'],
+  [/^wholeness-of-body/, 'spell_nature_healingtouch'],
+  [/^vitality-of/, 'spell_nature_stranglevines'],
 ];
 
 export const featureIcon = (key: string): string => byName(FEATURES, key) ?? 'ability_marksmanship';

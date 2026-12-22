@@ -31,5 +31,6 @@ export function useAim(): AimState | null {
   return useSyncExternalStore(
     (cb) => (listeners.add(cb), () => listeners.delete(cb)),
     () => state,
+    () => state,
   );
 }

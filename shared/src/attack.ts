@@ -1,6 +1,7 @@
 // Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
+import { martialDie } from './features';
 import { masteryFits } from './mastery';
 import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
@@ -46,6 +47,8 @@ export interface AttackOption {
   light?: boolean;
   /** A weapon with the heavy property (Great Weapon Master). */
   heavy?: boolean;
+  /** A versatile melee weapon (Battering Roots). */
+  versatile?: boolean;
   /** A ranged weapon (one with ammunition, a dart), not a thrown melee weapon (2014 Sharpshooter). */
   rangedWeapon?: boolean;
   /** A weapon with the loading property: one shot with it per action, bonus action or reaction (Crossbow Expert ignores it). */
@@ -277,6 +280,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(plus > 0 || wmOn || item.rarity ? { magical: true } : {}),
         ...(wmOn?.slayer ? { slayer: { dice: wmOn.slayer.dice, type: wmOn.slayer.type ?? (m[2] ?? '').toLowerCase(), vs: wmOn.slayer.vs, name: e.name } } : {}),
         ...(has('heavy') ? { heavy: true } : {}),
+        ...(melee && has('versatile') ? { versatile: true } : {}),
         ...(has('light') ? { light: true } : {}),
         ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
@@ -314,15 +318,15 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;
   // Unarmed Fighting: a d6 (a d8 with no weapon and no shield in hand) + Strength; a monk keeps the bigger die
-  const martialDie = martial ? (c.level >= 17 ? 10 : c.level >= 11 ? 8 : c.level >= 5 ? 6 : 4) : 0;
+  const monkDie = martial ? martialDie(c.level) : 0;
   const styleDie = unarmedStyle ? (!wielded.length && !shielded ? 8 : 6) : 0;
-  const fistDie = Math.max(martialDie, styleDie);
+  const fistDie = Math.max(monkDie, styleDie);
   out.push({
     id: 'unarmed',
     name: 'Ütés (fegyvertelen)',
     bonus: fist + d.proficiency,
     damage: [fistDie ? { dice: `1d${fistDie}`, flat: fist, type: 'bludgeoning' } : { dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }],
-    ...(styleDie > martialDie ? { style: 'Unarmed Fighting' } : {}),
+    ...(styleDie > monkDie ? { style: 'Unarmed Fighting' } : {}),
     reach: 5,
     range: null,
     source: 'unarmed',
@@ -424,7 +428,11 @@ export function heroAttacksPerAction(features: readonly { name: string }[], clas
 export function warMagicUpTo(features: readonly { name: string; text?: string }[]): number | null {
   const says = (what: RegExp) => features.some((f) => what.test(f.text ?? ''));
   if (says(/replace two of the attacks with a casting of one of your level 1 or (?:level )?2/i)) return 2;
-  return says(/replace one of the attacks with a casting of one of your [\w ]*cantrips/i) ? 0 : null;
+  // (the 2024 College of Valor's Extra Attack: a cantrip in place of one of the attacks)
+  return says(/replace one of the attacks with a casting of one of your (?:\w+ ){0,4}cantrips/i) ||
+    says(/cast one of your cantrips .{0,60}in place of one of those attacks/i)
+    ? 0
+    : null;
 }
 
 /** How many attacks such a spell takes the place of: a cantrip one, a spell of level 1-2 two (Improved War Magic); 0: it cannot. */

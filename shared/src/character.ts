@@ -558,7 +558,7 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
     passivePerception: 10 + (skills.find((s) => s.id === 'perception')?.total ?? 0) + fx.passivePerception,
     maxHp,
     ac,
-    speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus + fx.speed),
+    speed: Math.max(0, (race?.speed ?? 30) + c.speedBonus + fx.speed + (features.some((f) => /^aura of alacrity$/i.test(f.name.trim())) ? 10 : 0)),
     initiative: mods.dex + fx.initiative + (fx.initiativeProficiency ? prof : 0) + sx.initiative.reduce((n, a) => n + mods[a], 0),
     spellSaveDc: spellMod === undefined ? undefined : 8 + prof + spellMod,
     spellAttack: spellMod === undefined ? undefined : prof + spellMod,

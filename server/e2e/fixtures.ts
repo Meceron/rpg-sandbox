@@ -100,6 +100,14 @@ export const FIXTURE = {
     race('orc', 'Ork', { str: 2 }),
     race('goblin', 'Goblin', { dex: 2 }),
     race('dwarf', 'Törpe', { con: 2 }),
+    // its breath is aimed on the map (browser/subclass.spec.ts)
+    {
+      ...race('dragonborn', 'Sárkányfajzat', { str: 2 }),
+      traits: [
+        { name: 'Draconic Ancestry', text: 'Choose one type of dragon.' },
+        { name: 'Breath Weapon', text: 'When you take the Attack action, you can replace one of your attacks with an exhalation of magical energy.' },
+      ],
+    },
   ],
   classes: [
     cls('mage', 'Mágus', 6, 'int', undefined, ['Arcane Recovery']),
@@ -109,6 +117,7 @@ export const FIXTURE = {
     cls('rogue', 'Zsivány', 8, undefined, undefined, ['Sneak Attack', 'Cunning Action']),
     cls('warrior', 'Harcos', 10, undefined, undefined, ['Second Wind', 'Action Surge (one use)']),
     cls('druid', 'Druida', 8, 'wis', undefined, ['Wild Shape']),
+    cls('monk', 'Szerzetes', 8, undefined, undefined, ['Shadow Step']),
   ],
   monsters: [
     monster("Foreman Rhahk'Zor", '2', 76, 15, 'Greatclub', 'Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) bludgeoning damage.'),

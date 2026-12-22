@@ -1,3 +1,5 @@
+import type { AskKind } from './asks';
+import type { HeroAbility } from './heroAbility';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
@@ -54,6 +56,8 @@ export interface SpellHold {
   save?: { ability: Ability; dc: number };
   /** A failed repeat save turns the held conditions into this one for good (a gaze turning to stone: restrained, then petrified); either way the hold ends then. */
   worsen?: string;
+  /** Any damage ends them (Dark Delirium). */
+  fragile?: boolean;
   /** Put on in the creature's own turn: the save waits for the end of its next turn (a gaze met at the start of a turn). */
   wait?: boolean;
 }
@@ -102,6 +106,8 @@ export interface TokenRider {
   acBonus?: number;
   /** Barkskin: the AC can't be less than this. */
   acFloor?: number;
+  /** It takes no reactions, or only no opportunity attacks (Open Hand Technique). */
+  noReact?: 'all' | 'opportunity';
   /** Mage Armor: the AC the holder has with the spell's base (13 + Dex) in place of its own unarmored base. */
   acBase?: number;
 }
@@ -211,6 +217,8 @@ export interface Token {
     attackBonus?: number;
     /** The variant a Summon spirit was cast as (Air, Devil, Skeletal ...). */
     variant?: string;
+    /** A Beast Master's Primal Companion: the ranger's Wisdom modifier (`level` is the ranger's own then). */
+    wis?: number;
   };
   q: number;
   r: number;
@@ -243,6 +251,8 @@ export interface Token {
     r: number;
     /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */
     react?: boolean;
+    /** The reaction is spent already: the attack is a part of it (Glorious Defense) */
+    paid?: boolean;
     /** Riposte (Battle Master): the creature missed this one in melee; the attack carries the maneuver */
     riposte?: boolean;
   }[];
@@ -335,6 +345,57 @@ export interface Token {
   feyStruck?: { turn: string; ids: string[] };
   /** Radiant Soul: the turn its Charisma was added to a spell's damage (once a turn). */
   radiantSoulOn?: string;
+  /** The turn ("round:token", '' out of combat) of the last Divine Smite that hit: Inspiring Smite follows it. */
+  smitedOn?: string;
+  /** The Trickery cleric's illusion (Invoke Duplicity): where it is, and the turns it still lasts; `conc`: with the concentration (2014). */
+  duplicate?: { q: number; r: number; rounds: number; conc?: boolean };
+  /** Invisible by a feature that ends when it attacks or casts (Cloak of Shadows ...): its name. */
+  veil?: string;
+  /** Advantage on the next attack of this turn ("round:token"), by a teleport (Shadow Step): `melee`, only a melee one. */
+  edge?: { turn: string; name: string; melee?: boolean };
+  /** Tides of Chaos is on: advantage on the next d20. */
+  tides?: boolean;
+  /** The turn of the last Wild Magic roll. */
+  surgedOn?: string;
+  /** Bastion of Law: the d8s left, and whose they are. */
+  bastion?: { dice: number; by: string };
+  /** Clairvoyant Combatant: the creature the warlock's mind is tied to. */
+  bond?: string;
+  /** Entropic Ward: the creature whose miss gives advantage against it. */
+  wardEdge?: string;
+  /** Life-Giving Force (Vitality of the Tree): whose gift the temporary hit points are, how many; the turn the barbarian gave one in. */
+  treeGift?: { by: string; hp: number };
+  lifeOn?: string;
+  /** Travel Along the Tree: the free teleport of a rage just started is open; the 150 feet one of this rage is used. */
+  travel?: 'free';
+  travelFar?: boolean;
+  /** A Beast Master's command in this turn: the strikes of the beast left; a bonus-action command brings one more order (Exceptional Training). */
+  command?: { turn: string; strikes: number; order?: boolean };
+  /** The turn an Improved Lunar Radiance, a Bestial Fury's mark went off in. */
+  lunarOn?: string;
+  beastMarkOn?: string;
+  /** Bewitching Magic: a free Steps of the Fey is open (until the turn ends). */
+  bewitch?: boolean;
+  /** Portent: the d20s rolled at the long rest that are left, and the turn one was used in. */
+  portent?: number[];
+  portentOn?: string;
+  /** A Portent is on this creature: its next attack roll or save is this. */
+  foretold?: number;
+  /** An Action Surge brought the Eldritch Knight's Arcane Charge: the teleport is still open (until the turn ends). */
+  charge?: boolean;
+  /** Quivering Palm: the creature with the vibrations. */
+  quiver?: string;
+  /** The turn a Psychic Blade was used in with the action (the second one is a bonus action). */
+  bladeOn?: string;
+  /** Once a turn: Psionic Strike, Elemental Epitome ... used in this turn. */
+  psiOn?: string;
+  epitomeOn?: string;
+  /** Destructive Wrath is armed: the next lightning or thunder damage is the highest. */
+  destructive?: boolean;
+  /** The held die of Bardic Inspiration is a Valor bard's: it may go to damage or to the AC too. */
+  inspirationFight?: boolean;
+  /** The turn ("round:token") of the last spell cast with an action, and its level (War Magic, Battle Magic). */
+  castOn?: { turn: string; level: number };
   /** A druid in a beast's shape. */
   wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
@@ -425,9 +486,19 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect' | 'intercept';
+  kind: AskKind;
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
+}
+
+/** A choice of an attack: its key in the message, and how the panel shows it. */
+export interface AttackChoice {
+  key: string;
+  name: string;
+  /** Only one of the choices of a group goes with a hit (Open Hand's three). */
+  group?: string;
+  /** The damage dice it goes with instead of the weapon's (the second Psychic Blade). */
+  dice?: string;
 }
 
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
@@ -450,6 +521,11 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
   features?: FeatureView[];
+  /** The hero's abilities aimed on the map now (a breath, a teleport ...): listed and aimed like spells. */
+  abilities?: HeroAbility[];
+  /** The bonus attacks its subclass gives now (War Priest ...), and what a hit may bring (attack message: bonusAttack, onHit). */
+  bonusAttacks?: AttackChoice[];
+  hitOptions?: AttackChoice[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */
   hitDice?: HitDiceView;
   /**
@@ -866,6 +942,10 @@ export type ClientMsg =
       horde?: boolean;
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
+      /** A subclass's bonus-action attack (see TokenView.bonusAttacks): War Priest, the 2014 War Magic, Battle Magic ... */
+      bonusAttack?: string;
+      /** What the hit brings besides its damage, of the choices the attacker has (see TokenView.hitOptions). */
+      onHit?: string[];
       /** Crossbow Expert (2014): the bonus-action shot with a hand crossbow after the Attack action. */
       crossbow?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */
@@ -878,6 +958,8 @@ export type ClientMsg =
       power?: boolean;
       /** Pact of the Chain / the Legion: the familiar attacks with its reaction, in place of one attack of its master's Attack action. */
       forgo?: boolean;
+      /** A Beast Master's beast strikes on its ranger's bonus action (`forgo`: in place of one of the ranger's attacks). */
+      command?: boolean;
       /** A legendary action (the place of the option in the monster's legendary list): the attack it makes, paid from the legendary pool. */
       legendary?: number;
     }

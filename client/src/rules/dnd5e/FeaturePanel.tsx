@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { distance, slotPointCost, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 
+import { requestAction } from './actionRequest';
 import { featureBlock, type FeatureState } from './featureBlock';
 import { WildShapeControls } from './WildShape';
 
@@ -15,6 +16,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const [touchId, setTouchId] = useState(''); // the one Lay on Hands touches ('' = the hero itself)
   const [amount, setAmount] = useState('');
   const [spark, setSpark] = useState('heal'); // Divine Spark: heal, or radiant / necrotic damage
+  const [modes, setModes] = useState<Record<string, string>>({}); // the choice made for a feature that has some (which beast, how many dice ...)
   const [fontMode, setFontMode] = useState<'toPoints' | 'toSlot'>('toPoints'); // Font of Magic: a slot into points, or points into a slot
   const [fontSlot, setFontSlot] = useState(0);
   const combat = view.battle.combat;
@@ -30,8 +32,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
   const others = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === 'pc' && !t.dead);
   // the creatures this hero summoned (Health Funnel feeds them)
   const mine = view.battle.tokens.filter((t) => t.summon?.by === token.id && !t.dead);
-  // any creature within 30 feet (Divine Spark), the hero included
-  const near = view.battle.tokens.filter((t) => !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet <= 30);
+  // any creature within the feature's range (Divine Spark: 30 feet), the hero included
+  const near = (range: number) => view.battle.tokens.filter((t) => !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) * feet <= range);
   const touch = view.battle.tokens.filter((t) => t.kind === 'pc' && !t.dead && distance({ q: t.q, r: t.r }, { q: token.q, r: token.r }) <= 1);
 
   const state: FeatureState = { isDm, stuck, combatActive: combat.active, ownTurn, bonusUsed: !!token.bonusUsed, actionUsed: !!token.actionUsed };
@@ -112,7 +114,11 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
         .map((f) => {
           const wild = f.key.startsWith('wild-shape');
           const why = wild ? '' : block(f);
-          const picks = f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : f.target === 'creature' ? near : [];
+          const picks =
+            f.target === 'ally' ? others : f.target === 'touch' ? touch : f.target === 'summon' ? mine : f.target === 'creature' ? near(f.range ?? 30) : [];
+          const chosen = f.choices?.some((c) => c.value === modes[f.key]) ? modes[f.key] : (f.choices?.[0]?.value ?? '');
+          // aimed on the map: its abilities are among the spells
+          const aimed = f.aimed ? (token.abilities ?? []).filter((a) => a.feature === f.key) : [];
           const summonId = f.target === 'summon' ? (picks.some((t) => t.id === target) ? target : (picks[0]?.id ?? '')) : '';
           const diceLeft = hitDice?.left ?? 0;
           return (
@@ -128,7 +134,22 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
               </summary>
               <p className="muted small">{f.summary}</p>
               {wild && <WildShapeControls view={view} send={send} token={token} feature={f} state={state} />}
-              {!wild && (
+              {f.aimed && (
+                <div className="btn-row">
+                  {aimed.map((a) => (
+                    <button
+                      key={a.id}
+                      disabled={!!why && !a.noCost && !a.asAttack}
+                      title={why || 'A Varázslatok panelen, a térképre kattintva célzod meg'}
+                      onClick={() => requestAction({ tokenId: token.id, kind: 'spell', id: a.id })}
+                    >
+                      🎯 {a.name}
+                    </button>
+                  ))}
+                  {!aimed.length && <span className="muted small">Most nem használható.</span>}
+                </div>
+              )}
+              {!wild && !f.aimed && (
                 <div className="btn-row">
                   {f.target === 'ally' && (
                     <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -158,6 +179,16 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                         </select>
                       )}
                     </>
+                  )}
+                  {f.choices && (
+                    <select value={chosen} aria-label={`${f.name}: melyik?`} onChange={(e) => setModes((m) => ({ ...m, [f.key]: e.target.value }))}>
+                      {!f.choices.length && <option value="">Nincs miből választani</option>}
+                      {f.choices.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
                   )}
                   {f.key === 'font-of-magic' && (
                     <>
@@ -225,7 +256,8 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                     disabled={
                       !!why ||
                       (f.key === 'font-of-magic' && (!fontLevel || (fontMode === 'toSlot' && (f.left ?? 0) < slotPointCost(fontLevel)))) ||
-                      ((f.target === 'ally' || f.target === 'creature') && !target) ||
+                      ((f.target === 'ally' || f.target === 'creature') && !picks.some((t) => t.id === target)) ||
+                      (!!f.choices && !chosen) ||
                       (f.target === 'summon' && (!summonId || diceLeft <= 0))
                     }
                     title={why || f.summary}
@@ -237,16 +269,24 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                           : f.target === 'ally'
                             ? { targetId: target }
                             : f.target === 'creature'
-                              ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : {}) }
+                              ? { targetId: target, ...(f.key === 'divine-spark' ? { mode: spark } : chosen ? { mode: chosen } : {}) }
                               : f.target === 'summon'
                                 ? { targetId: summonId, amount: Math.max(1, Math.min(diceLeft, Number(amount) || 1)) }
                                 : f.target === 'touch'
                                   ? { ...(touchId ? { targetId: touchId } : {}), amount: Number(amount) || Math.min(f.left ?? 1, missing) }
-                                  : {},
+                                  : chosen
+                                    ? { mode: chosen }
+                                    : {},
                       )
                     }
                   >
-                    {f.key.startsWith('indomitable') ? (f.active ? 'Leveszem' : '🛡 Élesítem') : f.active ? '😮‍💨 Vége' : 'Használom'}
+                    {f.key.startsWith('indomitable') || f.key === 'destructive-wrath'
+                      ? f.active
+                        ? 'Leveszem'
+                        : '🛡 Élesítem'
+                      : f.active
+                        ? '😮‍💨 Vége'
+                        : 'Használom'}
                   </button>
                 </div>
               )}

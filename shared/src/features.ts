@@ -3,6 +3,7 @@
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
 import { proficiencyBonus, type Ability, type Derived } from './character';
+import { SUBCLASS_RULES } from './subclassRules';
 
 /** What using the feature costs in a turn. `none` = nothing (it is automatic, or it only ends something). */
 export type FeatureCost = 'action' | 'bonus' | 'free' | 'none';
@@ -13,6 +14,12 @@ export type Recharge = 'short' | 'long';
 export interface FeatureCtx {
   level: number;
   mods: Record<Ability, number>;
+}
+
+/** A choice of a feature's button. */
+export interface FeatureChoice {
+  value: string;
+  label: string;
 }
 
 export interface FeatureRule {
@@ -38,6 +45,12 @@ export interface FeatureRule {
   restOnly?: boolean;
   /** Nothing to press: the engine applies it by itself (Sneak Attack in an attack, Cunning Action as a way to take an action). */
   auto?: boolean;
+  /** It is aimed on the map: used from the Spells panel (see heroAbility.ts), its button here only leads there. */
+  aimed?: boolean;
+  /** How far the creature picked may be (feet; `target: 'creature'`, 30 when not said). */
+  range?: number;
+  /** What is chosen with the button (sent as `mode`). */
+  choices?: FeatureChoice[];
   /** One line for the button's tooltip / the list. */
   summary: string;
 }
@@ -874,12 +887,13 @@ export const FEATURE_RULES: FeatureRule[] = [
     auto: true,
     summary: 'A Rohanást, Kitérést és Elbújást bónusz cselekvésként is megteheted.',
   },
+  ...SUBCLASS_RULES,
 ];
 
 /** "Action Surge (one use)" -> "action surge". */
 export const normalizeFeatureName = (name: string): string =>
   name
-    .replace(/\(.*?\)/g, '')
+    .replace(/\([^()]*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -908,6 +922,8 @@ export const slotPointCost = (level: number): number => [0, 2, 3, 5, 6, 7][level
 export const rageDamage = (level: number): number => (level >= 16 ? 4 : level >= 9 ? 3 : 2);
 /** The Sneak Attack dice of a level: half the level rounded up, d6s. */
 export const sneakDice = (level: number): string => `${Math.max(1, Math.ceil(level / 2))}d6`;
+/** The Martial Arts die of a monk. */
+export const martialDie = (level: number): number => (level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4);
 /** The Bardic Inspiration die of a level. */
 export const inspirationDie = (level: number): number => (level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6);
 
@@ -943,6 +959,9 @@ export interface FeatureView {
   left: number | null;
   restOnly?: boolean;
   auto?: boolean;
+  aimed?: boolean;
+  range?: number;
+  choices?: FeatureChoice[];
   /** Rage is on / a die of inspiration is held ... for the features that have a state. */
   active?: boolean;
 }

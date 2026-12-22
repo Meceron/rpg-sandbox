@@ -180,7 +180,7 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
     const why = f.key.startsWith('wild-shape') ? '' : featureBlock(f, state);
     if (why) return refuse(`${f.name}: ${why}`);
     // what needs a choice of its own is made in its panel
-    if (!f.active && (f.key === 'font-of-magic' || f.key.startsWith('wild-shape') || f.target === 'summon')) {
+    if (!f.active && ((f.choices && f.choices.length !== 1) || f.key === 'font-of-magic' || f.key.startsWith('wild-shape') || f.target === 'summon')) {
       showPanel('.feature-panel');
       return refuse(`${f.name}: válaszd ki a részleteket a Képességek panelen.`);
     }
@@ -228,8 +228,21 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
       badge: s.level ? String(s.level) : undefined,
       run: () => requestAction({ tokenId: token.id, kind: 'spell', id: s.id }),
     })),
+    // the hero's aimed abilities (a breath, a teleport): run by the spell panel
+    ...(token.abilities ?? []).map((a): Slot => {
+      const f = token.features?.find((x) => x.key === a.feature);
+      return {
+        key: `s:${a.id}`,
+        name: a.name,
+        title: `${a.name}: ${a.text}`,
+        icon: featureIcon(a.feature),
+        sign: '⭐',
+        badge: f?.left === null || f?.left === undefined ? undefined : String(f.left),
+        run: () => requestAction({ tokenId: token.id, kind: 'spell', id: a.id }),
+      };
+    }),
     ...(token.features ?? [])
-      .filter((f) => !f.auto)
+      .filter((f) => !f.auto && !f.aimed)
       .map((f): Slot => ({
         key: `f:${f.key}`,
         name: f.name,

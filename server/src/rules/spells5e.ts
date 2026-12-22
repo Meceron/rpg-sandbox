@@ -28,6 +28,9 @@ import {
   lairWindow,
   asCast,
   getRuleset,
+  heroAbilities,
+  isHeroAbility,
+  featureRecharge,
   TURN_STATES,
   featSpellKey,
   featFreeLeft,
@@ -143,6 +146,8 @@ import { wakeUp } from './dying5e';
 import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
+import { sideOf } from './auras5e';
+import { afterSlotSpell, fatedD20, featureEdges, spendEdges, destructive, heroSpecial, spellSaveDis, thunderbolt, turnOf, unveil } from './subclass5e';
 import { NO_COVER, coverOf } from './cover5e';
 import { swallowOnFailedSave } from './swallow5e';
 
@@ -270,8 +275,12 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const entryName = ability && monster ? (monster[ability.section]?.[ability.index]?.name ?? '') : '';
   if (ability && monster && !formAllows(entryName, monsterShapes(monster), caster.form))
     throw new UserError(`${caster.name} ebben az alakban nem használhatja: ${entryName}.`);
+  // a hero's own ability aimed on the map (a Dragonborn's breath ...): made as a spell too, its uses are its feature's
+  const ownHero = isHeroAbility(String(msg.spellId ?? '')) ? heroOf(room, caster) : null;
+  const own = ownHero ? heroAbilities(ownHero.d, ownHero.ctx.level, caster).find((a) => a.id === msg.spellId) : undefined;
+  const ownRule = own ? ownHero!.rules.find((r) => r.key === own.feature) : undefined;
   const known = cat.spells.find((s) => s.id === msg.spellId);
-  const spell = abilitySpell ?? (known ? asCast(known) : undefined);
+  const spell = own ?? abilitySpell ?? (known ? asCast(known) : undefined);
   if (!spell) throw new UserError('Nincs ilyen varázslat a katalógusban.');
   const limited = ability ? limitedUse(room, caster, ability.section, ability.index) : null;
   checkUsable(caster, limited);
@@ -296,8 +305,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     const stuck = caster.conditions.find((c) => CANNOT_ACT.includes(c));
     if (stuck) throw new UserError(`${caster.name} most nem tud varázsolni (${condName(stuck)}).`);
   }
+  const isSpell = !ability && !own;
   let info = casterInfo(room, caster);
   if (abilitySpell) info = { ...info, saveDc: abilitySpell.saveDc };
+  if (own) {
+    info = { ...info, saveDc: own.saveDc };
+    if (ownRule && (usesLeft(caster, ownRule, ownHero!.ctx) ?? own.uses) < own.uses)
+      throw new UserError(`${own.name}: nincs több használat (${featureRecharge(ownRule, ownHero!.ctx) === 'short' ? 'rövid' : 'hosszú'} pihenőig).`);
+  }
   // a feat's or the race's spell is cast with its own ability (with a slot too), and may be cast without a slot as the text says
   const featSpell = info.featSpells?.get(spell.id);
   if (featSpell && info.withAbility) info = { ...info, ...info.withAbility(featSpell.ability) };
@@ -311,14 +326,15 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  if (own?.special) return heroSpecial(room, actor, caster, ownHero!, own, ownRule, msg);
   // armor the hero is not trained with: no spell can be cast in it (the DM too: take it off on the sheet)
-  const badArmor = ability ? undefined : untrainedArmorOf(caster);
+  const badArmor = ability || own ? undefined : untrainedArmorOf(caster);
   if (badArmor) throw new UserError(`${caster.name} nem tud varázsolni: nem jártas ebben a páncélban (${badArmor}).`);
-  if (!isDm && caster.wild) {
+  if (!isDm && caster.wild && !own) {
     const hero = heroOf(room, caster);
     if (hero && !castsInForm(caster, hero, spell.name)) throw new UserError(`Állatalakban nem tudod elmondani: ${spell.name}. Előbb alakulj vissza.`);
   }
-  if (!isDm && !charged && !info.known?.has(spell.id))
+  if (!isDm && !charged && !own && !info.known?.has(spell.id))
     throw new UserError(
       info.sheet?.has(spell.id)
         ? 'Ez a varázslat nincs előkészítve (a előkészítés a következő hosszú pihenőnél vált, vagy ha a DM jóváhagyja).'
@@ -352,7 +368,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
-  const meta = msg.metamagic ? metamagicFor(room, caster, spell, slot, String(msg.metamagic), msg.metamagicType) : null;
+  const meta = msg.metamagic && !own ? metamagicFor(room, caster, spell, slot, String(msg.metamagic), msg.metamagicType) : null;
   const mm = meta?.o.key;
   const castingTime = mm === 'quickened' ? 'bonus' : featFree && featSpell?.castAs ? featSpell.castAs : spell.castingTime;
   const combat = b.combat.active;
@@ -362,7 +378,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const offer = combat && !ownTurn && castingTime === 'action' ? caster.opportunity?.find((o) => o.id === oneTarget && !o.react) : undefined;
   const warCast = !!offer && hasWarCaster(room, caster);
   // War Magic: the spell takes the place of attacks of the Attack action (a started one, or this very one), once an action
-  const swap = ownTurn && castingTime === 'action' && !caster.warMagicUsed ? warMagicCost(warMagicOf(room, caster), spell.level) : 0;
+  // (the 2024 Breath Weapon too, as often as it can be used)
+  const swap =
+    !ownTurn || castingTime !== 'action' ? 0 : own ? (own.asAttack ? 1 : 0) : caster.warMagicUsed ? 0 : warMagicCost(warMagicOf(room, caster), spell.level);
   const swaps = swap > 0 && (!caster.actionUsed || (caster.attacksLeft ?? 0) >= swap);
   if (combat && !isDm) {
     if (castingTime === 'longer') throw new UserError('Ezt a varázslatot csak harcon kívül lehet elmondani.');
@@ -421,6 +439,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     targets = b.tokens
       .filter((t) => !t.dead && covered.has(hexKey(t.q, t.r)) && !spared.has(t.id) && (t.id !== caster.id || area.origin === 'point'))
       .filter((t) => !t.swallowedBy || t.swallowedBy.by === caster.swallowedBy?.by) // nothing outside reaches a swallowed creature
+      .filter((t) => !own?.foes || sideOf(room, t) !== sideOf(room, caster))
       .slice(0, 40);
   } else {
     const ids = [...new Set((msg.targetIds ?? []).map(String))].slice(0, 12);
@@ -487,7 +506,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const parts: DamagePart[] = healDice ? [{ dice: healDice, flat: spell.heal!.addMod ? mod : 0, type: 'gyógyítás' }] : spellDamage(spell, slot, info.level);
   // the subclass features of a caster: Disciple of Life (2 + the slot's level more healing from a spell of 1st level or higher),
   // Empowered Evocation (+ Intelligence to the damage of an evocation spell)
-  const casterHero = info.kind === 'pc' && !ability ? heroOf(room, caster) : null;
+  const casterHero = info.kind === 'pc' && !ability && !own ? heroOf(room, caster) : null;
   const casterHas = (key: string) => !!casterHero?.rules.some((r) => r.key === key);
   const disciple = healDice && slot >= 1 && casterHas('disciple-of-life') ? 2 + slot : 0;
   if (disciple) parts[0] = { ...parts[0], flat: parts[0].flat + disciple };
@@ -573,11 +592,16 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     else if (castingTime === 'action') {
       const left = swaps ? (caster.actionUsed ? (caster.attacksLeft ?? 0) : attacksPerAction(room, caster)) - swap : 0;
       caster.actionUsed = true;
-      if (swaps) caster.warMagicUsed = true;
+      if (swaps && !own) caster.warMagicUsed = true;
       if (left > 0) caster.attacksLeft = left;
       else delete caster.attacksLeft;
+      if (isSpell) caster.castOn = { turn: turnOf(room), level: spell.level };
     }
   }
+  // (what the caster was as it cast: unseen, for its attack roll and for Magical Ambush)
+  const castWith = [...caster.conditions];
+  const ambush = !!heroOf(room, caster)?.rules.some((r) => r.key === 'magical-ambush') && (caster.hidden || castWith.includes('invisible'));
+  if (isSpell) unveil(room, caster); // Cloak of Shadows ends with a spell
   if (!free) {
     caster.slotsUsed ??= Array(9).fill(0);
     caster.slotsUsed[slot - 1] += 1;
@@ -585,6 +609,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (featFree && featSpell?.free === 'long')
     caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: (caster.featureUsed?.[featSpellKey(spell.id)] ?? 0) + 1 };
   if (meta) spendUses(caster, meta.rule, meta.cost);
+  if (own && ownRule?.uses && own.uses) spendUses(caster, ownRule, own.uses);
   const A = publicName(caster);
   const secretOf = (t?: Token) => caster.hidden || !!t?.hidden;
   if (charged) {
@@ -603,7 +628,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
           : '';
   addLog(
     room,
-    `${lairCast ? `🏰 ${A} odú-akciója` : abilitySpell ? `🐉 ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
+    `${lairCast ? `🏰 ${A} odú-akciója` : abilitySpell || own ? `${own ? '💥' : '🐉'} ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
     caster.hidden,
   );
   if (meta) addLog(room, metaLine(meta.o, meta.cost, usesLeft(caster, meta.rule, meta.hero.ctx) ?? 0), caster.hidden);
@@ -654,6 +679,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
     const h = hurt(t, total);
     afterHurt(room, t, h, total, crit, caster);
+    if (!msg.noPush && casterHas('thunderbolt-strike'))
+      thunderbolt(
+        room,
+        caster,
+        t,
+        parts.map((p) => p.type),
+        total,
+      );
     return { before: h.before };
   };
   // the conditions a spell holds a creature with (Hold Person) end with the caster's concentration or a save made again at the end of the
@@ -667,7 +700,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const applyConditions = (t: Token, dc = info.saveDc, got?: number): void => {
     const held: string[] = [];
     for (const c of spell.conditions ?? []) {
-      if (!ruleset.conditions.some((x) => x.id === c) || immuneTo(t, c)) continue;
+      if (!ruleset.conditions.some((x) => x.id === c) || immuneTo(room, t, c)) continue;
       // a condition the creature had from something else is not this spell's to end
       if (!t.conditions.includes(c)) t.conditions.push(c);
       else if (!(t.spellHolds ?? []).some((h) => h.conditions.includes(c))) continue;
@@ -684,6 +717,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         conditions: held,
         ...(spell.concentration ? { concentration: true } : {}),
         ...(repeat ? { save: { ability: repeat, dc } } : {}),
+        ...(own?.fragile ? { fragile: true } : {}),
       });
   };
 
@@ -726,15 +760,18 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
-        [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
+        [...castWith, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
         t.dodging ? [...t.conditions, 'dodging'] : t.conditions,
         ft,
         spell.attack === 'melee',
       );
       // a ranged spell attack with a hostile creature next to the caster goes with disadvantage
       if (spell.attack !== 'melee' && hostileNextTo(room, caster)) mods.dis.push('közeli ellenség');
+      featureEdges(caster, t, mods);
+      spendEdges(caster, t);
       const mode = combineMode(mods, manual);
-      const dice = i === 0 ? firstDice : {};
+      const fated = fatedD20(caster, mode, i === 0 && firstDice.d20?.length === (mode === 'normal' ? 1 : 2) ? firstDice.d20 : undefined);
+      const dice = { ...(i === 0 ? firstDice : {}), d20: fated };
       const blessed = blessDie(caster);
       const sab = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
       const bonus = sab + blessed.add + exhaustionD20(caster.exhaustion); // 2024 exhaustion: -2 a level
@@ -768,11 +805,12 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         addLog(room, `   🔮 Seeking Spell: ${describeToHit(res, terms)} – mellé, újradob.`, secretOf(t));
         res = resolveAttack(roll);
       }
+      if (res.hit) res = destructive(room, caster, res);
       const empowered = res.hit && mm === 'empowered' && i === 0 ? empowerDamage(res, meta!.n, attackRng) : '';
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
       fxStrike(caster, t, spell.attack === 'melee' ? 'melee' : 'magic', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', parts[0]?.type);
-      const taken = res.hit ? damageTaken(room, t, partsOf(res.damage), res.total, { magical: true }) : { total: 0, note: '' };
+      const taken = res.hit ? damageTaken(room, t, partsOf(res.damage), res.total, { magical: true, spell: isSpell }) : { total: 0, note: '' };
       const h = res.hit ? hurt(t, taken.total) : { before: t.hp, dropped: false, downHit: false };
       addLog(
         room,
@@ -795,10 +833,18 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         applyConditions(t);
         dealt += taken.total;
         if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
+        if (!msg.noPush && casterHas('thunderbolt-strike'))
+          thunderbolt(
+            room,
+            caster,
+            t,
+            parts.map((p) => p.type),
+            taken.total,
+          );
       } else if (potentMiss && parts.length) {
         // Potent Cantrip (2024): a missed cantrip still does half its damage, with no other effect
         const rolledMiss = rollDamage(parts, undefined, attackRng);
-        const half = damageTaken(room, t, partsOf(rolledMiss.damage), rolledMiss.total, { magical: true, half: true });
+        const half = damageTaken(room, t, partsOf(rolledMiss.damage), rolledMiss.total, { magical: true, half: true, spell: isSpell });
         if (half.total > 0) {
           const hm = hurt(t, half.total);
           addLog(
@@ -814,7 +860,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     });
   } else if (spell.save) {
     // one damage roll for everybody; every target makes its own saving throw
-    const rolled = parts.length ? rollDamage(parts, firstDice.dmg, attackRng) : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
+    const rolled = parts.length
+      ? destructive(room, caster, rollDamage(parts, firstDice.dmg, attackRng))
+      : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
     const empowered = mm === 'empowered' ? empowerDamage(rolled, meta!.n, attackRng) : '';
     if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, caster.hidden);
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
@@ -827,7 +875,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       }
       if (careful.has(t.id)) {
         // Careful Spell: an automatic success; the 2024 one takes no damage either (the 2014 one the half)
-        const total = spell.save.half && meta!.o.old ? damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: true }).total : 0;
+        const total =
+          spell.save.half && meta!.o.old ? damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: true, spell: isSpell }).total : 0;
         if (!areaHexes) fxStrike(caster, t, 'magic', total > 0 ? 'hit' : 'saved', parts[0]?.type);
         else if (!total) fxPulse(t, 'saved', parts[0]?.type);
         if (total > 0) {
@@ -845,8 +894,24 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       const bonus = saveBonusOf(room, t, spell.save.ability) + blessed.add + (cover?.bonus ?? 0);
       // Heightened Spell: the first target that is not spared saves with disadvantage
       const heightened = mm === 'heightened' && t === targets.find((x) => !careful.has(x.id));
-      const advWhy = saveEdge(room, t, spell.save.ability, { conditions: spell.conditions ?? [], magic: !ability, from: ability ? undefined : caster });
-      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
+      const advWhy = saveEdge(room, t, spell.save.ability, {
+        conditions: spell.conditions ?? [],
+        magic: !ability && !own?.mundane,
+        from: ability || own ? undefined : caster,
+      });
+      const disWhy =
+        isSpell || own?.foes
+          ? spellSaveDis(
+              room,
+              caster,
+              t,
+              parts.map((p) => p.type),
+              isSpell,
+              ambush,
+            )
+          : '';
+      if (disWhy) addLog(room, `   ↳ ${publicName(t)}: ${disWhy} – hátrány a mentőre.`, secretOf(t));
+      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened || !!disWhy, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
@@ -854,7 +919,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         const halves = save.half || !!potentText; // Potent Cantrip: half on a saved throw
         const evade = evades(room, t, save.ability, save.half); // Evasion: none on a success, half on a failure
         const taken =
-          ok && (!halves || evade) ? { total: 0, note: '' } : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok || evade });
+          ok && (!halves || evade)
+            ? { total: 0, note: '' }
+            : damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half: ok || evade, spell: isSpell });
         if (evade) addLog(room, `   🤸 ${publicName(t)}: Evasion – ${ok ? 'semmi sebzés' : 'csak a fele'}.`, secretOf(t));
         const total = taken.total;
         if (!areaHexes) fxStrike(caster, t, 'magic', ok && !total ? 'saved' : 'hit', parts[0]?.type);
@@ -901,7 +968,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         die += 1;
         return rollDamage(parts, v !== undefined ? [[v]] : undefined, attackRng).total;
       });
-      const lands = rolls.map((r) => damageTaken(room, t, [{ type: parts[0]?.type ?? '', total: r }], r, { magical: true }));
+      const lands = rolls.map((r) => damageTaken(room, t, [{ type: parts[0]?.type ?? '', total: r }], r, { magical: true, spell: isSpell }));
       const total = lands.reduce((a, n) => a + n.total, 0);
       const each = parts.map((p) => `${p.dice}${p.flat ? `+${p.flat}` : ''}${p.type ? ` ${p.type}` : ''}`).join(' + ');
       addLog(
@@ -923,11 +990,11 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   } else if (spell.damage) {
     // damage without a roll or a save: it just hits
     for (const t of targets) {
-      const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
+      const rolled = destructive(room, caster, rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng));
       const empowered = mm === 'empowered' && t === targets[0] ? empowerDamage(rolled, meta!.n, attackRng) : '';
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, secretOf(t));
       if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);
-      const taken = damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true });
+      const taken = damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, spell: isSpell });
       const h = inflictOn(t, taken.total, false);
       addLog(room, `✨ ${publicName(t)}: ${rolled.total} sebzés (${describeParts(rolled.damage)})`, secretOf(t));
       if (taken.note) resistLine(room, t, rolled.total, taken, secretOf(t));
@@ -1100,7 +1167,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   }
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
-  if (!ability) mageSlayerWatch(room, caster);
+  if (!ability && !own) mageSlayerWatch(room, caster);
+  if (isSpell && casterHero && !free) afterSlotSpell(room, caster, casterHero, { school: spell.school, castingTime }, slot);
 
   room.rollSeq += 1;
   room.rolls.push({

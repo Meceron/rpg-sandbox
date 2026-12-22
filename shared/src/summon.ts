@@ -211,3 +211,48 @@ export function scaleSpirit(m: MonsterDef, level: number, bonus: number, variant
     actions: kept(m.actions).map((a) => ({ ...a, text: fill(a.text ?? '') })),
   };
 }
+
+// ---------- a Beast Master's Primal Companion: the stat block grows with the ranger ----------
+
+const COMPANIONS: Record<string, { hp: number; perLevel: number }> = {
+  land: { hp: 5, perLevel: 5 },
+  sea: { hp: 5, perLevel: 5 },
+  sky: { hp: 4, perLevel: 4 },
+};
+/** Which Primal Companion a bestiary entry is (land, sea, sky); undefined for anything else. */
+export const companionKind = (m: Pick<MonsterDef, 'name'>): string | undefined => {
+  const kind = /^beast of the (land|sea|sky)$/i.exec(m.name.trim())?.[1].toLowerCase();
+  return kind;
+};
+const signed = (n: number): string => (n < 0 ? `${n}` : `+${n}`);
+/**
+ * The companion of a ranger of `level` with this spell attack bonus and Wisdom modifier: AC 13 + Wisdom, HP by level, the strike's numbers
+ * filled in, the proficiency bonus on every save (Primal Bond). The charge of the Beast of the Land is no part of every hit: it becomes a
+ * trait of its own. Null for any other creature.
+ */
+export function scaleCompanion(m: MonsterDef, level: number, bonus: number, wis: number): MonsterDef | null {
+  const rule = COMPANIONS[companionKind(m) ?? ''];
+  if (!rule) return null;
+  const prof = bonus - wis;
+  const traits = [...m.traits];
+  const actions = m.actions.map((a) => {
+    const text = (a.text ?? '')
+      .replace(/Bonus equals your spell attack modifier/gi, signed(bonus))
+      .replace(
+        /(\d+)d(\d+)\s*\+\s*(\d+)\s+plus your Wisdom modifier\s+([A-Za-z]+)\b[A-Za-z, ]{0,60}? damage/gi,
+        (_, n: string, d: string, flat: string, type: string) => {
+          const f = Number(flat) + wis;
+          return `${Math.floor((Number(n) * (Number(d) + 1)) / 2) + f} (${n}d${d} ${f < 0 ? '-' : '+'} ${Math.abs(f)}) ${type.toLowerCase()} damage`;
+        },
+      )
+      .replace(/escape DC equals your spell save DC/gi, `escape DC ${8 + bonus}`);
+    const at = text.search(/If the beast moved at least/i);
+    if (at < 0) return { ...a, text };
+    traits.push({ name: 'Charge', text: text.slice(at) });
+    return { ...a, text: text.slice(0, at).trim() };
+  });
+  const saves = (['str', 'dex', 'con', 'int', 'wis', 'cha'] as const).map(
+    (k) => `${k[0].toUpperCase()}${k.slice(1)} ${signed(Math.floor(((m.abilities?.[k] ?? 10) - 10) / 2) + prof)}`,
+  );
+  return { ...m, hp: rule.hp + rule.perLevel * level, ac: 13 + wis, saves, traits, actions };
+}

@@ -106,7 +106,14 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       left: usesLeft(t, rule, hero.ctx),
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
-      ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) || (rule.key.startsWith('wild-shape') && t.wild)
+      ...(rule.aimed ? { aimed: true } : {}),
+      ...(rule.range ? { range: rule.range } : {}),
+      ...(rule.choices ? { choices: rule.choices } : {}),
+      ...(rule.key === 'portent' ? { choices: (t.portent ?? []).map((n) => ({ value: `${n}`, label: `d20: ${n}` })) } : {}),
+      ...((rule.key === 'rage' && t.raging) ||
+      (rule.key.startsWith('indomitable') && t.indomitable) ||
+      (rule.key.startsWith('wild-shape') && t.wild) ||
+      (rule.key === 'destructive-wrath' && t.destructive)
         ? { active: true }
         : {}),
     };

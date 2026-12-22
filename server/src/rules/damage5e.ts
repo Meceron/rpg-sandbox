@@ -23,6 +23,7 @@ import { allyAuraEdge } from './auras5e';
 import { CANNOT_ACT, monsterOf, attackRng, addHold, releaseHolds } from './dnd5e';
 import { addCondition, conditionName, fallToZero, damageWhileDown } from './dying5e';
 import { type Hero, heroOf } from './features5e';
+import { auraSpellWarding, auraWarding } from './heroauras5e';
 import { describeParts } from './spells5e';
 import { dismissSummons } from './summons5e';
 import { shedForm } from './wildshape5e';
@@ -54,13 +55,13 @@ export function applyManeuver(room: Room, att: Token, tgt: Token, m: Maneuver, h
     const fail = total < dc;
     let what = 'ellenáll';
     if (fail && m.key === 'trip') {
-      if (!tgt.conditions.includes('prone')) addCondition(tgt, 'prone');
+      if (!tgt.conditions.includes('prone')) addCondition(room, tgt, 'prone');
       what = 'a földre kerül';
     } else if (fail && m.key === 'pushing') what = '15 lábbal hátrébb lökik';
     else if (fail && m.key === 'menacing') {
-      if (immuneTo(tgt, 'frightened')) what = 'nem rémíthető meg';
+      if (immuneTo(room, tgt, 'frightened')) what = 'nem rémíthető meg';
       else {
-        addCondition(tgt, 'frightened');
+        addCondition(room, tgt, 'frightened');
         (tgt.conditionTurns ??= {}).frightened = 1;
         what = `megrémül (${A} elől) a következő köre végéig`;
       }
@@ -81,7 +82,8 @@ export function halt(room: Room, att: Token, t: Token, at: { q: number; r: numbe
   addLog(room, `   🛑 Sentinel: ${publicName(t)} megáll ${publicName(att)} mellett, ebben a körben már nem mozoghat.`, secret);
 }
 /** Whether a token can take a reaction now (alive, able to act, its reaction free). */
-export const canReact = (t: Token): boolean => !t.dead && t.hp > 0 && !t.reactionUsed && !t.conditions.some((c) => CANNOT_ACT.includes(c));
+export const canReact = (t: Token): boolean =>
+  !t.dead && t.hp > 0 && !t.reactionUsed && !t.riders?.some((r) => r.noReact === 'all') && !t.conditions.some((c) => CANNOT_ACT.includes(c));
 /**
  * Sentinel: after a creature within 5 ft of a sentinel attacks a target other than it (2014; not a target with Sentinel) or hits one
  * (2024), the sentinel is offered an attack at it with its reaction.
@@ -124,7 +126,7 @@ export function savageMeleeOnly(hero: Hero): boolean {
 }
 /** Take HP off a token; says what happened (it dropped to 0, or was hit while already down). */
 
-export function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string } {
+export function hurt(t: Token, total: number): { before: number; dropped: boolean; downHit: boolean; shed?: string; bastion?: number[] } {
   fxDamage(t, total);
   if (t.raging && total > 0) t.rageFed = true; // damage taken keeps the rage going
   let before = t.hp;
@@ -134,6 +136,15 @@ export function hurt(t: Token, total: number): { before: number; dropped: boolea
     t.ward!.hp -= warded;
     total -= warded;
   }
+  // Bastion of Law: as many of its d8s as the damage needs
+  const bastion: number[] = [];
+  while (t.bastion && total > 0) {
+    const d8 = 1 + Math.floor(attackRng() * 8);
+    bastion.push(d8);
+    total = Math.max(0, total - d8);
+    if (--t.bastion.dice <= 0) delete t.bastion;
+  }
+  const law = bastion.length ? { bastion } : {};
   const soak = Math.min(t.tempHp ?? 0, Math.max(0, total));
   if (soak) {
     t.tempHp! -= soak;
@@ -145,10 +156,10 @@ export function hurt(t: Token, total: number): { before: number; dropped: boolea
     const shed = shedForm(t)!;
     before += t.hp;
     t.hp = Math.max(0, before - through);
-    return { before, dropped: t.hp === 0, downHit: false, shed };
+    return { before, dropped: t.hp === 0, downHit: false, shed, ...law };
   }
   t.hp = Math.max(0, before - through);
-  return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0 };
+  return { before, dropped: before > 0 && t.hp === 0, downHit: before === 0, ...law };
 }
 // ---------- damage resistance, immunity, vulnerability ----------
 /** What may follow the types of a statblock entry that only holds against mundane blows ("from nonmagical attacks that aren't silvered"). */
@@ -198,6 +209,7 @@ function damageModsOf(room: Room, t: Token): DamageMods {
   if (hero) {
     out.resist.push(...hero.d.defense.resist);
     out.immune.push(...hero.d.defense.immune);
+    if (hero.rules.some((r) => r.key === 'avatar-of-battle-2014')) out.resistMundane.push(...RAGE_RESISTED);
     // the Totem Warrior's Bear (2014: all but psychic) and the Wild Heart's Bear (2024: all but force, necrotic, psychic, radiant), raging
     if (t.raging) {
       const bear = hero.d.features.find((f) => /^(?:totem: bear|bear)$/i.test(f.name.trim()));
@@ -205,6 +217,7 @@ function damageModsOf(room: Room, t: Token): DamageMods {
       if (bear) out.resist.push(...DAMAGE_TYPES.filter((ty) => !spared.includes(ty)));
     }
   }
+  out.resist.push(...auraWarding(room, t)); // a paladin's Aura of Warding (2024)
   // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
   const c = room.battle.combat;
   if (t.huntDefense && c.active && t.huntDefense.on === `${c.round}:${c.turnTokenId}`) out.resist.push(t.huntDefense.type.toLowerCase());
@@ -215,16 +228,17 @@ function damageModsOf(room: Room, t: Token): DamageMods {
  * double. `half`: a successful save's half comes first. Unchanged parts keep the total as it was given (the Reduce spell's shrink ...).
  */
 /** The kinds of the damage a creature took last (Undead Fortitude asks whether it was radiant). */
-let lastTaken: { id: string; types: string[] } = { id: '', types: [] };
+let lastTaken: { id: string; types: string[]; psychic?: number } = { id: '', types: [] };
 
 export function damageTaken(
   room: Room,
   t: Token,
   parts: { type: string; total: number }[],
   total: number,
-  { magical = false, half = false }: { magical?: boolean; half?: boolean } = {},
+  { magical = false, half = false, spell = false }: { magical?: boolean; half?: boolean; spell?: boolean } = {},
 ): { total: number; note: string } {
   const mods = damageModsOf(room, t);
+  const spellWard = spell && auraSpellWarding(room, t); // the 2014 Aura of Warding: every spell's damage
   lastTaken = { id: t.id, types: parts.filter((p) => p.total > 0).map((p) => p.type.toLowerCase()) };
   // Regeneration stops for the creature's next turn when it takes the damage its trait names ("acid or fire")
   if (t.monsterId && total > 0) {
@@ -234,6 +248,11 @@ export function damageTaken(
   }
   const notes: string[] = [];
   let changed = false;
+  let psychic = 0;
+  const count = (acc: number, type: string, n: number) => {
+    if (type === 'psychic') psychic += n;
+    return acc + n;
+  };
   const sum = parts.reduce((acc, p) => {
     const type = p.type.toLowerCase();
     const base = half ? Math.floor(p.total / 2) : p.total;
@@ -242,13 +261,14 @@ export function damageTaken(
       notes.push(`${type}: immunis`);
       return acc;
     }
-    const resisted = mods.resist.includes(type) || (!magical && mods.resistMundane.includes(type));
+    const resisted = spellWard || mods.resist.includes(type) || (!magical && mods.resistMundane.includes(type));
     const vulnerable = mods.vulnerable.includes(type);
-    if (resisted === vulnerable) return acc + base; // both: they cancel out
+    if (resisted === vulnerable) return count(acc, type, base); // both: they cancel out
     changed = true;
     notes.push(`${type}: ${resisted ? 'ellenálló (fele)' : 'sérülékeny (dupla)'}`);
-    return acc + (resisted ? Math.floor(base / 2) : base * 2);
+    return count(acc, type, resisted ? Math.floor(base / 2) : base * 2);
   }, 0);
+  if (psychic) lastTaken.psychic = psychic;
   if (!changed) return { total: half ? Math.floor(total / 2) : total, note: '' };
   return { total: sum, note: ` (${[...new Set(notes)].join(', ')})` };
 }
@@ -359,8 +379,8 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   const say = (text: string) => addLog(room, `   ↳ ${opt.name}: ${text}`, secret);
   if (fx.maxSize && !pushableSize(sizeOf(room, tgt), fx.maxSize)) return say(`${T} túl nagy a hatáshoz.`);
   const give = (c: string, rounds?: number) => {
-    if (immuneTo(tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
-    addCondition(tgt, c);
+    if (immuneTo(room, tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
+    addCondition(room, tgt, c);
     if (rounds) (tgt.conditionTurns ??= {})[c] = rounds;
     return true;
   };
@@ -401,6 +421,9 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
 /** What follows damage: falling (or the death saves of a downed hero), and the Constitution save that keeps a spell going. */
 
 export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, total: number, crit: boolean, by?: Token): void {
+  if (h.bastion) addLog(room, `   ⚖ Bastion of Law: ${publicName(t)} védelme ${h.bastion.length}d8 [${h.bastion.join(', ')}] sebzést fog fel.`, t.hidden);
+  if (total > 0 && t.spellHolds?.some((x) => x.fragile)) releaseHolds(room, t, (x) => !!x.fragile, ': sebzést kapott');
+  thoughtShield(room, t, by);
   hurtFromInside(t, total, by);
   if (h.shed) addLog(room, `🐾 ${publicName(t)}: a(z) ${h.shed} alak elfogyott, visszaalakul (${t.hp}/${t.maxHp} HP).`, t.hidden);
   if (h.dropped && undeadFortitude(room, t, total, crit)) return;
@@ -411,6 +434,16 @@ export function afterHurt(room: Room, t: Token, h: ReturnType<typeof hurt>, tota
   } else if (h.downHit) damageWhileDown(room, t, total, crit);
   else if (total > 0) concentrationCheck(room, t, total, by);
   if (by && total > 0) retaliation(room, t, by);
+}
+/** Thought Shield (Great Old One): whoever deals psychic damage to the warlock takes as much (given back once: no `by` goes on). */
+function thoughtShield(room: Room, t: Token, by: Token | undefined): void {
+  const n = lastTaken.id === t.id ? (lastTaken.psychic ?? 0) : 0;
+  if (!n || !by || by.id === t.id || by.dead || !heroOf(room, t)?.rules.some((r) => r.key === 'thought-shield')) return;
+  lastTaken = { id: '', types: [] };
+  const taken = damageTaken(room, by, [{ type: 'psychic', total: n }], n, { magical: true });
+  const h = hurt(by, taken.total);
+  addLog(room, `   🧠 Thought Shield: ${publicName(by)} is ${taken.total} pszichikai sebzést kap.`, t.hidden || by.hidden);
+  afterHurt(room, by, h, taken.total, false);
 }
 /** Retaliation (Berserker): a creature within 5 ft that hurt the barbarian draws a melee attack with its reaction. */
 function retaliation(room: Room, t: Token, by: Token): void {
@@ -448,6 +481,7 @@ export function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.mark; // Hunter's Mark, Hex
   for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration); // Fount of Moonlight, Elemental Weapon ...
   for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite
+  if (t.duplicate?.conc) delete t.duplicate; // the 2014 Invoke Duplicity
   delete t.smiteReady; // a 2014 smite that never landed
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   for (const o of room.battle.tokens) if (o.heroism?.by === t.id) endHeroism(o);

@@ -58,5 +58,8 @@ export * from './area';
 export * from './brush';
 export * from './packs';
 export * from './features';
+export * from './subclassRules';
+export * from './asks';
+export * from './heroAbility';
 export * from './mapgen';
 export * from './encounter';

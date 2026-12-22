@@ -1,3 +1,4 @@
+import { rollPortent } from './subclass5e';
 import { applyPendingPrepared, type Token, usageKey, featureRecharge, casterKind, chargedItem, chargeKey } from '@rpg/shared';
 import { type Room, type Actor, findToken, UserError, addLog, publicName, getCharacterBook, clampInt } from '../room-core';
 import { restoreUses, attackRng } from './dnd5e';
@@ -22,6 +23,11 @@ export function doLongRest(room: Room, actor: Actor, msg: { id: string }): void 
   delete t.riders;
   delete t.burning;
   delete t.smiteReady;
+  delete t.bastion;
+  for (const o of b.tokens) if (o.bastion?.by === t.id) delete o.bastion;
+  delete t.tides;
+  delete t.foretold;
+  rollPortent(room, t);
   restoreUses(room, t, true);
   breakConcentration(room, t, 'pihenő');
   if (t.kind !== 'pc') restExhaustion(room, t);

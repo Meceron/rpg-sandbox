@@ -50,8 +50,8 @@ export function swallow(room: Room, mon: Token, t: Token, secret: boolean): bool
     else t.conditions = t.conditions.filter((c) => c !== 'grappled' && c !== 'restrained');
     delete t.grappledBy;
   } else t.conditions = t.conditions.filter((c) => c !== 'grappled');
-  addCondition(t, 'blinded');
-  addCondition(t, 'restrained');
+  addCondition(room, t, 'blinded');
+  addCondition(room, t, 'restrained');
   t.swallowedBy = { by: mon.id, damage: sw.damage, threshold: sw.threshold ?? 0, dc: sw.dc ?? 0 };
   t.q = mon.q;
   t.r = mon.r;
@@ -76,7 +76,7 @@ export function release(room: Room, t: Token, why: string): void {
   const mon = room.battle.tokens.find((o) => o.id === t.swallowedBy?.by);
   delete t.swallowedBy;
   t.conditions = t.conditions.filter((c) => c !== 'blinded' && c !== 'restrained');
-  addCondition(t, 'prone');
+  addCondition(room, t, 'prone');
   const spot = freeCellNear(room, mon ?? t);
   t.q = spot.q;
   t.r = spot.r;
