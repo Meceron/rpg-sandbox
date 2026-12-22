@@ -129,7 +129,7 @@ A telepített csomag mellett a **⬆ Frissítés** gombbal (vagy `PUT /api/packs
 ## Eltávolítás és kivitel
 
 - **Eltávolítás** (🗑): a repó moduljai nem távolíthatók el. Olyan világ sem, amelyben kaland játszik (előbb azt kell törölni); a világ térképei és képei végleg törlődnek, nincs visszavonás. Lexikon eltávolításakor a bejegyzések eltűnnek a katalógusból; a pályára már letett tokenek megmaradnak.
-- **Kivitel** (⬇): a telepített csomag, és bármelyik világ (az Azeroth is) csomagként letölthető, ugyanebben a formátumban; a kivitt csomag újra telepíthető, és az eredeti világ frissítésére is jó (a kivitel a telepítéskori kulcsokat írja ki). A repó lexikonjai nem vihetők ki (azok az importerből jönnek). A térképek képei harmadik fél művei lehetnek: megosztás előtt ellenőrizd a jogot.
+- **Kivitel** (⬇): a telepített csomag, és bármelyik világ (az Azeroth is) csomagként letölthető, ugyanebben a formátumban; a kivitt csomag újra telepíthető, és az eredeti világ frissítésére is jó (a kivitel a telepítéskori kulcsokat írja ki). A világ könyvlistája (`lexicons`) is vele megy, a világszerkesztőben beállított formájában; maguk a könyvek nem. A repó lexikonjai nem vihetők ki (azok az importerből jönnek). A térképek képei harmadik fél művei lehetnek: megosztás előtt ellenőrizd a jogot.
 
 ## Hol él az adat
 
