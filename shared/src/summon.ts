@@ -239,7 +239,7 @@ export function scaleCompanion(m: MonsterDef, level: number, bonus: number, wis:
     const text = (a.text ?? '')
       .replace(/Bonus equals your spell attack modifier/gi, signed(bonus))
       .replace(
-        /(\d+)d(\d+)\s*\+\s*(\d+)\s+plus your Wisdom modifier\s+([A-Za-z]+)(?:,? (?:or )?[A-Za-z]+)*? damage/gi,
+        /(\d+)d(\d+)\s*\+\s*(\d+)\s+plus your Wisdom modifier\s+([A-Za-z]+)\b[A-Za-z, ]{0,60}? damage/gi,
         (_, n: string, d: string, flat: string, type: string) => {
           const f = Number(flat) + wis;
           return `${Math.floor((Number(n) * (Number(d) + 1)) / 2) + f} (${n}d${d} ${f < 0 ? '-' : '+'} ${Math.abs(f)}) ${type.toLowerCase()} damage`;

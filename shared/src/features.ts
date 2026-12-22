@@ -893,7 +893,7 @@ export const FEATURE_RULES: FeatureRule[] = [
 /** "Action Surge (one use)" -> "action surge". */
 export const normalizeFeatureName = (name: string): string =>
   name
-    .replace(/\(.*?\)/g, '')
+    .replace(/\([^()]*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();

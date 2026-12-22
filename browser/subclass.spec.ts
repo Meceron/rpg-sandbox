@@ -64,4 +64,8 @@ test('a dragonborn monk aims a breath and a teleport from the feature list', asy
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/breath.png` });
   await spells.getByRole('button', { name: '⭐ Használom' }).click();
   await expect(page.locator('.log-line', { hasText: /Zara Tűzlehelet.*Breath Weapon \(kúp\)/ }).first()).toBeVisible({ timeout: 30_000 });
+
+  // a player may bring three characters into an adventure: the next tests need the place
+  await tell(page, () => [{ type: 'detachCharacter', characterId: id }]);
+  await expect(mine).toHaveCount(0);
 });
