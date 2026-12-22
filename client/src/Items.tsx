@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, formatValue, type ItemCategory, type ItemDef } from '@rpg/shared';
 import { CatalogImage } from './CatalogImage';
 
-const RARITY_ORDER = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
+const RARITY_ORDER = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact', 'varies'];
 const RARITY_LABEL: Record<string, string> = {
   '': 'hétköznapi',
   common: 'gyakori',
@@ -11,6 +11,7 @@ const RARITY_LABEL: Record<string, string> = {
   'very rare': 'nagyon ritka',
   legendary: 'legendás',
   artifact: 'artefaktum',
+  varies: 'változó',
 };
 
 export function ItemDetail({ item }: { item: ItemDef }) {

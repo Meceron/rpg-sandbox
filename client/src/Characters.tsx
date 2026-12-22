@@ -139,7 +139,7 @@ export function CharactersModal({
             {view.party.some((m) => !view.characters.some((c) => c.id === m.characterId)) && (
               <>
                 <h4>A csapat többi tagja</h4>
-                <PartyCards party={view.party} exceptId={null} onPick={() => {}} />
+                <PartyCards party={view.party.filter((m) => !view.characters.some((c) => c.id === m.characterId))} exceptId={null} onPick={() => {}} />
               </>
             )}
 

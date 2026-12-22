@@ -40,6 +40,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     env: {
       ADMIN_USERNAME: ADMIN,
       ADMIN_PASSWORD,
+      // the whole suite comes from one address, quicker than people click: at the default limit a fast machine is refused (429) near the end
+      API_BURST: process.env.API_BURST ?? '10000',
       HEXA_BUILD_SHA: '0957e0900000000000000000000000000000abcd',
       HEXA_BUILD_TIME: '2026-12-01T18:40:00Z',
       HEXA_BUILD_REPO: 'Meceron/rpg-sandbox',

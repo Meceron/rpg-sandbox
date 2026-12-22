@@ -2,6 +2,7 @@
 // take one, a two-handed weapon both. So: one two-handed weapon, or a one-handed one with a shield, or two one-handed ones.
 import type { EquipmentItem } from './character';
 import type { ItemDef } from './item';
+import { weaponOf } from './magic';
 
 /** An entry of the equipment the hands rule is about, with what the picker of a weapon set shows. */
 export interface HandItem {
@@ -18,8 +19,8 @@ const HANDS = 2;
 export function handItems(equipment: readonly EquipmentItem[], items: readonly ItemDef[]): HandItem[] {
   return equipment.flatMap((e): HandItem[] => {
     const shield = e.kind === 'shield';
-    const item = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
-    if (!shield && !item?.damage) return [];
+    const item = weaponOf(e, items);
+    if (!shield && !item) return [];
     const two = !shield && item!.properties.some((p) => typeof p === 'string' && /^two-handed/i.test(p));
     return [{ id: e.id, name: e.name, hands: two ? 2 : 1, shield, held: e.equipped }];
   });

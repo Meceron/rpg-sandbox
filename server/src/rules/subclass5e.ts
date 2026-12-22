@@ -48,7 +48,7 @@ export interface FeatureUse {
   target: () => Token;
 }
 
-const roll = (n: number, sides: number): number[] => Array.from({ length: n }, () => 1 + Math.floor(attackRng() * sides));
+export const roll = (n: number, sides: number): number[] => Array.from({ length: n }, () => 1 + Math.floor(attackRng() * sides));
 const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0);
 /** Temporary hit points do not add up: the bigger stays. */
 export function giveTemp(t: Token, n: number): void {
@@ -101,9 +101,9 @@ export function subclassFeature(u: FeatureUse): boolean {
     case 'wholeness-of-body-2014': {
       if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
       settle(1);
-      const dice = rule.key === 'wholeness-of-body' ? roll(1, martialDie(level)) : [];
+      const dice = rule.key === 'wholeness-of-body' ? roll(1, martialDie(level, true)) : [];
       const healed = healToken(room, t, dice.length ? Math.max(1, dice[0] + hero.d.mods.wis) : 3 * level);
-      addLog(room, `💚 ${name}: Wholeness of Body${dice.length ? ` – 1d${martialDie(level)} [${dice[0]}]` : ''} → +${healed} HP`, t.hidden);
+      addLog(room, `💚 ${name}: Wholeness of Body${dice.length ? ` – 1d${martialDie(level, true)} [${dice[0]}]` : ''} → +${healed} HP`, t.hidden);
       return true;
     }
     case 'quivering-palm':

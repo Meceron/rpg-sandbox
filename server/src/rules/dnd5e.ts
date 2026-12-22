@@ -1522,16 +1522,17 @@ function subclassStrikes(
     });
   }
   if (has('elemental-epitome') && opt.source === 'unarmed' && ownTurn && inState(att, 'Elemental Attunement') && !used('epitomeOn')) {
-    const dice = `1d${martialDie(level)}`;
+    const dice = `1d${martialDie(level, true)}`;
     out.push({ part: { dice, flat: 0, type: kind0 }, line: `🌊 Elemental Epitome: +${dice} sebzés.`, spend: mark('epitomeOn') });
   }
   if (has('lunar-form') && att.wild && opt.source === 'monster' && !used('lunarOn'))
     out.push({ part: { dice: '2d10', flat: 0, type: 'radiant' }, line: '🌙 Improved Lunar Radiance: +2d10 sugárzó sebzés.', spend: mark('lunarOn') });
   const dread = hero.rules.find((r) => r.key === 'dreadful-strike');
   if (dread && weapon && !used('dreadOn') && (usesLeft(att, dread, hero.ctx) ?? 0) > 0) {
+    const dice = hero.d.features.some((f) => /^stalker['’]s flurry$/i.test(f.name.trim())) ? '2d8' : '2d6';
     out.push({
-      part: { dice: '2d6', flat: 0, type: 'psychic' },
-      line: `🌑 Dreadful Strike: +2d6 pszichikai sebzés (${(usesLeft(att, dread, hero.ctx) ?? 1) - 1} maradt a hosszú pihenőig).`,
+      part: { dice, flat: 0, type: 'psychic' },
+      line: `🌑 Dreadful Strike: +${dice} pszichikai sebzés (${(usesLeft(att, dread, hero.ctx) ?? 1) - 1} maradt a hosszú pihenőig).`,
       spend: () => {
         spendUses(att, dread, 1);
         mark('dreadOn')();

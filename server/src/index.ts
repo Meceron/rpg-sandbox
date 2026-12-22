@@ -135,7 +135,10 @@ app.disable('x-powered-by');
 app.use(securityHeaders());
 
 // rate limits: a loose one for everything under /api, tight ones where abuse is cheap and expensive for us
-const apiLimit = limit(new RateLimiter(240, 12)); // a burst of 240 (many pictures load at once), then 12 a second
+// a burst of 240 (many pictures load at once), then 12 a second for one IP. The browser tests play many players from one address without a
+// pause: they start the server with a bigger API_BURST.
+const API_BURST = Math.max(1, Number(process.env.API_BURST ?? 240) || 240);
+const apiLimit = limit(new RateLimiter(API_BURST, 12));
 // new accounts: SIGNUP_BURST (default 10) at once, then as many an hour for one IP: a group of friends at one home network can all sign up on
 // one evening, a script that makes accounts cannot. The demo seed makes six accounts in a row on a fresh server (and an end-to-end test many
 // more): start the server with a bigger SIGNUP_BURST for those. Behind a reverse proxy set TRUST_PROXY, or everybody is one address.
@@ -261,9 +264,15 @@ app.get('/api/version', (_req, res) => {
 });
 
 // every loaded module's manifest (the client registers them before it draws anything)
-// the worlds carry the books they are made of (an editor's list included)
+// the worlds carry the books they are made of (an editor's list included), the installed packs a mark
 app.get('/api/modules', (_req, res) =>
-  res.json(modules.list().map((m) => (m.kind === 'world' && modules.booksOf(m.id).length ? { ...m, lexicons: modules.booksOf(m.id) } : m))),
+  res.json(
+    modules.list().map((m) => ({
+      ...m,
+      ...(m.kind === 'world' && modules.booksOf(m.id).length ? { lexicons: modules.booksOf(m.id) } : {}),
+      ...(modules.isPack(m.kind, m.id) ? { pack: true } : {}),
+    })),
+  ),
 );
 // the books (lexicons) with how many entries of each kind they hold now
 app.get('/api/lexicons', (_req, res) => res.json(lexiconStatus(modules, getCatalog())));

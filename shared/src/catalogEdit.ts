@@ -25,7 +25,7 @@ export const editableSources = (): string[] => [...new Set(listRulesets().flatMa
 /** The rulebooks a race, a background or a feat can belong to: a book some ruleset takes only gear or spells from would never offer it. */
 export const heroSources = (): string[] => [...new Set(listRulesets().flatMap((r) => r.sources))];
 
-export const RARITIES = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'] as const;
+export const RARITIES = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact', 'varies'] as const;
 const EQUIPMENT_KINDS = ['item', 'armor', 'shield'] as const;
 
 const num = (v: unknown, min: number, max: number, fallback: number): number => {
@@ -75,7 +75,9 @@ export function sanitizeItemDef(input: Partial<ItemDef>, base: ItemDef | null, r
   const name = str(input.name, 60, base?.name ?? 'Új tárgy');
   const category = (input.category as string) in ITEM_CATEGORIES ? (input.category as ItemCategory) : (base?.category ?? 'other');
   const kind = EQUIPMENT_KINDS.includes(input.kind as never) ? input.kind! : (base?.kind ?? 'item');
-  const rarity = RARITIES.includes(input.rarity as never) ? (input.rarity as string) : (base?.rarity ?? '');
+  // a rarity the list does not know ("unknown (magic)") is still a magic item's: never a mundane one the players may pick
+  const said = typeof input.rarity === 'string' && !!input.rarity.trim() && input.rarity !== 'none';
+  const rarity = RARITIES.includes(input.rarity as never) ? (input.rarity as string) : (base?.rarity ?? (said ? 'varies' : ''));
   const out: ItemDef = {
     id: base?.id ?? newEntryId(name, rand),
     name,

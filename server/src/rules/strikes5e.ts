@@ -127,6 +127,12 @@ const prone = (room: Room, t: Token) => () => {
   addCondition(room, t, 'prone');
   return 'a földre kerül';
 };
+/** Move the target; what the line of its failed save says: it may have had nowhere to go. */
+const moved = (s: Strike, move: () => void, word: string): string => {
+  const { q, r } = s.tgt;
+  move();
+  return s.tgt.q === q && s.tgt.r === r ? 'a helyén marad' : word;
+};
 /** The save DC of the monk's features: 8 + proficiency + Wisdom. */
 const focusDc = (hero: Hero) => 8 + hero.d.proficiency + hero.d.mods.wis;
 
@@ -152,10 +158,7 @@ const element = (key: string, name: string, move: (room: Room, s: Strike) => voi
       ability: 'str',
       dc: focusDc(s.hero!),
       parts: [],
-      failed: () => {
-        move(room, s);
-        return 'elmozdul';
-      },
+      failed: () => moved(s, () => move(room, s), 'elmozdul'),
     }),
 });
 // Psionic Strike: once a turn, a die and Intelligence; Telekinetic Thrust with it
@@ -224,10 +227,7 @@ const HIT_OPTIONS: HitOption[] = [
       ability: 'str',
       dc: focusDc(s.hero!),
       parts: [],
-      failed: () => {
-        repel(room, s.att, s.tgt, { pushFt: 15 }, 'Open Hand Technique');
-        return 'hátralökve';
-      },
+      failed: () => moved(s, () => repel(room, s.att, s.tgt, { pushFt: 15 }, 'Open Hand Technique'), 'hátralökve'),
     }),
   ),
   openHand('oh-addle', 'nem reagálhat', (room, s) => {
@@ -272,10 +272,9 @@ const HIT_OPTIONS: HitOption[] = [
   },
   psionic('psi', ' (pszi-kocka + Int erő-sebzés)'),
   psionic('psi-prone', ' és földre dönt (Erő-mentő)', (room, s) => prone(room, s.tgt)()),
-  psionic('psi-move', ' és 10 lábbal ellök (Erő-mentő)', (room, s) => {
-    repel(room, s.att, s.tgt, { pushFt: 10 }, 'Telekinetic Thrust');
-    return 'hátralökve';
-  }),
+  psionic('psi-move', ' és 10 lábbal ellök (Erő-mentő)', (room, s) =>
+    moved(s, () => repel(room, s.att, s.tgt, { pushFt: 10 }, 'Telekinetic Thrust'), 'hátralökve'),
+  ),
   {
     key: 'rend',
     name: 'Rend Mind: Bölcsesség-mentő vagy Elkábult',
@@ -312,7 +311,12 @@ const HIT_OPTIONS: HitOption[] = [
 
 export const hitOptionsOf = (room: Room, t: Token): AttackChoice[] => {
   const hero = heroOf(room, t);
-  return HIT_OPTIONS.filter((o) => o.open(room, t, hero)).map(({ key, name, group }) => ({ key, name, ...(group ? { group } : {}) }));
+  // the open hand's choices show only while there are strikes of a flurry left
+  return HIT_OPTIONS.filter((o) => o.open(room, t, hero) && (o.group !== 'open-hand' || !!t.flurry)).map(({ key, name, group }) => ({
+    key,
+    name,
+    ...(group ? { group } : {}),
+  }));
 };
 
 /** The choices that come with this attack, checked. */

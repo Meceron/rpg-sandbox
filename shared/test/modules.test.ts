@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ModuleError, ModuleRegistry, mergeByName, isShadowed, offered, canJoinTable, chooseWorld, modules, validateModule, type Module } from '../src/index';
+import {
+  ModuleError,
+  ModuleRegistry,
+  mergeByName,
+  isShadowed,
+  offered,
+  canJoinTable,
+  chooseWorld,
+  heroSources,
+  modules,
+  registerModules,
+  validateModule,
+  type Module,
+} from '../src/index';
 
 const rules = {
   kind: 'rules',
@@ -209,5 +222,19 @@ test('chooseWorld / canJoinTable: a world with its own books needs no rulebook c
   assert.equal(canJoinTable({ rulesetId: 'dnd5e-open', worldId: 'sandbox' }, 'other', 'mine'), false);
   assert.equal(canJoinTable({ rulesetId: 'dnd5e-open' }, 'other', 'sandbox'), false, 'a world without books: the rulebook decides, as before');
   assert.equal(canJoinTable({ rulesetId: 'other' }, 'other', 'sandbox'), true);
+  modules.clear();
+});
+
+test('the client is told which manifests came from packs: a preset with a packPrefix has its books there too', () => {
+  const list = [
+    { kind: 'rules', id: 'dnd5e', name: 'r', engine: 'dnd5e', hexFeet: 5, initiativeDie: 20, conditions: [] },
+    { kind: 'preset', id: 'p2024', name: 'p', rules: 'dnd5e', world: null, lexicons: [], packPrefix: 'dnd5e-2024-' },
+    { kind: 'lexicon', id: 'dnd5e-2024-phb', name: 'l', source: 'PHB24', provides: ['races', 'spells'], rules: ['dnd5e'] },
+  ].map((m) => validateModule(m));
+  registerModules(list);
+  assert.deepEqual(heroSources(), [], 'without the mark nobody offers the book');
+  registerModules(list.map((m) => (m.kind === 'lexicon' ? { ...m, pack: true as const } : m)));
+  assert.deepEqual(heroSources(), ['PHB24'], 'a homebrew race can be put into the book of the pack');
+  assert.equal('pack' in modules.get('lexicon', 'dnd5e-2024-phb')!, false);
   modules.clear();
 });

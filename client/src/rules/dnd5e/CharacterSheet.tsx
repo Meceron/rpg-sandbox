@@ -14,6 +14,7 @@ import {
   ABILITY_NAMES,
   ATTUNE_MAX,
   itemMagicInfo,
+  lacksBase,
   magicPlus,
   type Ability,
   type Catalog,
@@ -524,6 +525,11 @@ export function CharacterSheet({
               </label>
             )}
             {itemMagicInfo(e.name) && <span className="muted small">{itemMagicInfo(e.name)!.note}</span>}
+            {lacksBase(e, items ?? []) && (
+              <span className="muted small" title="A könyv szerint többféle fegyver lehet: a sebzését és a tulajdonságait a nevében álló alapfegyver adja">
+                ⚠ írd a nevébe az alapfegyvert (pl. „{e.name} Longsword”), hogy támadni lehessen vele
+              </span>
+            )}
             {e.itemId && items?.some((i) => i.id === e.itemId) && (
               <button className="info-btn" title="Részletek" onClick={() => setDetailOpen(detailOpen === e.id ? null : e.id)}>
                 ⓘ

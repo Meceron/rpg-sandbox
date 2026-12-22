@@ -387,7 +387,7 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   if (fx.grapple && give('grappled')) {
     if (fx.grapple.restrained) give('restrained');
     tgt.grappledBy = { by: att.id, escape: fx.grapple.escape, restrained: fx.grapple.restrained };
-    say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Megkötözött, amíg a fogás tart' : ''}.`);
+    say(`${T} megragadva (szabadulás DC ${fx.grapple.escape})${fx.grapple.restrained ? ', és Lefogott, amíg a fogás tart' : ''}.`);
   }
   const free = fx.conditions.filter((c) => give(c));
   if (free.length) say(`${T}: ${free.map((c) => conditionName(room, c)).join(', ')}.`);

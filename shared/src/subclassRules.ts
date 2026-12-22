@@ -793,6 +793,7 @@ export const SUBCLASS_RULES: FeatureRule[] = [
   // ---------- the Beast Master ----------
   {
     key: 'primal-companion',
+    label: 'Primal Companion (megidézés)',
     names: ['primal companion'],
     cost: 'none',
     restOnly: true,
@@ -806,6 +807,7 @@ export const SUBCLASS_RULES: FeatureRule[] = [
   },
   {
     key: 'companion-command',
+    label: 'Primal Companion (parancs)',
     names: ['primal companion'],
     cost: 'none',
     choices: [

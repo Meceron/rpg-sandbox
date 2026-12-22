@@ -2,6 +2,8 @@
 // hand (the sheet's catalog carries no item list): the same trust as the armor class a sheet is typed with.
 import type { Ability } from './character';
 import { damageTypesInName } from './heroDefense';
+import type { ItemDef } from './item';
+import { weaponKind } from './mastery';
 
 export const ATTUNE_MAX = 3;
 
@@ -143,6 +145,36 @@ export function weaponMagic(...names: (string | undefined)[]): WeaponMagic | und
   }
   return undefined;
 }
+
+/** Magic weapons whose base weapon is not in their name. */
+const BASES: Record<string, string> = { sunblade: 'longsword', dwarventhrower: 'warhammer' };
+const wordsOf = (name: string) =>
+  ` ${name
+    .toLowerCase()
+    .replace(/[^a-z]+/g, ' ')
+    .trim()} `;
+
+/**
+ * The weapon an entry of the equipment is, with the numbers of its base: a mundane weapon is itself; a magic weapon of the catalogs has no
+ * damage of its own ("Flame Tongue": any sword), its base is the weapon its name holds ("Flame Tongue Longsword", "Dagger of Venom"), the
+ * longest one. The id and the rarity stay the magic item's. Undefined: not a weapon, or nothing says which.
+ */
+export function weaponOf(e: { name: string; itemId?: string }, items: readonly ItemDef[]): ItemDef | undefined {
+  const own = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+  if (!own || own.damage) return own?.damage ? own : undefined;
+  if (own.category !== 'weapon' || !own.rarity) return undefined;
+  const known = Object.entries(BASES).find(([k]) => keyOf(own.name).includes(k))?.[1];
+  const said = wordsOf(`${e.name} | ${own.name} | ${known ?? ''}`);
+  const base = items
+    .filter((i) => i.category === 'weapon' && !i.rarity && !!i.damage && said.includes(wordsOf(weaponKind(i.name))))
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  return base && { ...base, id: own.id, rarity: own.rarity, ...(own.bonus ? { bonus: own.bonus } : {}) };
+}
+/** A magic weapon of the catalog with no base weapon known: no attack can be made with it until its name says one. */
+export const lacksBase = (e: { name: string; itemId?: string }, items: readonly ItemDef[]): boolean => {
+  const own = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+  return own?.category === 'weapon' && !!own.rarity && !own.damage && !weaponOf(e, items);
+};
 
 /** What the sheet shows of an item by its name: whether it needs attunement, and its note. */
 export function itemMagicInfo(name: string): { attune: boolean; note: string } | undefined {

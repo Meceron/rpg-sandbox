@@ -57,7 +57,18 @@ export interface FeatureRule {
 
 const RAGE_USES = (level: number): number => (level >= 20 ? 99 : level >= 17 ? 6 : level >= 12 ? 5 : level >= 6 ? 4 : level >= 3 ? 3 : 2);
 
+// One key may stand in the table twice, once for each edition's text: the first whose `text` fits counts, so the pickier one comes first.
 export const FEATURE_RULES: FeatureRule[] = [
+  {
+    key: 'second-wind',
+    names: ['second wind'],
+    text: /\buse this feature twice\b/i, // 2024
+    cost: 'bonus',
+    uses: (c) => (c.level >= 10 ? 4 : c.level >= 4 ? 3 : 2),
+    recharge: 'long',
+    shortRegain: 1,
+    summary: 'Bónusz cselekvés: 1d10 + a szinted életerőt kapsz vissza. Rövid pihenővel egy használat jön vissza.',
+  },
   {
     key: 'second-wind',
     names: ['second wind', 'második szél'],
@@ -76,11 +87,32 @@ export const FEATURE_RULES: FeatureRule[] = [
   },
   {
     key: 'rage',
+    names: ['rage'],
+    text: /\bregain one expended use when you finish a short rest\b/i, // 2024
+    cost: 'bonus',
+    uses: (c) => Math.min(6, RAGE_USES(c.level)),
+    recharge: 'long',
+    shortRegain: 1,
+    summary:
+      'Bónusz cselekvés: a közelharci sebzésed nő, és fele sebzést kapsz a fizikai (zúzó, szúró, vágó) sebzésből. Harc végén véget ér. Rövid pihenővel egy használat jön vissza.',
+  },
+  {
+    key: 'rage',
     names: ['rage', 'dühöngés'],
     cost: 'bonus',
     uses: (c) => RAGE_USES(c.level),
     recharge: 'long',
     summary: 'Bónusz cselekvés: közelharci sebzésed nő, és fele sebzést kapsz a fizikai (zúzó, szúró, vágó) sebzésből. Harc végén véget ér.',
+  },
+  {
+    key: 'lay-on-hands',
+    names: ['lay on hands'],
+    text: /\bas a bonus action\b/i, // 2024
+    cost: 'bonus',
+    target: 'touch',
+    uses: (c) => 5 * c.level,
+    recharge: 'long',
+    summary: 'Bónusz cselekvés: egy érintett lény életerejét állítod helyre a pontkészletedből (szint × 5 pont).',
   },
   {
     key: 'lay-on-hands',
@@ -317,12 +349,13 @@ export const FEATURE_RULES: FeatureRule[] = [
     auto: true,
     summary: 'Fölénykockák (d8, 10. szinttől d10, 18.-tól d12) a manőverekhez: a Támadás panelen választod a támadáshoz.',
   },
-  // the paladin's oaths: Channel Divinity (2014: the subclass's "Channel Divinity" names them; 2024: a feature of their own name)
+  // the paladin's oaths: Channel Divinity (2014: the subclass's "Channel Divinity" names them, or a feature of their own; 2024: always the latter)
   {
     key: 'sacred-weapon',
     label: 'Channel Divinity: Sacred Weapon',
     pool: 'channel-divinity',
     names: ['sacred weapon'],
+    text: /^(?!as an action\b)/i,
     cost: 'free',
     uses: (c) => (c.level >= 11 ? 3 : 2),
     recharge: 'long',
@@ -333,8 +366,8 @@ export const FEATURE_RULES: FeatureRule[] = [
     key: 'sacred-weapon-2014',
     label: 'Channel Divinity: Sacred Weapon',
     pool: 'channel-divinity',
-    names: ['channel divinity'],
-    text: /\bSacred Weapon\b/,
+    names: ['channel divinity', 'sacred weapon'],
+    text: /\bSacred Weapon\b|^As an action, you can imbue\b/,
     cost: 'action',
     uses: () => 1,
     recharge: 'short',
@@ -345,6 +378,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     label: 'Channel Divinity: Vow of Enmity',
     pool: 'channel-divinity',
     names: ['vow of enmity'],
+    text: /^(?!as a bonus action\b)/i,
     cost: 'free',
     target: 'creature',
     uses: (c) => (c.level >= 11 ? 3 : 2),
@@ -356,8 +390,8 @@ export const FEATURE_RULES: FeatureRule[] = [
     key: 'vow-of-enmity-2014',
     label: 'Channel Divinity: Vow of Enmity',
     pool: 'channel-divinity',
-    names: ['channel divinity'],
-    text: /\bVow of Enmity\b/,
+    names: ['channel divinity', 'vow of enmity'],
+    text: /\bVow of Enmity\b|^As a bonus action, you can utter\b/,
     cost: 'bonus',
     target: 'creature',
     uses: () => 1,
@@ -369,23 +403,24 @@ export const FEATURE_RULES: FeatureRule[] = [
     label: "Channel Divinity: Nature's Wrath",
     pool: 'channel-divinity',
     names: ["nature's wrath", 'nature’s wrath'],
+    text: /^(?![\s\S]*\ba creature within 10 feet\b)/i,
     cost: 'action',
     uses: (c) => (c.level >= 11 ? 3 : 2),
     recharge: 'long',
     shortRegain: 1,
-    summary: 'Akció: a 15 lábon belüli ellenségek Erő-mentőt dobnak; akinek nem sikerül, 1 percig Megkötözött (a köre végén újra ment).',
+    summary: 'Akció: a 15 lábon belüli ellenségek Erő-mentőt dobnak; akinek nem sikerül, 1 percig Lefogott (a köre végén újra ment).',
   },
   {
     key: 'natures-wrath-2014',
     label: "Channel Divinity: Nature's Wrath",
     pool: 'channel-divinity',
-    names: ['channel divinity'],
-    text: /\bNature['’]s Wrath\b/,
+    names: ['channel divinity', "nature's wrath", 'nature’s wrath'],
+    text: /\bNature['’]s Wrath\b|\ba creature within 10 feet\b/,
     cost: 'action',
     target: 'creature',
     uses: () => 1,
     recharge: 'short',
-    summary: 'Akció: egy lény 10 lábon belül Erő- vagy Ügyesség-mentőt dob (a jobbikat); ha nem sikerül, Megkötözött (a köre végén újra ment).',
+    summary: 'Akció: egy lény 10 lábon belül Erő- vagy Ügyesség-mentőt dob (a jobbikat); ha nem sikerül, Lefogott (a köre végén újra ment).',
   },
   // the Life Domain: Preserve Life (2014: the subclass's "Channel Divinity: Preserve Life"; 2024: a feature of its own name)
   {
@@ -830,12 +865,49 @@ export const FEATURE_RULES: FeatureRule[] = [
     cost: 'bonus',
     uses: (c) => c.level,
     recharge: 'short',
-    summary: '1 ki pont, bónusz cselekvés: két fegyvertelen ütés (a támadás panelen), az akciód nélkül.',
+    summary: '1 ki pont, bónusz cselekvés: két fegyvertelen ütés (a támadás panelen; Heightened Focus: három), az akciód nélkül.',
+  },
+  // the 2024 monk disengages or dashes as a bonus action for nothing; a point brings both halves at once
+  {
+    key: 'monk-disengage',
+    label: 'Türelmes védekezés: kitérés (Patient Defense)',
+    names: ["monk's focus"],
+    cost: 'bonus',
+    recharge: 'short',
+    summary: 'Bónusz cselekvés, pont nélkül: Kitérés (Disengage).',
   },
   {
     key: 'patient-defense',
     label: 'Türelmes védekezés (Patient Defense)',
-    names: ['ki', "monk's focus"],
+    names: ["monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 fókuszpont, bónusz cselekvés: Kitérés (Disengage) és Védekezés (Dodge) együtt.',
+  },
+  {
+    key: 'monk-dash',
+    label: 'Szél lépte: rohanás (Step of the Wind)',
+    names: ["monk's focus"],
+    cost: 'bonus',
+    recharge: 'short',
+    summary: 'Bónusz cselekvés, pont nélkül: Rohanás.',
+  },
+  {
+    key: 'step-dash',
+    label: 'Szél lépte: rohanás és kitérés (Step of the Wind)',
+    names: ["monk's focus"],
+    pool: 'ki',
+    cost: 'bonus',
+    uses: (c) => c.level,
+    recharge: 'short',
+    summary: '1 fókuszpont, bónusz cselekvés: Rohanás és Kitérés (Disengage) együtt.',
+  },
+  {
+    key: 'patient-defense',
+    label: 'Türelmes védekezés (Patient Defense)',
+    names: ['ki'],
     pool: 'ki',
     cost: 'bonus',
     uses: (c) => c.level,
@@ -845,7 +917,7 @@ export const FEATURE_RULES: FeatureRule[] = [
   {
     key: 'step-dash',
     label: 'Szél lépte: rohanás (Step of the Wind)',
-    names: ['ki', "monk's focus"],
+    names: ['ki'],
     pool: 'ki',
     cost: 'bonus',
     uses: (c) => c.level,
@@ -855,7 +927,7 @@ export const FEATURE_RULES: FeatureRule[] = [
   {
     key: 'step-disengage',
     label: 'Szél lépte: kitérés (Step of the Wind)',
-    names: ['ki', "monk's focus"],
+    names: ['ki'],
     pool: 'ki',
     cost: 'bonus',
     uses: (c) => c.level,
@@ -922,8 +994,14 @@ export const slotPointCost = (level: number): number => [0, 2, 3, 5, 6, 7][level
 export const rageDamage = (level: number): number => (level >= 16 ? 4 : level >= 9 ? 3 : 2);
 /** The Sneak Attack dice of a level: half the level rounded up, d6s. */
 export const sneakDice = (level: number): string => `${Math.max(1, Math.ceil(level / 2))}d6`;
-/** The Martial Arts die of a monk. */
-export const martialDie = (level: number): number => (level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4);
+/** The Martial Arts die of a monk; the 2024 one is a size bigger. */
+export const martialDie = (level: number, modern: boolean): number => (level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4) + (modern ? 2 : 0);
+/** Is it the 2024 monk? By its focus points (2nd level), or by the weapons its Martial Arts names. */
+export const modernMonk = (features: readonly { name: string; text?: string }[]): boolean =>
+  features.some((f) => {
+    const n = normalizeFeatureName(f.name);
+    return n === "monk's focus" || (n === 'martial arts' && /\bLight property\b/i.test(f.text ?? ''));
+  });
 /** The Bardic Inspiration die of a level. */
 export const inspirationDie = (level: number): number => (level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6);
 

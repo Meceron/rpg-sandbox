@@ -8,7 +8,7 @@ import type {
   Catalog,
   Character,
   ItemDef,
-  Module,
+  ListedModule,
   MonsterDef,
   PackInfo,
   PackKind,
@@ -171,7 +171,7 @@ export const api = {
   setEmail: (email: string) => call<{ email: string }>('/api/auth/email', { method: 'PUT', body: { email } }),
 
   // rules
-  modules: () => call<Module[]>('/api/modules', { auth: false }),
+  modules: () => call<ListedModule[]>('/api/modules', { auth: false }),
   rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets', { auth: false }),
   catalog: (rulesetId: string, worldId?: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
   spells: (rulesetId: string, worldId?: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),

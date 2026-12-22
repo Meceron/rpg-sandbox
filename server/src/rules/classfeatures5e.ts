@@ -10,6 +10,8 @@ import {
   slotPointCost,
   featureMax,
   arcaneRecovery,
+  martialDie,
+  modernMonk,
   type FeatureRule,
 } from '@rpg/shared';
 import { type Room, type Actor, UserError, publicName, feetPerHex, findToken, addLog, clampInt } from '../room-core';
@@ -21,7 +23,7 @@ import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
 import { usesLeft, spendUses, hitDiceOf, type Hero } from './features5e';
 import { heroForUse, healToken } from './rest5e';
 import { casterInfo } from './spells5e';
-import { eagle, inState, subclassFeature, treeRage } from './subclass5e';
+import { eagle, giveTemp, inState, roll, subclassFeature, treeRage } from './subclass5e';
 import { isWildRule, wildChoices, takeForm, isMoon, shedForm } from './wildshape5e';
 
 // ---------- class features ----------
@@ -205,10 +207,15 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
     case 'sacred-weapon':
     case 'sacred-weapon-2014': {
       const cha = Math.max(1, hero.d.mods.cha);
+      const minutes = rule.key === 'sacred-weapon' ? 10 : 1; // 2024: 10 minutes
       settle(1);
       dropRiders(t, (r) => r.spell === 'Sacred Weapon' && r.by === t.id);
-      t.riders = [...(t.riders ?? []), { spell: 'Sacred Weapon', by: t.id, dice: '', type: '', attackBonus: cha, weaponOnly: true, rounds: 10 }];
-      addLog(room, `✨ ${name} megszenteli a fegyverét (Sacred Weapon): +${cha} a fegyveres támadásaira 1 percig (10 kör), és fényt áraszt.`, t.hidden);
+      t.riders = [...(t.riders ?? []), { spell: 'Sacred Weapon', by: t.id, dice: '', type: '', attackBonus: cha, weaponOnly: true, rounds: 10 * minutes }];
+      addLog(
+        room,
+        `✨ ${name} megszenteli a fegyverét (Sacred Weapon): +${cha} a fegyveres támadásaira ${minutes} percig (${10 * minutes} kör), és fényt áraszt.`,
+        t.hidden,
+      );
       return;
     }
     case 'vow-of-enmity':
@@ -251,7 +258,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
           }
           addLog(
             room,
-            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Megkötözött (a köre végén újra ment)' : 'kiszabadul'}.`,
+            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Lefogott (a köre végén újra ment)' : 'kiszabadul'}.`,
             t.hidden || o.hidden,
           );
         });
@@ -304,10 +311,10 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
     }
     case 'second-wind': {
       if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
-      const roll = 1 + Math.floor(attackRng() * 10);
-      const healed = healToken(room, t, roll + level);
+      const d10 = 1 + Math.floor(attackRng() * 10);
+      const healed = healToken(room, t, d10 + level);
       settle(1);
-      addLog(room, `💚 ${name} Második szele: 1d10 [${roll}] + ${level} → +${healed} HP`, t.hidden);
+      addLog(room, `💚 ${name} Második szele: 1d10 [${d10}] + ${level} → +${healed} HP`, t.hidden);
       return;
     }
     case 'action-surge':
@@ -405,24 +412,37 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
     case 'flurry-of-blows':
     case 'patient-defense':
     case 'step-dash':
-    case 'step-disengage': {
+    case 'step-disengage':
+    case 'monk-disengage':
+    case 'monk-dash': {
       if (!inCombat) throw new UserError('A ki lépései csak harcban használhatók.');
+      const free = rule.key === 'monk-disengage' || rule.key === 'monk-dash';
       // the 2024 Cloak of Shadows: the Flurry costs nothing
-      settle(rule.key === 'flurry-of-blows' && inState(t, 'Cloak of Shadows') ? 0 : 1);
+      settle(free || (rule.key === 'flurry-of-blows' && inState(t, 'Cloak of Shadows')) ? 0 : 1);
+      const modern = modernMonk(hero.d.features);
+      const heightened = modern && hero.d.features.some((f) => normalizeFeatureName(f.name) === 'heightened focus');
+      const disengage = (how: string) => {
+        t.disengaged = true;
+        addLog(room, `🛡 ${name} ${how} kitér: a mozgása nem von lehetőségi támadást.`, t.hidden);
+        sentinelDisengage(room, t);
+      };
       if (rule.key === 'flurry-of-blows') {
-        t.flurry = 2;
-        addLog(room, `👊 ${name} Ütéssorozatot indít: két fegyvertelen ütés az akciója nélkül.`, t.hidden);
+        t.flurry = heightened ? 3 : 2;
+        addLog(room, `👊 ${name} Ütéssorozatot indít: ${heightened ? 'három' : 'két'} fegyvertelen ütés az akciója nélkül.`, t.hidden);
       } else if (rule.key === 'patient-defense') {
         t.dodging = true;
-        addLog(room, `🌀 ${name} türelmesen védekezik (ki): a támadások ellene hátránnyal mennek a következő köréig.`, t.hidden);
-      } else if (rule.key === 'step-dash') {
+        addLog(room, `🌀 ${name} türelmesen védekezik: a támadások ellene hátránnyal mennek a következő köréig.`, t.hidden);
+        if (modern) disengage('közben');
+        if (heightened) {
+          const dice = roll(2, martialDie(level, true));
+          giveTemp(t, dice[0] + dice[1]);
+          addLog(room, `💙 ${name}: Heightened Focus – ${dice[0] + dice[1]} ideiglenes életerő [${dice.join(', ')}].`, t.hidden);
+        }
+      } else if (rule.key === 'step-dash' || rule.key === 'monk-dash') {
         t.dashes = (t.dashes ?? 0) + 1;
-        addLog(room, `🏃 ${name} a szél lépteivel rohan (ki): még ${speedOf(t)} láb mozgás.`, t.hidden);
-      } else {
-        t.disengaged = true;
-        addLog(room, `🛡 ${name} a szél lépteivel kitér (ki): a mozgása nem von lehetőségi támadást.`, t.hidden);
-        sentinelDisengage(room, t);
-      }
+        addLog(room, `🏃 ${name} a szél lépteivel rohan: még ${speedOf(t)} láb mozgás.`, t.hidden);
+        if (modern && !free) disengage('közben');
+      } else disengage('a szél lépteivel');
       return;
     }
     // Font of Magic: a spell slot into sorcery points (its level, up to the pool's maximum), or points into a spent slot (bonus action)

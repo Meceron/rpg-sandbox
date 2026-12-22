@@ -431,8 +431,13 @@ export class ModuleRegistry {
 /** The modules of this process: the server fills it from the folders, the client from /api/modules. */
 export const modules = new ModuleRegistry();
 
+/** A manifest as the server lists it for the client: `pack` marks the ones of installed packs (their books belong to the presets by themselves). */
+export type ListedModule = Module & { pack?: true };
+
 /** Put already validated manifests into the process-wide registry (replacing what was there). */
-export function registerModules(list: Module[]): void {
+export function registerModules(list: ListedModule[]): void {
   modules.clear();
-  for (const m of list) modules.register(m);
+  for (const { pack, ...m } of list)
+    if (pack) modules.registerPack(m as Module);
+    else modules.register(m as Module);
 }

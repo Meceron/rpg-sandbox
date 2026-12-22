@@ -161,7 +161,7 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
   // the Warrior of the Elements' burst, in the kind of damage chosen
   if (has('elemental-burst'))
     for (const type of ['acid', 'cold', 'fire', 'lightning', 'thunder']) {
-      const dice = `3d${martialDie(level)}`;
+      const dice = `3d${martialDie(level, true)}`;
       add(`burst:${type}`, `Elemental Burst (${type})`, 'elemental-burst', dice, {
         range: '120 láb',
         save: { ability: 'dex', half: true },

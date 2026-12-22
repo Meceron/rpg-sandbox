@@ -45,7 +45,7 @@ export interface ItemDef {
   category: ItemCategory;
   /** How the item is represented on a character sheet: plain item, armor (base AC) or shield (AC bonus). */
   kind: EquipmentKind;
-  rarity: string; // "" = mundane, else common..artifact
+  rarity: string; // "" = mundane, else common..artifact, or "varies" (a Belt of Giant Strength)
   weight?: number; // lb
   valueCp?: number; // price in copper pieces
   ac?: number; // armor: total base AC (incl. magic bonus); shield: AC bonus
@@ -69,5 +69,10 @@ export function formatValue(cp: number | undefined): string {
   return `${cp} cp`;
 }
 
-/** Items a player may pick for their own sheet: mundane gear only, so magic items stay a DM reward. */
-export const isMundane = (i: ItemDef): boolean => i.rarity === '';
+/** What only magic items are, unless somebody gave them a price (a healing potion on the shelf of a shop). */
+const MAGIC_KINDS: ItemCategory[] = ['wondrous', 'ring', 'wand', 'staff', 'rod', 'potion', 'scroll'];
+/**
+ * Items a player may pick for their own sheet: mundane gear only, so magic items stay a DM reward. The packs installed earlier have lost the
+ * rarity of the items that "vary" (Belt of Giant Strength): these are known by their kind or their attunement.
+ */
+export const isMundane = (i: ItemDef): boolean => i.rarity === '' && i.attune === undefined && (!!i.valueCp || !MAGIC_KINDS.includes(i.category));
