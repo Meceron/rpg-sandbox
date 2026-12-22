@@ -2,6 +2,7 @@
 import {
   ABILITIES,
   ABILITY_NAMES,
+  SIZE_NAMES,
   SKILLS,
   type Ability,
   type BackgroundDef,
@@ -14,7 +15,7 @@ import { ListField, NumField, TraitEditor } from './FormFields';
 
 type Patch = (p: Record<string, unknown>) => void;
 
-export const blankRace = (): RaceDef => ({ id: '', name: '', source: 'WoW', speed: 30, size: 'Medium', abilityBonus: {}, traits: [] });
+export const blankRace = (): RaceDef => ({ id: '', name: '', source: 'WoW', speed: 30, size: 'M', abilityBonus: {}, traits: [] });
 export const blankBackground = (): BackgroundDef => ({ id: '', name: '', source: 'WoW', abilities: [], skills: [], text: '' });
 export const blankFeat = (): FeatDef => ({ id: '', name: '', source: 'WoW', text: '' });
 
@@ -76,7 +77,14 @@ export function RaceForm({ d, patch }: { d: RaceDef; patch: Patch }) {
         <NumField label="Sebesség (láb)" value={d.speed} min={0} max={120} onChange={(n) => patch({ speed: n ?? 30 })} />
         <label>
           Méret
-          <input style={{ width: 160 }} value={d.size ?? ''} placeholder="Medium" onChange={(e) => patch({ size: e.target.value })} />
+          <select value={d.size ?? 'M'} onChange={(e) => patch({ size: e.target.value })}>
+            {d.size && !(d.size in SIZE_NAMES) && <option>{d.size}</option>}
+            {Object.entries(SIZE_NAMES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
       <b>Képességbónusz (a 2024-es fajoknál üres: ott a háttér adja)</b>

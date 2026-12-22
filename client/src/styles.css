@@ -75,7 +75,8 @@ h4 {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -123,7 +124,8 @@ button.heal {
   color: #9ad89a;
 }
 input,
-select {
+select,
+textarea {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -131,9 +133,13 @@ select {
   min-width: 0;
 }
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
   border-color: var(--gold);
+}
+textarea {
+  resize: vertical;
 }
 input.num {
   text-align: center;
@@ -1518,6 +1524,9 @@ svg.map.has-bg .hex.t-difficult {
 /* world editor */
 .modal.world-editor {
   width: min(1280px, 100%);
+}
+.world-editor .modal-head h2 {
+  white-space: nowrap;
 }
 .world-editor .modal-body {
   grid-template-columns: 280px 1fr;
@@ -3043,4 +3052,11 @@ details[open] > summary.feature-head::before {
 .sub-tabs {
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
+}
+.modal.new-world {
+  width: min(520px, 100%);
+  height: auto;
+}
+.new-world .map-editor {
+  padding: 14px 18px;
 }

@@ -32,6 +32,7 @@ import { loadImage, terrainFromPicture } from './BattleTools';
 import { LockDialog } from './DoorDialog';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
+import { NewWorldDialog } from './NewWorldDialog';
 import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
 import { MapGenerator } from './MapGenerator';
@@ -47,6 +48,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
   const [chosen, setWorld] = useState('azeroth');
   const world = worlds.some((x) => x.id === chosen) ? chosen : (worlds.find((x) => x.id === 'azeroth')?.id ?? worlds[0]?.id ?? 'azeroth'); // the chosen world may have been removed
   setEditorWorld(world);
+  const [creating, setCreating] = useState(false);
   return (
     <div className="modal-back">
       <div className="modal world-editor">
@@ -62,6 +64,9 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
                 ))}
               </select>
             )}
+            <button onClick={() => setCreating(true)} title="Új, üres világ: saját térképekkel és szabálykönyvekkel">
+              + Új világ
+            </button>
             {(
               [
                 ['maps', '🗺 Térképek'],
@@ -80,6 +85,17 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
             <button onClick={onClose}>Bezár ✕</button>
           </div>
         </div>
+        {creating && (
+          <NewWorldDialog
+            onClose={() => setCreating(false)}
+            onCreated={(id) => {
+              setCreating(false);
+              setModulesVersion((v) => v + 1);
+              setWorld(id);
+              setTab('rules'); // what it is made of comes next
+            }}
+          />
+        )}
         {tab === 'maps' && <MapsTab key={world} onLoggedOut={onLoggedOut} />}
         {tab === 'rules' && <WorldRulesTab key={world} worldId={world} onChanged={() => setModulesVersion((v) => v + 1)} />}
         {tab === 'items' && <CatalogEditor kind="items" />}

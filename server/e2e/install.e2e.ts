@@ -102,6 +102,7 @@ test('a fresh install: the admin comes from the environment, installs the world 
       assert.equal((await post(server, player.token, '/api/world-books/sandbox', { books: [] }, 'PUT')).status, 403);
       assert.equal((await player.http('/api/admin/users')).status, 403);
       assert.equal((await post(server, player.token, '/api/packs', Buffer.from(world.zip))).status, 403, 'nor install one');
+      assert.equal((await post(server, player.token, '/api/worlds', { name: 'Játékosé' })).status, 403, 'nor make a world');
       assert.equal((await fetch(`${server.base}/api/admin/users`)).status, 401);
     });
 

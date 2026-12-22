@@ -244,6 +244,7 @@ export const api = {
   deleteWorldImage: (kind: PicturedKind, id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
+  createWorld: (body: { name: string; description: string; rules: string[] }) => call<PackInfo>('/api/worlds', { body }),
   worldBooks: () => call<WorldBooks>('/api/world-books'),
   saveWorldBooks: (worldId: string, books: LexiconRef[]) => call<WorldBooks>(`/api/world-books/${enc(worldId)}`, { method: 'PUT', body: { books } }),
   saveWorldSubclasses: (worldId: string, allowed: boolean) =>
