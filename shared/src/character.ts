@@ -433,6 +433,13 @@ export interface Derived {
   defense: HeroDefense;
 }
 
+/** The most a level 20 feature lifts this ability to, with its +4 (0: nothing lifts it). */
+function capstoneScore(features: readonly { level: number; name: string; text?: string }[], level: number, a: Ability): number {
+  const name = a === 'str' || a === 'con' ? 'primal champion' : a === 'dex' || a === 'wis' ? 'body and mind' : '';
+  const f = name ? features.find((x) => x.level <= level && x.name.trim().toLowerCase() === name) : undefined;
+  return f ? (/\bis now 24\b/i.test(f.text ?? '') ? 24 : 25) : 0;
+}
+
 export function deriveStats(c: Character, catalog: Catalog): Derived {
   const race = raceOf(c, catalog);
   const plain = catalog.classes.find((k) => k.id === c.classId);
@@ -448,6 +455,8 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   for (const a of ABILITIES) {
     scores[a] = c.abilities[a] + (race?.abilityBonus[a] ?? 0) + (bonus[a] ?? 0);
     if (fx.abilities[a]) scores[a] = Math.max(scores[a], Math.min(20, scores[a] + fx.abilities[a]!)); // a feat does not go above 20
+    const peak = capstoneScore(cls?.features ?? [], level, a); // Primal Champion, Body and Mind
+    if (peak) scores[a] = Math.max(scores[a], Math.min(peak, scores[a] + 4));
     scores[a] = Math.max(scores[a], magic.set[a] ?? 0);
     mods[a] = modifier(scores[a]);
   }

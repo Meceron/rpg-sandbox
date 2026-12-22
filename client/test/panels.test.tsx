@@ -57,6 +57,10 @@ const noop = () => undefined;
 
 const idle: FeatureState = { isDm: false, stuck: false, combatActive: false, ownTurn: false, bonusUsed: false, actionUsed: false };
 
+test('featureBlock: a spent feature that something else pays for may be used', () => {
+  expect(featureBlock(feature({ key: 'holy-nimbus', left: 0, max: 1 }), idle)).not.toBe('');
+  expect(featureBlock(feature({ key: 'holy-nimbus', left: 0, max: 1, revive: 'egy 5. szintű varázshely' }), idle)).toBe('');
+});
 test('featureBlock: outside combat a feature with uses left is free to use', () => {
   expect(featureBlock(feature({ key: 'second-wind' }), idle)).toBe('');
 });

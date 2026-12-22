@@ -99,6 +99,7 @@ import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './au
 import { coverOf } from './cover5e';
 import { protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { alacrity } from './heroauras5e';
+import { angelMenace, capstonesAtTurnStart, initiativeRegains } from './capstone5e';
 import { shieldsOf, hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
 import { bonusAttack, bonusAttacksOf, hitFollows, hitOptions, hitOptionsOf, subclassAttacks, type Strike } from './strikes5e';
 import { beastMark, companionStrike, forgoAttack, isCompanion, trainedStrikes } from './companion5e';
@@ -689,7 +690,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
 
   const mods = attackModifiers(
     [...seenConditions(room, tgt, att), ...(att.helpedBy ? ['helped'] : []), ...exhaustionStates(att.exhaustion)],
-    [...seenConditions(room, att, tgt), ...(tgt.dodging ? ['dodging'] : [])],
+    [...seenConditions(room, att, tgt, true), ...(tgt.dodging ? ['dodging'] : [])],
     ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
     melee,
   ); // next door counts as 5 ft whatever the hex size
@@ -766,7 +767,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const acPlus = (mdef && !mdef24 ? 4 : 0) + cover.bonus; // the 2014 one: +4 AC against the creature for the rest of the turn; the cover
   // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
   if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
-  if (inState(tgt, 'Trance of Order')) mods.adv = []; // no advantage against it, whatever gave it
+  // no advantage against it, whatever gave it: the Trance of Order, the Elusive rogue that can act
+  if (inState(tgt, 'Trance of Order') || (tgtHas('elusive') && !tgt.conditions.some((c) => CANNOT_ACT.includes(c)))) mods.adv = [];
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
@@ -1286,6 +1288,17 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (offer && !offer.react && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
     // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
     if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
+    // Soul of Vengeance: the sworn enemy's attack, whoever it was at, draws the paladin's within its reach
+    if (b.combat.active)
+      for (const p of b.tokens)
+        if (
+          p.vow?.targetId === att.id &&
+          !att.dead &&
+          canReact(p) &&
+          distance(p, att) <= 1 &&
+          heroOf(room, p)?.rules.some((r) => r.key === 'soul-of-vengeance')
+        )
+          offerOpportunity(room, p, att, `${A} támadott: Soul of Vengeance (${publicName(p)})`, true);
     // Riposte: a melee miss at a Battle Master with a superiority die left offers it a reaction attack carrying the maneuver
     if (!res.hit && melee && b.combat.active && att.kind !== tgt.kind && canReact(tgt) && distance(att, tgt) <= 1) {
       const sup = tgtHero?.rules.find((r) => r.key === 'superiority');
@@ -1312,17 +1325,30 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   };
   const asked = new Set<string>();
   const weigh = (): void => {
-    const seen = { att, tgt, hit: res.hit, kept: res.kept, toHit: res.toHit, ac: acOf(tgt) + acPlus, attackId: opt.id };
+    const seen = { att, tgt, hit: res.hit, kept: res.kept, toHit: res.toHit, ac: acOf(tgt) + acPlus, attackId: opt.id, weapon: opt.source === 'weapon' };
     const change = res.hit ? spoilerOf(room, seen, asked) : rescuerOf(room, seen, asked);
     if (!change) return finish();
     asked.add(change.key);
     ask(room, change.t, change.kind, change.text, (use) => {
       if (use) {
-        const { name, delta, die, miss } = change.use();
+        const { name, delta, die, miss, sure } = change.use();
         const toHit = res.toHit + delta;
-        const hits = !miss && (res.kept === 20 || (!res.fumble && toHit >= acOf(tgt) + acPlus));
+        const hits = !!sure || (!miss && (res.kept === 20 || (!res.fumble && toHit >= acOf(tgt) + acPlus)));
         if (delta) terms.push({ name, value: delta, ...(die ? { die } : {}) });
-        if (hits && !res.hit) res = attackWith(res.bonus + delta, res.d20);
+        if (sure === 'd20')
+          res = attackWith(
+            res.bonus,
+            res.d20.map(() => 20),
+          );
+        else if (sure) {
+          // a hit whatever the dice say: not a critical one, the roll stays as it was
+          const { d20, kept, toHit: rolled, bonus } = res;
+          const plain = attackWith(
+            1000,
+            d20.map(() => 10),
+          );
+          res = { ...plain, d20, kept, toHit: rolled, bonus };
+        } else if (hits && !res.hit) res = attackWith(res.bonus + delta, res.d20);
         else res = { ...res, toHit, bonus: res.bonus + delta, hit: hits, ...(hits ? {} : { crit: false, damage: [], total: 0 }) };
         addLog(room, `   ↪ ${publicName(change.t)}: ${name}${delta ? ` ${signed(delta)}` : ''} – ${hits ? 'talál' : 'mellé'}.`, att.hidden || tgt.hidden);
         change.after?.(hits);
@@ -1709,12 +1735,14 @@ export const dnd5e: RulesEngine = {
     if (room.battle.combat.active) alacrity(room, t, room.battle.combat.turnTokenId === t.id ? 2 : 1); // walked into a paladin's aura
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);
     zonesOnEntering(room, t, from);
+    angelMenace(room, t, false);
     swallowFollows(room, t);
   },
   combatStarted(room) {
     clearOpportunities(room);
     for (const t of room.battle.tokens) resetEconomy(t);
     surpriseAtCombatStart(room);
+    initiativeRegains(room);
   },
   combatEnded(room) {
     declineAsks(room);
@@ -1761,6 +1789,9 @@ export const dnd5e: RulesEngine = {
       delete t.surgedOn;
       delete t.tameOn;
       delete t.bombOn;
+      delete t.menaced;
+      delete t.unerringOn;
+      delete t.apotheosisOn;
       delete t.bond;
       delete t.wardEdge;
       delete t.bewitch;
@@ -1800,7 +1831,7 @@ export const dnd5e: RulesEngine = {
         delete o.burning;
       }
     // a rage ends early if the barbarian neither attacked nor took damage since its last turn (2014 and 2024)
-    if (t.raging && !t.rageFed) {
+    if (t.raging && !t.rageFed && !heroOf(room, t)?.rules.some((r) => r.key.startsWith('persistent-rage'))) {
       addLog(room, `😮‍💨 ${publicName(t)} dühe véget ér: ebben a körben nem támadott és nem sebződött.`, t.hidden);
       rageEnds(room, t);
     }
@@ -1841,6 +1872,7 @@ export const dnd5e: RulesEngine = {
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
     surgeAtTurnStart(room, t);
+    capstonesAtTurnStart(room, t);
     heroismAtTurnStart(room, t); // before the fire and the zones: the temporary hit points take their damage
     zonesAtTurnStart(room, t);
     aurasAtTurnStart(room, t);

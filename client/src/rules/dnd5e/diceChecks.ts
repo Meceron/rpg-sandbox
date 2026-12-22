@@ -4,6 +4,7 @@ import {
   ABILITIES,
   ABILITY_NAMES,
   SKILLS,
+  checkEdge,
   deriveStats,
   exhaustionD20,
   exhaustionDisadvantage,
@@ -52,9 +53,10 @@ type Roll = 'check' | 'save' | 'attack';
  */
 export function rollEdge(
   d: Derived | undefined,
-  token: Pick<Token, 'exhaustion' | 'conditions'> | undefined,
+  token: (Pick<Token, 'exhaustion' | 'conditions'> & Partial<Pick<Token, 'id' | 'riders'>>) | undefined,
   roll: Roll,
   ability: Ability | null,
+  skill?: string,
 ): DiceCheck['edge'] {
   const dis: string[] = [];
   const adv: string[] = [];
@@ -69,6 +71,9 @@ export function rollEdge(
         !(e.senses && token?.conditions.some((c) => ['blinded', 'deafened', 'incapacitated'].includes(c)))
       )
         adv.push(e.source);
+  // a state of the hero: a Living Legend's Charisma, the Trickster's blessing on Stealth
+  const state = roll === 'check' && ability ? checkEdge(token, ability, skill) : '';
+  if (state) adv.push(state);
   if (!!dis.length === !!adv.length) return undefined;
   return dis.length ? { mode: 'dis', why: dis.join(', ') } : { mode: 'adv', why: adv.join(', ') };
 }
@@ -93,8 +98,8 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
   const tired = exhaustionD20(token?.exhaustion);
   const plus = (mod: number | undefined) => (mod === undefined ? undefined : mod + tired);
   // a roll of the tray: its label (with the reason of its advantage / disadvantage), its modifier and its edge
-  const roll = (label: string, mod: number | undefined, kind: Roll, ability: Ability | null, extra = '') => {
-    const edge = rollEdge(d, token, kind, ability);
+  const roll = (label: string, mod: number | undefined, kind: Roll, ability: Ability | null, extra = '', skill?: string) => {
+    const edge = rollEdge(d, token, kind, ability, skill);
     return { label: `${label}${edgeNote(edge)}${extra}`, mod: plus(mod), ...(edge ? { edge } : {}) };
   };
   // Supreme Sneak (2014 Thief): Stealth with advantage when the turn's move is at most half the speed
@@ -110,7 +115,7 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
       return [roll(`Támadás: ${a.name}`, w.bonus, 'attack', 'str'), { label: `Sebzés: ${a.name}`, mod: flat }];
     }),
     ...(d?.spellAttack === undefined ? [] : [roll('Varázstámadás', d.spellAttack, 'attack', null)]),
-    ...SKILLS.map((s) => roll(s.name, skillTotal(d, riders, s.id), 'check', s.ability, s.id === 'stealth' ? sneakNote : '')),
+    ...SKILLS.map((s) => roll(s.name, skillTotal(d, riders, s.id), 'check', s.ability, s.id === 'stealth' ? sneakNote : '', s.id)),
     ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} mentődobás`, d?.saves[a].total, 'save', a)),
     ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} próba`, d && d.mods[a] + itemChecks, 'check', a)),
   ];

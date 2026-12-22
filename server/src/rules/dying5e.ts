@@ -21,7 +21,7 @@ import { hurt, afterHurt, breakConcentration, incapacitatedEndsConcentration, sa
 import { dismissSummons } from './summons5e';
 import { saveThen } from './decisions5e';
 import { blessDie, saveD20, failedSave, saveBonusOf, repel, immuneTo } from './zones5e';
-import { heroOf, usesLeft, spendUses } from './features5e';
+import { featureUsedOf, heroOf, usesLeft, spendUses } from './features5e';
 import { describeParts, CasterInfo } from './spells5e';
 
 // ---------- dying, death saves, timed conditions ----------
@@ -176,9 +176,29 @@ export function rageEnds(room: Room, t: Token): void {
   delete t.mindless;
   treeWithers(room, t);
 }
+/** Relentless Rage: a raging barbarian's Constitution save (DC 10, 5 more for each use until a rest) keeps it up: 2014 1 HP, 2024 twice its level. */
+function relentlessRage(room: Room, t: Token): boolean {
+  const hero = heroOf(room, t);
+  const rule = hero?.rules.find((r) => r.key === 'relentless-rage');
+  if (!hero || !rule) return false;
+  const dc = 10 + 5 * featureUsedOf(t, rule.key);
+  const blessed = blessDie(t);
+  const { d20, note } = saveD20(t, 'con');
+  const total = d20 + saveBonusOf(room, t, 'con') + blessed.add;
+  const ok = total >= dc;
+  spendUses(t, rule, 1);
+  if (ok) t.hp = Math.min(t.maxHp, /\btwice your barbarian level\b/i.test(featureTextOf(hero, rule.key)) ? 2 * hero.ctx.level : 1);
+  addLog(
+    room,
+    `😡 ${publicName(t)} Relentless Rage: CON-mentő d20 [${d20}]${note}${blessed.note} → ${total} vs DC ${dc} – ${ok ? `talpon marad, ${t.hp} HP-val` : 'elesik'}.`,
+    t.hidden,
+  );
+  return ok;
+}
 /** The token's HP just ran out: a monster dies; a hero goes down (unconscious, death saves), or dies at once when the overflow is at least their maximum HP. */
 export function fallToZero(room: Room, t: Token, overflow: number, endurable = true): void {
   const name = publicName(t);
+  if (endurable && t.raging && !massiveDamage(overflow, t.maxHp) && relentlessRage(room, t)) return;
   rageEnds(room, t); // a fallen hero cannot rage on
   if (t.summon) {
     // a summoned thing or creature is not a hero: at 0 HP it is gone

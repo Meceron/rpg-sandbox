@@ -363,6 +363,11 @@ export interface Token {
   tameOn?: string;
   /** The turn of the last Spell Bombardment. */
   bombOn?: string;
+  /** The Avenging Angels (2014) whose aura it has met in this fight. */
+  menaced?: string[];
+  /** The turn a Living Legend's miss was made a hit, and the one an Arcane Apotheosis paid for a Metamagic. */
+  unerringOn?: string;
+  apotheosisOn?: string;
   /** Bastion of Law: the d8s left, and whose they are. */
   bastion?: { dice: number; by: string };
   /** Clairvoyant Combatant: the creature the warlock's mind is tied to. */

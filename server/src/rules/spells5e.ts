@@ -88,6 +88,8 @@ import {
   type TokenRider,
   type DamageRoll,
   swiftCast,
+  CAPSTONE,
+  metamagicGift,
   pointSpells,
   WILD,
   summonOf,
@@ -245,10 +247,13 @@ function metamagicFor(room: Room, caster: Token, spell: SpellDef, slot: number, 
   if (!rule) throw new UserError('Nincsenek varázslópontjaid (Font of Magic).');
   const cost = metamagicCost(o, spell, slot);
   const left = usesLeft(caster, rule, hero.ctx) ?? 0;
-  if (left < cost) throw new UserError(`A(z) ${o.name} ${cost} varázslópontba kerül (${left} van).`);
+  // Arcane Apotheosis: one on each of its turns is free while the Innate Sorcery lasts
+  const known = hero.rules.some((r) => r.key === 'arcane-apotheosis');
+  const gift = metamagicGift(caster, known, room.battle.combat);
+  if (!gift && left < cost) throw new UserError(`A(z) ${o.name} ${cost} varázslópontba kerül (${left} van).`);
   const to = String(type ?? '').toLowerCase();
   if (o.key === 'transmuted' && !TRANSMUTABLE.includes(to)) throw new UserError(`Válaszd ki az új sebzéstípust: ${TRANSMUTABLE.join(', ')}.`);
-  return { o, cost, rule, hero, to, n: Math.max(1, hero.d.mods.cha) };
+  return { o, cost: gift ? 0 : cost, gift, rule, hero, to, n: Math.max(1, hero.d.mods.cha) };
 }
 /** A spell cast from a hero's charged item: the item, the level and the charges it costs (checked: held, attuned when it must be, enough charges). */
 function chargedCast(room: Room, caster: Token, spell: SpellDef, entryId: string, level: number) {
@@ -341,6 +346,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   }
   const isSpell = !ability && !own;
   let info = casterInfo(room, caster);
+  // Innate Sorcery: the sorcerer's spells are harder to resist, and hit more easily
+  const innate = isSpell && inState(caster, CAPSTONE.innate);
+  if (innate) info = { ...info, saveDc: info.saveDc + 1 };
   if (abilitySpell) info = { ...info, saveDc: abilitySpell.saveDc };
   if (own) {
     info = { ...info, saveDc: own.saveDc };
@@ -609,15 +617,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     if (spell.attack && targets[0]) {
       const t0 = targets[0];
       const ft0 = distance({ q: caster.q, r: caster.r }, { q: t0.q, r: t0.r }) * feet;
-      const mode0 = combineMode(
-        attackModifiers(
-          [...seenConditions(room, t0, caster), ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
-          [...seenConditions(room, caster, t0), ...(t0.dodging ? ['dodging'] : [])],
-          ft0,
-          spell.attack === 'melee',
-        ),
-        manual,
+      const mods0 = attackModifiers(
+        [...seenConditions(room, t0, caster), ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
+        [...seenConditions(room, caster, t0, true), ...(t0.dodging ? ['dodging'] : [])],
+        ft0,
+        spell.attack === 'melee',
       );
+      if (innate) mods0.adv.push(CAPSTONE.innate);
+      const mode0 = combineMode(mods0, manual);
       firstDice = checkAttackDice({
         mode: mode0,
         damage: parts,
@@ -656,7 +663,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   }
   if (featFree && featSpell?.free === 'long')
     caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: (caster.featureUsed?.[featSpellKey(spell.id)] ?? 0) + 1 };
-  if (meta) spendUses(caster, meta.rule, meta.cost);
+  if (meta?.gift) caster.apotheosisOn = turnOf(room);
+  else if (meta) spendUses(caster, meta.rule, meta.cost);
   if (pointHero) spendUses(caster, poolRule(pointHero, 'sorcery')!, spell.level);
   if (own && ownRule?.uses && own.uses) spendUses(caster, ownRule, own.uses);
   // the surges that wait for a spell: the most of its damage, weaker saves against it
@@ -768,7 +776,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     }
     incapacitatedEndsConcentration(room, t);
     if (stone && spell.save && got !== undefined) return turnToStone(room, caster, spell.name, t, { ability: spell.save.ability, dc }, got, stone);
-    if (held.length && (spell.concentration || repeat))
+    if (held.length && (spell.concentration || repeat || own?.fragile))
       hold(t, {
         by: caster.id,
         spell: spell.name,
@@ -823,12 +831,13 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
           ...(caster.helpedBy ? ['helped'] : []),
           ...exhaustionStates(caster.exhaustion),
         ],
-        [...seenConditions(room, caster, t), ...(t.dodging ? ['dodging'] : [])],
+        [...seenConditions(room, caster, t, true), ...(t.dodging ? ['dodging'] : [])],
         ft,
         spell.attack === 'melee',
       );
       // a ranged spell attack with a hostile creature next to the caster goes with disadvantage
       if (spell.attack !== 'melee' && hostileNextTo(room, caster)) mods.dis.push('közeli ellenség');
+      if (innate) mods.adv.push(CAPSTONE.innate);
       featureEdges(caster, t, mods);
       spendEdges(caster, t);
       const mode = combineMode(mods, manual);
@@ -963,6 +972,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         conditions: spell.conditions ?? [],
         magic: !ability && !own?.mundane,
         from: ability || own ? undefined : caster,
+        by: caster,
       });
       const disWhy =
         isSpell || own?.foes
@@ -1006,7 +1016,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       if (t.asks?.length && !summary.some((x) => x.startsWith(`${publicName(t)}:`))) summary.push(`${publicName(t)}: sikertelen mentő, döntésre vár`);
     }
   } else if (spell.heal) {
-    const rolled = rollDamage(parts, firstDice.dmg, attackRng);
+    const healing = rollDamage(parts, firstDice.dmg, attackRng);
+    const rolled = isSpell && casterHas('supreme-healing') ? wildDamage(room, caster, null, true, healing) : healing; // Supreme Healing: the dice at their highest
     if (disciple) addLog(room, `   🌿 Disciple of Life: +${disciple} HP minden célpontnak (benne a fenti összegben).`, caster.hidden);
     for (const t of targets) {
       const before = t.hp;
@@ -1111,10 +1122,12 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     if (!b.combat.active) for (const t of targets) heroismAtTurnStart(room, t);
   }
   if (markOn && mark) {
-    caster.mark = { targetId: markOn.id, spell: spell.name, dice: mark.dice, type: mark.type, ...(mark.weaponOnly ? { weaponOnly: true } : {}) };
+    // Foe Slayer (2024): the Hunter's Mark is a d10
+    const markDice = /^hunter's mark$/i.test(spell.name) && casterHas('foe-slayer') ? mark.dice.replace(/d6$/, 'd10') : mark.dice;
+    caster.mark = { targetId: markOn.id, spell: spell.name, dice: markDice, type: mark.type, ...(mark.weaponOnly ? { weaponOnly: true } : {}) };
     addLog(
       room,
-      `   🎯 ${publicName(markOn)} megjelölve: ${A} ${mark.weaponOnly ? 'fegyveres ' : ''}találatai +${mark.dice}${mark.type ? ` ${mark.type}` : ''} sebzést okoznak neki, amíg a varázslat tart.`,
+      `   🎯 ${publicName(markOn)} megjelölve: ${A} ${mark.weaponOnly ? 'fegyveres ' : ''}találatai +${markDice}${mark.type ? ` ${mark.type}` : ''} sebzést okoznak neki, amíg a varázslat tart.`,
       secretOf(markOn),
     );
     summary.push(`${publicName(markOn)}: megjelölve`);

@@ -2,6 +2,7 @@
 // abilities aimed on the map that are neither a save nor damage (heroSpecial, from doCast).
 import {
   areaBounds,
+  CAPSTONE,
   distance,
   hexLine,
   inBounds,
@@ -25,6 +26,7 @@ import {
 } from '@rpg/shared';
 import { fxMove } from '../fx';
 import { addLog, feetPerHex, publicName, UserError, type Actor, type Room } from '../room-core';
+import { menacedByAngel } from './capstone5e';
 import { callCompanion, companionOf } from './companion5e';
 import { afterHurt, canReact, incapacitatedEndsConcentration, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
 import { ask, saveThen } from './decisions5e';
@@ -524,6 +526,11 @@ export function spellSaveDis(room: Room, caster: Token, o: Token, types: string[
     return 'Eldritch Strike';
   }
   if (isSpell && ambush && o.id !== caster.id) return 'Magical Ambush';
+  // Elder Champion: the enemies near the paladin (2014: 10 feet, 2024: its aura), against its spells and its Channel Divinity
+  if (inState(caster, CAPSTONE.champion) && o.kind !== caster.kind) {
+    const old = heroOf(room, caster)?.rules.some((r) => r.key === 'elder-champion-2014');
+    if (distance(caster, o) * feetPerHex(room) <= (old ? 10 : 30)) return CAPSTONE.champion;
+  }
   // Corona of Light: the enemies within 60 feet of the light, against any spell that deals fire or radiant damage
   if (types.some((x) => /^(?:fire|radiant)$/i.test(x))) {
     const light = room.battle.tokens.find((c) => inState(c, 'Corona of Light') && c.kind !== o.kind && distance(c, o) * feetPerHex(room) <= 60);
@@ -707,6 +714,7 @@ export function featureEdges(att: Token, tgt: Token, mods: { adv: string[]; dis:
   if (att.bond === tgt.id) mods.adv.push('Clairvoyant Combatant');
   if (tgt.bond === att.id) mods.dis.push('Clairvoyant Combatant');
   if (att.wardEdge === tgt.id) mods.adv.push('Entropic Ward');
+  if (menacedByAngel(tgt)) mods.adv.push(CAPSTONE.angel);
   if (att.riders?.some((r) => r.spell === 'Taunting Step' && r.by !== tgt.id)) mods.dis.push('Taunting Step');
   if (inState(tgt, 'Trance of Order')) mods.adv.length = 0;
 }
@@ -728,8 +736,12 @@ export function fatedD20(t: Token, mode: 'adv' | 'dis' | 'normal', given?: numbe
 }
 
 /** The conditions of a creature as another one meets them: the invisible one is seen by who sees the invisible. */
-export function seenConditions(room: Room, viewer: Token, o: Token): string[] {
-  if (!o.conditions.includes('invisible') || !seesInvisible(viewer, distance(viewer, o) * feetPerHex(room))) return o.conditions;
+export function seenConditions(room: Room, viewer: Token, o: Token, attacking = false): string[] {
+  if (!o.conditions.includes('invisible')) return o.conditions;
+  const ft = distance(viewer, o) * feetPerHex(room);
+  // Feral Senses: 2024 sees it within 30 feet; 2014 only attacks it as if it did
+  const feral = (key: string) => !!heroOf(room, viewer)?.rules.some((r) => r.key === key);
+  if (!seesInvisible(viewer, ft) && !(ft <= 30 && feral('feral-senses')) && !(attacking && feral('feral-senses-2014'))) return o.conditions;
   return o.conditions.filter((c) => c !== 'invisible');
 }
 const seesInvisible = (t: Token, ft: number): boolean =>

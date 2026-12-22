@@ -79,6 +79,29 @@ export function usesLeft(t: Token, rule: FeatureRule, ctx: FeatureCtx): number |
   return max === null ? null : Math.max(0, max - (t.featureUsed?.[usageKey(rule)] ?? 0));
 }
 
+/** How many uses of a feature (a pool) are spent. */
+export const featureUsedOf = (t: Token, key: string): number => t.featureUsed?.[key] ?? 0;
+
+/**
+ * What pays for a feature with no use left: a spell slot (a 2024 paladin's transformation: 5th level), 2 sorcery points (Innate Sorcery
+ * with Sorcery Incarnate). null: nothing does, or there is none of it; `what` is said either way.
+ */
+export function reviveOf(t: Token, hero: Hero, rule: FeatureRule): { what: string; pay: (() => void) | null } | null {
+  const slot = rule.revive?.slot;
+  if (slot) {
+    const at = hero.d.spellSlots.findIndex((n, i) => i + 1 >= slot && n - (t.slotsUsed?.[i] ?? 0) > 0);
+    const pay = () => {
+      t.slotsUsed ??= Array(9).fill(0);
+      t.slotsUsed[at] += 1;
+    };
+    return { what: `egy ${at < 0 ? slot : at + 1}. szintű varázshely`, pay: at < 0 ? null : pay };
+  }
+  const points =
+    rule.key === 'innate-sorcery' && hero.rules.some((r) => r.key === 'sorcery-incarnate') ? hero.rules.find((r) => r.pool === 'sorcery') : undefined;
+  if (!points) return null;
+  return { what: '2 varázslópont', pay: (usesLeft(t, points, hero.ctx) ?? 0) >= 2 ? () => spendUses(t, points, 2) : null };
+}
+
 export function spendUses(t: Token, rule: FeatureRule, n: number): void {
   const key = usageKey(rule);
   t.featureUsed = { ...t.featureUsed, [key]: (t.featureUsed?.[key] ?? 0) + n };
@@ -93,6 +116,8 @@ export function hitDiceOf(t: Token, hero: Hero): HitDiceView {
 /** The features a client lists for a hero (the automatic ones too: the list says what they do). */
 export function featureViews(t: Token, hero: Hero): FeatureView[] {
   return hero.rules.map((rule) => {
+    const left = usesLeft(t, rule, hero.ctx);
+    const revive = left === 0 && !rule.auto ? reviveOf(t, hero, rule) : null;
     const shown = rule.label ?? hero.d.features.find((f) => rule.names.includes(normalizeFeatureName(f.name)))?.name ?? rule.names[0];
     return {
       key: rule.key,
@@ -103,7 +128,8 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       ...(rule.target ? { target: rule.target } : {}),
       recharge: featureRecharge(rule, hero.ctx),
       max: featureMax(rule, hero.ctx),
-      left: usesLeft(t, rule, hero.ctx),
+      left,
+      ...(revive?.pay ? { revive: revive.what } : {}),
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
       ...(rule.aimed ? { aimed: true } : {}),

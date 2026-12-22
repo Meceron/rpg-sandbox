@@ -59,6 +59,7 @@ export * from './brush';
 export * from './packs';
 export * from './features';
 export * from './subclassRules';
+export * from './capstoneRules';
 export * from './wildSurge';
 export * from './heroStates';
 export * from './asks';

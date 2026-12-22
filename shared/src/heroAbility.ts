@@ -203,6 +203,16 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
         fragile: true,
       });
   }
+  // Abjure Foes: as many creatures as the Charisma modifier
+  if (has('abjure-foes'))
+    add('abjure-foes', 'Abjure Foes', 'abjure-foes', '', {
+      range: '60 láb',
+      save: { ability: 'wis', half: false },
+      conditions: ['frightened'],
+      conditionRounds: 10,
+      effects: { '5e': { targets: { base: Math.max(1, d.mods.cha), perSlot: 0 } } },
+      fragile: true,
+    });
   if (has('steps-of-the-fey'))
     for (const [step, name] of [
       ['refresh', 'Refreshing Step: 1d10 ideiglenes HP'],

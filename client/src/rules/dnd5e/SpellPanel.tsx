@@ -19,7 +19,11 @@ import {
   METAMAGIC_NOTE,
   metamagicCost,
   metamagicFits,
+  metamagicGift,
   metamagicOf,
+  CAPSTONE,
+  stateOn,
+  type MetamagicOption,
   TRANSMUTABLE,
   areaCells,
   areaBounds,
@@ -415,7 +419,10 @@ export function SpellPanel({
   // a state of the hero (a surge of wild magic) lets a spell of an action go as the bonus action, while that is free
   const castingTime =
     spell && !own && !monsterSpellRef(spell.id) && usualTime === 'action' && ownTurn && !token.bonusUsed && swiftCast(token, spell) ? 'bonus' : usualTime;
-  const metaCost = meta && spell ? metamagicCost(meta, spell, castSlot) : 0;
+  // Arcane Apotheosis: this turn's first one is free
+  const metaFree = metamagicGift(token, !!token.features?.some((f) => f.key === 'arcane-apotheosis'), combat);
+  const metaCostOf = (o: MetamagicOption) => (spell && !metaFree ? metamagicCost(o, spell, castSlot) : 0);
+  const metaCost = meta ? metaCostOf(meta) : 0;
   const pointCost = usePoints && spell ? spell.level + metaCost : 0;
   // a monster ability: spent (Recharge, X/Day), or a legendary one off its turn and paid from the round's pool
   const ref = spell ? monsterSpellRef(spell.id) : null;
@@ -485,14 +492,14 @@ export function SpellPanel({
         const t0 = others.find((t) => t.id === hit[0]);
         if (t0) {
           const ft = distance({ q: token.q, r: token.r }, { q: t0.q, r: t0.r }) * feet;
-          mode = combineMode(
-            attackModifiers(
-              [...token.conditions, ...(token.helpedBy ? ['helped'] : []), ...exhaustionStates(token.exhaustion)],
-              t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
-              ft,
-              spell.attack === 'melee',
-            ),
+          const m = attackModifiers(
+            [...token.conditions, ...(token.helpedBy ? ['helped'] : []), ...exhaustionStates(token.exhaustion)],
+            t0.dodging ? [...t0.conditions, 'dodging'] : t0.conditions,
+            ft,
+            spell.attack === 'melee',
           );
+          if (!own && !monsterSpellRef(spell.id) && stateOn(token, CAPSTONE.innate)) m.adv.push(CAPSTONE.innate);
+          mode = combineMode(m);
         }
       }
       const needD20 = spell.attack ? (mode === 'normal' ? 1 : 2) : 0;
@@ -859,8 +866,8 @@ export function SpellPanel({
               <select value={meta?.key ?? ''} aria-label="Metamágia" onChange={(e) => setMetaKey(e.target.value)}>
                 <option value="">nincs</option>
                 {metaFits.map((o) => (
-                  <option key={o.key} value={o.key} disabled={(sorcery?.left ?? 0) < metamagicCost(o, spell, castSlot)}>
-                    {o.name} ({metamagicCost(o, spell, castSlot)} pont)
+                  <option key={o.key} value={o.key} disabled={(sorcery?.left ?? 0) < metaCostOf(o)}>
+                    {o.name} ({metaCostOf(o)} pont)
                   </option>
                 ))}
               </select>

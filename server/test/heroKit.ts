@@ -156,6 +156,8 @@ export interface Opts {
   sheet?: Partial<Character>;
   /** More spells for the catalog. */
   spells?: ReturnType<typeof spellOf>[];
+  /** More feats for it (the metamagic options too). */
+  feats?: object[];
 }
 /**
  * One hero with the given features next to an ogre (AC 11, 59 HP) at (5,5)/(6,5), and a companion with no sheet (AC 14, 30/40 HP) at (7,5).
@@ -177,11 +179,12 @@ export function setup(features: Feature[], opts: Opts = {}) {
   };
   setCatalog(
     mergeCatalogs(prev, {
-      monsters: [monster('ogre'), CLAW_BEAST, ...COMPANIONS],
+      monsters: [monster('ogre'), monster('fiend-t', { type: 'fiend' }), CLAW_BEAST, ...COMPANIONS],
       classes: [made],
       items: ITEMS,
       races: RACES,
       spells: [...SPELLS, ...(opts.spells ?? [])],
+      ...(opts.feats ? { feats: opts.feats } : {}),
     } as never),
   );
   setAttackRng(() => 0.5);

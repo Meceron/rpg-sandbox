@@ -290,6 +290,7 @@ export function FeaturePanel({ view, send, token }: { view: RoomView; send: Send
                   </button>
                 </div>
               )}
+              {!why && f.revive && <p className="muted small">Elfogyott: most {f.revive} az ára.</p>}
               {why && <p className="muted small">{why}</p>}
             </details>
           );

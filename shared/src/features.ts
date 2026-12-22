@@ -3,6 +3,7 @@
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
 import { proficiencyBonus, type Ability, type Derived } from './character';
+import { CAPSTONE_RULES } from './capstoneRules';
 import { SUBCLASS_RULES } from './subclassRules';
 
 /** What using the feature costs in a turn. `none` = nothing (it is automatic, or it only ends something). */
@@ -35,6 +36,10 @@ export interface FeatureRule {
   target?: 'touch' | 'ally' | 'summon' | 'creature';
   /** The feature's text must say this too (one name, several effects: a cleric's Channel Divinity has Turn Undead, a paladin's has not). */
   text?: RegExp;
+  /** The feature's text must not say this (the other edition's words). */
+  not?: RegExp;
+  /** With no use left it may still be used for this: a spell slot of this level (or higher). */
+  revive?: { slot: number };
   /** A short rest gives back this many uses (the rest come back with a long rest): the 2024 Channel Divinity. */
   shortRegain?: number;
   /** Uses between rests (for a pool, like Lay on Hands, the points). Absent = no limit. */
@@ -960,6 +965,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     summary: 'A Rohanást, Kitérést és Elbújást bónusz cselekvésként is megteheted.',
   },
   ...SUBCLASS_RULES,
+  ...CAPSTONE_RULES,
 ];
 
 /** "Action Surge (one use)" -> "action surge". */
@@ -976,7 +982,8 @@ export function featureRulesFor(features: Derived['features']): FeatureRule[] {
   for (const f of features) {
     const n = normalizeFeatureName(f.name);
     for (const rule of FEATURE_RULES)
-      if (rule.names.includes(n) && (!rule.text || rule.text.test(f.text ?? '')) && !found.has(rule.key)) found.set(rule.key, rule);
+      if (rule.names.includes(n) && (!rule.text || rule.text.test(f.text ?? '')) && !rule.not?.test(f.text ?? '') && !found.has(rule.key))
+        found.set(rule.key, rule);
   }
   return [...found.values()];
 }
@@ -1040,6 +1047,8 @@ export interface FeatureView {
   aimed?: boolean;
   range?: number;
   choices?: FeatureChoice[];
+  /** With no use left something else pays for it now (a spell slot, sorcery points). */
+  revive?: string;
   /** Rage is on / a die of inspiration is held ... for the features that have a state. */
   active?: boolean;
 }

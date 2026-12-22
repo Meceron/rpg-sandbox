@@ -42,3 +42,18 @@ describe('skillTotal: a proficiency lent for ten minutes (Knowledge of the Ages)
     expect(skillTotal(undefined, undefined, 'stealth')).toBeUndefined();
   });
 });
+
+describe('the states of the hero on its checks', () => {
+  const rider = (spell: string, by = 'me') => ({ spell, by, dice: '', type: '' });
+  const me = (...riders: ReturnType<typeof rider>[]) => ({ ...tok(), id: 'me', riders }) as Parameters<typeof rollEdge>[1];
+  it('Living Legend: advantage on every Charisma check, not on its saves', () => {
+    expect(rollEdge(hero(), me(rider('Living Legend')), 'check', 'cha')).toEqual({ mode: 'adv', why: 'Living Legend' });
+    expect(rollEdge(hero(), me(rider('Living Legend')), 'save', 'cha')).toBeUndefined();
+    expect(rollEdge(hero(), me(rider('Living Legend')), 'check', 'wis')).toBeUndefined();
+  });
+  it("Blessing of the Trickster: the cleric's gift helps Stealth only", () => {
+    const blessed = me(rider('Blessing of the Trickster', 'cleric'));
+    expect(rollEdge(hero(), blessed, 'check', 'dex', 'stealth')).toEqual({ mode: 'adv', why: 'Blessing of the Trickster' });
+    expect(rollEdge(hero(), blessed, 'check', 'dex', 'acrobatics')).toBeUndefined();
+  });
+});

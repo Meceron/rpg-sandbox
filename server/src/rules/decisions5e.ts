@@ -1,7 +1,7 @@
-import { ASKS, type Token, type PendingAsk, resistancePerDay, type Ability, heroFeats, featKey, exhaustionDisadvantage } from '@rpg/shared';
+import { ASKS, CAPSTONE, type Token, type PendingAsk, resistancePerDay, type Ability, heroFeats, featKey, exhaustionDisadvantage } from '@rpg/shared';
 import { type Room, addLog, publicName, UserError, type Actor, findToken, catalogOf } from '../room-core';
 import { attackRng } from './dnd5e';
-import { breakConcentration } from './damage5e';
+import { breakConcentration, canReact } from './damage5e';
 import { heroOf, usesLeft, spendUses } from './features5e';
 import { inState } from './subclass5e';
 import { resistanceOf, failedSave, blessDie, saveD20, saveBonusOf, signed, rescueNote } from './zones5e';
@@ -42,33 +42,69 @@ export function doAnswerAsk(room: Room, actor: Actor, payload: unknown): void {
 export function declineAsks(room: Room): void {
   for (const t of room.battle.tokens) for (const a of [...(t.asks ?? [])]) answerAsk(room, t, a.id, false);
 }
+type Rescue = 'legendary' | 'indomitable' | 'guardedmind' | 'legendsave' | 'stroke';
 /**
  * What may still save a failed save, with a use left: a monster's Legendary Resistance, a hero's Guarded Mind (Mage Slayer 2024: a mental
  * save) or Indomitable (null: nothing).
  */
-function rescueOf(room: Room, t: Token, ability: Ability): 'legendary' | 'indomitable' | 'guardedmind' | null {
+function rescueOf(room: Room, t: Token, ability: Ability, dc: number, no: string[]): Rescue | null {
   const info = resistanceOf(room, t);
-  if (info && (t.resistUsed ?? 0) < resistancePerDay(info, t.inLair)) return 'legendary';
+  if (!no.includes('legendary') && info && (t.resistUsed ?? 0) < resistancePerDay(info, t.inLair)) return 'legendary';
   const hero = heroOf(room, t);
   const mind = hero?.rules.find((r) => r.key === 'mage-slayer');
-  if (hero && mind && ['int', 'wis', 'cha'].includes(ability) && (usesLeft(t, mind, hero.ctx) ?? 0) > 0) return 'guardedmind';
+  // Living Legend: rolled again with the reaction; Stroke of Luck (2024): the d20 is a 20
+  if (hero && !no.includes('legendsave') && inState(t, CAPSTONE.legend) && canReact(t)) return 'legendsave';
+  if (hero && mind && !no.includes('guardedmind') && ['int', 'wis', 'cha'].includes(ability) && (usesLeft(t, mind, hero.ctx) ?? 0) > 0) return 'guardedmind';
+  const luck = hero?.rules.find((r) => r.key === 'stroke-of-luck');
+  if (hero && luck && !no.includes('stroke') && 20 + saveBonusOf(room, t, ability) >= dc && (usesLeft(t, luck, hero.ctx) ?? 0) > 0) return 'stroke';
   const rule = hero?.rules.find((r) => r.key === 'indomitable' || r.key === 'indomitable-2014');
-  return hero && rule && (usesLeft(t, rule, hero.ctx) ?? 0) > 0 ? 'indomitable' : null;
+  return hero && !no.includes('indomitable') && rule && (usesLeft(t, rule, hero.ctx) ?? 0) > 0 ? 'indomitable' : null;
 }
 /**
  * A saving throw and what follows it: `then` gets the total the save counts with. A failed save that Legendary Resistance or Indomitable
  * could still save (and that is not armed for it in advance) is first asked about: `then` runs once the answer is in.
  */
 
-export function saveThen(room: Room, t: Token, ability: Ability, dc: number, total: number, then: (got: number) => void): void {
-  const kind = total < dc && !t.resistArmed && !t.indomitable ? rescueOf(room, t, ability) : null;
+export function saveThen(room: Room, t: Token, ability: Ability, dc: number, total: number, then: (got: number) => void, no: string[] = []): void {
+  const kind = total < dc && !t.resistArmed && !t.indomitable ? rescueOf(room, t, ability, dc, no) : null;
   if (!kind) return then(failedSave(room, t, ability, dc, total));
   ask(room, t, kind, `sikertelen ${ability.toUpperCase()}-mentő (${total} vs DC ${dc})`, (use) => {
+    if (!use) return saveThen(room, t, ability, dc, total, then, [...no, kind]); // the next one that may help
+    if (kind === 'legendsave') return saveThen(room, t, ability, dc, legendReroll(room, t, ability, dc, total), then, [...no, kind]);
+    if (kind === 'stroke') return then(strokeOfLuck(room, t, ability, dc, total));
     if (use && kind === 'guardedmind') return then(guardedMind(room, t, ability, dc, total));
     if (use && kind === 'legendary') t.resistArmed = true;
     if (use && kind === 'indomitable') t.indomitable = true;
     then(failedSave(room, t, ability, dc, total));
   });
+}
+/** Living Legend: the failed save is rolled again with the reaction, and the new roll stands. */
+function legendReroll(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  if (!canReact(t)) return total;
+  t.reactionUsed = true;
+  const blessed = blessDie(t);
+  const { d20, note } = saveD20(t, ability);
+  const again = d20 + saveBonusOf(room, t, ability) + blessed.add;
+  addLog(
+    room,
+    `🏅 ${publicName(t)} Living Legend (reakció): a sikertelen ${ability.toUpperCase()}-mentőt (${total}) újradobja: d20 [${d20}]${note}${blessed.note} → ${again} vs DC ${dc} – ${again >= dc ? 'sikeres' : 'sikertelen'}.`,
+    t.hidden,
+  );
+  return again;
+}
+/** Stroke of Luck (2024): the d20 of the failed save is a 20. */
+function strokeOfLuck(room: Room, t: Token, ability: Ability, dc: number, total: number): number {
+  const hero = heroOf(room, t);
+  const rule = hero?.rules.find((r) => r.key === 'stroke-of-luck');
+  if (!hero || !rule || (usesLeft(t, rule, hero.ctx) ?? 0) <= 0) return total;
+  spendUses(t, rule, 1);
+  const got = 20 + saveBonusOf(room, t, ability);
+  addLog(
+    room,
+    `🍀 ${publicName(t)} Stroke of Luck: a sikertelen ${ability.toUpperCase()}-mentő (${total}) d20-a 20 lesz: ${got} vs DC ${dc} – sikeres.`,
+    t.hidden,
+  );
+  return got;
 }
 /** Guarded Mind (Mage Slayer 2024): the failed mental save succeeds; once until a short or long rest. */
 function guardedMind(room: Room, t: Token, ability: Ability, dc: number, total: number): number {

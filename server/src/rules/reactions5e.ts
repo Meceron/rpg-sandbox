@@ -1,13 +1,13 @@
 // The reactions (and other choices) that change an attack: before the roll (disadvantage), after it (a miss turned into a hit, a hit into a
 // miss) and on its damage. doAttack asks them one after another; the attack goes on with the answers.
-import { distance, inspirationDie, psiDie, type AskKind, type Token } from '@rpg/shared';
+import { CAPSTONE, distance, inspirationDie, psiDie, type AskKind, type Token } from '@rpg/shared';
 import { addLog, feetPerHex, publicName, type Room } from '../room-core';
 import { canReact, offerOpportunity } from './damage5e';
 import { ask } from './decisions5e';
 import { attackRng, CANNOT_ACT, monsterOf } from './dnd5e';
 import { interceptorOf, protectorOf, stillProtected } from './guard5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
-import { burst, giveTemp } from './subclass5e';
+import { burst, giveTemp, inState, turnOf } from './subclass5e';
 
 /** What was asked about an attack before its roll, and what came of it (doAttack runs again with it). */
 export interface Guard {
@@ -118,6 +118,8 @@ export interface AttackSeen {
   ac: number;
   /** The attack option used. */
   attackId: string;
+  /** With a weapon. */
+  weapon: boolean;
 }
 
 /** A choice that changes the total of an attack roll already made. */
@@ -127,7 +129,7 @@ export interface RollChange {
   kind: AskKind;
   text: string;
   /** Use it (spent here): what is added to the roll. */
-  use: () => { name: string; delta: number; die?: string; miss?: boolean };
+  use: () => { name: string; delta: number; die?: string; miss?: boolean; /** A hit whatever was rolled, or the d20 as a 20. */ sure?: 'hit' | 'd20' };
   /** What follows once the change is counted. */
   after?: (hit: boolean) => void;
 }
@@ -267,8 +269,47 @@ function bendLuck(room: Room, att: Token, asked: ReadonlySet<string>, fits: (h: 
   return undefined;
 }
 
+/** A miss that is a hit all the same, a natural 1 too: a Living Legend's (once on its turn), a rogue's Stroke of Luck. */
+function fatefulHit(room: Room, a: AttackSeen, asked: ReadonlySet<string>): RollChange | undefined {
+  const text = `${publicName(a.att)} mellé támad (${a.toHit}): ${publicName(a.tgt)}`;
+  const now = turnOf(room);
+  const ownTurn = room.battle.combat.turnTokenId === a.att.id;
+  if (a.weapon && ownTurn && inState(a.att, CAPSTONE.legend) && a.att.unerringOn !== now && !asked.has('unerring'))
+    return {
+      key: 'unerring',
+      t: a.att,
+      kind: 'unerring',
+      text,
+      use: () => {
+        a.att.unerringOn = now;
+        return { name: 'Unerring Strike', delta: 0, sure: 'hit' };
+      },
+    };
+  if (asked.has('stroke')) return undefined;
+  for (const [key, sure] of [
+    ['stroke-of-luck', 'd20'],
+    ['stroke-of-luck-2014', 'hit'],
+  ] as const) {
+    const rogue = helpers(room, key, a.att, 0, false).find((h) => h.t.id === a.att.id);
+    if (!rogue) continue;
+    return {
+      key: 'stroke',
+      t: a.att,
+      kind: 'stroke',
+      text,
+      use: () => {
+        spend(rogue, key);
+        return { name: 'Stroke of Luck', delta: 0, sure };
+      },
+    };
+  }
+  return undefined;
+}
+
 /** A miss that somebody may still turn into a hit. */
 export function rescuerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>): RollChange | undefined {
+  const fate = fatefulHit(room, a, asked);
+  if (fate) return fate;
   if (a.kept === 1) return undefined;
   const short = a.ac - a.toHit; // this much more and it hits
   const text = `${publicName(a.att)} mellé támad (${a.toHit}): ${publicName(a.tgt)}`;
