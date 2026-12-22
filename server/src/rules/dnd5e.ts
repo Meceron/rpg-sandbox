@@ -99,7 +99,7 @@ import { protectionLasts, stillProtected, protectionEnds, guardLine } from './gu
 import { alacrity } from './heroauras5e';
 import { shieldsOf, hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
 import { bonusAttack, bonusAttacksOf, hitFollows, hitOptions, hitOptionsOf, subclassAttacks, type Strike } from './strikes5e';
-import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, inState, unveil } from './subclass5e';
+import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, burst, fatedD20, featureEdges, inState, spendEdges, unveil } from './subclass5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -722,6 +722,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const edged = att.edge && att.edge.turn === (turnKey ?? '') && (melee || !att.edge.melee) ? att.edge : undefined;
   if (edged) mods.adv.push(edged.name);
   if (distracts(att, tgt)) mods.adv.push('Invoke Duplicity');
+  featureEdges(att, tgt, mods);
   // an ally's aura (Aura of Authority)
   for (const name of allyAuraEdge(room, att, 'attack')) mods.adv.push(name);
   // averted eyes: the gazer is not seen
@@ -740,11 +741,12 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const acPlus = (mdef && !mdef24 ? 4 : 0) + cover.bonus; // the 2014 one: +4 AC against the creature for the rest of the turn; the cover
   // armor the hero is not trained with: disadvantage on every attack roll with Strength or Dexterity (a weapon, a fist)
   if (hero?.d.untrainedArmor && !att.wild && (opt.source === 'weapon' || opt.source === 'unarmed')) mods.dis.push('páncél jártasság nélkül');
+  if (inState(tgt, 'Trance of Order')) mods.adv = []; // no advantage against it, whatever gave it
   const why = (ids: string[]) => ids.map(condName);
   const dis = [...why(mods.dis), ...(farShot ? ['nagy távolság'] : [])];
   const adv = why(mods.adv);
   const manual: RollMode = msg.mode === 'adv' || msg.mode === 'dis' ? msg.mode : 'normal';
-  const mode = combineMode({ ...mods, dis: farShot ? [...mods.dis, 'far'] : mods.dis }, manual);
+  const mode = guard.even ? 'normal' : combineMode({ ...mods, dis: farShot ? [...mods.dis, 'far'] : mods.dis }, manual);
 
   // the roller's dice are used when they fit this attack (the right number of dice); values out of range are refused
   const wantD20 = mode === 'normal' ? 1 : 2;
@@ -817,7 +819,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const strike: Strike = { att, tgt, hero, opt, melee, ft, ownTurn: ownTurn || !b.combat.active, flurry: fist, secret: att.hidden || tgt.hidden };
   const extras = hitOptions(room, strike, msg.onHit);
   // Protection: a companion of the target next to it may raise its shield (its reaction) before the roll: the attack waits for the answer
-  const pre = preRollAsk(room, att, tgt, guard, dis.length > 0, opt.name);
+  const pre = preRollAsk(room, att, tgt, guard, { mode, dis: dis.length > 0 }, opt.name);
   if (pre) {
     ask(room, pre.t, pre.kind, pre.text, (use) => {
       const next: Guard = { ...guard, asked: [...guard.asked, pre.key], dis: [...guard.dis] };
@@ -839,6 +841,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // the turn's economy is spent now that the attack is certain to happen
   if (att.veil !== 'Psychic Veil') unveil(room, att);
   if (edged) delete att.edge;
+  spendEdges(att, tgt);
+  dice = { ...dice, d20: fatedD20(att, mode, dice.d20) };
   if (opt.id === 'psyblade' && turnKey && ownTurn && !free) att.bladeOn = turnKey;
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
@@ -1093,11 +1097,14 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       !tgt.asks?.some((a) => a.kind === 'dodge' || a.kind === 'hdefense') &&
       !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
     const tgtRules = canDefend ? (heroOf(room, tgt)?.rules ?? []) : [];
+    const beguiler = tgtRules.find((r) => r.key === 'beguiling-defenses');
     const defendKind = tgtRules.some((r) => r.key === 'uncanny-dodge')
       ? ('dodge' as const)
-      : tgtRules.some((r) => r.key === 'superior-hunters-defense') && !(tgt.huntDefense && tgt.huntDefense.on === turnKey && tgt.huntDefense.type === kind0)
-        ? ('hdefense' as const)
-        : null;
+      : beguiler && (usesLeft(tgt, beguiler, tgtHero!.ctx) ?? 0) > 0
+        ? ('beguiling' as const)
+        : tgtRules.some((r) => r.key === 'superior-hunters-defense') && !(tgt.huntDefense && tgt.huntDefense.on === turnKey && tgt.huntDefense.type === kind0)
+          ? ('hdefense' as const)
+          : null;
     const dodging = !!defendKind;
     // Interception, Protective Field: a companion may take some of the damage off with its reaction (asked first)
     const shields = res.hit && dealt > 0 ? shieldsOf(room, att, tgt) : [];
@@ -1173,15 +1180,28 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         const what =
           defendKind === 'hdefense'
             ? `Superior Hunter's Defense (reakció): ellenállás${kind0 ? ` a(z) ${kind0} sebzésre a kör végéig` : ''}`
-            : 'Rendkívüli kitérése (reakció)';
+            : defendKind === 'beguiling'
+              ? 'Beguiling Defenses (reakció)'
+              : 'Rendkívüli kitérése (reakció)';
         const why = can
           ? `${what}: a sebzés fele (${full} → ${taken})`
           : use
             ? `nem tud védekezni (nincs reakciója): ${taken} sebzés`
             : `nem védekezik: ${taken} sebzés`;
-        addLog(room, `   ${defendKind === 'hdefense' ? '🏹' : '🤸'} ${T} ${why}.`, secret);
+        addLog(room, `   ${defendKind === 'hdefense' ? '🏹' : defendKind === 'beguiling' ? '🧚' : '🤸'} ${T} ${why}.`, secret);
         addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
         afterHurt(room, tgt, hh, taken, crit, att);
+        // Beguiling Defenses: what the warlock took comes back on the attacker (Wisdom save)
+        if (can && defendKind === 'beguiling') {
+          spendUses(tgt, beguiler!, 1);
+          if (taken > 0 && !att.dead)
+            burst(room, tgt, att, {
+              name: 'Beguiling Defenses',
+              ability: 'wis',
+              dc: tgtHero!.d.spellSaveDc ?? 8 + tgtHero!.d.proficiency + tgtHero!.d.mods.cha,
+              parts: [{ dice: '', flat: taken, type: 'psychic' }],
+            });
+        }
       });
     };
     const shieldNext = (i: number, full: number): void => {
@@ -1219,6 +1239,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         s.spend();
         addLog(room, `   ${s.line}`, secret);
       }
+    if (!res.hit && guard.entropic) tgt.wardEdge = att.id;
     strike.sneak = sneak;
     if (res.hit) for (const x of extras) x.land(dealt);
     if (res.hit) hitFollows(room, strike);
@@ -1277,13 +1298,13 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     asked.add(change.key);
     ask(room, change.t, change.kind, change.text, (use) => {
       if (use) {
-        const { name, delta, die } = change.use();
+        const { name, delta, die, miss } = change.use();
         const toHit = res.toHit + delta;
-        const hits = res.kept === 20 || (!res.fumble && toHit >= acOf(tgt) + acPlus);
-        terms.push({ name, value: delta, ...(die ? { die } : {}) });
+        const hits = !miss && (res.kept === 20 || (!res.fumble && toHit >= acOf(tgt) + acPlus));
+        if (delta) terms.push({ name, value: delta, ...(die ? { die } : {}) });
         if (hits && !res.hit) res = attackWith(res.bonus + delta, res.d20);
         else res = { ...res, toHit, bonus: res.bonus + delta, hit: hits, ...(hits ? {} : { crit: false, damage: [], total: 0 }) };
-        addLog(room, `   ↪ ${publicName(change.t)}: ${name} ${signed(delta)} – ${hits ? 'talál' : 'mellé'}.`, att.hidden || tgt.hidden);
+        addLog(room, `   ↪ ${publicName(change.t)}: ${name}${delta ? ` ${signed(delta)}` : ''} – ${hits ? 'talál' : 'mellé'}.`, att.hidden || tgt.hidden);
         change.after?.(hits);
       }
       weigh();
@@ -1711,6 +1732,13 @@ export const dnd5e: RulesEngine = {
       delete t.smitedOn;
       delete t.castOn;
       delete t.edge;
+      delete t.tides;
+      delete t.surgedOn;
+      delete t.bond;
+      delete t.wardEdge;
+      delete t.bewitch;
+      delete t.portentOn;
+      delete t.foretold;
       delete t.charge;
       delete t.bladeOn;
       delete t.psiOn;
@@ -1749,6 +1777,8 @@ export const dnd5e: RulesEngine = {
     delete t.rageFed;
     delete t.edge;
     delete t.charge;
+    delete t.bewitch;
+    if (t.wardEdge) delete t.wardEdge;
     duplicateAtTurnEnd(room, t);
     zonesAtTurnEnd(room, t);
     aurasAtTurnEnd(room, t);
@@ -1763,6 +1793,7 @@ export const dnd5e: RulesEngine = {
     t.hadTurn = true;
     surpriseAtTurnStart(room, t);
     protectionEnds(room, t); // 2024 Protection: until the protector's next turn
+    if (t.veil === 'Disappearing Step') unveil(room, t); // until its next turn
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
     delete t.horde;
     alacrity(room, t, 1);

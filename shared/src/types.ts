@@ -56,6 +56,8 @@ export interface SpellHold {
   save?: { ability: Ability; dc: number };
   /** A failed repeat save turns the held conditions into this one for good (a gaze turning to stone: restrained, then petrified); either way the hold ends then. */
   worsen?: string;
+  /** Any damage ends them (Dark Delirium). */
+  fragile?: boolean;
   /** Put on in the creature's own turn: the save waits for the end of its next turn (a gaze met at the start of a turn). */
   wait?: boolean;
 }
@@ -349,6 +351,23 @@ export interface Token {
   veil?: string;
   /** Advantage on the next attack of this turn ("round:token"), by a teleport (Shadow Step): `melee`, only a melee one. */
   edge?: { turn: string; name: string; melee?: boolean };
+  /** Tides of Chaos is on: advantage on the next d20. */
+  tides?: boolean;
+  /** The turn of the last Wild Magic roll. */
+  surgedOn?: string;
+  /** Bastion of Law: the d8s left, and whose they are. */
+  bastion?: { dice: number; by: string };
+  /** Clairvoyant Combatant: the creature the warlock's mind is tied to. */
+  bond?: string;
+  /** Entropic Ward: the creature whose miss gives advantage against it. */
+  wardEdge?: string;
+  /** Bewitching Magic: a free Steps of the Fey is open (until the turn ends). */
+  bewitch?: boolean;
+  /** Portent: the d20s rolled at the long rest that are left, and the turn one was used in. */
+  portent?: number[];
+  portentOn?: string;
+  /** A Portent is on this creature: its next attack roll or save is this. */
+  foretold?: number;
   /** An Action Surge brought the Eldritch Knight's Arcane Charge: the teleport is still open (until the turn ends). */
   charge?: boolean;
   /** Quivering Palm: the creature with the vibrations. */

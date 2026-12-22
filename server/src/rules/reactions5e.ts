@@ -16,6 +16,10 @@ export interface Guard {
   dis: string[];
   /** The protector that raised its shield (Protection). */
   protector?: string;
+  /** Restore Balance: neither advantage nor disadvantage. */
+  even?: boolean;
+  /** The Entropic Ward was used: a miss gives its warlock advantage. */
+  entropic?: boolean;
 }
 
 /** A choice before the roll. */
@@ -28,8 +32,15 @@ export interface PreRoll {
   use: (guard: Guard) => void;
 }
 
-/** What may still be asked before the attack is rolled. `dis`: it goes with disadvantage already. */
-export function preRollAsk(room: Room, att: Token, tgt: Token, guard: Guard, dis: boolean, attack: string): PreRoll | undefined {
+/** What may still be asked before the attack is rolled. `edge`: how it would be rolled now. */
+export function preRollAsk(
+  room: Room,
+  att: Token,
+  tgt: Token,
+  guard: Guard,
+  edge: { mode: 'adv' | 'dis' | 'normal'; dis: boolean },
+  attack: string,
+): PreRoll | undefined {
   const text = `${publicName(att)} megtámadja ${publicName(tgt)} lényt (${attack})`;
   // Protection: a companion of the target next to it may raise its shield (its reaction)
   if (!guard.asked.includes('protect') && !stillProtected(room, tgt)) {
@@ -38,7 +49,40 @@ export function preRollAsk(room: Room, att: Token, tgt: Token, guard: Guard, dis
   }
   if (att.hidden) return undefined;
   // Warding Flare (Light Domain): the reaction gives disadvantage; 2014: only against the cleric's own attacker (Improved Flare: an ally's)
-  if (!dis)
+  const { dis, mode } = edge;
+  // Restore Balance (Clockwork): an enemy's advantage or a companion's disadvantage goes
+  if (!guard.even && mode !== 'normal')
+    for (const h of helpers(room, 'restore-balance', att, 60)) {
+      if (guard.asked.includes(`balance:${h.t.id}`) || (mode === 'adv') === (h.t.kind === att.kind)) continue;
+      return {
+        key: `balance:${h.t.id}`,
+        t: h.t,
+        kind: 'balance',
+        text: `${text}, ${mode === 'adv' ? 'előnnyel' : 'hátránnyal'}`,
+        use: (g) => {
+          h.t.reactionUsed = true;
+          spend(h, 'restore-balance');
+          g.even = true;
+          addLog(room, `   ⚖ Restore Balance (${publicName(h.t)}): se előny, se hátrány.`, h.t.hidden);
+        },
+      };
+    }
+  // Entropic Ward (the 2014 Great Old One): the warlock's own
+  const entropic = !dis && !guard.even && !guard.asked.includes('entropic') ? helpers(room, 'entropic-ward', tgt, 0).find((h) => h.t.id === tgt.id) : undefined;
+  if (entropic)
+    return {
+      key: 'entropic',
+      t: tgt,
+      kind: 'entropic',
+      text,
+      use: (g) => {
+        tgt.reactionUsed = true;
+        spend(entropic, 'entropic-ward');
+        g.dis.push('Entropic Ward');
+        g.entropic = true;
+      },
+    };
+  if (!dis && !guard.even)
     for (const key of ['warding-flare', 'warding-flare-2014'])
       for (const h of helpers(room, key, att, 30)) {
         if (guard.asked.includes(`flare:${h.t.id}`) || h.t.kind !== tgt.kind || h.t.kind === att.kind) continue;
@@ -83,7 +127,7 @@ export interface RollChange {
   kind: AskKind;
   text: string;
   /** Use it (spent here): what is added to the roll. */
-  use: () => { name: string; delta: number; die?: string };
+  use: () => { name: string; delta: number; die?: string; miss?: boolean };
   /** What follows once the change is counted. */
   after?: (hit: boolean) => void;
 }
@@ -163,6 +207,11 @@ export function spoilerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>)
         },
       };
     }
+  // Bend Luck (Wild Magic): a d4 off an enemy's roll
+  if (a.kept < 20 && short <= 4) {
+    const luck = bendLuck(room, a.att, asked, (h) => h.t.kind !== a.att.kind, -1, what);
+    if (luck) return luck;
+  }
   // Combat Inspiration (Valor): the die the target holds goes on its AC
   const held = a.tgt.inspirationFight ? a.tgt.inspiration : undefined;
   if (a.kept < 20 && held && held >= short && room.battle.combat.active && canReact(a.tgt) && !asked.has('combatinsp'))
@@ -177,6 +226,44 @@ export function spoilerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>)
         return { name: 'Combat Inspiration', delta: -die(held), die: `1d${held}` };
       },
     };
+  // Illusory Self (an Illusionist): the attack misses, whatever was rolled
+  const self = asked.has('illusory') ? undefined : helpers(room, 'illusory-self', a.tgt, 0).find((h) => h.t.id === a.tgt.id);
+  if (self)
+    return {
+      key: 'illusory',
+      t: a.tgt,
+      kind: 'illusory',
+      text: what,
+      use: () => {
+        a.tgt.reactionUsed = true;
+        spend(self, 'illusory-self');
+        return { name: 'Illusory Self', delta: 0, miss: true };
+      },
+    };
+  return undefined;
+}
+
+/** Bend Luck: 1d4 on or off another creature's roll, for the sorcery points of its edition. */
+function bendLuck(room: Room, att: Token, asked: ReadonlySet<string>, fits: (h: Helper) => boolean, sign: 1 | -1, text: string): RollChange | undefined {
+  for (const [key, cost] of [
+    ['bend-luck', 1],
+    ['bend-luck-2014', 2],
+  ] as const)
+    for (const h of helpers(room, key, att, 600)) {
+      const rule = h.hero.rules.find((r) => r.key === key)!;
+      if (h.t.id === att.id || !fits(h) || asked.has(`luck:${h.t.id}`) || (usesLeft(h.t, rule, h.hero.ctx) ?? 0) < cost) continue;
+      return {
+        key: `luck:${h.t.id}`,
+        t: h.t,
+        kind: 'luck',
+        text,
+        use: () => {
+          h.t.reactionUsed = true;
+          spend(h, key, cost);
+          return { name: 'Bend Luck', delta: sign * die(4), die: '1d4' };
+        },
+      };
+    }
   return undefined;
 }
 
@@ -213,6 +300,10 @@ export function rescuerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>)
         use: () => ({ name: 'Homing Strikes', delta: die(sides), die: `1d${sides}` }),
         after: (hit) => hit && spend(soul, 'homing-strikes'),
       };
+  }
+  if (short <= 4) {
+    const luck = bendLuck(room, a.att, asked, (h) => h.t.kind === a.att.kind, 1, text);
+    if (luck) return luck;
   }
   if (short > 10) return undefined;
   const war = self('guided-strike') ?? self('guided-strike-2014');

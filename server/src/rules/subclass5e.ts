@@ -179,6 +179,60 @@ export function subclassFeature(u: FeatureUse): boolean {
       payOnce(t, hero, rule.key, 1);
       veil(room, t, 'Psychic Veil');
       return true;
+    case 'tides-of-chaos':
+      settle(1);
+      t.tides = true;
+      addLog(room, `🎲 ${name}: Tides of Chaos – előny a következő d20-dobására.`, t.hidden);
+      return true;
+    case 'bastion-of-law': {
+      const o = u.target();
+      const n = Math.min(5, Math.max(1, Math.round(Number(u.p.mode)) || 1));
+      if (feet(o) > 30) throw new UserError('A célpont túl messze van (30 láb).');
+      if ((usesLeft(t, rule, hero.ctx) ?? 0) < n) throw new UserError('Nincs ennyi varázslópontod.');
+      settle(n);
+      for (const x of b.tokens) if (x.bastion?.by === t.id) delete x.bastion;
+      o.bastion = { dice: n, by: t.id };
+      addLog(room, `⚖ ${name}: Bastion of Law – ${publicName(o)} ${n}d8 védelmet kap.`, t.hidden || o.hidden);
+      return true;
+    }
+    case 'trance-of-order':
+      if (!canPay(t, hero, rule.key, 5, 'sorcery')) throw new UserError('Ehhez 5 varázslópont kell.');
+      settle(0);
+      payOnce(t, hero, rule.key, 5, 'sorcery');
+      state(t, 'Trance of Order', 10, 'ellene nincs előny, a 10 alatti d20-dobása 10');
+      addLog(room, `⚖ ${name}: Trance of Order, 1 percig (10 kör).`, t.hidden);
+      return true;
+    case 'clairvoyant-combatant': {
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 30) throw new UserError('A célpont túl messze van (30 láb).');
+      settle(1);
+      delete t.bond;
+      burst(room, t, o, {
+        name: 'Clairvoyant Combatant',
+        ability: 'wis',
+        dc: hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.cha,
+        parts: [],
+        failed: () => {
+          t.bond = o.id;
+          return `hátránnyal támadja ${name}-t, ő pedig előnnyel támadja`;
+        },
+      });
+      return true;
+    }
+    case 'portent': {
+      const o = u.target();
+      const n = Number(u.p.mode);
+      const at = (t.portent ?? []).indexOf(n);
+      if (at < 0) throw new UserError('Nincs ilyen Portent-kockád (a hosszú pihenő ad újakat).');
+      if (t.portentOn && t.portentOn === turnOf(room)) throw new UserError('Portent körönként egyszer használható.');
+      settle(0);
+      t.portent = t.portent!.filter((_, i) => i !== at);
+      if (turnOf(room)) t.portentOn = turnOf(room);
+      o.foretold = n;
+      addLog(room, `🔮 ${name}: Portent – ${publicName(o)} következő támadó- vagy mentődobása ${n} lesz.`, t.hidden || o.hidden);
+      return true;
+    }
     case 'trickery-cloak':
       settle(1);
       veil(room, t, 'Cloak of Shadows', 2);
@@ -334,15 +388,16 @@ export function standable(room: Room, t: Token, at: Hex): boolean {
 }
 
 // ---------- the psionic powers that are free once, then cost dice (until a long rest) ----------
-const psiRule = (hero: Hero) => hero.rules.find((r) => r.pool === 'psi');
+// (the Trance of Order costs sorcery points the same way)
+const poolRule = (hero: Hero, pool: string) => hero.rules.find((r) => r.pool === pool && r.uses);
 /** Whether it can be used now: not used yet, or enough Psionic Energy Dice left. */
-export function canPay(t: Token, hero: Hero, key: string, dice: number): boolean {
-  const pool = psiRule(hero);
+export function canPay(t: Token, hero: Hero, key: string, dice: number, poolKey = 'psi'): boolean {
+  const pool = poolRule(hero, poolKey);
   return !t.featureUsed?.[key] || (!!pool && (usesLeft(t, pool, hero.ctx) ?? 0) >= dice);
 }
-export function payOnce(t: Token, hero: Hero, key: string, dice: number): void {
+export function payOnce(t: Token, hero: Hero, key: string, dice: number, poolKey = 'psi'): void {
   if (!t.featureUsed?.[key]) t.featureUsed = { ...t.featureUsed, [key]: 1 };
-  else spendUses(t, psiRule(hero)!, dice);
+  else spendUses(t, poolRule(hero, poolKey)!, dice);
 }
 
 /** Why a creature saves against this spell with disadvantage ('' when it does not). `ambush`: the caster was unseen (Magical Ambush). */
@@ -404,6 +459,7 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
 }
 
 function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number): void {
+  const from = { q: t.q, r: t.r };
   let to: Hex | undefined = at;
   let note = '';
   if (own.perPoint) {
@@ -422,6 +478,8 @@ function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number):
   if (own.edge) t.edge = { turn: turnOf(room), name: 'Shadow Step', ...(own.edge === 'melee' ? { melee: true } : {}) };
   if (own.strike) t.flurry = (t.flurry ?? 0) + 1;
   delete t.charge;
+  delete t.bewitch;
+  if (own.step) feyStep(room, t, own.step, own.saveDc, from);
 }
 
 function placeDuplicate(room: Room, t: Token, hero: Hero, own: HeroAbility, at: Hex): void {
@@ -463,4 +521,114 @@ export function endDuplicate(room: Room, t: Token): void {
   delete t.duplicate;
   addLog(room, `🎭 ${publicName(t)} illúziója szertefoszlik.`, t.hidden);
   if (conc && t.concentration === 'Invoke Duplicity') breakConcentration(room, t, 'az illúzió véget ért');
+}
+
+/** What a Steps of the Fey brings after the teleport. */
+function feyStep(room: Room, t: Token, step: NonNullable<HeroAbility['step']>, dc: number, from: Hex): void {
+  const nextTo = (at: Hex) => room.battle.tokens.filter((o) => o.id !== t.id && !o.dead && distance(o, at) <= 1);
+  if (step === 'refresh') {
+    const [n] = roll(1, 10);
+    giveTemp(t, n);
+    addLog(room, `   🧚 Refreshing Step: ${publicName(t)} 1d10 [${n}] ideiglenes HP-t kap.`, t.hidden);
+  } else if (step === 'vanish') veil(room, t, 'Disappearing Step');
+  else if (step === 'taunt')
+    for (const o of nextTo(from))
+      burst(room, t, o, {
+        name: 'Taunting Step',
+        ability: 'wis',
+        dc,
+        parts: [],
+        failed: () => {
+          const note = `hátránnyal támad mindenki mást, mint ${publicName(t)}`;
+          (o.riders ??= []).push({ spell: 'Taunting Step', by: t.id, dice: '', type: '', note, untilTurnStart: true });
+          return note;
+        },
+      });
+  else {
+    // the space left or the one reached: where it hurts more enemies than friends
+    const worth = (list: Token[]) => list.reduce((n, o) => n + (o.kind === t.kind ? -1 : 1), 0);
+    const [there, here] = [nextTo(from), nextTo(t)];
+    for (const o of worth(here) >= worth(there) ? here : there)
+      burst(room, t, o, { name: 'Dreadful Step', ability: 'wis', dc, parts: [{ dice: '2d10', flat: 0, type: 'psychic' }] });
+  }
+}
+
+// ---------- what decides an attack roll (a weapon's and a spell's) ----------
+/** The advantage and disadvantage the features of the two give; what is used up by the roll is taken off with `spendEdges`. */
+export function featureEdges(att: Token, tgt: Token, mods: { adv: string[]; dis: string[] }): void {
+  if (att.tides) mods.adv.push('Tides of Chaos');
+  if (att.bond === tgt.id) mods.adv.push('Clairvoyant Combatant');
+  if (tgt.bond === att.id) mods.dis.push('Clairvoyant Combatant');
+  if (att.wardEdge === tgt.id) mods.adv.push('Entropic Ward');
+  if (att.riders?.some((r) => r.spell === 'Taunting Step' && r.by !== tgt.id)) mods.dis.push('Taunting Step');
+  if (inState(tgt, 'Trance of Order')) mods.adv.length = 0;
+}
+export function spendEdges(att: Token, tgt: Token): void {
+  delete att.tides;
+  if (att.wardEdge === tgt.id) delete att.wardEdge;
+}
+/** The d20s of a roll: a Portent decides them, the Trance of Order lifts a low one to 10; otherwise the ones given. */
+export function fatedD20(t: Token, mode: 'adv' | 'dis' | 'normal', given?: number[]): number[] | undefined {
+  const n = mode === 'normal' ? 1 : 2;
+  if (t.foretold) {
+    const d20 = Array<number>(n).fill(t.foretold);
+    delete t.foretold;
+    return d20;
+  }
+  if (!inState(t, 'Trance of Order')) return given;
+  const d20 = given?.length === n ? given : roll(n, 20);
+  return (mode === 'dis' ? Math.min(...d20) : Math.max(...d20)) < 10 ? d20.map(() => 10) : d20;
+}
+
+/** Portent (a Diviner): the d20s of the long rest. */
+export function rollPortent(room: Room, t: Token): void {
+  const rules = heroOf(room, t)?.rules ?? [];
+  delete t.portent;
+  if (!rules.some((r) => r.key === 'portent')) return;
+  t.portent = roll(rules.some((r) => r.key === 'greater-portent') ? 3 : 2, 20);
+  addLog(room, `🔮 ${publicName(t)}: Portent – ${t.portent.join(', ')}.`, t.hidden);
+}
+
+// ---------- after a spell cast with a slot ----------
+/** Expert Divination, Bewitching Magic, the Wild Magic Surge. */
+export function afterSlotSpell(room: Room, t: Token, hero: Hero, spell: { school: string; castingTime: string }, slot: number): void {
+  const rule = (key: string) => hero.rules.find((r) => r.key === key);
+  if (rule('expert-divination') && spell.school === 'D' && slot >= 2) {
+    const used = t.slotsUsed ?? [];
+    for (let lv = Math.min(slot - 1, 5); lv >= 1; lv--)
+      if ((used[lv - 1] ?? 0) > 0) {
+        used[lv - 1] -= 1;
+        addLog(room, `   🔮 Expert Divination: visszajön egy ${lv}. szintű varázshely.`, t.hidden);
+        break;
+      }
+  }
+  if (rule('bewitching-magic') && /^[EI]$/.test(spell.school) && spell.castingTime === 'action') t.bewitch = true;
+  // the Wild Magic: a d20 once a turn; a used Tides of Chaos comes back with a sure surge
+  const wild = rule('wild-magic-surge');
+  const tides = t.featureUsed?.['tides-of-chaos'];
+  if (tides) {
+    delete t.featureUsed!['tides-of-chaos'];
+    surge(room, t, hero, 'a Tides of Chaos visszajött');
+  } else if (wild && !(t.surgedOn && t.surgedOn === turnOf(room))) {
+    if (turnOf(room)) t.surgedOn = turnOf(room);
+    const on = /\broll a 20\b/i.test(textOf(hero, 'wild magic surge')) ? 20 : 1;
+    const [d20] = roll(1, 20);
+    addLog(room, `   🎲 Wild Magic: d20 [${d20}] (${on} kell).`, t.hidden);
+    if (d20 === on) surge(room, t, hero, `d20: ${on}`);
+  }
+}
+const textOf = (hero: Hero, name: string): string => hero.d.features.find((f) => f.name.trim().toLowerCase() === name)?.text ?? '';
+/** The row of the table in the feature's own text ("01–04: ..."), for a d100. */
+function surgeRow(text: string, n: number): string {
+  for (const m of text.matchAll(/(\d{2,3})(?:\s*[–-]\s*(\d{2,3}))?:\s*([\s\S]*?)(?=\s*[\n/|]\s*\d{2,3}(?:\s*[–-]\s*\d{2,3})?:|$)/g)) {
+    const from = Number(m[1]) || 100;
+    if (n >= from && n <= (m[2] === undefined ? from : Number(m[2]) || 100)) return m[3].trim();
+  }
+  return '';
+}
+function surge(room: Room, t: Token, hero: Hero, why: string): void {
+  const text = textOf(hero, 'wild magic surge');
+  const rolls = roll(hero.rules.some((r) => r.key === 'controlled-chaos') ? 2 : 1, 100);
+  addLog(room, `🌈 ${publicName(t)}: Wild Magic Surge! (${why}) d100 [${rolls.join(', ')}]${rolls.length > 1 ? ' – az egyiket választja' : ''}`, t.hidden);
+  for (const n of new Set(rolls)) addLog(room, `   ↳ ${n}: ${surgeRow(text, n) || 'a táblázat sorát a DM olvassa fel'}`, t.hidden);
 }

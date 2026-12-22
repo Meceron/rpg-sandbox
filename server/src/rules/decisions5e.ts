@@ -3,6 +3,7 @@ import { type Room, addLog, publicName, UserError, type Actor, findToken, catalo
 import { attackRng } from './dnd5e';
 import { breakConcentration } from './damage5e';
 import { heroOf, usesLeft, spendUses } from './features5e';
+import { inState } from './subclass5e';
 import { resistanceOf, failedSave, blessDie, saveD20, saveBonusOf, signed, rescueNote } from './zones5e';
 
 // ---------- decisions after the dice: Uncanny Dodge, Indomitable, Legendary Resistance ----------
@@ -150,7 +151,8 @@ function resolveConcentrationSave(
   const edge = low ? '' : concentrationEdge(room, t);
   const lowWhy = low && !concentrationEdge(room, t) ? low : '';
   const other = edge || lowWhy ? (second ?? 1 + Math.floor(attackRng() * 20)) : undefined;
-  const d20 = other === undefined ? first : edge ? Math.max(first, other) : Math.min(first, other);
+  const rolled = other === undefined ? first : edge ? Math.max(first, other) : Math.min(first, other);
+  const d20 = inState(t, 'Trance of Order') ? Math.max(10, rolled) : rolled;
   const dice = other === undefined ? `d20 [${first}]` : `2d20 ${edge ? `előnnyel (${edge})` : `hátránnyal (${lowWhy})`} [${first}, ${other}] → ${d20}`;
   const blessed = blessDie(t);
   const bonus = saveBonusOf(room, t, 'con') + blessed.add;

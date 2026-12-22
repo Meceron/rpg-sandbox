@@ -25,6 +25,10 @@ export interface HeroAbility extends SpellDef {
   perPoint?: { ft: number; sides: number };
   /** The next attack of the turn goes with advantage after it. */
   edge?: 'melee' | 'any';
+  /** What the Steps of the Fey bring. */
+  step?: 'refresh' | 'taunt' | 'vanish' | 'dread';
+  /** Any damage ends its conditions. */
+  fragile?: boolean;
   /** An Unarmed Strike comes with it. */
   strike?: boolean;
   /** It costs nothing of the turn. */
@@ -51,7 +55,7 @@ const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
 const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
 
 /** What of the hero's token decides which abilities it has now. */
-export type HeroState = Pick<Token, 'duplicate' | 'charge'>;
+export type HeroState = Pick<Token, 'duplicate' | 'charge' | 'bewitch'>;
 /** One cell picked on the map. */
 const CELL: SpellArea = { shape: 'sphere', size: 0, origin: 'point' };
 
@@ -164,6 +168,40 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
         saveDc: dcOf('wis'),
         uses: 2,
       });
+    }
+
+  // the Archfey
+  const minds = [
+    ['charmed', 'Elbájol'],
+    ['frightened', 'Megrémít'],
+  ] as const;
+  for (const [c, word] of minds) {
+    if (has('fey-presence-2014'))
+      add(`fey-presence:${c}`, `Fey Presence (${word})`, 'fey-presence-2014', '', {
+        save: { ability: 'wis', half: false },
+        area: { shape: 'cube', size: 10, origin: 'self' },
+        conditions: [c],
+        conditionRounds: 1,
+      });
+    if (has('dark-delirium-2014'))
+      add(`dark-delirium:${c}`, `Dark Delirium (${word})`, 'dark-delirium-2014', '', {
+        range: '60 láb',
+        save: { ability: 'wis', half: false },
+        conditions: [c],
+        conditionRounds: 10,
+        concentration: true,
+        fragile: true,
+      });
+  }
+  if (has('steps-of-the-fey'))
+    for (const [step, name] of [
+      ['refresh', 'Refreshing Step: 1d10 ideiglenes HP'],
+      ['taunt', 'Taunting Step: a szomszédok hátránnyal támadnak mást'],
+      ['vanish', 'Disappearing Step: láthatatlanság'],
+      ['dread', 'Dreadful Step: 2d10 pszichikai sebzés'],
+    ] as const) {
+      if ((step === 'vanish' || step === 'dread') && !has('misty-escape')) continue;
+      teleport(`steps:${step}`, `Misty Step – ${name}`, 'steps-of-the-fey', 30, { step, ...(state.bewitch ? { noCost: true, uses: 0 } : {}) });
     }
   return out;
 }

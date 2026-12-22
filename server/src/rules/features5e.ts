@@ -107,6 +107,9 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
       ...(rule.aimed ? { aimed: true } : {}),
+      ...(rule.range ? { range: rule.range } : {}),
+      ...(rule.choices ? { choices: rule.choices } : {}),
+      ...(rule.key === 'portent' ? { choices: (t.portent ?? []).map((n) => ({ value: `${n}`, label: `d20: ${n}` })) } : {}),
       ...((rule.key === 'rage' && t.raging) ||
       (rule.key.startsWith('indomitable') && t.indomitable) ||
       (rule.key.startsWith('wild-shape') && t.wild) ||

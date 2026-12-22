@@ -1,3 +1,4 @@
+import { inState } from './subclass5e';
 import {
   type Zone,
   areaCells,
@@ -254,6 +255,18 @@ export function untrainedArmorOf(t: Token): string | undefined {
 /** The d20 of a saving throw: two for a Strength save of an enlarged (advantage) or reduced (disadvantage) creature. */
 
 export function saveD20(t: Token, ability: Ability, heightened = false, advWhy = ''): { d20: number; note: string } {
+  if (t.foretold) {
+    const d20 = t.foretold;
+    delete t.foretold;
+    return { d20, note: ' (Portent)' };
+  }
+  const tides = t.tides ? 'Tides of Chaos' : '';
+  delete t.tides;
+  const got = rollSaveD20(t, ability, heightened, [advWhy, tides].filter(Boolean).join(', '));
+  // Trance of Order: 9 or lower counts as 10
+  return got.d20 < 10 && inState(t, 'Trance of Order') ? { d20: 10, note: `${got.note} (${got.d20}, Trance of Order: 10)` } : got;
+}
+function rollSaveD20(t: Token, ability: Ability, heightened: boolean, advWhy: string): { d20: number; note: string } {
   const one = () => 1 + Math.floor(attackRng() * 20);
   const armor = ability === 'str' || ability === 'dex' ? untrainedArmorOf(t) : undefined;
   const tired = exhaustionDisadvantage(t.exhaustion, 'save'); // 2014 exhaustion, level 3+
@@ -285,7 +298,7 @@ export function dropRiders(t: Token, which: (r: TokenRider) => boolean): void {
 
 export function immuneTo(room: Room, t: Token, condition: string): boolean {
   // Heroism: no fear; Mindless Rage: no charm or fear while raging; Aura of Devotion: no charm
-  if (condition === 'charmed' && auraNoCharm(room, t)) return true;
+  if (condition === 'charmed' && (auraNoCharm(room, t) || heroOf(room, t)?.rules.some((r) => r.key === 'beguiling-immunity'))) return true;
   return (condition === 'frightened' && !!t.heroism) || ((condition === 'frightened' || condition === 'charmed') && !!t.raging && !!t.mindless);
 }
 /** Heroism at the start of the creature's turn: its temporary hit points (they do not add up, the bigger stays). */

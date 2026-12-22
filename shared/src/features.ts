@@ -16,6 +16,12 @@ export interface FeatureCtx {
   mods: Record<Ability, number>;
 }
 
+/** A choice of a feature's button. */
+export interface FeatureChoice {
+  value: string;
+  label: string;
+}
+
 export interface FeatureRule {
   key: string;
   /** What the list shows instead of the feature's own name (one catalog feature, like Ki, gives several buttons). */
@@ -41,6 +47,10 @@ export interface FeatureRule {
   auto?: boolean;
   /** It is aimed on the map: used from the Spells panel (see heroAbility.ts), its button here only leads there. */
   aimed?: boolean;
+  /** How far the creature picked may be (feet; `target: 'creature'`, 30 when not said). */
+  range?: number;
+  /** What is chosen with the button (sent as `mode`). */
+  choices?: FeatureChoice[];
   /** One line for the button's tooltip / the list. */
   summary: string;
 }
@@ -950,6 +960,8 @@ export interface FeatureView {
   restOnly?: boolean;
   auto?: boolean;
   aimed?: boolean;
+  range?: number;
+  choices?: FeatureChoice[];
   /** Rage is on / a die of inspiration is held ... for the features that have a state. */
   active?: boolean;
 }

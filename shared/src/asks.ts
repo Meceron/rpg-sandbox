@@ -41,6 +41,16 @@ export const ASKS = {
   combatinsp: { name: 'Combat Inspiration (reakció)', icon: '🎶', question: 'Combat Inspiration (reakció): az inspirációs kockád az AC-dre?', yes: 'Kivédem' },
   field: { name: 'Protective Field (reakció)', icon: '🔮', question: 'Protective Field (reakció): pszi-kocka + Int le a sebzésből?', yes: 'Felfogom' },
   homing: { name: 'Homing Strikes', icon: '🔮', question: 'Homing Strikes: hozzáadsz egy pszi-kockát (csak találatnál fogy el)?', yes: 'Hozzáadom' },
+  luck: { name: 'Bend Luck (reakció)', icon: '🍀', question: 'Bend Luck (reakció, varázslópont): 1d4-gyel módosítod a dobást?', yes: 'Elhajlítom' },
+  balance: { name: 'Restore Balance (reakció)', icon: '⚖', question: 'Restore Balance (reakció): leveszed az előnyt vagy a hátrányt?', yes: 'Kiegyenlítem' },
+  entropic: { name: 'Entropic Ward (reakció)', icon: '🌀', question: 'Entropic Ward (reakció): a támadás hátránnyal megy?', yes: 'Hárítom' },
+  beguiling: {
+    name: 'Beguiling Defenses (reakció)',
+    icon: '🧚',
+    question: 'Beguiling Defenses (reakció): a sebzés fele, és visszafordítod rá?',
+    yes: 'Visszafordítom',
+  },
+  illusory: { name: 'Illusory Self (reakció)', icon: '🎭', question: 'Illusory Self (reakció): a támadás mellémegy?', yes: 'Hasonmás' },
 } as const satisfies Record<string, AskText>;
 
 export type AskKind = keyof typeof ASKS;

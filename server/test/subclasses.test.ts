@@ -1113,3 +1113,257 @@ hero(
     assert.equal(w.me.featureUsed?.psi, 3, tail(w.room));
   },
 );
+
+// ---------- sorcerers ----------
+
+const FONT: Feature = ['Font of Magic'];
+const SORCERER = {
+  className: 'Sorcerer',
+  cls: { spellcasting: 'cha', caster: 'full' } as Partial<ClassDef>,
+  sheet: { spells: ['shock-t', 'bolt-t', 'foresee-t'] },
+};
+const mateBlow = (w: Ctx, d20: number, extra: object = {}) =>
+  handleMessage(w.room, w.mate, {
+    type: 'attack',
+    attackerId: w.friend.id,
+    targetId: w.ogre.id,
+    custom: { name: 'Bárd', bonus: 3, damage: '1d8', type: 'slashing', rangeFt: 5 },
+    d20: [d20],
+    ...extra,
+  } as never);
+
+hero(
+  'Tides of Chaos: advantage on the next d20; a spell with a slot brings it back with a Wild Magic Surge',
+  [
+    ['Tides of Chaos', 'give yourself Advantage on one D20 Test. If you do cast a Sorcerer spell with a spell slot, you automatically roll on the table.'],
+    ['Wild Magic Surge', 'If you roll a 20, roll on the table. / Wild Magic Surge / 01–50: Your hair falls out. / 51–100: You turn blue.'],
+  ],
+  { ...SORCERER, level: 5, equipment: [{ itemId: 'dagger-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'tides-of-chaos');
+    swing(w, 'w0', { d20: [2, 15] });
+    assert.match(tail(w.room), /előny: Tides of Chaos/);
+    assert.equal(w.me.tides, undefined);
+    failsWith(() => feature(w, 'tides-of-chaos'), /nincs több használat/);
+    startOn(w.room, w.me.id);
+    cast(w, 'shock-t', { targetIds: [w.ogre.id], slot: 1 });
+    assert.match(tail(w.room), /Wild Magic Surge.*51[\s\S]*You turn blue/);
+    assert.equal(w.me.featureUsed?.['tides-of-chaos'], undefined);
+  },
+);
+hero('Wild Magic Surge: only on the d20 of its edition', [['Wild Magic Surge', 'If you roll a 20, roll on the table.']], { ...SORCERER, level: 5 }, (w) => {
+  startOn(w.room, w.me.id);
+  cast(w, 'shock-t', { targetIds: [w.ogre.id], slot: 1 });
+  assert.match(tail(w.room), /Wild Magic: d20 \[11\]/);
+  assert.doesNotMatch(tail(w.room), /Wild Magic Surge!/);
+});
+hero(
+  "Bend Luck: a d4 on an ally's miss or off an enemy's hit, for a sorcery point and the reaction",
+  [FONT, ['Bend Luck', 'you can take a Reaction and spend 1 Sorcery Point to roll 1d4.']],
+  { ...SORCERER, level: 6 },
+  (w) => {
+    startOn(w.room, w.friend.id);
+    mateBlow(w, 6); // 9 against 11
+    answer(w, w.me, 'luck');
+    assert.ok(w.ogre.hp < 59, tail(w.room));
+    assert.equal(w.me.featureUsed?.sorcery, 1);
+    startOn(w.room, w.ogre.id);
+    delete w.me.reactionUsed;
+    blow(w, w.friend, 10); // 15 against 14
+    answer(w, w.me, 'luck');
+    assert.equal(w.friend.hp, 30, tail(w.room));
+  },
+);
+hero(
+  'Restore Balance: the advantage of an enemy is taken away',
+  [['Restore Balance', 'When a creature you can see within 60 feet of yourself is about to roll a d20 with Advantage or Disadvantage']],
+  { ...SORCERER, level: 5 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    w.friend.conditions.push('prone');
+    blow(w, w.friend, 15, { d20: [15, 3] });
+    answer(w, w.me, 'balance');
+    assert.match(tail(w.room), /Restore Balance/);
+    assert.match(tail(w.room), /d20 \[\d+\]/);
+    assert.equal(w.me.featureUsed?.['restore-balance'], 1);
+    assert.equal(w.me.reactionUsed, true);
+  },
+);
+hero('Bastion of Law: d8s for sorcery points, spent on the damage as it comes', [FONT, ['Bastion of Law']], { ...SORCERER, level: 6 }, (w) => {
+  startOn(w.room, w.me.id);
+  feature(w, 'bastion-of-law', { targetId: w.friend.id, mode: '3' });
+  assert.deepEqual(w.friend.bastion, { dice: 3, by: w.me.id });
+  assert.equal(w.me.featureUsed?.sorcery, 3);
+  startOn(w.room, w.ogre.id);
+  blow(w, w.friend, 15); // 10 damage: two d8 of 5
+  assert.equal(w.friend.hp, 30, tail(w.room));
+  assert.equal(w.friend.bastion?.dice, 1);
+});
+hero(
+  'Trance of Order: no advantage against the sorcerer, a d20 of 9 or lower counts as 10; once, then for 5 points',
+  [FONT, ['Trance of Order']],
+  { ...SORCERER, level: 14, equipment: [{ itemId: 'dagger-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'trance-of-order');
+    swing(w, 'w0', { d20: [1] });
+    assert.ok(w.ogre.hp < 59, tail(w.room));
+    startOn(w.room, w.ogre.id);
+    w.me.conditions.push('prone');
+    blow(w, w.me, 15);
+    assert.doesNotMatch(tail(w.room), /2d20/);
+    startOn(w.room, w.me.id);
+    feature(w, 'trance-of-order');
+    assert.equal(w.me.featureUsed?.sorcery, 5);
+  },
+);
+
+// ---------- warlocks ----------
+
+const WARLOCK = { className: 'Warlock', cls: { spellcasting: 'cha', caster: 'pact' } as Partial<ClassDef> };
+hero(
+  'Fey Presence (2014): a 10-foot cube of fear or charm until the end of the next turn; Dark Delirium: a minute, over when it is hurt',
+  [
+    ['Fey Presence', 'As an action, you can cause each creature in a 10-foot cube originating from you to make a Wisdom saving throw.'],
+    ['Dark Delirium', 'As an action, choose a creature that you can see within 60 feet of you.'],
+  ],
+  { ...WARLOCK, level: 14 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:fey-presence:frightened', { aim: at(6, 5) });
+    assert.ok(w.ogre.conditions.includes('frightened'), tail(w.room));
+    startOn(w.room, w.me.id);
+    assert.ok(!w.ogre.conditions.includes('frightened'));
+    cast(w, 'hero:dark-delirium:charmed', { targetIds: [w.ogre.id] });
+    assert.ok(w.ogre.conditions.includes('charmed'), tail(w.room));
+    assert.ok(w.me.conditions.includes('concentrating'));
+    startOn(w.room, w.friend.id);
+    mateBlow(w, 15);
+    assert.ok(!w.ogre.conditions.includes('charmed'), tail(w.room));
+  },
+);
+const STEPS: Feature = ['Steps of the Fey', 'You can cast Misty Step without expending a spell slot. Refreshing Step. Taunting Step.'];
+hero(
+  'Steps of the Fey: a Misty Step with a gift: temporary hit points, or a taunt; Dreadful Step from level 6',
+  [STEPS, ['Misty Escape', 'Disappearing Step. Dreadful Step.']],
+  { ...WARLOCK, level: 6 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:steps:refresh', { aim: at(5, 8) });
+    assert.equal(w.me.tempHp, 6);
+    assert.equal(w.me.featureUsed?.['steps-of-the-fey'], 1);
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:steps:dread', { aim: at(6, 6) });
+    // DC 14: Wis 11 - 2 fails: 2d10 of 6s
+    assert.equal(w.ogre.hp, 59 - 12, tail(w.room));
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:steps:taunt', { aim: at(3, 3) });
+    startOn(w.room, w.ogre.id);
+    blow(w, w.friend, 15);
+    assert.match(tail(w.room), /hátrány: Taunting Step/);
+  },
+);
+hero(
+  'Beguiling Defenses (2024): no charm; the reaction halves a hit and turns it back',
+  [['Beguiling Defenses', 'You are immune to the Charmed condition. you can take a Reaction to reduce the damage you take by half.']],
+  { ...WARLOCK, level: 10 },
+  (w) => {
+    assert.equal(immuneTo(w.room, w.me, 'charmed'), true);
+    startOn(w.room, w.ogre.id);
+    blow(w, w.me, 15);
+    answer(w, w.me, 'beguiling');
+    assert.equal(w.me.hp, 95, tail(w.room));
+    // DC 15: Wis 9 fails
+    assert.equal(w.ogre.hp, 54);
+    assert.equal(w.me.featureUsed?.['beguiling-defenses'], 1);
+  },
+);
+hero(
+  'Entropic Ward: disadvantage on the attack, and a miss gives advantage back',
+  [['Entropic Ward', 'When a creature makes an attack roll against you, you can use your reaction to impose disadvantage on that roll.']],
+  { ...WARLOCK, level: 6, equipment: [{ itemId: 'dagger-t' }] },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    setAttackRng(() => 0.05);
+    blow(w, w.me, 15);
+    answer(w, w.me, 'entropic');
+    assert.equal(w.me.hp, 100, tail(w.room));
+    startOn(w.room, w.me.id);
+    swing(w, 'w0', { d20: [3, 12] });
+    assert.match(tail(w.room), /előny: .*Entropic Ward/);
+  },
+);
+hero(
+  'Clairvoyant Combatant: a failed save ties the creature: disadvantage against the warlock, advantage for it; Thought Shield gives psychic damage back',
+  [
+    ['Clairvoyant Combatant', 'you can force that creature to make a Wisdom saving throw.'],
+    ['Thought Shield', 'whenever a creature deals psychic damage to you, that creature takes the same amount of damage that you do.'],
+  ],
+  { ...WARLOCK, level: 10, equipment: [{ itemId: 'dagger-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'clairvoyant-combatant', { targetId: w.ogre.id });
+    assert.equal(w.me.bond, w.ogre.id, tail(w.room));
+    swing(w, 'w0', { d20: [3, 12] });
+    assert.match(tail(w.room), /előny: Clairvoyant Combatant/);
+    const hp = w.ogre.hp;
+    startOn(w.room, w.ogre.id);
+    blow(w, w.me, 15, { custom: { name: 'Elmecsapás', bonus: 15, damage: '2d6', type: 'psychic', rangeFt: 5 }, d20: [15, 14] });
+    assert.match(tail(w.room), /hátrány: Clairvoyant Combatant/);
+    const took = 100 - w.me.hp;
+    assert.ok(took > 0);
+    assert.equal(w.ogre.hp, hp - took, tail(w.room));
+  },
+);
+
+// ---------- wizards ----------
+
+const WIZARD = { className: 'Wizard', cls: { spellcasting: 'int', caster: 'full' } as Partial<ClassDef>, sheet: { spells: ['foresee-t', 'sacred-t'] } };
+hero(
+  'Portent: a d20 rolled at the long rest decides the next roll of a creature; a third from level 14; one a turn',
+  [
+    ['Portent', 'roll two d20s and record the numbers rolled.'],
+    ['Greater Portent', 'Roll three d20s.'],
+  ],
+  { ...WIZARD, level: 14 },
+  (w) => {
+    handleMessage(w.room, w.player, { type: 'longRest', id: w.me.id });
+    assert.deepEqual(w.me.portent, [11, 11, 11]);
+    w.me.portent = [1, 20, 7];
+    startOn(w.room, w.ogre.id);
+    feature(w, 'portent', { targetId: w.ogre.id, mode: '1' });
+    assert.deepEqual(w.me.portent, [20, 7]);
+    failsWith(() => feature(w, 'portent', { targetId: w.ogre.id, mode: '20' }), /körönként/);
+    blow(w, w.friend, 19);
+    assert.equal(w.friend.hp, 30, tail(w.room));
+    startOn(w.room, w.me.id);
+    feature(w, 'portent', { targetId: w.ogre.id, mode: '20' });
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    assert.equal(w.ogre.hp, 59, tail(w.room));
+    assert.equal(w.ogre.foretold, undefined);
+  },
+);
+hero(
+  'Expert Divination: a divination spell with a slot of level 2 gives a lower one back',
+  [['Expert Divination', 'When you cast a Divination spell using a level 2+ spell slot, you regain one expended spell slot.']],
+  { ...WIZARD, level: 6 },
+  (w) => {
+    w.me.slotsUsed = [2, 0, 0, 0, 0, 0, 0, 0, 0];
+    startOn(w.room, w.me.id);
+    cast(w, 'foresee-t', { targetIds: [], slot: 2 });
+    assert.deepEqual(w.me.slotsUsed.slice(0, 2), [1, 1], tail(w.room));
+  },
+);
+hero(
+  'Illusory Self: the reaction turns even a natural 20 into a miss',
+  [['Illusory Self', 'When a creature hits you with an attack roll, you can take a Reaction to interpose an illusory duplicate.']],
+  { ...WIZARD, level: 10 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.me, 20);
+    answer(w, w.me, 'illusory');
+    assert.equal(w.me.hp, 100, tail(w.room));
+    assert.equal(w.me.featureUsed?.['illusory-self'], 1);
+  },
+);

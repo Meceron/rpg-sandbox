@@ -147,7 +147,7 @@ import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 import { sideOf } from './auras5e';
-import { destructive, heroSpecial, spellSaveDis, thunderbolt, turnOf, unveil } from './subclass5e';
+import { afterSlotSpell, fatedD20, featureEdges, spendEdges, destructive, heroSpecial, spellSaveDis, thunderbolt, turnOf, unveil } from './subclass5e';
 import { NO_COVER, coverOf } from './cover5e';
 import { swallowOnFailedSave } from './swallow5e';
 
@@ -717,6 +717,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         conditions: held,
         ...(spell.concentration ? { concentration: true } : {}),
         ...(repeat ? { save: { ability: repeat, dc } } : {}),
+        ...(own?.fragile ? { fragile: true } : {}),
       });
   };
 
@@ -766,8 +767,11 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       );
       // a ranged spell attack with a hostile creature next to the caster goes with disadvantage
       if (spell.attack !== 'melee' && hostileNextTo(room, caster)) mods.dis.push('közeli ellenség');
+      featureEdges(caster, t, mods);
+      spendEdges(caster, t);
       const mode = combineMode(mods, manual);
-      const dice = i === 0 ? firstDice : {};
+      const fated = fatedD20(caster, mode, i === 0 && firstDice.d20?.length === (mode === 'normal' ? 1 : 2) ? firstDice.d20 : undefined);
+      const dice = { ...(i === 0 ? firstDice : {}), d20: fated };
       const blessed = blessDie(caster);
       const sab = isDm && Number.isFinite(msg.attackBonus) ? Math.round(Number(msg.attackBonus)) : info.attackBonus;
       const bonus = sab + blessed.add + exhaustionD20(caster.exhaustion); // 2024 exhaustion: -2 a level
@@ -896,7 +900,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         from: ability || own ? undefined : caster,
       });
       const disWhy =
-        isSpell || own!.foes
+        isSpell || own?.foes
           ? spellSaveDis(
               room,
               caster,
@@ -1164,6 +1168,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (summoned) summon(room, caster, spell, summoned, msg.summonId, msg.summonCount, msg.summonVariant, slot, info.attackBonus);
   if (newZone) (room.battle.zones ??= []).push(newZone); // after the concentration block: a new concentration spell ended the old areas, not this one
   if (!ability && !own) mageSlayerWatch(room, caster);
+  if (isSpell && casterHero && !free) afterSlotSpell(room, caster, casterHero, { school: spell.school, castingTime }, slot);
 
   room.rollSeq += 1;
   room.rolls.push({
