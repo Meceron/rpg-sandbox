@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { offsetToAxial } from '@rpg/shared';
-import { batchTimeline, followFrames, moveDuration, moveFrames, type MoveFx } from '../src/mapfx';
+import { atCell, batchTimeline, followFrames, moveDuration, moveFrames, type MoveFx } from '../src/mapfx';
 
 const walk = (steps: number): MoveFx => ({ type: 'move', id: 'a', kind: 'walk', path: Array.from({ length: steps + 1 }, (_, i) => offsetToAxial(i, 0)) });
 
@@ -84,4 +84,12 @@ test('an aura follows its caster without hopping', () => {
   const frames = followFrames(walk(2), 32);
   expect(frames).toHaveLength(3);
   expect(frames[2].transform).toBe('translate(0px, 0px)');
+});
+
+test('the map finds the monster where it stands, not the hero in its stomach', () => {
+  const hal = { id: 'hal', q: 2, r: 3, swallowedBy: { by: 'toad', damage: [], threshold: 0, dc: 0 } };
+  const toad = { id: 'toad', q: 2, r: 3 };
+  expect(atCell([hal, toad], { q: 2, r: 3 })?.id).toBe('toad');
+  expect(atCell([hal], { q: 2, r: 3 })?.id).toBe('hal');
+  expect(atCell([hal, toad], { q: 2, r: 4 })).toBeUndefined();
 });

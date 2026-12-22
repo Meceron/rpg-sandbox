@@ -556,7 +556,10 @@ export function SpellPanel({
         ...(dmg ? { dmg } : {}),
         ...(isDm && free ? { free: true } : {}),
       });
-      if (area && !selfShape) lockAim(null); // the next cast is aimed anew
+      if (area && !selfShape) {
+        lockAim(null); // the next cast is aimed anew
+        if (own) setSel(null); // an ability is used once: the clicks on the map are clicks again
+      }
       window.setTimeout(() => {
         if (pending.current !== null) {
           pending.current = null;

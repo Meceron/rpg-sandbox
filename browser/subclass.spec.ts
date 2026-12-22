@@ -52,6 +52,8 @@ test('a dragonborn monk aims a breath and a teleport from the feature list', asy
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/step.png` });
   await spells.getByRole('button', { name: '⭐ Használom' }).click();
   await expect(page.locator('.log-line', { hasText: /Zara Tűzlehelet teleportál \(Shadow Step\)/ }).first()).toBeVisible();
+  // it is used: the next click on the map is a click again, not the aim of a second one
+  await expect(spells.getByText('Kattints a térképen a helyre (jobb klikk: újra).')).toHaveCount(0);
 
   const breath = features.locator('details', { hasText: 'Breath Weapon' });
   await breath.locator('summary').click();

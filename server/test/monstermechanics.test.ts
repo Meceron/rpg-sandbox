@@ -125,7 +125,7 @@ test('swallowing: the bite grapples, the Swallow bites a grappled creature; insi
     assert.ok(jaina.conditions.includes('blinded') && jaina.conditions.includes('restrained'));
     assert.ok(!jaina.conditions.includes('grappled'));
     assert.deepEqual([jaina.q, jaina.r], [maw.q, maw.r]);
-    assert.ok(log().some((l) => l.includes('elnyeli Jaina')));
+    assert.match(log().find((l) => l.includes('elnyeli Jaina')) ?? '', /, 6d6 acid sebzés a szörny köreinek elején/); // what it will take: no dice yet
     // outside: total cover; inside: only the maw
     assert.throws(
       () =>

@@ -1273,7 +1273,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
 export function describeParts(parts: { part: DamagePart; values: number[]; extra: number[] }[]): string {
   return parts
     .map((d) =>
-      `${d.part.dice ? `${d.part.dice} [${d.values.join(', ')}]` : ''}${d.part.flat ? ` ${signed(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim(),
+      `${d.part.dice ? `${d.part.dice}${d.values.length ? ` [${d.values.join(', ')}]` : ''}` : ''}${d.part.flat ? ` ${signed(d.part.flat)}` : ''}${d.part.type ? ` ${d.part.type}` : ''}`.trim(),
     )
     .join(' + ');
 }
