@@ -28,6 +28,7 @@ import {
   type Room,
 } from '../src/rooms';
 import { attackOptionsFor } from '../src/rules/dnd5e';
+import { buildView } from '../src/roomView';
 import { immuneTo, saveBonusOf } from '../src/rules/zones5e';
 
 const dm: Actor = { role: 'dm', playerId: null };
@@ -843,7 +844,7 @@ hero(
     w.me.hp = 50;
     startOn(w.room, w.me.id);
     feature(w, 'wholeness-of-body');
-    assert.equal(w.me.hp, 50 + 4 + 3);
+    assert.equal(w.me.hp, 50 + 5 + 3); // the 2024 die at 6th level: a d8
     assert.equal(w.me.bonusUsed, true);
     assert.equal(w.me.featureUsed?.['wholeness-of-body'], 1);
   },
@@ -971,15 +972,15 @@ hero(
     failsWith(() => swing(w, 'unarmed'), /messze/);
     feature(w, 'elemental-attunement');
     assert.equal(w.me.bonusUsed, undefined);
-    // DC 17: Str 11 + 4 = 15 fails; 1d10 + 3 and one more d10 (Epitome)
+    // DC 17: Str 11 + 4 = 15 fails; 1d12 + 3 and one more d12 (Epitome)
     swing(w, 'unarmed', { onHit: ['el-pull'] });
     assert.deepEqual({ q: w.ogre.q, r: w.ogre.r }, at(6, 5), tail(w.room));
-    assert.equal(w.ogre.hp, 59 - 9 - 6);
+    assert.equal(w.ogre.hp, 59 - 10 - 7);
     const hp = w.ogre.hp;
     delete w.me.actionUsed;
     delete w.me.attacksLeft;
     cast(w, 'hero:burst:cold', { aim: at(8, 5) });
-    assert.equal(w.ogre.hp, hp - 18, tail(w.room));
+    assert.equal(w.ogre.hp, hp - 21, tail(w.room)); // 3d12 of 7s
     assert.equal(w.me.featureUsed?.ki, 3);
   },
 );
@@ -1667,3 +1668,137 @@ hero(
     assert.equal(attackOptionsFor(w.room, w.me)[0].magical, true);
   },
 );
+
+// ---------- the 2024 texts of the base classes' features, and what the playtest of the subclasses turned up ----------
+hero(
+  "2024 monk: a d8 at 5th level, a free Disengage or Dash, both halves of the move for a point; the open hand's choices show only in a flurry",
+  [...MARTIAL, OPEN24],
+  { level: 5 },
+  (w) => {
+    const { room, player, me } = w;
+    const view = () => buildView(room, player, new Set()).battle.tokens.find((t) => t.id === me.id)!;
+    assert.equal(attackOptionsFor(room, me).find((o) => o.id === 'unarmed')!.damage[0].dice, '1d8');
+    assert.ok(!view().features!.some((f) => f.key === 'step-disengage'), 'the 2024 Step of the Wind is one move');
+    startOn(room, me.id);
+    feature(w, 'monk-disengage');
+    assert.equal(me.disengaged, true);
+    delete me.bonusUsed;
+    feature(w, 'monk-dash');
+    assert.equal(me.dashes, 1);
+    assert.equal(me.featureUsed?.ki, undefined, 'neither costs a point');
+    delete me.bonusUsed;
+    delete me.disengaged;
+    feature(w, 'patient-defense');
+    assert.equal(me.dodging, true);
+    assert.equal(me.disengaged, true);
+    assert.equal(me.featureUsed?.ki, 1);
+    delete me.bonusUsed;
+    delete me.disengaged;
+    feature(w, 'step-dash');
+    assert.equal(me.dashes, 2);
+    assert.equal(me.disengaged, true);
+    delete me.bonusUsed;
+    assert.equal(view().hitOptions, undefined, 'no flurry yet: nothing to choose');
+    feature(w, 'flurry-of-blows');
+    assert.equal(me.flurry, 2);
+    assert.equal(view().hitOptions?.length, 3);
+  },
+);
+hero(
+  '2024 Heightened Focus: three strikes in the flurry, temporary hit points with Patient Defense',
+  [...MARTIAL, ['Heightened Focus']],
+  { level: 10 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'flurry-of-blows');
+    assert.equal(w.me.flurry, 3);
+    delete w.me.bonusUsed;
+    feature(w, 'patient-defense');
+    assert.equal(w.me.tempHp, 10, 'two d8 of 5s');
+  },
+);
+hero('2014 monk: a d6 at 5th level, every move costs a ki point', [['Martial Arts'], ['Ki']], { level: 5 }, (w) => {
+  assert.equal(attackOptionsFor(w.room, w.me).find((o) => o.id === 'unarmed')!.damage[0].dice, '1d6');
+  startOn(w.room, w.me.id);
+  failsWith(() => feature(w, 'monk-dash'), /nincs ilyen/);
+  feature(w, 'step-dash');
+  assert.equal(w.me.disengaged, undefined);
+  assert.equal(w.me.featureUsed?.ki, 1);
+});
+
+/** Uses and cost of the feature as the player sees it. */
+const shown = (w: Ctx, key: string) => {
+  const f = buildView(w.room, w.player, new Set())
+    .battle.tokens.find((t) => t.id === w.me.id)!
+    .features!.find((x) => x.key === key)!;
+  return { max: f.max, cost: f.cost, recharge: f.recharge };
+};
+hero(
+  'Second Wind, Rage and Lay on Hands follow the edition of their text (2024)',
+  [
+    ['Second Wind', 'You can use this feature twice. You regain one expended use when you finish a Short Rest.'],
+    ['Rage', 'You regain one expended use when you finish a Short Rest, and all of them when you finish a Long Rest.'],
+    ['Lay on Hands', 'As a Bonus Action, you can touch a creature (which could be yourself) and draw power from the pool.'],
+  ],
+  { level: 20 },
+  (w) => {
+    assert.deepEqual(shown(w, 'second-wind'), { max: 4, cost: 'bonus', recharge: 'long' });
+    assert.equal(shown(w, 'rage').max, 6);
+    assert.equal(shown(w, 'lay-on-hands').cost, 'bonus');
+    // a short rest gives one of the spent uses back
+    w.me.hp = 1;
+    feature(w, 'second-wind');
+    feature(w, 'second-wind');
+    assert.equal(w.me.featureUsed?.['second-wind'], 2);
+    handleMessage(w.room, w.player, { type: 'rule', action: 'shortRest', payload: { id: w.me.id } });
+    assert.equal(w.me.featureUsed?.['second-wind'], 1);
+  },
+);
+hero(
+  'Second Wind and Lay on Hands follow the edition of their text (2014)',
+  [
+    ['Second Wind', 'Once you use this feature, you must finish a short or long rest before you can use it again.'],
+    ['Lay on Hands', 'As an action, you can touch a creature and draw power from the pool.'],
+  ],
+  { level: 20 },
+  (w) => {
+    assert.deepEqual(shown(w, 'second-wind'), { max: 1, cost: 'bonus', recharge: 'short' });
+    assert.equal(shown(w, 'lay-on-hands').cost, 'action');
+  },
+);
+
+const SACRED14 =
+  'As an action, you can imbue one weapon that you are holding with positive energy, using your Channel Divinity. For 1 minute, you add your Charisma modifier.';
+const SACRED24 =
+  'When you take the Attack action, you can expend one use of your Channel Divinity to imbue one Melee weapon that you are holding with positive energy. For 10 minutes, you add your Charisma modifier.';
+hero('Sacred Weapon (2024): no action, ten minutes', [['Sacred Weapon', SACRED24]], { className: 'Paladin' }, (w) => {
+  startOn(w.room, w.me.id);
+  feature(w, 'sacred-weapon');
+  assert.equal(w.me.actionUsed, undefined);
+  assert.equal(w.me.riders?.[0].rounds, 100);
+});
+hero('Sacred Weapon (2014) named by itself: an action, a minute', [['Sacred Weapon', SACRED14]], { className: 'Paladin' }, (w) => {
+  startOn(w.room, w.me.id);
+  feature(w, 'sacred-weapon-2014');
+  assert.equal(w.me.actionUsed, true);
+  assert.equal(w.me.riders?.[0].rounds, 10);
+});
+hero(
+  "Stalker's Flurry: the Dreadful Strike grows to 2d8",
+  [['Dread Ambusher', 'Dreadful Strike. You deal an extra 2d6 Psychic damage.'], ["Stalker's Flurry"]],
+  { level: 11, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    swing(w, 'w0');
+    assert.match(tail(w.room), /Dreadful Strike: \+2d8 pszichikai/);
+  },
+);
+hero('A shove with no room behind the target says so', [...MARTIAL, OPEN24], { level: 13 }, (w) => {
+  const { room, me, ogre } = w;
+  place(w, me, 1, 5);
+  place(w, ogre, 0, 5); // the edge of the map is behind it
+  startOn(room, me.id);
+  feature(w, 'flurry-of-blows');
+  swing(w, 'unarmed', { onHit: ['oh-push'] });
+  assert.match(tail(room), /sikertelen; a helyén marad/);
+});

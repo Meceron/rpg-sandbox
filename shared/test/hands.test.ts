@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handItems, takeInHand, type EquipmentItem, type ItemDef } from '../src/index';
+import { handItems, lacksBase, takeInHand, weaponOf, type EquipmentItem, type ItemDef } from '../src/index';
 
 const item = (id: string, damage?: string, properties: string[] = []) => ({ id, damage, properties }) as unknown as ItemDef;
 const ITEMS = [item('sword', '1d8 slashing'), item('dirk', '1d4 piercing'), item('maul', '2d6 bludgeoning', ['Two-Handed']), item('ring')];
@@ -40,4 +40,52 @@ test('two hands: one two-handed weapon, one-handed and shield, or two one-handed
   e = take(take(e, 'sword'), 'dirk');
   assert.deepEqual(held(e), ['sword', 'dirk', 'ring']);
   assert.deepEqual(held(take(e, 'sword', false)), ['dirk', 'ring']);
+});
+
+test('a magic weapon of the catalogs has the damage and the hands of the base weapon its name holds', () => {
+  const plain = (name: string, damage: string, properties: string[] = []) =>
+    ({
+      id: name.toLowerCase(),
+      name,
+      source: 'PHB',
+      category: 'weapon',
+      kind: 'item',
+      rarity: '',
+      dexCap: null,
+      damage,
+      properties,
+      mastery: [],
+      text: '',
+    }) as unknown as ItemDef;
+  const magic = (name: string) =>
+    ({
+      id: `m-${name.toLowerCase()}`,
+      name,
+      source: 'DMG',
+      category: 'weapon',
+      kind: 'item',
+      rarity: 'rare',
+      dexCap: null,
+      properties: [],
+      mastery: [],
+      text: '',
+    }) as unknown as ItemDef;
+  const items = [
+    plain('Sword', '1d6 slashing'),
+    plain('Longsword', '1d8 slashing'),
+    plain('Greatsword', '2d6 slashing', ['Two-Handed']),
+    magic('Flame Tongue'),
+    magic('Sun Blade'),
+  ];
+  const flame = (name: string) => weaponOf({ name, itemId: 'm-flame tongue' }, items);
+  assert.equal(flame('Flame Tongue'), undefined, 'any sword: its name has to say which');
+  assert.equal(lacksBase({ name: 'Flame Tongue', itemId: 'm-flame tongue' }, items), true);
+  assert.deepEqual([flame('Flame Tongue Longsword')?.damage, flame('Flame Tongue Longsword')?.rarity], ['1d8 slashing', 'rare']);
+  assert.equal(flame('Greatsword (Flame Tongue)')?.damage, '2d6 slashing');
+  assert.equal(weaponOf({ name: 'Napkard', itemId: 'm-sun blade' }, items)?.damage, '1d8 slashing', 'a Sun Blade is a longsword');
+  const held = handItems(
+    [{ id: 'a', name: 'Flame Tongue Greatsword', qty: 1, kind: 'item', equipped: true, ac: 0, dexCap: null, itemId: 'm-flame tongue' }],
+    items,
+  );
+  assert.equal(held[0].hands, 2);
 });

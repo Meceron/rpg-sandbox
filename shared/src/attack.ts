@@ -1,12 +1,12 @@
 // Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
-import { martialDie } from './features';
+import { martialDie, modernMonk } from './features';
 import { masteryFits } from './mastery';
 import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
-import { magicPlus, weaponMagic } from './magic';
+import { magicPlus, weaponMagic, weaponOf } from './magic';
 import type { TokenRider } from './types';
 
 export interface DamagePart {
@@ -229,22 +229,22 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
   const gwfText = style('great weapon fighting')?.text ?? (style('great weapon fighting') ? ' ' : undefined);
   const gwf: AttackOption['gwf'] = gwfText === undefined ? undefined : /\breroll\b/i.test(gwfText) ? 'reroll' : 'min3';
   const unarmedStyle = !!style('unarmed fighting');
-  const itemOf = (e: Character['equipment'][number]) => (e.itemId ? items.find((i) => i.id === e.itemId) : undefined);
-  const wielded = c.equipment.filter((e) => e.equipped && !!itemOf(e)?.damage);
+  const wielded = c.equipment.filter((e) => e.equipped && !!weaponOf(e, items));
   const shielded = c.equipment.some((e) => e.equipped && e.kind === 'shield');
   const weapons = heldOnly && wielded.length ? wielded : [...c.equipment].sort((a, b) => Number(b.equipped) - Number(a.equipped));
   for (const e of weapons) {
-    const item = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+    const item = weaponOf(e, items);
     const m = item?.damage ? /^(\d+d\d+)\s*(\w+)?/i.exec(item.damage) : null;
-    if (!item || !m || seen.has(item.id)) continue;
-    seen.add(item.id);
+    const kind = `${item?.id} ${item?.name}`; // two magic weapons of one catalog entry may have two bases
+    if (!item || !m || seen.has(kind)) continue;
+    seen.add(kind);
     const props = item.properties.filter((p): p is string => typeof p === 'string').map((p) => p.toLowerCase());
     const has = (p: string) => props.some((x) => x.startsWith(p));
     const ammo = has('ammunition');
     const thrown = has('thrown');
     const finesse = has('finesse');
     // a magic weapon by its name (Flame Tongue, Sun Blade ...): its bonus, its extra damage; one that needs attunement only when attuned
-    const wm = weaponMagic(e.name, item.name);
+    const wm = weaponMagic(e.name, items.find((i) => i.id === item.id)?.name);
     const wmOn = wm && (!wm.attune || !!e.attuned) ? wm : undefined;
     const plus = Math.max(magicPlus(item.bonus, e.name, item.name), wmOn?.plus ?? 0);
     // a weapon the hero is not trained with: no proficiency bonus to hit, and its mastery cannot be used
@@ -318,7 +318,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;
   // Unarmed Fighting: a d6 (a d8 with no weapon and no shield in hand) + Strength; a monk keeps the bigger die
-  const monkDie = martial ? martialDie(c.level) : 0;
+  const monkDie = martial ? martialDie(c.level, modernMonk(d.features)) : 0;
   const styleDie = unarmedStyle ? (!wielded.length && !shielded ? 8 : 6) : 0;
   const fistDie = Math.max(monkDie, styleDie);
   out.push({
