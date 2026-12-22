@@ -93,7 +93,9 @@ import {
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
-import { interceptorOf, protectorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { interceptorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { alacrity } from './heroauras5e';
+import { preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -447,10 +449,10 @@ export function hostileNextTo(room: Room, t: Token): Token | undefined {
 }
 
 /**
- * An attack. `guarded`: a Protection asked about already (the protector's id when it raised its shield, null when it did not): the attack
- * waits for that answer first, and is made again with it.
+ * An attack. `guard`: what the reactions before the roll (Protection ...) were asked and answered: the attack waits for each answer first,
+ * and is made again with it.
  */
-export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>, guarded?: string | null): void {
+export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'attack' }>, guard: Guard = { asked: [], dis: [] }): void {
   const b = room.battle;
   const att = findToken(room, msg.attackerId);
   const tgt = findToken(room, msg.targetId);
@@ -475,7 +477,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   }
 
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
-  if (asReaction && att.reactionUsed) throw new UserError('A reakciód már elhasználtad.');
+  const paid = asReaction && !!att.opportunity?.some((o) => o.id === tgt.id && o.paid); // the strike back of a reaction already spent
+  if (asReaction && att.reactionUsed && !paid) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
   const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || !!msg.crossbow || msg.attackId === 'pole';
   if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
@@ -700,8 +703,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   if (assassinCrit) mods.autoCrit = true;
   if (att.sapped) mods.dis.push('sap');
   // Protection (asked before the roll, below): the protector's raised shield; 2024: a shield still up since an earlier attack
-  const shieldUp = guarded ? b.tokens.find((o) => o.id === guarded) : undefined;
+  const shieldUp = guard.protector ? b.tokens.find((o) => o.id === guard.protector) : undefined;
   if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
+  mods.dis.push(...guard.dis);
   // an ally's aura (Aura of Authority)
   for (const name of allyAuraEdge(room, att, 'attack')) mods.adv.push(name);
   // averted eyes: the gazer is not seen
@@ -794,20 +798,19 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     armed = true;
   }
   // Protection: a companion of the target next to it may raise its shield (its reaction) before the roll: the attack waits for the answer
-  if (guarded === undefined && !stillProtected(room, tgt)) {
-    const guard = protectorOf(room, att, tgt);
-    if (guard) {
-      ask(room, guard, 'protect', `${publicName(att)} megtámadja ${publicName(tgt)} lényt (${opt.name})`, (use) => {
-        const raised = use && canReact(guard) ? guard.id : null;
-        try {
-          doAttack(room, actor, msg, raised);
-        } catch (e) {
-          if (!(e instanceof UserError)) throw e;
-          addLog(room, `⚠ ${publicName(att)} támadása elmaradt: ${e.message}`, att.hidden);
-        }
-      });
-      return;
-    }
+  const pre = preRollAsk(room, att, tgt, guard, dis.length > 0, opt.name);
+  if (pre) {
+    ask(room, pre.t, pre.kind, pre.text, (use) => {
+      const next: Guard = { ...guard, asked: [...guard.asked, pre.key], dis: [...guard.dis] };
+      if (use && canReact(pre.t)) pre.use(next);
+      try {
+        doAttack(room, actor, msg, next);
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        addLog(room, `⚠ ${publicName(att)} támadása elmaradt: ${e.message}`, att.hidden);
+      }
+    });
+    return;
   }
   if (shieldUp) {
     shieldUp.reactionUsed = true;
@@ -976,262 +979,287 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       delete att.inspiration;
     }
   }
-  // Savage Attacker: once a turn, the weapon's dice of a hit are rolled again and the better roll counts (2014: a melee weapon)
-  let savageNote = '';
-  const savager =
-    res.hit &&
-    opt.source === 'weapon' &&
-    heroHas('savage-attacker') &&
-    (melee || !savageMeleeOnly(hero!)) &&
-    !(sneakKey && att.savageOn === sneakKey) &&
-    res.damage[0]?.part.dice
-      ? res.damage[0]
-      : undefined;
-  if (savager) {
-    if (sneakKey) att.savageOn = sneakKey;
-    const sides = parseDice(savager.part.dice)?.sides ?? 0;
-    const again = (a: number[]) => a.map(() => 1 + Math.floor(attackRng() * sides));
-    const values = again(savager.values);
-    const extra = again(savager.extra);
-    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-    const total = Math.max(0, sum(values) + sum(extra) + savager.part.flat);
-    const first = [...savager.values, ...savager.extra];
-    if (total > savager.total) {
-      res = { ...res, damage: [{ ...savager, values, extra, total }, ...res.damage.slice(1)], total: res.total - savager.total + total };
-      savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], ez a jobb (az első: [${first.join(', ')}]).`;
-    } else savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], az első dobás marad.`;
-  }
-  // Great Weapon Fighting: the weapon's 1s and 2s count as 3 (2014 wording: rerolled once, the new roll stands)
-  let greatNote = '';
-  const weaponRoll = res.hit && opt.gwf ? res.damage[0] : undefined;
-  if (weaponRoll?.part.dice) {
-    const sides = parseDice(weaponRoll.part.dice)?.sides ?? 0;
-    const fix = (v: number) => (v > 2 ? v : opt.gwf === 'min3' ? 3 : 1 + Math.floor(attackRng() * sides));
-    const values = weaponRoll.values.map(fix);
-    const extra = weaponRoll.extra.map(fix);
-    const changed = [...weaponRoll.values, ...weaponRoll.extra].filter((v) => v <= 2).length;
-    if (changed) {
+  // the roll may still be changed (Glorious Defense ...): what the attack does comes once nobody has anything to add
+  const finish = (): void => {
+    // Savage Attacker: once a turn, the weapon's dice of a hit are rolled again and the better roll counts (2014: a melee weapon)
+    let savageNote = '';
+    const savager =
+      res.hit &&
+      opt.source === 'weapon' &&
+      heroHas('savage-attacker') &&
+      (melee || !savageMeleeOnly(hero!)) &&
+      !(sneakKey && att.savageOn === sneakKey) &&
+      res.damage[0]?.part.dice
+        ? res.damage[0]
+        : undefined;
+    if (savager) {
+      if (sneakKey) att.savageOn = sneakKey;
+      const sides = parseDice(savager.part.dice)?.sides ?? 0;
+      const again = (a: number[]) => a.map(() => 1 + Math.floor(attackRng() * sides));
+      const values = again(savager.values);
+      const extra = again(savager.extra);
       const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-      const total = Math.max(0, sum(values) + sum(extra) + weaponRoll.part.flat);
-      const damage = [{ ...weaponRoll, values, extra, total }, ...res.damage.slice(1)];
-      res = { ...res, damage, total: res.total - weaponRoll.total + total };
-      greatNote = `   🗡 Great Weapon Fighting: ${changed} kocka ${opt.gwf === 'min3' ? '1-es / 2-es → 3' : 'újradobva'}.`;
+      const total = Math.max(0, sum(values) + sum(extra) + savager.part.flat);
+      const first = [...savager.values, ...savager.extra];
+      if (total > savager.total) {
+        res = { ...res, damage: [{ ...savager, values, extra, total }, ...res.damage.slice(1)], total: res.total - savager.total + total };
+        savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], ez a jobb (az első: [${first.join(', ')}]).`;
+      } else savageNote = `   🪓 Savage Attacker: újradobva [${[...values, ...extra].join(', ')}], az első dobás marad.`;
     }
-  }
-  // Reduce: the dice come off a hit, not below 1
-  let shrunk = 0;
-  const shrink = res.hit ? riders.find((r) => r.minus) : undefined;
-  if (shrink) {
-    shrunk = rollDamage([{ dice: shrink.minus!, flat: 0, type: '' }], undefined, attackRng).total;
-    res = { ...res, total: Math.max(1, res.total - shrunk) };
-  }
-  if (att.raging && tgt.id !== att.id) att.rageFed = true; // an attack at a creature keeps the rage going
-  if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
-  if (res.hit && smite) {
-    att.slotsUsed ??= Array(9).fill(0);
-    att.slotsUsed[smite - 1] += 1;
-  }
-  if (res.hit && armed) delete att.smiteReady;
-  if (res.hit && smiteSpell && !armed && smiteInfo!.kind === 'pc') {
-    att.slotsUsed ??= Array(9).fill(0);
-    att.slotsUsed[smiteSlot - 1] += 1;
-  }
-  if (res.hit && smiteSpell && !armed && b.combat.active) att.bonusUsed = true;
-
-  // the damage: resistances (a raging target: the weapon kinds; a monster's statblock), a half-orc's critical hit adds a die, a rogue may
-  // dodge the half of a hit
-  const taken = res.hit ? damageTaken(room, tgt, partsOf(res.damage), res.total, { magical: magicalBlow(room, att, opt, riders) }) : { total: 0, note: '' };
-  let dealt = taken.total;
-  let savage = 0;
-  const weaponDie = opt.damage[0]?.dice ? parseDice(opt.damage[0].dice) : null;
-  if (res.hit && res.crit && melee && opt.source === 'weapon' && weaponDie && hero?.rules.some((r) => r.key === 'savage-attacks')) {
-    for (let i = 0; i < weaponDie.count; i++) savage += 1 + Math.floor(attackRng() * weaponDie.sides);
-    dealt += savage;
-  }
-  // Uncanny Dodge: the player is asked first (the reaction halves the damage); the damage waits for the answer
-  // the 2024 Superior Hunter's Defense asks the same way: its reaction gives resistance to this damage (and its type, until the turn ends)
-  const canDefend =
-    res.hit &&
-    dealt > 0 &&
-    b.combat.active &&
-    !att.hidden &&
-    !tgt.reactionUsed &&
-    !tgt.asks?.some((a) => a.kind === 'dodge' || a.kind === 'hdefense') &&
-    !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
-  const tgtRules = canDefend ? (heroOf(room, tgt)?.rules ?? []) : [];
-  const defendKind = tgtRules.some((r) => r.key === 'uncanny-dodge')
-    ? ('dodge' as const)
-    : tgtRules.some((r) => r.key === 'superior-hunters-defense') && !(tgt.huntDefense && tgt.huntDefense.on === turnKey && tgt.huntDefense.type === kind0)
-      ? ('hdefense' as const)
-      : null;
-  const dodging = !!defendKind;
-  // Interception: a companion next to the target may take some of the damage off with its reaction (asked first)
-  const interceptor = res.hit && dealt > 0 ? interceptorOf(room, att, tgt) : undefined;
-  const waits = dodging || !!interceptor;
-  // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
-  const lunges = melee && ft <= Math.max(15, feetPerHex(room));
-  fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
-  const h = res.hit && !waits ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
-  const before = h.before;
-
-  // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
-  const A = publicName(att);
-  const T = publicName(tgt);
-  const secret = att.hidden || tgt.hidden;
-  const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
-  const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res, terms)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt) + acPlus}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
-  addLog(room, shown, secret);
-  if (cover.bonus) addLog(room, `   🧱 ${T}: ${cover.label} az AC-re.`, secret);
-  else if (sharpCover && coverOf(room, att, tgt, [att.id], false, tgtAt).bonus) addLog(room, '   🏹 Sharpshooter: a fedezék nem védi a célpontot.', secret);
-  if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
-  if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
-  if (res.hit && sneak)
-    addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés${surprising ? ` (+${surprising}: Assassinate, első kör)` : ''}.`, secret);
-  if (res.hit && assassinCrit) addLog(room, `   🗡 Assassinate: a meglepett célpont elleni találat kritikus.`, secret);
-  if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
-  if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
-  if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
-  if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
-  if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
-  // 2024 Superior Hunter's Prey: once a turn the mark's dice hurt a second creature within 30 feet of the marked one
-  if (res.hit && marked && msg.preyTarget && heroHas('superior-hunters-prey') && /hunter's mark/i.test(marked.spell))
-    superiorPrey(room, att, tgt, String(msg.preyTarget), marked, kind0, turnKey, secret);
-  for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
-  if (savageNote) addLog(room, savageNote, secret);
-  if (greatNote) addLog(room, greatNote, secret);
-  if (res.hit && power) addLog(room, `   💪 ${power}: −5 a találatra, +10 sebzés.`, secret);
-  if (res.hit && heavyHit) addLog(room, `   💪 Great Weapon Master: +${heavyHit} sebzés a nehéz fegyverrel.`, secret);
-  if (sharpshooter) addLog(room, '   🏹 Sharpshooter: a nagy távolság nem ad hátrányt.', secret);
-  // Great Weapon Master: a critical hit or a creature dropped by a melee weapon gives a bonus-action attack (the player makes it)
-  if (res.hit && melee && opt.source === 'weapon' && (heroHas('gwm-power') || heroHas('gwm-heavy')) && (res.crit || h.dropped))
-    addLog(room, `   🪓 Great Weapon Master: ${A} bónusz cselekvésként még egyszer támadhat közelharcban.`, secret);
-  if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
-  if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
-  if (res.hit && taken.note) resistLine(room, tgt, res.total, taken, secret);
-
-  const notes = [
-    ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
-    ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
-  ];
-  if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
-  addLog(
-    room,
-    `   ↳ AC ${acOf(tgt)}${acPlus ? ` +${acPlus}` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !waits ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
-    true,
-  );
-  if (res.hit && !waits) afterHurt(room, tgt, h, dealt, res.crit, att);
-  // the damage waits: Interception (a companion's reaction takes 1d10 + proficiency off), then the target's own defence (Uncanny Dodge ...)
-  const crit = res.crit;
-  const defend = (full: number) => {
-    if (full <= 0) return;
-    if (!dodging) {
-      const hh = hurt(tgt, full);
-      addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
-      afterHurt(room, tgt, hh, full, crit, att);
-      return;
+    // Great Weapon Fighting: the weapon's 1s and 2s count as 3 (2014 wording: rerolled once, the new roll stands)
+    let greatNote = '';
+    const weaponRoll = res.hit && opt.gwf ? res.damage[0] : undefined;
+    if (weaponRoll?.part.dice) {
+      const sides = parseDice(weaponRoll.part.dice)?.sides ?? 0;
+      const fix = (v: number) => (v > 2 ? v : opt.gwf === 'min3' ? 3 : 1 + Math.floor(attackRng() * sides));
+      const values = weaponRoll.values.map(fix);
+      const extra = weaponRoll.extra.map(fix);
+      const changed = [...weaponRoll.values, ...weaponRoll.extra].filter((v) => v <= 2).length;
+      if (changed) {
+        const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+        const total = Math.max(0, sum(values) + sum(extra) + weaponRoll.part.flat);
+        const damage = [{ ...weaponRoll, values, extra, total }, ...res.damage.slice(1)];
+        res = { ...res, damage, total: res.total - weaponRoll.total + total };
+        greatNote = `   🗡 Great Weapon Fighting: ${changed} kocka ${opt.gwf === 'min3' ? '1-es / 2-es → 3' : 'újradobva'}.`;
+      }
     }
-    ask(room, tgt, defendKind!, `${A} találata: ${full} sebzés${defendKind === 'hdefense' && kind0 ? ` (${kind0})` : ''}`, (use) => {
-      const can = use && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
-      if (can) tgt.reactionUsed = true;
-      if (can && defendKind === 'hdefense' && kind0) tgt.huntDefense = { type: kind0, on: turnKey ?? '' };
-      const taken = can ? Math.floor(full / 2) : full;
-      const hh = hurt(tgt, taken);
-      const what =
-        defendKind === 'hdefense'
-          ? `Superior Hunter's Defense (reakció): ellenállás${kind0 ? ` a(z) ${kind0} sebzésre a kör végéig` : ''}`
-          : 'Rendkívüli kitérése (reakció)';
-      const why = can
-        ? `${what}: a sebzés fele (${full} → ${taken})`
-        : use
-          ? `nem tud védekezni (nincs reakciója): ${taken} sebzés`
-          : `nem védekezik: ${taken} sebzés`;
-      addLog(room, `   ${defendKind === 'hdefense' ? '🏹' : '🤸'} ${T} ${why}.`, secret);
-      addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
-      afterHurt(room, tgt, hh, taken, crit, att);
+    // Reduce: the dice come off a hit, not below 1
+    let shrunk = 0;
+    const shrink = res.hit ? riders.find((r) => r.minus) : undefined;
+    if (shrink) {
+      shrunk = rollDamage([{ dice: shrink.minus!, flat: 0, type: '' }], undefined, attackRng).total;
+      res = { ...res, total: Math.max(1, res.total - shrunk) };
+    }
+    if (att.raging && tgt.id !== att.id) att.rageFed = true; // an attack at a creature keeps the rage going
+    if (res.hit && sneak && sneakKey) att.sneakOn = sneakKey;
+    if (res.hit && smite) {
+      att.slotsUsed ??= Array(9).fill(0);
+      att.slotsUsed[smite - 1] += 1;
+    }
+    if (res.hit && (smite || /^divine smite$/i.test(smiteSpell?.name ?? ''))) att.smitedOn = turnKey ?? '';
+    if (res.hit && armed) delete att.smiteReady;
+    if (res.hit && smiteSpell && !armed && smiteInfo!.kind === 'pc') {
+      att.slotsUsed ??= Array(9).fill(0);
+      att.slotsUsed[smiteSlot - 1] += 1;
+    }
+    if (res.hit && smiteSpell && !armed && b.combat.active) att.bonusUsed = true;
+
+    // the damage: resistances (a raging target: the weapon kinds; a monster's statblock), a half-orc's critical hit adds a die, a rogue may
+    // dodge the half of a hit
+    const taken = res.hit ? damageTaken(room, tgt, partsOf(res.damage), res.total, { magical: magicalBlow(room, att, opt, riders) }) : { total: 0, note: '' };
+    let dealt = taken.total;
+    let savage = 0;
+    const weaponDie = opt.damage[0]?.dice ? parseDice(opt.damage[0].dice) : null;
+    if (res.hit && res.crit && melee && opt.source === 'weapon' && weaponDie && hero?.rules.some((r) => r.key === 'savage-attacks')) {
+      for (let i = 0; i < weaponDie.count; i++) savage += 1 + Math.floor(attackRng() * weaponDie.sides);
+      dealt += savage;
+    }
+    // Uncanny Dodge: the player is asked first (the reaction halves the damage); the damage waits for the answer
+    // the 2024 Superior Hunter's Defense asks the same way: its reaction gives resistance to this damage (and its type, until the turn ends)
+    const canDefend =
+      res.hit &&
+      dealt > 0 &&
+      b.combat.active &&
+      !att.hidden &&
+      !tgt.reactionUsed &&
+      !tgt.asks?.some((a) => a.kind === 'dodge' || a.kind === 'hdefense') &&
+      !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
+    const tgtRules = canDefend ? (heroOf(room, tgt)?.rules ?? []) : [];
+    const defendKind = tgtRules.some((r) => r.key === 'uncanny-dodge')
+      ? ('dodge' as const)
+      : tgtRules.some((r) => r.key === 'superior-hunters-defense') && !(tgt.huntDefense && tgt.huntDefense.on === turnKey && tgt.huntDefense.type === kind0)
+        ? ('hdefense' as const)
+        : null;
+    const dodging = !!defendKind;
+    // Interception: a companion next to the target may take some of the damage off with its reaction (asked first)
+    const interceptor = res.hit && dealt > 0 ? interceptorOf(room, att, tgt) : undefined;
+    const waits = dodging || !!interceptor;
+    // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
+    const lunges = melee && ft <= Math.max(15, feetPerHex(room));
+    fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
+    const h = res.hit && !waits ? hurt(tgt, dealt) : { before: tgt.hp, dropped: false, downHit: false };
+    const before = h.before;
+
+    // the log: the table sees what happened (the target's AC only when it is a hero's), the DM also the numbers behind it
+    const A = publicName(att);
+    const T = publicName(tgt);
+    const secret = att.hidden || tgt.hidden;
+    const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
+    const shown = `⚔ ${A} → ${T} (${opt.name}): ${describeToHit(res, terms)}${tgt.kind === 'pc' ? ` vs AC ${acOf(tgt) + acPlus}` : ''} – ${verdict}${res.hit ? `, ${describeDamage(res)}` : ''}`;
+    addLog(room, shown, secret);
+    if (cover.bonus) addLog(room, `   🧱 ${T}: ${cover.label} az AC-re.`, secret);
+    else if (sharpCover && coverOf(room, att, tgt, [att.id], false, tgtAt).bonus) addLog(room, '   🏹 Sharpshooter: a fedezék nem védi a célpontot.', secret);
+    if (blessed.add) addLog(room, `   🙏 ${blessed.note.trim().replace(/^\(|\)$/g, '')} a támadásra.`, secret);
+    if (inspired) addLog(room, `   🎶 ${A} inspirációs kockája: +${inspired} – a támadás célba talált.`, secret);
+    if (res.hit && sneak)
+      addLog(room, `   🗡 Settenkedő támadás: +${sneakDice(hero!.ctx.level)} sebzés${surprising ? ` (+${surprising}: Assassinate, első kör)` : ''}.`, secret);
+    if (res.hit && assassinCrit) addLog(room, `   🗡 Assassinate: a meglepett célpont elleni találat kritikus.`, secret);
+    if (res.hit && smite) addLog(room, `   ✨ Isteni sújtás (${smite}. szintű hely): +${smiteDice} sugárzó sebzés.`, secret);
+    if (smiteSpell && !res.hit && !armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} nem sült el: a hely és a bónusz cselekvés megmaradt.`, secret);
+    if (smiteSpell && !res.hit && armed) addLog(room, `   ↳ A(z) ${smiteSpell.name} tovább vár a következő találatra.`, secret);
+    if (res.hit && smiteSpell) smiteLands(room, att, tgt, smiteSpell, smiteSlot, smiteInfo!, smitePart, secret, armed);
+    if (res.hit && marked) addLog(room, `   🎯 ${marked.spell}: +${marked.dice}${marked.type ? ` ${marked.type}` : ''} sebzés a megjelölt célpontnak.`, secret);
+    // 2024 Superior Hunter's Prey: once a turn the mark's dice hurt a second creature within 30 feet of the marked one
+    if (res.hit && marked && msg.preyTarget && heroHas('superior-hunters-prey') && /hunter's mark/i.test(marked.spell))
+      superiorPrey(room, att, tgt, String(msg.preyTarget), marked, kind0, turnKey, secret);
+    for (const r of riders) if (((res.hit && (r.dice || r.flat)) || r.attackBonus) && !r.minus) addLog(room, riderLine(r), secret);
+    if (savageNote) addLog(room, savageNote, secret);
+    if (greatNote) addLog(room, greatNote, secret);
+    if (res.hit && power) addLog(room, `   💪 ${power}: −5 a találatra, +10 sebzés.`, secret);
+    if (res.hit && heavyHit) addLog(room, `   💪 Great Weapon Master: +${heavyHit} sebzés a nehéz fegyverrel.`, secret);
+    if (sharpshooter) addLog(room, '   🏹 Sharpshooter: a nagy távolság nem ad hátrányt.', secret);
+    // Great Weapon Master: a critical hit or a creature dropped by a melee weapon gives a bonus-action attack (the player makes it)
+    if (res.hit && melee && opt.source === 'weapon' && (heroHas('gwm-power') || heroHas('gwm-heavy')) && (res.crit || h.dropped))
+      addLog(room, `   🪓 Great Weapon Master: ${A} bónusz cselekvésként még egyszer támadhat közelharcban.`, secret);
+    if (shrink) addLog(room, `   🔽 ${shrink.spell} (kicsinyítve): −${shrunk} sebzés (legalább 1).`, secret);
+    if (savage) addLog(room, `   🪓 Vad támadás: egy újabb fegyverkocka (+${savage}).`, secret);
+    if (res.hit && taken.note) resistLine(room, tgt, res.total, taken, secret);
+
+    const notes = [
+      ...(mode === 'adv' || adv.length ? [`előny: ${adv.join(', ') || 'kézi'}`] : []),
+      ...(mode === 'dis' || dis.length ? [`hátrány: ${dis.join(', ') || 'kézi'}`] : []),
+    ];
+    if (mode === 'normal' && (adv.length || dis.length)) notes.push('előny és hátrány kiolvassa egymást');
+    addLog(
+      room,
+      `   ↳ AC ${acOf(tgt)}${acPlus ? ` +${acPlus}` : ''}${notes.length ? `; ${notes.join('; ')}` : ''}${res.hit && !waits ? `; ${T}: ${before} → ${tgt.hp}/${tgt.maxHp} HP` : ''}`,
+      true,
+    );
+    if (res.hit && !waits) afterHurt(room, tgt, h, dealt, res.crit, att);
+    // the damage waits: Interception (a companion's reaction takes 1d10 + proficiency off), then the target's own defence (Uncanny Dodge ...)
+    const crit = res.crit;
+    const defend = (full: number) => {
+      if (full <= 0) return;
+      if (!dodging) {
+        const hh = hurt(tgt, full);
+        addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+        afterHurt(room, tgt, hh, full, crit, att);
+        return;
+      }
+      ask(room, tgt, defendKind!, `${A} találata: ${full} sebzés${defendKind === 'hdefense' && kind0 ? ` (${kind0})` : ''}`, (use) => {
+        const can = use && !tgt.reactionUsed && !tgt.conditions.some((c) => CANNOT_ACT.includes(c));
+        if (can) tgt.reactionUsed = true;
+        if (can && defendKind === 'hdefense' && kind0) tgt.huntDefense = { type: kind0, on: turnKey ?? '' };
+        const taken = can ? Math.floor(full / 2) : full;
+        const hh = hurt(tgt, taken);
+        const what =
+          defendKind === 'hdefense'
+            ? `Superior Hunter's Defense (reakció): ellenállás${kind0 ? ` a(z) ${kind0} sebzésre a kör végéig` : ''}`
+            : 'Rendkívüli kitérése (reakció)';
+        const why = can
+          ? `${what}: a sebzés fele (${full} → ${taken})`
+          : use
+            ? `nem tud védekezni (nincs reakciója): ${taken} sebzés`
+            : `nem védekezik: ${taken} sebzés`;
+        addLog(room, `   ${defendKind === 'hdefense' ? '🏹' : '🤸'} ${T} ${why}.`, secret);
+        addLog(room, `   ↳ ${T}: ${hh.before} → ${tgt.hp}/${tgt.maxHp} HP`, true);
+        afterHurt(room, tgt, hh, taken, crit, att);
+      });
+    };
+    if (interceptor)
+      ask(room, interceptor.t, 'intercept', `${A} eltalálta ${T} lényt: ${dealt} sebzés`, (use) => {
+        let full = dealt;
+        if (use && canReact(interceptor.t)) {
+          interceptor.t.reactionUsed = true;
+          const roll = 1 + Math.floor(attackRng() * 10);
+          const cut = Math.min(full, roll + interceptor.proficiency);
+          full -= cut;
+          addLog(
+            room,
+            guardLine(interceptor.t, `Interception (reakció) – 1d10 [${roll}] +${interceptor.proficiency}: ${cut}-tel kevesebb sebzés (${dealt} → ${full}).`),
+            secret,
+          );
+        }
+        defend(full);
+      });
+    else if (dodging) defend(dealt);
+    if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
+    // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:"); the Swallow's bite swallows
+    if (res.hit && opt.source === 'monster' && !msg.custom && !opt.swallow) monsterHitFollows(room, att, tgt, opt, secret);
+    if (res.hit && opt.swallow && !tgt.dead) swallow(room, att, tgt, secret);
+    // a body that burns whoever hits it in melee (a balor's Fire Aura, an azer's Heated Body)
+    if (res.hit && melee && tgt.monsterId) touchAuras(room, att, tgt, secret);
+    // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
+    if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
+    if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
+    if (precise) addLog(room, `   ⚔ Precision Attack: +${precise} a találatra (fölénykocka)${res.hit ? ', célba talált' : ', így sem talált'}.`, secret);
+    if (maneuver && maneuver.when === 'hit' && res.hit) applyManeuver(room, att, tgt, maneuver, hero!, secret);
+    if (res.hit && colossus) {
+      if (turnKey) att.preyOn = turnKey;
+      addLog(room, `   🏹 Colossus Slayer: +1d8 sebzés a sebesült célpontnak.`, secret);
+    }
+    if (res.hit && slaying) addLog(room, `   🗡 ${slaying.name}: +${slaying.dice}${slaying.type ? ` ${slaying.type}` : ''} sebzés (${slayKind}).`, secret);
+    if (res.hit)
+      for (const s of strikes) {
+        s.spend();
+        addLog(room, `   ${s.line}`, secret);
+      }
+    if (res.hit && frenzyDice) {
+      if (turnKey) att.frenzyOn = turnKey;
+      addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
+    }
+    if (msg.frenzy) addLog(room, `   😡 Frenzy: a támadás bónusz cselekvés volt.`, secret);
+    if (msg.crossbow) addLog(room, `   🏹 Crossbow Expert: bónusz lövés a kézi számszeríjjal.`, secret);
+    // Multiattack Defense: the creature that hit the hunter finds its other attacks at it this turn harder
+    if (res.hit && turnKey && tgtHas('multiattack-defense')) tgt.mdef = { by: att.id, turn: turnKey };
+    // Horde Breaker: after the turn's first weapon attack, one more at a creature next to the target (if there is one)
+    if (!msg.horde && ownTurn && turnKey && opt.source === 'weapon' && heroHas('horde-breaker') && att.hordeOn !== turnKey) {
+      att.horde = { from: tgt.id, turn: turnKey, attackId: opt.id };
+      const near = b.tokens.some((o) => o.id !== tgt.id && o.id !== att.id && o.kind !== att.kind && !o.dead && distance(o, tgt) <= 1);
+      if (near) addLog(room, `   🏹 Horde Breaker: ${A} még egyszer támadhat ugyanezzel a fegyverrel egy lényre ${T} mellett.`, secret);
+    }
+    // Giant Killer: a Large or larger creature next to the hunter attacked it: the hunter may strike back with its reaction
+    if (b.combat.active && tgtHas('giant-killer') && canReact(tgt) && att.kind !== tgt.kind && distance(att, tgt) <= 1 && 'LHG'.includes(sizeOf(room, att)))
+      offerOpportunity(room, tgt, att, `${A} megtámadta ${T}-t: Giant Killer`, true);
+    // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
+    if (offer && !offer.react && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
+    // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
+    if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
+    // Riposte: a melee miss at a Battle Master with a superiority die left offers it a reaction attack carrying the maneuver
+    if (!res.hit && melee && b.combat.active && att.kind !== tgt.kind && canReact(tgt) && distance(att, tgt) <= 1) {
+      const sup = tgtHero?.rules.find((r) => r.key === 'superiority');
+      if (sup && (usesLeft(tgt, sup, tgtHero!.ctx) ?? 0) > 0) {
+        offerOpportunity(room, tgt, att, `${A} mellé ütött ${T} ellen: Riposte`, true);
+        tgt.opportunity = tgt.opportunity!.map((o) => (o.id === att.id ? { ...o, riposte: true } : o));
+      }
+    }
+    if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
+
+    // the DM is told (a notification), like any throw of the table's dice
+    room.rollSeq += 1;
+    room.rolls.push({
+      id: room.rollSeq,
+      t: Date.now(),
+      playerId: actor.role === 'dm' ? null : actor.playerId,
+      who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
+      purpose: `Támadás: ${opt.name} → ${T}`,
+      text: `${describeToHit(res, terms)} – ${verdict}${res.hit ? `, ${dealt} sebzés` : ''}`,
+      total: dealt,
+      secret,
+    });
+    if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
+  };
+  const asked = new Set<string>();
+  const weigh = (): void => {
+    const seen = { att, tgt, hit: res.hit, kept: res.kept, toHit: res.toHit, ac: acOf(tgt) + acPlus };
+    const change = res.hit ? spoilerOf(room, seen, asked) : rescuerOf(room, seen, asked);
+    if (!change) return finish();
+    asked.add(change.key);
+    ask(room, change.t, change.kind, change.text, (use) => {
+      if (use) {
+        const { name, delta, die } = change.use();
+        const toHit = res.toHit + delta;
+        const hits = res.kept === 20 || (!res.fumble && toHit >= acOf(tgt) + acPlus);
+        terms.push({ name, value: delta, ...(die ? { die } : {}) });
+        if (hits && !res.hit) res = attackWith(res.bonus + delta, res.d20);
+        else res = { ...res, toHit, bonus: res.bonus + delta, hit: hits, ...(hits ? {} : { crit: false, damage: [], total: 0 }) };
+        addLog(room, `   ↪ ${publicName(change.t)}: ${name} ${signed(delta)} – ${hits ? 'talál' : 'mellé'}.`, att.hidden || tgt.hidden);
+        change.after?.(hits);
+      }
+      weigh();
     });
   };
-  if (interceptor)
-    ask(room, interceptor.t, 'intercept', `${A} eltalálta ${T} lényt: ${dealt} sebzés`, (use) => {
-      let full = dealt;
-      if (use && canReact(interceptor.t)) {
-        interceptor.t.reactionUsed = true;
-        const roll = 1 + Math.floor(attackRng() * 10);
-        const cut = Math.min(full, roll + interceptor.proficiency);
-        full -= cut;
-        addLog(
-          room,
-          guardLine(interceptor.t, `Interception (reakció) – 1d10 [${roll}] +${interceptor.proficiency}: ${cut}-tel kevesebb sebzés (${dealt} → ${full}).`),
-          secret,
-        );
-      }
-      defend(full);
-    });
-  else if (dodging) defend(dealt);
-  if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
-  // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:"); the Swallow's bite swallows
-  if (res.hit && opt.source === 'monster' && !msg.custom && !opt.swallow) monsterHitFollows(room, att, tgt, opt, secret);
-  if (res.hit && opt.swallow && !tgt.dead) swallow(room, att, tgt, secret);
-  // a body that burns whoever hits it in melee (a balor's Fire Aura, an azer's Heated Body)
-  if (res.hit && melee && tgt.monsterId) touchAuras(room, att, tgt, secret);
-  // a maneuver on a hit: its die is spent, its effect follows (the feint's die went with the bonus action)
-  if (maneuver && maneuver.when === 'hit' && res.hit) spendUses(att, supRule!, 1);
-  if (maneuver && maneuver.when !== 'miss' && res.hit) addLog(room, `   ⚔ ${maneuver.name}: +1d${supDie} sebzés (fölénykocka).`, secret);
-  if (precise) addLog(room, `   ⚔ Precision Attack: +${precise} a találatra (fölénykocka)${res.hit ? ', célba talált' : ', így sem talált'}.`, secret);
-  if (maneuver && maneuver.when === 'hit' && res.hit) applyManeuver(room, att, tgt, maneuver, hero!, secret);
-  if (res.hit && colossus) {
-    if (turnKey) att.preyOn = turnKey;
-    addLog(room, `   🏹 Colossus Slayer: +1d8 sebzés a sebesült célpontnak.`, secret);
-  }
-  if (res.hit && slaying) addLog(room, `   🗡 ${slaying.name}: +${slaying.dice}${slaying.type ? ` ${slaying.type}` : ''} sebzés (${slayKind}).`, secret);
-  if (res.hit)
-    for (const s of strikes) {
-      s.spend();
-      addLog(room, `   ${s.line}`, secret);
-    }
-  if (res.hit && frenzyDice) {
-    if (turnKey) att.frenzyOn = turnKey;
-    addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
-  }
-  if (msg.frenzy) addLog(room, `   😡 Frenzy: a támadás bónusz cselekvés volt.`, secret);
-  if (msg.crossbow) addLog(room, `   🏹 Crossbow Expert: bónusz lövés a kézi számszeríjjal.`, secret);
-  // Multiattack Defense: the creature that hit the hunter finds its other attacks at it this turn harder
-  if (res.hit && turnKey && tgtHas('multiattack-defense')) tgt.mdef = { by: att.id, turn: turnKey };
-  // Horde Breaker: after the turn's first weapon attack, one more at a creature next to the target (if there is one)
-  if (!msg.horde && ownTurn && turnKey && opt.source === 'weapon' && heroHas('horde-breaker') && att.hordeOn !== turnKey) {
-    att.horde = { from: tgt.id, turn: turnKey, attackId: opt.id };
-    const near = b.tokens.some((o) => o.id !== tgt.id && o.id !== att.id && o.kind !== att.kind && !o.dead && distance(o, tgt) <= 1);
-    if (near) addLog(room, `   🏹 Horde Breaker: ${A} még egyszer támadhat ugyanezzel a fegyverrel egy lényre ${T} mellett.`, secret);
-  }
-  // Giant Killer: a Large or larger creature next to the hunter attacked it: the hunter may strike back with its reaction
-  if (b.combat.active && tgtHas('giant-killer') && canReact(tgt) && att.kind !== tgt.kind && distance(att, tgt) <= 1 && 'LHG'.includes(sizeOf(room, att)))
-    offerOpportunity(room, tgt, att, `${A} megtámadta ${T}-t: Giant Killer`, true);
-  // Sentinel: an opportunity attack that hits stops the creature where it was struck, for the rest of the turn
-  if (offer && !offer.react && res.hit && !tgt.dead && (heroHas('sentinel') || heroHas('sentinel-2014'))) halt(room, att, tgt, offer, secret);
-  // Sentinel: a creature next to a sentinel that attacks someone else (2024: hits) draws its attack
-  if (b.combat.active) sentinelWatch(room, att, tgt, res.hit);
-  // Riposte: a melee miss at a Battle Master with a superiority die left offers it a reaction attack carrying the maneuver
-  if (!res.hit && melee && b.combat.active && att.kind !== tgt.kind && canReact(tgt) && distance(att, tgt) <= 1) {
-    const sup = tgtHero?.rules.find((r) => r.key === 'superiority');
-    if (sup && (usesLeft(tgt, sup, tgtHero!.ctx) ?? 0) > 0) {
-      offerOpportunity(room, tgt, att, `${A} mellé ütött ${T} ellen: Riposte`, true);
-      tgt.opportunity = tgt.opportunity!.map((o) => (o.id === att.id ? { ...o, riposte: true } : o));
-    }
-  }
-  if (msg.offhand && nick) addLog(room, `   ⚒ Nick: a könnyű fegyver plusz támadása az Attack akció része (nem bónusz cselekvés).`, secret);
-
-  // the DM is told (a notification), like any throw of the table's dice
-  room.rollSeq += 1;
-  room.rolls.push({
-    id: room.rollSeq,
-    t: Date.now(),
-    playerId: actor.role === 'dm' ? null : actor.playerId,
-    who: actor.role === 'dm' ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? 'Játékos'),
-    purpose: `Támadás: ${opt.name} → ${T}`,
-    text: `${describeToHit(res, terms)} – ${verdict}${res.hit ? `, ${dealt} sebzés` : ''}`,
-    total: dealt,
-    secret,
-  });
-  if (room.rolls.length > 30) room.rolls.splice(0, room.rolls.length - 30);
+  weigh();
 }
 
 /** The mastery of a weapon (2024). Vex, Sap, Topple and Graze are applied; the others move tokens or add attacks, so the table is told. */
@@ -1271,7 +1299,7 @@ function applyMastery(
     const roll = 1 + Math.floor(attackRng() * 20);
     const blessed = blessDie(tgt);
     saveThen(room, tgt, 'con', dc, roll + saveBonusOf(room, tgt, 'con') + blessed.add, (total) => {
-      if (total < dc) addCondition(tgt, 'prone');
+      if (total < dc) addCondition(room, tgt, 'prone');
       say(`${T} Állóképesség-mentője ${total}${blessed.note} (DC ${dc}): ${total < dc ? 'a földre kerül' : 'talpon marad'}.`);
     });
   } else if (kind === 'slow') {
@@ -1352,7 +1380,7 @@ function holdSavesAtTurnEnd(room: Room, t: Token): void {
       else if (h.worsen) {
         // turning to stone: the restraint becomes the petrification, for good
         releaseHolds(room, t, (x) => x === h, ': sikertelen mentő');
-        addCondition(t, h.worsen);
+        addCondition(room, t, h.worsen);
         addLog(room, `   🗿 ${publicName(t)}: ${conditionName(room, h.worsen)} (${h.spell}).`, t.hidden);
         incapacitatedEndsConcentration(room, t);
       }
@@ -1598,6 +1626,7 @@ export const dnd5e: RulesEngine = {
         : Infinity,
   stepPenalty: reachPenalty,
   afterMove(room, t, from, path) {
+    if (room.battle.combat.active) alacrity(room, t, room.battle.combat.turnTokenId === t.id ? 2 : 1); // walked into a paladin's aura
     warnOpportunity(room, t, from, path ?? [{ q: t.q, r: t.r }]);
     zonesOnEntering(room, t, from);
     swallowFollows(room, t);
@@ -1644,6 +1673,7 @@ export const dnd5e: RulesEngine = {
       delete t.protectedBy;
       delete t.innerHurt;
       delete t.averting;
+      delete t.smitedOn;
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1689,6 +1719,7 @@ export const dnd5e: RulesEngine = {
     protectionEnds(room, t); // 2024 Protection: until the protector's next turn
     delete t.reckless; // Reckless Attack: until the barbarian's next turn
     delete t.horde;
+    alacrity(room, t, 1);
     survivorAtTurnStart(room, t);
     regenAtTurnStart(room, t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn

@@ -21,6 +21,7 @@ import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
 import { usesLeft, spendUses, hitDiceOf, type Hero } from './features5e';
 import { heroForUse, healToken } from './rest5e';
 import { casterInfo } from './spells5e';
+import { eagle, subclassFeature } from './subclass5e';
 import { isWildRule, wildChoices, takeForm, isMoon, shedForm } from './wildshape5e';
 
 // ---------- class features ----------
@@ -113,8 +114,8 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
           const failed = total < dc;
           if (failed)
             for (const c of ['frightened', 'incapacitated']) {
-              if (immuneTo(o, c)) continue;
-              addCondition(o, c);
+              if (immuneTo(room, o, c)) continue;
+              addCondition(room, o, c);
               (o.conditionTurns ??= {})[c] = 10;
             }
           addLog(
@@ -184,9 +185,9 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
         const { d20, note } = saveD20(o, 'wis', false, saveEdge(room, o, 'wis', { conditions: ['frightened'] }));
         saveThen(room, o, 'wis', dc, d20 + saveBonusOf(room, o, 'wis') + blessed.add, (total) => {
           const failed = total < dc;
-          const scared = failed && !immuneTo(o, 'frightened');
+          const scared = failed && !immuneTo(room, o, 'frightened');
           if (scared) {
-            addCondition(o, 'frightened');
+            addCondition(room, o, 'frightened');
             (o.conditionTurns ??= {}).frightened = new24 ? 10 : 1;
             if (new24) addHold(o, { by: t.id, spell: 'Intimidating Presence', conditions: ['frightened'], save: { ability: 'wis', dc } });
           }
@@ -242,9 +243,9 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
         const blessed = blessDie(o);
         const { d20, note } = saveD20(o, ability, false, saveEdge(room, o, ability, { conditions: ['restrained'], magic: true }));
         saveThen(room, o, ability, dc, d20 + saveBonusOf(room, o, ability) + blessed.add, (total) => {
-          const failed = total < dc && !immuneTo(o, 'restrained');
+          const failed = total < dc && !immuneTo(room, o, 'restrained');
           if (failed) {
-            addCondition(o, 'restrained');
+            addCondition(room, o, 'restrained');
             (o.conditionTurns ??= {}).restrained = 10;
             addHold(o, { by: t.id, spell: "Nature's Wrath", conditions: ['restrained'], save: { ability, dc } });
           }
@@ -331,6 +332,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       t.raging = true;
       if (inCombat) t.rageOn = `${b.combat.round}:${b.combat.turnTokenId}`;
       addLog(room, `😡 ${name} dühöngésbe esik: +${rageDamage(level)} közelharci sebzés, a fizikai sebzés fele.`, t.hidden);
+      if (hero.rules.some((r) => r.key === 'wilds-eagle')) eagle(room, t); // the Wild Heart's Eagle: part of the same bonus action
       // Mindless Rage: no charmed or frightened while the rage lasts (those on the barbarian end)
       if (hero.rules.some((r) => r.key === 'mindless-rage')) {
         t.mindless = true;
@@ -480,6 +482,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       return;
     }
     default:
+      if (subclassFeature({ room, t, hero, rule, p, strict, settle, target })) return;
       throw new UserError('Ez a képesség még nem használható gombbal.');
   }
 }

@@ -39,7 +39,7 @@ export function turnToStone(room: Room, by: Token, name: string, t: Token, save:
   if (t.dead) return;
   if (stone.byFive && got <= save.dc - 5) {
     t.conditions = t.conditions.filter((c) => c !== 'restrained');
-    addCondition(t, 'petrified');
+    addCondition(room, t, 'petrified');
     addLog(room, `   🗿 ${publicName(t)} 5-tel vagy többel bukta a mentőt: azonnal ${conditionName(room, 'petrified')} (${name}).`, t.hidden || by.hidden);
     return;
   }

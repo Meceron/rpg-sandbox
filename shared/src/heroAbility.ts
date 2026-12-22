@@ -1,0 +1,98 @@
+// A hero's abilities that are aimed on the map (a Dragonborn's breath, a cleric's burst of light, a teleport): made as spells, like a
+// monster's saving-throw abilities, so they are aimed and rolled the same way. Their uses are counted under their feature (subclassRules.ts).
+import type { Ability, Derived } from './character';
+import { featureRulesFor } from './features';
+import type { SpellArea, SpellDef } from './spell';
+
+export interface HeroAbility extends SpellDef {
+  saveDc: number;
+  /** The feature (FeatureRule key) whose uses it spends, and how many. */
+  feature: string;
+  uses: number;
+  /** It may take the place of one attack of the Attack action. */
+  asAttack?: boolean;
+  /** Only the enemies in the area are touched. */
+  foes?: boolean;
+  /** Not magic: Magic Resistance and the like do not help against it. */
+  mundane?: boolean;
+  /** Not a save or damage: what the server does at the aimed cell. */
+  special?: 'teleport';
+}
+
+const PREFIX = 'hero:';
+export const isHeroAbility = (spellId: string): boolean => spellId.startsWith(PREFIX);
+
+/** The damage type and the 2014 shape and save of each ancestry's breath. */
+const BREATHS: Record<string, { type: string; line?: boolean; con?: boolean }> = {
+  black: { type: 'acid', line: true },
+  blue: { type: 'lightning', line: true },
+  brass: { type: 'fire', line: true },
+  bronze: { type: 'lightning', line: true },
+  copper: { type: 'acid', line: true },
+  gold: { type: 'fire' },
+  green: { type: 'poison', con: true },
+  red: { type: 'fire' },
+  silver: { type: 'cold', con: true },
+  white: { type: 'cold', con: true },
+};
+const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
+const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
+
+/** The aimed abilities a hero has now, by its features and level. */
+export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficiency' | 'spellSaveDc'>, level: number): HeroAbility[] {
+  const rules = featureRulesFor(d.features);
+  const has = (key: string) => rules.some((r) => r.key === key);
+  const out: HeroAbility[] = [];
+  const dcOf = (a: Ability) => 8 + d.proficiency + d.mods[a];
+  const add = (key: string, name: string, feature: string, dice: string, extra: Partial<HeroAbility>) =>
+    out.push({
+      id: `${PREFIX}${key}`,
+      name,
+      source: '',
+      level: 0,
+      school: '',
+      castingTime: 'action',
+      castingText: '',
+      range: 'Önmaga',
+      components: '',
+      duration: 'Azonnali',
+      concentration: false,
+      ritual: false,
+      text: rules.find((r) => r.key === feature)?.summary ?? '',
+      ...(dice ? { cantripDice: { 1: dice } } : {}),
+      saveDc: d.spellSaveDc ?? 10,
+      feature,
+      uses: 1,
+      ...extra,
+    });
+
+  // the Dragonborn's breath needs the ancestry chosen on the sheet
+  const colour = d.features.map((f) => /^(\w+) dragon ancestry$/i.exec(f.name.trim())?.[1].toLowerCase()).find(Boolean);
+  const breath = colour ? BREATHS[colour] : undefined;
+  if (breath && has('breath-weapon-2014')) {
+    const dice = `${level >= 16 ? 5 : level >= 11 ? 4 : level >= 6 ? 3 : 2}d6`;
+    add('breath-2014', 'Breath Weapon', 'breath-weapon-2014', dice, {
+      save: { ability: breath.con ? 'con' : 'dex', half: true },
+      damage: [{ dice, flat: 0, type: breath.type }],
+      area: breath.line ? LINE : CONE,
+      saveDc: dcOf('con'),
+      mundane: true,
+    });
+  }
+  if (breath && has('breath-weapon')) {
+    const dice = `${level >= 17 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1}d10`;
+    for (const [key, name, area] of [
+      ['cone', 'kúp', CONE],
+      ['line', 'vonal', LINE],
+    ] as const)
+      add(`breath:${key}`, `Breath Weapon (${name})`, 'breath-weapon', dice, {
+        save: { ability: 'dex', half: true },
+        damage: [{ dice, flat: 0, type: breath.type }],
+        area,
+        saveDc: dcOf('con'),
+        mundane: true,
+        asAttack: true,
+      });
+  }
+  return out;
+}

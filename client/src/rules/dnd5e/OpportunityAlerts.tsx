@@ -1,33 +1,5 @@
-import type { ClientMsg, PendingAsk, RoomView, TokenView } from '@rpg/shared';
+import { ASKS, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { useConcentrationRoll } from './ConcentrationSavePanel';
-
-const ASK_ICON: Record<PendingAsk['kind'], string> = {
-  dodge: '🤸',
-  hdefense: '🏹',
-  indomitable: '🛡',
-  legendary: '🐲',
-  guardedmind: '🧠',
-  protect: '🛡',
-  intercept: '🛡',
-};
-const ASK_QUESTION: Record<PendingAsk['kind'], string> = {
-  dodge: 'Rendkívüli kitérés (reakció): a sebzés fele?',
-  hdefense: "Superior Hunter's Defense (reakció): ellenállás erre a sebzésre (és a típusára a kör végéig)?",
-  indomitable: 'Indomitable: újradobod a mentőt?',
-  legendary: 'Legendary Resistance: a mentő sikeres legyen?',
-  guardedmind: 'Guarded Mind (Mage Slayer): a mentő sikeres legyen? (rövid pihenőnként egyszer)',
-  protect: 'Protection (reakció): a pajzsoddal véded, a támadás hátránnyal megy?',
-  intercept: 'Interception (reakció): 1d10 + jártassági bónusszal kevesebb sebzés?',
-};
-const ASK_YES: Record<PendingAsk['kind'], string> = {
-  dodge: '🤸 Kitérek',
-  hdefense: '🏹 Védekezem',
-  indomitable: '🛡 Újradobom',
-  legendary: '🐲 Használom',
-  guardedmind: '🧠 Használom',
-  protect: '🛡 Védem',
-  intercept: '🛡 Közbelépek',
-};
 
 /** A concentration save the viewer has to roll, whichever creature is selected (the token panel has the same button). */
 function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: ClientMsg) => void }) {
@@ -54,9 +26,10 @@ function ConcentrationAlert({ token, send }: { token: TokenView; send: (m: Clien
 export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send: (m: ClientMsg) => void; onAct: (tokenId: string, targetId: string) => void }) {
   const { combat, tokens } = view.battle;
   const isDm = view.you.role === 'dm';
-  const mine = combat.active ? tokens.filter((t) => (isDm ? !t.ownerId : t.ownerId === view.you.playerId) && !t.reactionUsed && !t.dead) : [];
+  const mine = combat.active ? tokens.filter((t) => (isDm ? !t.ownerId : t.ownerId === view.you.playerId) && !t.dead) : [];
   const offers = mine.flatMap((t) =>
     (t.opportunity ?? []).flatMap((o) => {
+      if (t.reactionUsed && !o.paid) return [];
       const mover = tokens.find((x) => x.id === o.id);
       return mover && !mover.dead ? [{ t, mover, riposte: !!o.riposte, react: !!o.react }] : [];
     }),
@@ -73,10 +46,10 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
       {asks.map(({ t, a }) => (
         <div key={a.id} className="opportunity-alert">
           <span>
-            {ASK_ICON[a.kind]} <b>{t.name}</b>: {a.text}. {ASK_QUESTION[a.kind]}
+            {ASKS[a.kind].icon} <b>{t.name}</b>: {a.text}. {ASKS[a.kind].question}
           </span>
           <button className="primary" onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: true } })}>
-            {ASK_YES[a.kind]}
+            {ASKS[a.kind].icon} {ASKS[a.kind].yes}
           </button>
           <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>Nem</button>
         </div>

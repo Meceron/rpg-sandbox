@@ -248,7 +248,7 @@ export const FEATURE_OPTIONS: FeatureOption[] = [
     key: 'wilds-eagle',
     feature: 'rage of the wilds',
     name: 'Eagle',
-    label: 'Eagle (Disengage és Dash a düh bónusz cselekvésével – a DM vezeti)',
+    label: 'Eagle (Disengage és Dash a düh kezdetekor, később bónusz cselekvésként)',
     y2014: true,
     text: 'When you activate your Rage, you can take the Disengage and Dash actions as part of that Bonus Action.',
   },

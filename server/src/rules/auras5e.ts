@@ -19,7 +19,7 @@ import { zoneStrike } from './zones5e';
 import { looksAway, turnToStone } from './gaze5e';
 
 /** The side a token fights on: a summon its master's. */
-const sideOf = (room: Room, t: Token): string => {
+export const sideOf = (room: Room, t: Token): string => {
   const by = t.summon?.by ? room.battle.tokens.find((x) => x.id === t.summon!.by) : undefined;
   return by ? by.kind : t.kind;
 };

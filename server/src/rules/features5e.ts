@@ -106,6 +106,7 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       left: usesLeft(t, rule, hero.ctx),
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
+      ...(rule.aimed ? { aimed: true } : {}),
       ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) || (rule.key.startsWith('wild-shape') && t.wild)
         ? { active: true }
         : {}),

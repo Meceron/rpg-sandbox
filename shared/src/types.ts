@@ -1,3 +1,4 @@
+import type { AskKind } from './asks';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
@@ -243,6 +244,8 @@ export interface Token {
     r: number;
     /** a reaction attack that is no opportunity attack (Retaliation, Giant Killer) */
     react?: boolean;
+    /** The reaction is spent already: the attack is a part of it (Glorious Defense) */
+    paid?: boolean;
     /** Riposte (Battle Master): the creature missed this one in melee; the attack carries the maneuver */
     riposte?: boolean;
   }[];
@@ -335,6 +338,8 @@ export interface Token {
   feyStruck?: { turn: string; ids: string[] };
   /** Radiant Soul: the turn its Charisma was added to a spell's damage (once a turn). */
   radiantSoulOn?: string;
+  /** The turn ("round:token", '' out of combat) of the last Divine Smite that hit: Inspiring Smite follows it. */
+  smitedOn?: string;
   /** A druid in a beast's shape. */
   wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
@@ -425,7 +430,7 @@ export interface Token {
 /** A decision waiting on a creature's player (see Token.asks). */
 export interface PendingAsk {
   id: string;
-  kind: 'dodge' | 'indomitable' | 'legendary' | 'hdefense' | 'guardedmind' | 'protect' | 'intercept';
+  kind: AskKind;
   /** What it is about, in words: "Ogre hit: 12 damage", "failed DEX save (9 vs DC 15)". */
   text: string;
 }

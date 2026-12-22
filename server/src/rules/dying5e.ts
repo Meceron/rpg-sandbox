@@ -132,7 +132,7 @@ export function smiteLands(
       );
       if (failed) {
         repel(room, att, tgt, { pushFt: push.ft }, spell.name);
-        if (push.prone && !tgt.dead) addCondition(tgt, 'prone');
+        if (push.prone && !tgt.dead) addCondition(room, tgt, 'prone');
       }
     });
     return;
@@ -151,8 +151,8 @@ export function smiteLands(
     const failed = total < info.saveDc;
     if (failed) {
       for (const c of conditions) {
-        if (immuneTo(tgt, c)) continue;
-        addCondition(tgt, c);
+        if (immuneTo(room, tgt, c)) continue;
+        addCondition(room, tgt, c);
         if (spell.conditionRounds) (tgt.conditionTurns ??= {})[c] = spell.conditionRounds;
       }
       incapacitatedEndsConcentration(room, tgt);
@@ -161,8 +161,8 @@ export function smiteLands(
     addLog(room, `   ↳ ${T} ${ability.toUpperCase()}-mentője: ${roll} → ${total} (DC ${info.saveDc}) – ${failed ? names : 'sikerült'}.`, secret);
   });
 }
-export function addCondition(t: Token, id: string): void {
-  if (immuneTo(t, id)) return;
+export function addCondition(room: Room, t: Token, id: string): void {
+  if (immuneTo(room, t, id)) return;
   if (!t.conditions.includes(id)) t.conditions.push(id);
 }
 /** A rage is over (ended, run out, fallen, the fight or a rest over): the 2014 Frenzy leaves a level of exhaustion (2014's table). */
@@ -201,7 +201,16 @@ export function fallToZero(room: Room, t: Token, overflow: number, endurable = t
     addLog(room, `🪨 ${name} Kitartása: 0 HP helyett 1 HP-val áll talpon.`, t.hidden);
     return;
   }
-  addCondition(t, 'unconscious');
+  // a paladin's Undying Sentinel (the Ancients): the same, and in 2024 three times the paladin's level back
+  const sentinel = hero?.rules.find((r) => r.key === 'undying-sentinel');
+  if (hero && sentinel && (usesLeft(t, sentinel, hero.ctx) ?? 0) > 0) {
+    const back = /regain/i.test(featureTextOf(hero, 'undying-sentinel')) ? 3 * hero.ctx.level : 0;
+    t.hp = Math.min(t.maxHp, 1 + back);
+    spendUses(t, sentinel, 1);
+    addLog(room, `🌿 ${name}: Undying Sentinel – 0 HP helyett ${t.hp} HP-val áll talpon.`, t.hidden);
+    return;
+  }
+  addCondition(room, t, 'unconscious');
   t.deathSaves = noDeathSaves();
   t.stable = false;
   delete t.deathSaveRound;
@@ -212,7 +221,7 @@ export function killToken(room: Room, t: Token, why = ''): void {
   t.dead = true;
   t.stable = false;
   if (t.kind === 'pc') {
-    addCondition(t, 'unconscious');
+    addCondition(room, t, 'unconscious');
     t.deathSaves = { successes: t.deathSaves?.successes ?? 0, failures: 3 };
   }
   addLog(room, `${t.kind === 'pc' ? '☠' : '💀'} ${publicName(t)} ${t.kind === 'pc' ? 'meghalt' : 'elesett'}${why ? ` (${why})` : ''}.`, t.hidden);

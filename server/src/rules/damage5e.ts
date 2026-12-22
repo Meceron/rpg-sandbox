@@ -23,6 +23,7 @@ import { allyAuraEdge } from './auras5e';
 import { CANNOT_ACT, monsterOf, attackRng, addHold, releaseHolds } from './dnd5e';
 import { addCondition, conditionName, fallToZero, damageWhileDown } from './dying5e';
 import { type Hero, heroOf } from './features5e';
+import { auraSpellWarding, auraWarding } from './heroauras5e';
 import { describeParts } from './spells5e';
 import { dismissSummons } from './summons5e';
 import { shedForm } from './wildshape5e';
@@ -54,13 +55,13 @@ export function applyManeuver(room: Room, att: Token, tgt: Token, m: Maneuver, h
     const fail = total < dc;
     let what = 'ellenáll';
     if (fail && m.key === 'trip') {
-      if (!tgt.conditions.includes('prone')) addCondition(tgt, 'prone');
+      if (!tgt.conditions.includes('prone')) addCondition(room, tgt, 'prone');
       what = 'a földre kerül';
     } else if (fail && m.key === 'pushing') what = '15 lábbal hátrébb lökik';
     else if (fail && m.key === 'menacing') {
-      if (immuneTo(tgt, 'frightened')) what = 'nem rémíthető meg';
+      if (immuneTo(room, tgt, 'frightened')) what = 'nem rémíthető meg';
       else {
-        addCondition(tgt, 'frightened');
+        addCondition(room, tgt, 'frightened');
         (tgt.conditionTurns ??= {}).frightened = 1;
         what = `megrémül (${A} elől) a következő köre végéig`;
       }
@@ -205,6 +206,7 @@ function damageModsOf(room: Room, t: Token): DamageMods {
       if (bear) out.resist.push(...DAMAGE_TYPES.filter((ty) => !spared.includes(ty)));
     }
   }
+  out.resist.push(...auraWarding(room, t)); // a paladin's Aura of Warding (2024)
   // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
   const c = room.battle.combat;
   if (t.huntDefense && c.active && t.huntDefense.on === `${c.round}:${c.turnTokenId}`) out.resist.push(t.huntDefense.type.toLowerCase());
@@ -222,9 +224,10 @@ export function damageTaken(
   t: Token,
   parts: { type: string; total: number }[],
   total: number,
-  { magical = false, half = false }: { magical?: boolean; half?: boolean } = {},
+  { magical = false, half = false, spell = false }: { magical?: boolean; half?: boolean; spell?: boolean } = {},
 ): { total: number; note: string } {
   const mods = damageModsOf(room, t);
+  const spellWard = spell && auraSpellWarding(room, t); // the 2014 Aura of Warding: every spell's damage
   lastTaken = { id: t.id, types: parts.filter((p) => p.total > 0).map((p) => p.type.toLowerCase()) };
   // Regeneration stops for the creature's next turn when it takes the damage its trait names ("acid or fire")
   if (t.monsterId && total > 0) {
@@ -242,7 +245,7 @@ export function damageTaken(
       notes.push(`${type}: immunis`);
       return acc;
     }
-    const resisted = mods.resist.includes(type) || (!magical && mods.resistMundane.includes(type));
+    const resisted = spellWard || mods.resist.includes(type) || (!magical && mods.resistMundane.includes(type));
     const vulnerable = mods.vulnerable.includes(type);
     if (resisted === vulnerable) return acc + base; // both: they cancel out
     changed = true;
@@ -359,8 +362,8 @@ export function monsterHitFollows(room: Room, att: Token, tgt: Token, opt: Attac
   const say = (text: string) => addLog(room, `   ↳ ${opt.name}: ${text}`, secret);
   if (fx.maxSize && !pushableSize(sizeOf(room, tgt), fx.maxSize)) return say(`${T} túl nagy a hatáshoz.`);
   const give = (c: string, rounds?: number) => {
-    if (immuneTo(tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
-    addCondition(tgt, c);
+    if (immuneTo(room, tgt, c) || (c === 'grappled' && tgt.hp <= 0)) return false;
+    addCondition(room, tgt, c);
     if (rounds) (tgt.conditionTurns ??= {})[c] = rounds;
     return true;
   };

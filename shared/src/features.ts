@@ -3,6 +3,7 @@
 // how many uses there are between rests and when they come back. Pure data and arithmetic: the server applies the effects (server/src/rules/features5e.ts,
 // dnd5e.ts), the client lists them (FeaturePanel).
 import { proficiencyBonus, type Ability, type Derived } from './character';
+import { SUBCLASS_RULES } from './subclassRules';
 
 /** What using the feature costs in a turn. `none` = nothing (it is automatic, or it only ends something). */
 export type FeatureCost = 'action' | 'bonus' | 'free' | 'none';
@@ -38,6 +39,8 @@ export interface FeatureRule {
   restOnly?: boolean;
   /** Nothing to press: the engine applies it by itself (Sneak Attack in an attack, Cunning Action as a way to take an action). */
   auto?: boolean;
+  /** It is aimed on the map: used from the Spells panel (see heroAbility.ts), its button here only leads there. */
+  aimed?: boolean;
   /** One line for the button's tooltip / the list. */
   summary: string;
 }
@@ -874,6 +877,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     auto: true,
     summary: 'A Rohanást, Kitérést és Elbújást bónusz cselekvésként is megteheted.',
   },
+  ...SUBCLASS_RULES,
 ];
 
 /** "Action Surge (one use)" -> "action surge". */
@@ -943,6 +947,7 @@ export interface FeatureView {
   left: number | null;
   restOnly?: boolean;
   auto?: boolean;
+  aimed?: boolean;
   /** Rage is on / a die of inspiration is held ... for the features that have a state. */
   active?: boolean;
 }

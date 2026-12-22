@@ -31,6 +31,7 @@ import { type Room, addLog, feetPerHex, publicName, catalogOf, getCharacterBook 
 import { attackRng, monsterOf } from './dnd5e';
 import { damageTaken, partsOf, evades, hurt, afterHurt, incapacitatedEndsConcentration, breakConcentration, saveEdge } from './damage5e';
 import { saveThen, indomitable } from './decisions5e';
+import { auraNoCharm, auraSaveBonus } from './heroauras5e';
 import { heroOf } from './features5e';
 import { describeParts } from './spells5e';
 import { formOf, formSave } from './wildshape5e';
@@ -67,7 +68,7 @@ export function zoneStrike(room: Room, z: Zone, t: Token, after?: (saved: boolea
   const secret = !!(caster?.hidden || t.hidden);
   const rolled = rollDamage(z.parts, undefined, attackRng);
   const line0 = `${z.spellId.startsWith('aura:') ? '🔥' : '🌀'} ${publicName(t)} a(z) ${z.name} ${z.spellId.startsWith('aura:') ? 'aurájában' : 'területén'}${rolled.damage.length ? `: ${describeParts(rolled.damage)}` : ''}`;
-  const land = (half: boolean) => damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half });
+  const land = (half: boolean) => damageTaken(room, t, partsOf(rolled.damage), rolled.total, { magical: true, half, spell: !z.spellId.startsWith('aura:') });
   if (!z.save) {
     zoneLands(room, z, t, line0, land(false), false, secret);
     return after?.(false, NaN);
@@ -103,7 +104,7 @@ function zoneConditionsOn(room: Room, z: Zone, t: Token, secret: boolean): void 
   const known = getRuleset(room.rulesetId).conditions;
   for (const c of z.conditions ?? []) {
     const def = known.find((x) => x.id === c);
-    if (!def || immuneTo(t, c)) continue;
+    if (!def || immuneTo(room, t, c)) continue;
     const fresh = !t.conditions.includes(c);
     if (fresh) t.conditions.push(c);
     if (z.conditionRounds) (t.conditionTurns ??= {})[c] = z.conditionRounds;
@@ -282,8 +283,9 @@ export function dropRiders(t: Token, which: (r: TokenRider) => boolean): void {
 }
 /** A condition a spell keeps off the creature (Heroism: frightened). The DM can still set it by hand. */
 
-export function immuneTo(t: Token, condition: string): boolean {
-  // Heroism: no fear; Mindless Rage: no charm or fear while raging
+export function immuneTo(room: Room, t: Token, condition: string): boolean {
+  // Heroism: no fear; Mindless Rage: no charm or fear while raging; Aura of Devotion: no charm
+  if (condition === 'charmed' && auraNoCharm(room, t)) return true;
   return (condition === 'frightened' && !!t.heroism) || ((condition === 'frightened' || condition === 'charmed') && !!t.raging && !!t.mindless);
 }
 /** Heroism at the start of the creature's turn: its temporary hit points (they do not add up, the bigger stays). */
@@ -311,7 +313,7 @@ export function blessDie(t: Token): { add: number; note: string } {
 
 export function saveBonusOf(room: Room, t: Token, ability: Ability): number {
   // 2024 exhaustion: -2 a level on every saving throw
-  return ownSaveBonus(room, t, ability) + exhaustionD20(t.exhaustion);
+  return ownSaveBonus(room, t, ability) + exhaustionD20(t.exhaustion) + auraSaveBonus(room, t);
 }
 function ownSaveBonus(room: Room, t: Token, ability: Ability): number {
   const cat = catalogOf(room.rulesetId, room.worldId);
