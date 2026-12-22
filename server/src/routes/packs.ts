@@ -4,7 +4,7 @@ import { PackKind, PACK_KINDS, modules, WorldModule, PACK_LIMITS } from '@rpg/sh
 import { IconPackError, listIconPacks, ICON_LIMITS, installIconPack, removeIconPack, iconPacksDir } from '../iconpacks';
 import { pruneUploads, catalogImagesDir } from '../images';
 import { lexiconStatus } from '../import/tools';
-import { PackError, listPacks, MAX_PACKS, readPack, updatePack, installPack, removePack, exportPack } from '../packs';
+import { PackError, createWorld, listPacks, MAX_PACKS, readPack, updatePack, installPack, removePack, exportPack } from '../packs';
 import { limit, RateLimiter } from '../ratelimit';
 import { getCatalog } from '../room-core';
 import { worldOf, roomUsesAtlasMap } from '../rooms';
@@ -92,6 +92,19 @@ export function packsRoutes(app: express.Express, c: Ctx): void {
     themeCall(res, () => {
       removeThemePack(DATA_DIR, req.params.theme);
       return listThemePacks(DATA_DIR);
+    }),
+  );
+
+  // a new, empty world: its maps come in the 🗺 tab, its books in the 📚 tab
+  app.post('/api/worlds', editorOnly, (req, res) =>
+    packCall(res, () => {
+      const by = requireUser(req, res)?.username;
+      const info = createWorld(DATA_DIR, req.body ?? {}, by);
+      // a removed world of the same id may have left its book list behind
+      saveWorldBooks(DATA_DIR, info.id, []);
+      saveWorldSubclasses(DATA_DIR, info.id, true);
+      console.log(`Új világ: ${info.id} (${by ?? '?'})`);
+      return info;
     }),
   );
 

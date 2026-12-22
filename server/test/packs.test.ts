@@ -9,7 +9,8 @@ import '../src/modules';
 import { AtlasStore } from '../src/atlas';
 import { loadCatalog } from '../src/catalog';
 import { closeDb } from '../src/db';
-import { PackError, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from '../src/packs';
+import { PackError, createWorld, exportPack, installPack, listPacks, loadPacks, readPack, removePack } from '../src/packs';
+import { saveWorldBooks } from '../src/worldbooks';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'hexa-pack-'));
 
@@ -429,6 +430,46 @@ test('an unfinished install is cleaned away at startup, the finished ones load',
     assert.ok(readFileSync(path.join(dir, 'packs', 'keepme', 'module.json'), 'utf8').includes('"keepme"'));
     removePack(dir, 'world', 'keepme', () => false);
   } finally {
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a world made in the editor: empty, playable, exported with its books, back after a restart, removable; its id comes from its name', () => {
+  const dir = tmp();
+  const made: string[] = [];
+  const make = (input: object) => {
+    const w = createWorld(dir, input, 'Teszt');
+    made.push(w.id);
+    return w;
+  };
+  try {
+    const w = make({ name: ' Árnyékföldek ', description: 'Köd.', rules: ['dnd5e'] });
+    assert.deepEqual([w.id, w.name, w.description, w.rules, w.counts.maps], ['arnyekfoldek', 'Árnyékföldek', 'Köd.', ['dnd5e'], 0]);
+    assert.ok(modules.worldsFor('dnd5e').some((x) => x.id === w.id));
+    assert.ok(!modules.worldsFor('dicepool').some((x) => x.id === w.id));
+    assert.equal(make({ name: 'Árnyék-földek!' }).id, 'arnyek-foldek');
+    assert.equal(make({ name: 'Árnyék földek' }).id, 'arnyek-foldek-2', 'the id is taken: the next one');
+    assert.equal(make({ name: '魔界' }).id, 'vilag', 'a name with no letters for an id');
+
+    for (const bad of [{}, { name: '  ' }, { name: 'árnyékföldek' }, { name: 'X', rules: ['nincs-ilyen'] }, { name: 'X', rules: [7] }])
+      assert.throws(() => createWorld(dir, bad), PackError);
+
+    // the books the editor put together travel with the export
+    saveWorldBooks(dir, w.id, [{ id: 'phb' }]);
+    const zipped = readPack(exportPack(dir, 'world', w.id, (id) => new AtlasStore(dir, id)));
+    assert.deepEqual((zipped.manifest as { lexicons?: unknown }).lexicons, [{ id: 'phb' }]);
+
+    modules.remove('world', w.id); // a restart: the registry forgets, the folder does not
+    assert.ok(loadPacks(dir).loaded.includes(`world:${w.id}`));
+    removePack(dir, 'world', w.id, () => false);
+    assert.equal(modules.get('world', w.id), undefined);
+    assert.equal(make({ name: 'Árnyékföldek' }).id, 'arnyekfoldek', 'the name is free again');
+  } finally {
+    for (const id of made) {
+      modules.setWorldBooks(id, null);
+      modules.remove('world', id);
+    }
     closeDb(dir);
     rmSync(dir, { recursive: true, force: true });
   }

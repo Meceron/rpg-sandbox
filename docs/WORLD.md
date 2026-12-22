@@ -43,6 +43,20 @@ A `import:maps` a WoW könyv 8 térképét (Azeroth, Halottbánya, Azjol-Nerub, 
 
 Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térképként** teszi az atlaszba a játékos-változat képével: a megfelelő zóna alá (Ashenvale, Feralas, Dustwallow Marsh, Tirisfal Glades, Silverpine Forest; az Azjol-Nerub a világtérkép alá), 10 láb / mező rácson (a térképek kinyomtatott lépték szerint), a képből felismert fal/padló rajzzal (`seed/dungeon-terrain.ts`, kép nélkül a tárban), bejárattal és a zóna pinjéről ide vezető hivatkozással. Újrafuttatható: a már megfestett terepet nem írja felül (`-- --update`: visszaállítja). A bejáratok becslések, a világszerkesztőben áthúzhatók. A `import:zones` újrafuttatása is megtartja a dungeon-hivatkozásokat.
 
+## Új világ
+
+(🌍 Világszerkesztő → **+ Új világ**): név, leírás, szabályrendszer. A világ üres atlasszal indul, és a **📚 Szabályok** fül nyílik meg, ahol a könyveit kapja. Telepített csomagként él (`DATA_DIR`, lásd [PACKS.md](PACKS.md)): a **📦 Csomagok** fülön kivihető zipbe (a könyvlistájával együtt) és eltávolítható, ha nem játszik benne kaland. Az azonosítója a nevéből készül; két világnak nem lehet azonos neve.
+
+## Saját faj, háttér és feat
+
+(🌍 Világszerkesztő → **🧬 Faj, háttér, feat**): a könyvek bejegyzései szerkeszthetők, és újak készíthetők:
+
+- **Faj:** sebesség, méret, képességbónusz, faji tulajdonságok, kapott varázslatok, alfajok.
+- **Háttér:** képzettségek, képességbónusz (2024), leírás.
+- **Feat:** előfeltétel, fajta, leírás, kapott varázslatok.
+
+Az új bejegyzés a világ egyik könyvébe kerül, ezért **minden világban megjelenik, amelyik azt a könyvet használja**. A lap és a motor az angol könyvek mondatait ismeri fel a szövegben (pl. „You have resistance to fire damage.”); a többi olvasható leírás marad. A módosítások az adatbázisban vannak, az újraimportálás nem törli őket.
+
 ## Világ több szabálykönyvből
 
 (🌍 Világszerkesztő → fent válaszd ki a világot → **📚 Szabályok**, csak világszerkesztő/admin): pipáld be, mely könyvekből (lexikonokból, telepített csomagokból) álljon össze a világ, könyvenként fajtára szűkítve is (pl. csak a varázslatai). A világ asztalai és karakterei **pontosan ezeket** látják, a „Szabálykönyv” saját listája helyett; ha két könyvben azonos nevű bejegyzés van, a **listában lejjebb álló** könyvé marad (↑ ↓). „Alaphelyzet”: a világ úgy játszik, mint eddig. Új kalandnál és **új karakternél először a világot** választod; ha a világ saját könyvekből áll, szabálykönyvet nem kell választani (a választó eltűnik), különben a világhoz illő szabálykönyvek közül lehet. Ilyen világban az ott készült karakter a világ bármelyik asztalához csatlakozhat. Figyelem: a világ listája azokra az asztalokra is érvényes, amelyeknek a szabálykönyve ezt a világot adja alapul (pl. az „Üres homokozó” a keretrendszer presetjeinek).

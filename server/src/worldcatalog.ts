@@ -1,17 +1,49 @@
 import { randomBytes } from 'node:crypto';
-import { sanitizeItemDef, sanitizeMonsterDef, sanitizeSpellEdit, type Catalog, type ItemDef, type MonsterDef, type SpellDef } from '@rpg/shared';
+import {
+  sanitizeBackgroundEdit,
+  sanitizeFeatEdit,
+  sanitizeItemDef,
+  sanitizeMonsterDef,
+  sanitizeRaceEdit,
+  sanitizeSpellEdit,
+  type BackgroundDef,
+  type Catalog,
+  type FeatDef,
+  type ItemDef,
+  type MonsterDef,
+  type RaceDef,
+  type SpellDef,
+} from '@rpg/shared';
 import { openDb, type Db } from './db';
 
-/** The parts of the rules catalog world editors can change. */
-export type EditableKind = 'items' | 'monsters' | 'spells';
-const KINDS: EditableKind[] = ['items', 'monsters', 'spells'];
-
-interface Data {
-  items: ItemDef[]; // entries made or changed by editors (override imported ones by id)
-  monsters: MonsterDef[];
-  spells: SpellDef[];
-  removed: Record<EditableKind, string[]>; // imported entries editors took out
+/** The parts of the rules catalog world editors can change, with what an entry of each is. */
+interface Entries {
+  items: ItemDef;
+  monsters: MonsterDef;
+  spells: SpellDef;
+  races: RaceDef;
+  backgrounds: BackgroundDef;
+  feats: FeatDef;
 }
+export type EditableKind = keyof Entries;
+export const EDITABLE_KINDS: EditableKind[] = ['items', 'monsters', 'spells', 'races', 'backgrounds', 'feats'];
+/** The ones an entry of which can have a picture. */
+export type PicturedKind = 'items' | 'monsters' | 'spells';
+export const PICTURED_KINDS: PicturedKind[] = ['items', 'monsters', 'spells'];
+
+/** The form of each kind cleaned: `base` is the entry being edited (null: a new one). */
+const CLEAN: { [K in EditableKind]: (input: Partial<Entries[K]>, base: Entries[K] | null, rand: () => string) => Entries[K] } = {
+  items: sanitizeItemDef,
+  monsters: sanitizeMonsterDef,
+  spells: sanitizeSpellEdit,
+  races: sanitizeRaceEdit,
+  backgrounds: sanitizeBackgroundEdit,
+  feats: sanitizeFeatEdit,
+};
+
+/** Entries made or changed by editors (they override imported ones by id), and the imported entries editors took out. */
+type Data = { [K in EditableKind]: Entries[K][] } & { removed: Record<EditableKind, string[]> };
+const perKind = <T>(make: () => T): Record<EditableKind, T> => Object.fromEntries(EDITABLE_KINDS.map((k) => [k, make()])) as Record<EditableKind, T>;
 
 export class CatalogError extends Error {
   constructor(
@@ -30,9 +62,9 @@ class CatalogRows {
   constructor(private db: Db) {
     const entries = db.prepare('SELECT kind, data FROM catalog_entries ORDER BY rowid').all() as { kind: string; data: string }[];
     const removed = db.prepare('SELECT kind, id FROM catalog_removed ORDER BY rowid').all() as { kind: string; id: string }[];
-    this.data = { items: [], monsters: [], spells: [], removed: { items: [], monsters: [], spells: [] } };
-    for (const e of entries) if ((KINDS as string[]).includes(e.kind)) (this.data[e.kind as EditableKind] as unknown[]).push(JSON.parse(e.data));
-    for (const r of removed) if ((KINDS as string[]).includes(r.kind)) this.data.removed[r.kind as EditableKind].push(r.id);
+    this.data = { ...perKind<never[]>(() => []), removed: perKind<string[]>(() => []) };
+    for (const e of entries) if ((EDITABLE_KINDS as string[]).includes(e.kind)) (this.data[e.kind as EditableKind] as unknown[]).push(JSON.parse(e.data));
+    for (const r of removed) if ((EDITABLE_KINDS as string[]).includes(r.kind)) this.data.removed[r.kind as EditableKind].push(r.id);
   }
 
   save(): void {
@@ -59,7 +91,7 @@ class CatalogRows {
     const gone = this.db.prepare('INSERT OR IGNORE INTO catalog_removed (kind, id) VALUES (?, ?)');
     this.db.transaction(() => {
       this.db.exec('DELETE FROM catalog_entries; DELETE FROM catalog_removed;');
-      for (const kind of KINDS) {
+      for (const kind of EDITABLE_KINDS) {
         for (const e of d[kind]) put.run(kind, e.id, JSON.stringify(e));
         for (const id of d.removed[kind]) gone.run(kind, id);
       }
@@ -90,49 +122,30 @@ export class WorldCatalog {
       const known = new Set(list.map((e) => e.id));
       return [...list.filter((e) => !gone.has(e.id)).map((e) => byId.get(e.id) ?? e), ...own.filter((e) => !known.has(e.id))];
     };
-    return {
-      ...base,
-      items: overlay(base.items, d.items, d.removed.items),
-      monsters: overlay(base.monsters, d.monsters, d.removed.monsters),
-      spells: overlay(base.spells, d.spells, d.removed.spells),
-    };
+    const out = { ...base };
+    for (const kind of EDITABLE_KINDS) (out as Record<string, { id: string }[]>)[kind] = overlay<{ id: string }>(base[kind] ?? [], d[kind], d.removed[kind]);
+    return out;
   }
 
   /** Ids that editors changed or made (the UI marks them, and offers "reset" for the imported ones). */
   editedIds(): Record<EditableKind, string[]> {
     const d = this.store.data;
-    return { items: d.items.map((e) => e.id), monsters: d.monsters.map((e) => e.id), spells: d.spells.map((e) => e.id) };
+    return Object.fromEntries(EDITABLE_KINDS.map((k) => [k, d[k].map((e) => e.id)])) as Record<EditableKind, string[]>;
   }
 
-  saveItem(input: Partial<ItemDef>, current: ItemDef | undefined): ItemDef {
+  /** Save what an editor wrote: a new entry (no `current`), or a changed one, which keeps its id and book. */
+  saveEntry<K extends EditableKind>(kind: K, input: Partial<Entries[K]>, current: Entries[K] | undefined): Entries[K] {
     const d = this.store.data;
-    const item = sanitizeItemDef(input, current ?? null, this.rand);
-    d.items = [...d.items.filter((e) => e.id !== item.id), item];
-    d.removed.items = d.removed.items.filter((id) => id !== item.id);
+    const entry = CLEAN[kind](input, current ?? null, this.rand);
+    const own = d[kind] as Entries[K][];
+    (d[kind] as Entries[K][]) = [...own.filter((e) => e.id !== entry.id), entry];
+    d.removed[kind] = d.removed[kind].filter((id) => id !== entry.id);
     this.store.save();
-    return item;
-  }
-
-  saveMonster(input: Partial<MonsterDef>, current: MonsterDef | undefined): MonsterDef {
-    const d = this.store.data;
-    const monster = sanitizeMonsterDef(input, current ?? null, this.rand);
-    d.monsters = [...d.monsters.filter((e) => e.id !== monster.id), monster];
-    d.removed.monsters = d.removed.monsters.filter((id) => id !== monster.id);
-    this.store.save();
-    return monster;
-  }
-
-  saveSpell(input: Partial<SpellDef>, current: SpellDef | undefined): SpellDef {
-    const d = this.store.data;
-    const spell = sanitizeSpellEdit(input, current ?? null, this.rand);
-    d.spells = [...d.spells.filter((e) => e.id !== spell.id), spell];
-    d.removed.spells = d.removed.spells.filter((id) => id !== spell.id);
-    this.store.save();
-    return spell;
+    return entry;
   }
 
   /** Set (or clear, with null) the picture of an entry; an imported entry becomes an edited one. Returns the file it replaced. */
-  setImage(kind: EditableKind, current: ItemDef | MonsterDef | SpellDef, file: string | null): string | null {
+  setImage(kind: PicturedKind, current: ItemDef | MonsterDef | SpellDef, file: string | null): string | null {
     const d = this.store.data;
     const own = d[kind] as (ItemDef | MonsterDef | SpellDef)[];
     const old = own.find((e) => e.id === current.id)?.image ?? current.image ?? null;

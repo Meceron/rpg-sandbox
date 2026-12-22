@@ -122,8 +122,8 @@ test("the editors' catalog changes survive a restart, in their order", () => {
   const dir = tmp();
   try {
     const w = new WorldCatalog(dir);
-    const first = w.saveItem({ name: 'Első' }, undefined);
-    const second = w.saveItem({ name: 'Második' }, undefined);
+    const first = w.saveEntry('items', { name: 'Első' }, undefined);
+    const second = w.saveEntry('items', { name: 'Második' }, undefined);
     w.remove('items', 'xphb-torch', new Set(['xphb-torch']));
     w.flush();
     closeDb(dir);

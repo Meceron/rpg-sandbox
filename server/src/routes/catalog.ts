@@ -1,17 +1,27 @@
 import express from 'express';
+import type { Catalog } from '@rpg/shared';
 import type { Ctx } from '../index';
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pruneUploads, catalogImagesDir, detectImage, imageProblem, isSafeImageName, MIME_BY_EXT } from '../images';
 import { getCatalog } from '../room-core';
-import { EditableKind, CatalogError } from '../worldcatalog';
+import { CatalogError, EDITABLE_KINDS, PICTURED_KINDS, type EditableKind } from '../worldcatalog';
 
 export function catalogRoutes(app: express.Express, c: Ctx): void {
   const { DATA_DIR, worldCatalog, importedCatalog, rebuildCatalog, requireEditor, imageUser, usedCatalogPictures } = c;
   // ---------- items and bestiary, edited by world editors ----------
 
-  const KIND_NAME: Record<EditableKind, string> = { items: 'tárgy', monsters: 'szörny', spells: 'varázslat' };
+  const KIND_NAME: Record<EditableKind, string> = {
+    items: 'tárgy',
+    monsters: 'szörny',
+    spells: 'varázslat',
+    races: 'faj',
+    backgrounds: 'háttér',
+    feats: 'feat',
+  };
+  /** The entries of a kind (an older catalog has no backgrounds or feats). */
+  const entriesOf = (cat: Catalog, kind: EditableKind): { id: string }[] => cat[kind] ?? [];
 
   /** Editor call on the catalog: errors keep their status; afterwards every adventure uses the new catalog. */
   function catalogCall(res: express.Response, fn: () => unknown): void {
@@ -26,13 +36,13 @@ export function catalogRoutes(app: express.Express, c: Ctx): void {
     }
   }
 
-  for (const kind of ['items', 'monsters', 'spells'] as EditableKind[]) {
-    const imported = (id: string) => importedCatalog()[kind].some((e) => e.id === id);
-    const current = (id: string) => getCatalog()[kind].find((e) => e.id === id);
+  for (const kind of EDITABLE_KINDS) {
+    const imported = (id: string) => entriesOf(importedCatalog(), kind).some((e) => e.id === id);
+    const current = (id: string) => entriesOf(getCatalog(), kind).find((e) => e.id === id);
 
     // everything, for every rulebook: editors work across rulesets
     app.get(`/api/world/${kind}`, (req, res) => {
-      if (requireEditor(req, res)) res.json({ entries: getCatalog()[kind], edited: worldCatalog.editedIds()[kind] });
+      if (requireEditor(req, res)) res.json({ entries: entriesOf(getCatalog(), kind), edited: worldCatalog.editedIds()[kind] });
     });
 
     const save = (req: express.Request, res: express.Response, id: string | null) => {
@@ -41,12 +51,7 @@ export function catalogRoutes(app: express.Express, c: Ctx): void {
         const existing = id ? current(id) : undefined;
         if (id && !existing) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
         const input = req.body?.entry ?? {};
-        const saved =
-          kind === 'items'
-            ? worldCatalog.saveItem(input, existing as never)
-            : kind === 'spells'
-              ? worldCatalog.saveSpell(input, existing as never)
-              : worldCatalog.saveMonster(input, existing as never);
+        const saved = worldCatalog.saveEntry(kind, input, existing as never);
         rebuildCatalog();
         return saved;
       });
@@ -58,12 +63,27 @@ export function catalogRoutes(app: express.Express, c: Ctx): void {
       if (!requireEditor(req, res)) return;
       catalogCall(res, () => {
         if (!current(req.params.id)) throw new CatalogError(`Nincs ilyen ${KIND_NAME[kind]}.`, 404);
-        worldCatalog.remove(kind, req.params.id, new Set(importedCatalog()[kind].map((e) => e.id)));
+        worldCatalog.remove(kind, req.params.id, new Set(entriesOf(importedCatalog(), kind).map((e) => e.id)));
         pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
         rebuildCatalog();
         return { ok: true };
       });
     });
+
+    // back to the imported original (or just gone, for an entry the editors made)
+    app.post(`/api/world/${kind}/:id/reset`, (req, res) => {
+      if (!requireEditor(req, res)) return;
+      catalogCall(res, () => {
+        if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
+        pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
+        rebuildCatalog();
+        return { ok: true, restored: imported(req.params.id) };
+      });
+    });
+  }
+
+  for (const kind of PICTURED_KINDS) {
+    const current = (id: string) => getCatalog()[kind].find((e) => e.id === id);
 
     // the entry's picture: upload (the raw body) and removal
     app.post(`/api/world/${kind}/:id/image`, express.raw({ type: () => true, limit: 2 * 1024 * 1024 }), (req, res) => {
@@ -97,17 +117,6 @@ export function catalogRoutes(app: express.Express, c: Ctx): void {
         pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
         rebuildCatalog();
         return { ok: true };
-      });
-    });
-
-    // back to the imported original (or just gone, for an entry the editors made)
-    app.post(`/api/world/${kind}/:id/reset`, (req, res) => {
-      if (!requireEditor(req, res)) return;
-      catalogCall(res, () => {
-        if (!worldCatalog.reset(kind, req.params.id)) throw new CatalogError('Ezt nem módosították.', 409);
-        pruneUploads(catalogImagesDir(DATA_DIR), usedCatalogPictures());
-        rebuildCatalog();
-        return { ok: true, restored: imported(req.params.id) };
       });
     });
   }

@@ -2,26 +2,48 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ABILITIES,
   editableSources,
+  heroSources,
   ITEM_CATEGORIES,
   RARITIES,
   SIZE_NAMES,
   SPELL_SCHOOLS,
   type Ability,
+  type BackgroundDef,
+  type FeatDef,
   type ItemDef,
   type MonsterDef,
+  type RaceDef,
   type SpellDef,
-  type Trait,
 } from '@rpg/shared';
-import { api } from './api';
+import { api, type EditableKind as Kind, type PicturedKind } from './api';
 import { CatalogImage } from './CatalogImage';
-import { ListField, NumField } from './FormFields';
+import { ListField, NumField, TraitEditor } from './FormFields';
+import { BackgroundForm, FeatForm, RaceForm, blankBackground, blankFeat, blankRace } from './HeroForms';
+import { clearSpellCache } from './Spells';
 import { blankSpell, SpellForm } from './SpellForm';
 
-type Kind = 'items' | 'monsters' | 'spells';
 /** Change some fields of the entry being edited (items and monsters share the form plumbing). */
 type Patch = (p: Record<string, unknown>) => void;
-type Entry = ItemDef | MonsterDef | SpellDef;
-const NEW_NAME: Record<Kind, string> = { items: 'Új tárgy', monsters: 'Új szörny', spells: 'Új varázslat' };
+type Pictured = ItemDef | MonsterDef | SpellDef;
+type Entry = Pictured | RaceDef | BackgroundDef | FeatDef;
+const NEW_NAME: Record<Kind, string> = {
+  items: 'Új tárgy',
+  monsters: 'Új szörny',
+  spells: 'Új varázslat',
+  races: 'Új faj',
+  backgrounds: 'Új háttér',
+  feats: 'Új feat',
+};
+const pictured = (kind: Kind): kind is PicturedKind => kind === 'items' || kind === 'monsters' || kind === 'spells';
+/** The short remark after a name in the list. */
+const REMARK: Record<Kind, (e: never) => string> = {
+  items: (e: ItemDef) => ITEM_CATEGORIES[e.category],
+  monsters: (e: MonsterDef) => `CR ${e.cr}`,
+  spells: (e: SpellDef) => `${e.level ? `${e.level}.` : 'trükk'} · ${SPELL_SCHOOLS[e.school] ?? e.school}`,
+  races: (e: RaceDef) => e.source,
+  backgrounds: (e: BackgroundDef) => e.source,
+  feats: (e: FeatDef) => e.source,
+};
 
 const blankItem = (): ItemDef => ({
   id: '',
@@ -64,9 +86,18 @@ const blankMonster = (): MonsterDef => ({
   legendary: [],
 });
 
+const BLANK: Record<Kind, () => Entry> = {
+  items: blankItem,
+  monsters: blankMonster,
+  spells: blankSpell,
+  races: blankRace,
+  backgrounds: blankBackground,
+  feats: blankFeat,
+};
+
 const ABILITY_NAMES: Record<Ability, string> = { str: 'ERŐ', dex: 'ÜGY', con: 'ÁLL', int: 'INT', wis: 'BÖL', cha: 'KAR' };
 
-/** World editors' lists of items, monsters and spells (all rulebooks): search, edit, create, delete, reset to the imported original. */
+/** World editors' lists of items, monsters, spells, races, backgrounds and feats (all rulebooks): search, edit, create, delete, reset to the imported original. */
 export function CatalogEditor({ kind }: { kind: Kind }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [edited, setEdited] = useState<string[]>([]);
@@ -77,10 +108,14 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
 
+  const sources = pictured(kind) ? editableSources() : heroSources();
+  const picture = draft && pictured(kind) ? (draft as Pictured).image : undefined;
+
   const load = () =>
     api
       .worldEntries<Entry>(kind)
       .then((r) => {
+        clearSpellCache(); // the sheets and the tables of this browser ask for the changed books again
         setEntries(r.entries);
         setEdited(r.edited);
       })
@@ -119,7 +154,8 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
   };
   const create = () => {
     setSelected(null);
-    setDraft(kind === 'items' ? blankItem() : kind === 'spells' ? blankSpell() : blankMonster());
+    const blank = BLANK[kind]();
+    setDraft(sources.includes(blank.source) ? blank : { ...blank, source: sources[0] ?? blank.source });
     setInfo('');
   };
   const save = () =>
@@ -133,7 +169,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
     });
   const upload = (file: File) =>
     run(async () => {
-      if (!draft?.id) return;
+      if (!draft?.id || !pictured(kind)) return;
       const r = await api.uploadWorldImage(kind, draft.id, file);
       setDraft((d) => (d ? ({ ...d, image: r.image } as Entry) : d));
       await load();
@@ -141,11 +177,11 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
     });
   const removeImage = () =>
     run(async () => {
-      if (!draft?.id) return;
+      if (!draft?.id || !pictured(kind)) return;
       await api.deleteWorldImage(kind, draft.id);
       setDraft((d) => {
         if (!d) return d;
-        const { image: _drop, ...rest } = d;
+        const { image: _drop, ...rest } = d as Pictured;
         return rest as Entry;
       });
       await load();
@@ -154,7 +190,9 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
     run(async () => {
       if (
         !draft?.id ||
-        !confirm(`Törlöd: ${draft.name}?${edited.includes(draft.id) ? '' : ' (Az importált bejegyzés elrejtődik, az „Eredeti visszaállítása” hozza vissza.)'}`)
+        !confirm(
+          `Törlöd: ${draft.name}?${edited.includes(draft.id) ? '' : ' (Az importált bejegyzés elrejtődik, az „Eredeti visszaállítása” hozza vissza.)'}${pictured(kind) ? '' : ' A hősök, akik ezt választották, elveszítik.'}`,
+        )
       )
         return;
       await api.deleteWorldEntry(kind, draft.id);
@@ -192,20 +230,14 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
         <ul className="list">
           {shown.map((e) => (
             <li key={e.id} className={`init-row ${e.id === selected ? 'sel' : ''}`} onClick={() => pick(e)}>
-              <CatalogImage file={e.image} size={24} />
+              {pictured(kind) && <CatalogImage file={(e as Pictured).image} size={24} />}
               <span className="grow ellipsis">{e.name}</span>
               {edited.includes(e.id) && (
                 <span className="chip small" title="A szerkesztők módosították vagy készítették">
                   ✎
                 </span>
               )}
-              <span className="muted small">
-                {'cr' in e
-                  ? `CR ${e.cr}`
-                  : 'castingTime' in e
-                    ? `${e.level ? `${e.level}.` : 'trükk'} · ${SPELL_SCHOOLS[e.school] ?? e.school}`
-                    : ITEM_CATEGORIES[e.category]}
-              </span>
+              <span className="muted small">{REMARK[kind](e as never)}</span>
             </li>
           ))}
         </ul>
@@ -226,7 +258,7 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 <label>
                   Szabálykönyv
                   <select value={draft.source} onChange={(e) => patch({ source: e.target.value })}>
-                    {editableSources().map((s) => (
+                    {sources.map((s) => (
                       <option key={s}>{s}</option>
                     ))}
                   </select>
@@ -235,40 +267,48 @@ export function CatalogEditor({ kind }: { kind: Kind }) {
                 <span className="chip">{draft.source}</span>
               )}
             </div>
-            <div className="btn-row image-row">
-              {draft.image ? <CatalogImage file={draft.image} size={96} className="big" /> : <span className="muted small">Nincs kép.</span>}
-              {draft.id ? (
-                <>
-                  <label className="primary-btn small-btn">
-                    {draft.image ? 'Kép cseréje' : 'Kép feltöltése'}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/gif,image/webp"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = '';
-                        if (f) void upload(f);
-                      }}
-                    />
-                  </label>
-                  {draft.image && (
-                    <button disabled={busy} onClick={removeImage}>
-                      Kép törlése
-                    </button>
-                  )}
-                  <span className="muted small">PNG / JPG / GIF / WebP, legfeljebb 2 MB.</span>
-                </>
-              ) : (
-                <span className="muted small">A képet az első mentés után töltheted fel.</span>
-              )}
-            </div>
+            {pictured(kind) && (
+              <div className="btn-row image-row">
+                {picture ? <CatalogImage file={picture} size={96} className="big" /> : <span className="muted small">Nincs kép.</span>}
+                {draft.id ? (
+                  <>
+                    <label className="primary-btn small-btn">
+                      {picture ? 'Kép cseréje' : 'Kép feltöltése'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/gif,image/webp"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) void upload(f);
+                        }}
+                      />
+                    </label>
+                    {picture && (
+                      <button disabled={busy} onClick={removeImage}>
+                        Kép törlése
+                      </button>
+                    )}
+                    <span className="muted small">PNG / JPG / GIF / WebP, legfeljebb 2 MB.</span>
+                  </>
+                ) : (
+                  <span className="muted small">A képet az első mentés után töltheted fel.</span>
+                )}
+              </div>
+            )}
             {kind === 'items' ? (
               <ItemForm d={draft as ItemDef} patch={patch} />
             ) : kind === 'spells' ? (
               <SpellForm d={draft as SpellDef} patch={patch} />
-            ) : (
+            ) : kind === 'monsters' ? (
               <MonsterForm d={draft as MonsterDef} patch={patch} />
+            ) : kind === 'races' ? (
+              <RaceForm d={draft as RaceDef} patch={patch} />
+            ) : kind === 'backgrounds' ? (
+              <BackgroundForm d={draft as BackgroundDef} patch={patch} />
+            ) : (
+              <FeatForm d={draft as FeatDef} patch={patch} />
             )}
             <div className="btn-row">
               <button className="primary" disabled={busy || !draft.name.trim()} onClick={save}>
@@ -366,38 +406,6 @@ function ItemForm({ d, patch }: { d: ItemDef; patch: Patch }) {
         <textarea rows={6} value={d.text} onChange={(e) => patch({ text: e.target.value })} />
       </label>
     </>
-  );
-}
-
-function TraitEditor({ label, value, onChange }: { label: string; value: Trait[]; onChange: (t: Trait[]) => void }) {
-  return (
-    <div className="trait-editor">
-      <div className="btn-row">
-        <b>{label}</b>
-        <button onClick={() => onChange([...value, { name: '', text: '' }])}>+ hozzáadás</button>
-      </div>
-      {value.map((t, i) => (
-        <div key={i} className="panel trait-row">
-          <div className="row">
-            <input
-              className="grow"
-              value={t.name}
-              placeholder="Neve"
-              onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
-            />
-            <button className="danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>
-              ✕
-            </button>
-          </div>
-          <textarea
-            rows={2}
-            value={t.text ?? ''}
-            placeholder="Leírás"
-            onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-          />
-        </div>
-      ))}
-    </div>
   );
 }
 

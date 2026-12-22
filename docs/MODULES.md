@@ -25,6 +25,8 @@ Az azonosító (`id`) kisbetű, szám és kötőjel, fajtánként egyedi. A hib�
 { "kind": "world", "id": "shadowlands", "name": "Árnyékföldek", "description": "…", "rules": ["dnd5e"] }
 ```
 
+Kód nélkül is megy: a világszerkesztő **+ Új világ** gombja ugyanezt a `DATA_DIR`-be teszi ([WORLD.md](WORLD.md)).
+
 A `rules` listája szűkíti, mely szabályrendszerrel játszható (üres vagy hiányzó = bármelyikkel). A világ a **saját könyveit** is megnevezheti (`"lexicons": [{ "id": "wow" }, { "id": "xphb", "only": ["spells"] }]`, a világ-csomag `pack.json`-ja is); a világszerkesztő **📚 Szabályok** füle ezt a listát felülírja (az adatbázisban tárolva). Ha egy világnak van listája, az asztalai pontosan azokat a könyveket látják (a preset listája és a telepített csomagok helyett), azonos nevű bejegyzésnél a listában későbbi könyv nyer. A világ atlasza külön tárolódik (`DATA_DIR/worlds/<id>/`, az `azeroth` a régi helyén). A világszerkesztő (🌍) fejlécében világválasztó jelenik meg, ha több világ van; az atlasz-API-k `?world=<id>`-t vesznek. Hogy valaki játsszon vele, kell hozzá egy preset (lásd lent), vagy új kalandnál a világválasztó.
 
 ## Új lexikon (könyv)
@@ -57,7 +59,7 @@ A preset `packPrefix` mezője (nem kötelező, pl. `"dnd5e-2014-"`) azt mondja, 
 
 Három dolog kell a mappában, mind a `modules/rules-<név>/` alatt:
 
-1. **`module.json`** (`kind: "rules"`): `engine` (a motor azonosítója), `hexFeet` (egy hexa mérete), `initiativeDie`, `conditions` (az állapotok jelvényei).
+1. **`module.json`** (`kind: "rules"`): `engine` (a motor azonosítója), `hexFeet` (egy hexa mérete), `initiativeDie`, `conditions` (az állapotok jelvényei; a `text` a rövid szabályuk, a szabálykereső ezt mutatja), `glossary` (további szócikkek a szabálykeresőnek: `name`, `alias` = angol név, `text`).
 2. **`engine.ts`**: default exportként egy `RulesEngine` (`server/src/rules/engine.ts`). A `NO_RULES`-ból indulj, és csak azt írd felül, ami kell:
    A szoba magját (`Room`, `Actor`, `UserError`, `addLog`, `findToken`, `publicName`, `catalogOf` ...) a `server/src/room-core.ts` adja; a motor ne importáljon a `rooms.ts`-ből (az a motort tölti be, így körkörös import lenne).
    - `messages` / `actions`: a rendszer saját akciói. Az `actions` a nyitott `{type:'rule', action, payload}` csatornán jön, új üzenettípus nélkül. **A jogosultságot te ellenőrzöd** (`actor.role`, a token tulajdonosa), és a kliens kockáit validáld (ha nem illenek, dobjon a szerver).

@@ -566,6 +566,33 @@ export function installPack(dataDir: string, pack: ParsedPack, by?: string): Pac
 }
 
 /**
+ * A new, empty world made in the world editor. It is a world pack like an installed one (listed, exported and removed on the 📦 tab), only
+ * its id is made from its name: the first free one.
+ */
+export function createWorld(dataDir: string, input: { name?: unknown; description?: unknown; rules?: unknown }, by?: string): PackInfo {
+  const name = text(input.name, 80);
+  if (!name) throw new PackError('Adj nevet a világnak.');
+  if (modules.list('world').some((w) => w.name.toLowerCase() === name.toLowerCase())) throw new PackError(`Már van ilyen nevű világ: ${name}`, 409);
+  const rules = Array.isArray(input.rules) ? input.rules : [];
+  for (const r of rules) if (typeof r !== 'string' || !modules.get('rules', r)) throw new PackError('Nincs ilyen szabályrendszer.');
+  const taken = (id: string) =>
+    id === DEFAULT_WORLD ||
+    !!modules.get('world', id) ||
+    existsSync(path.join(packsDir(dataDir), id)) ||
+    existsSync(worldDir(dataDir, id)) ||
+    AtlasStore.hasData(dataDir, id);
+  const base = slug(name) || 'vilag';
+  let id = base;
+  for (let n = 2; taken(id); n++) id = `${base}-${n}`;
+  const manifest = validateModule({ kind: 'world', id, name, description: text(input.description, 600), rules }) as WorldModule;
+  return installPack(
+    dataDir,
+    { manifest, maps: [], images: new Map(), catalog: { races: [], classes: [], monsters: [], items: [], spells: [] }, catalogImages: new Map() },
+    by,
+  );
+}
+
+/**
  * Update an installed pack with a newer version of it (the same kind and id). A world keeps the ids of its maps and pins (matched by
  * the keys of the pack), so the adventures that play in it go on; a lexicon is replaced as a whole (the entry ids come from the names,
  * so an entry that keeps its name keeps its id). Everything or nothing: on a failure the old version is back.
@@ -729,7 +756,8 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     ...(meta.license ? { license: meta.license } : {}),
     ...(mod.rules?.length ? { rules: mod.rules } : {}),
     ...(mod.kind === 'world' && mod.aliases?.length ? { aliases: mod.aliases } : {}),
-    ...(mod.kind === 'world' && mod.lexicons?.length ? { lexicons: mod.lexicons } : {}),
+    // the books an editor put together for it, else the manifest's own
+    ...(mod.kind === 'world' && modules.booksOf(id).length ? { lexicons: modules.booksOf(id) } : {}),
     ...(mod.kind === 'lexicon' ? { source: mod.source } : {}),
   };
   for (const [k, v] of Object.entries(as)) {

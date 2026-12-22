@@ -25,18 +25,19 @@ import {
   type Terrain,
   type TokenView,
 } from '@rpg/shared';
-import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth } from './api';
+import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth, type EditableKind } from './api';
 import { HexMap } from './HexMap';
 import { NumInput } from './Panels';
 import { loadImage, terrainFromPicture } from './BattleTools';
 import { LockDialog } from './DoorDialog';
 import { CatalogEditor } from './CatalogEditor';
 import { PacksTab } from './PacksTab';
+import { NewWorldDialog } from './NewWorldDialog';
 import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
 import { MapGenerator } from './MapGenerator';
 
-type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'spells' | 'packs';
+type Tab = 'maps' | 'rules' | 'hero' | 'items' | 'monsters' | 'spells' | 'packs';
 
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
 export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
@@ -47,6 +48,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
   const [chosen, setWorld] = useState('azeroth');
   const world = worlds.some((x) => x.id === chosen) ? chosen : (worlds.find((x) => x.id === 'azeroth')?.id ?? worlds[0]?.id ?? 'azeroth'); // the chosen world may have been removed
   setEditorWorld(world);
+  const [creating, setCreating] = useState(false);
   return (
     <div className="modal-back">
       <div className="modal world-editor">
@@ -62,6 +64,9 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
                 ))}
               </select>
             )}
+            <button onClick={() => setCreating(true)} title="Új, üres világ: saját térképekkel és szabálykönyvekkel">
+              + Új világ
+            </button>
             {(
               [
                 ['maps', '🗺 Térképek'],
@@ -69,6 +74,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
                 ['items', '🎒 Tárgyak'],
                 ['monsters', '👹 Bestiary'],
                 ['spells', '✨ Varázslatok'],
+                ['hero', '🧬 Faj, háttér, feat'],
                 ['packs', '📦 Csomagok'],
               ] as [Tab, string][]
             ).map(([id, label]) => (
@@ -79,14 +85,49 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
             <button onClick={onClose}>Bezár ✕</button>
           </div>
         </div>
+        {creating && (
+          <NewWorldDialog
+            onClose={() => setCreating(false)}
+            onCreated={(id) => {
+              setCreating(false);
+              setModulesVersion((v) => v + 1);
+              setWorld(id);
+              setTab('rules'); // what it is made of comes next
+            }}
+          />
+        )}
         {tab === 'maps' && <MapsTab key={world} onLoggedOut={onLoggedOut} />}
         {tab === 'rules' && <WorldRulesTab key={world} worldId={world} onChanged={() => setModulesVersion((v) => v + 1)} />}
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
         {tab === 'spells' && <CatalogEditor kind="spells" />}
+        {tab === 'hero' && <HeroTab />}
         {tab === 'packs' && <PacksTab onChanged={() => setModulesVersion((v) => v + 1)} />}
       </div>
     </div>
+  );
+}
+
+const HERO_KINDS: [EditableKind, string][] = [
+  ['races', 'Fajok'],
+  ['backgrounds', 'Hátterek'],
+  ['feats', 'Feat-ek'],
+];
+
+/** What a hero is made of, written by the editors: races, backgrounds and feats (the spells have their own tab). */
+function HeroTab() {
+  const [kind, setKind] = useState<EditableKind>('races');
+  return (
+    <>
+      <div className="btn-row sub-tabs" role="tablist">
+        {HERO_KINDS.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'primary' : ''} onClick={() => setKind(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <CatalogEditor key={kind} kind={kind} />
+    </>
   );
 }
 

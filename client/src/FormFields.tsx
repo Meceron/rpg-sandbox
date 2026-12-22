@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Trait } from '@rpg/shared';
 
 /** A comma separated list in one text box (committed when it loses focus). */
 export function ListField({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
@@ -50,5 +51,38 @@ export function NumField({
         onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
       />
     </label>
+  );
+}
+
+/** A list of named texts (the traits of a monster or a race). */
+export function TraitEditor({ label, value, onChange }: { label: string; value: Trait[]; onChange: (t: Trait[]) => void }) {
+  return (
+    <div className="trait-editor">
+      <div className="btn-row">
+        <b>{label}</b>
+        <button onClick={() => onChange([...value, { name: '', text: '' }])}>+ hozzáadás</button>
+      </div>
+      {value.map((t, i) => (
+        <div key={i} className="panel trait-row">
+          <div className="row">
+            <input
+              className="grow"
+              value={t.name}
+              placeholder="Neve"
+              onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+            />
+            <button className="danger" onClick={() => onChange(value.filter((_, j) => j !== i))}>
+              ✕
+            </button>
+          </div>
+          <textarea
+            rows={2}
+            value={t.text ?? ''}
+            placeholder="Leírás"
+            onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+          />
+        </div>
+      ))}
+    </div>
   );
 }
