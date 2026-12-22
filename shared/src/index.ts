@@ -59,3 +59,4 @@ export * from './brush';
 export * from './packs';
 export * from './features';
 export * from './mapgen';
+export * from './encounter';

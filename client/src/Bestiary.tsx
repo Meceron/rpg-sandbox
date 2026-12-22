@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ABILITIES, ABILITY_NAMES, SIZE_NAMES, type ClientMsg, type MonsterDef, type Trait, abilityMod, fmtMod } from '@rpg/shared';
+import { ABILITIES, ABILITY_NAMES, SIZE_NAMES, type ClientMsg, type MonsterDef, type RoomView, type Trait, abilityMod, fmtMod } from '@rpg/shared';
 import { NumInput } from './Panels';
 import { CatalogImage } from './CatalogImage';
+import { rulesUiFor } from './rules';
 
 type Send = (m: ClientMsg) => void;
 
@@ -77,7 +78,22 @@ const CR_RANGES: [string, number, number][] = [
   ['CR 17+', 17, 99],
 ];
 
-export function BestiaryModal({ monsters, send, onClose }: { monsters: MonsterDef[] | null; send: Send; onClose: () => void }) {
+/** The living bestiary monsters on the map by challenge rating (a hero's summon fights for the party), and `extra` more of one. */
+export function foesOnMap(
+  tokens: RoomView['battle']['tokens'],
+  monsters: MonsterDef[],
+  extra?: { monster: MonsterDef; count: number },
+): { cr: string; count: number }[] {
+  const byId = new Map(monsters.map((m) => [m.id, m]));
+  const onMap = tokens.flatMap((t) => {
+    const m = t.kind === 'npc' && !t.summon && !t.dead && t.hp !== 0 && t.monsterId ? byId.get(t.monsterId) : undefined;
+    return m ? [{ cr: m.cr, count: 1 }] : [];
+  });
+  return extra ? [...onMap, { cr: extra.monster.cr, count: extra.count }] : onMap;
+}
+
+export function BestiaryModal({ view, monsters, send, onClose }: { view: RoomView; monsters: MonsterDef[] | null; send: Send; onClose: () => void }) {
+  const Encounter = rulesUiFor(view.rulesetId).Encounter;
   const [query, setQuery] = useState('');
   const [range, setRange] = useState(0);
   const [type, setType] = useState('');
@@ -147,6 +163,14 @@ export function BestiaryModal({ monsters, send, onClose }: { monsters: MonsterDe
             {selected ? (
               <>
                 <StatBlock m={selected} />
+                {Encounter && (
+                  <>
+                    <h4>
+                      A pályán lévő ellenfelek és {count}× {selected.name}
+                    </h4>
+                    <Encounter view={view} foes={foesOnMap(view.battle.tokens, monsters ?? [], { monster: selected, count })} />
+                  </>
+                )}
                 <div className="btn-row sticky">
                   <label className="inline">
                     Darab <NumInput width={50} value={count} min={1} max={20} onCommit={(n) => setCount(Math.min(20, Math.max(1, n)))} />

@@ -3013,3 +3013,30 @@ details[open] > summary.feature-head::before {
   gap: 4px;
   margin: 4px 0;
 }
+
+/* the difficulty of a fight (scenes, bestiary) */
+.encounter-meter {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+.encounter-meter p {
+  margin: 4px 0;
+}
+.encounter-meter button.chip:not(.on) {
+  opacity: 0.55;
+}
+.chip.difficulty {
+  font-weight: 700;
+}
+.chip.difficulty.high {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.chip.difficulty.deadly,
+.chip.difficulty.over {
+  color: #fff;
+  background: #8c2a2a;
+  border-color: #c65a5a;
+}

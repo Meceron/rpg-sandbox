@@ -368,7 +368,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
 
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
-      {bestiaryOpen && <BestiaryModal monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
+      {bestiaryOpen && <BestiaryModal view={view} monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && (

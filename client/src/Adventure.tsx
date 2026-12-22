@@ -15,6 +15,7 @@ import {
   coinValue,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
+import { rulesUiFor } from './rules';
 import { api } from './api';
 import { AtlasImportModal, atlasTree, kindIcon } from './AtlasImport';
 import { ItemDetail, ItemPickerModal } from './Items';
@@ -140,6 +141,12 @@ export function AdventureModal({
   const needSave = dirty ? 'Előbb mentsd a változásokat' : undefined;
   const sortedMonsters = [...(monsters ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const chars = view.characters;
+  const Encounter = rulesUiFor(view.rulesetId).Encounter;
+  const foesOf = (s: Scene) =>
+    s.encounters.flatMap((e) => {
+      const m = monsters?.find((x) => x.id === e.monsterId);
+      return m ? [{ cr: m.cr, count: e.count }] : [];
+    });
 
   const addScene = () => {
     const id = rid();
@@ -634,6 +641,7 @@ export function AdventureModal({
                       </div>
                     );
                   })}
+                  {Encounter && scene.encounters.length > 0 && <Encounter view={view} foes={foesOf(scene)} />}
                   <div className="btn-row">
                     <button
                       disabled={!sortedMonsters.length}
