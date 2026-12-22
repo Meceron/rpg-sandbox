@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   heroAbilities,
+  martialDie,
   MANEUVERS,
   superiorityDie,
   sanitizeCharacter,
@@ -94,11 +95,11 @@ import {
 import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
-import { interceptorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
+import { protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { alacrity } from './heroauras5e';
-import { hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
-import { bonusAttack, bonusAttacksOf, hitOptions, hitOptionsOf } from './strikes5e';
-import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, unveil } from './subclass5e';
+import { shieldsOf, hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
+import { bonusAttack, bonusAttacksOf, hitFollows, hitOptions, hitOptionsOf, subclassAttacks, type Strike } from './strikes5e';
+import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, inState, unveil } from './subclass5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -370,7 +371,11 @@ export function attackOptionsFor(room: Room, t: Token): AttackOption[] {
     if (c) {
       const d = deriveStats(c, cat);
       // in a fight: with what is in hand
-      const singles = shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items, { heldOnly: room.battle.combat.active }));
+      const singles = subclassAttacks(
+        t,
+        heroOf(room, t)!,
+        shillelagh(t, d.mods.str, characterAttacks(c, d, cat.items, { heldOnly: room.battle.combat.active })),
+      );
       const n = heroAttacksPerAction(d.features, c.classId, c.level);
       if (n < 2) return singles;
       // Extra Attack: each weapon also as a whole action
@@ -481,6 +486,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
 
   // the economy binds the DM too (issue #36): a reaction once a round, and in the token's own turn one action (the DM gives one back with ↺)
   const paid = asReaction && !!att.opportunity?.some((o) => o.id === tgt.id && o.paid); // the strike back of a reaction already spent
+  if (asReaction && att.riders?.some((r) => r.noReact === 'all')) throw new UserError('Most nem használhat reakciót (Open Hand Technique).');
   if (asReaction && att.reactionUsed && !paid) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
   const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || !!msg.crossbow || !!msg.bonusAttack || msg.attackId === 'pole';
@@ -572,6 +578,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   }
   // a subclass's bonus-action attack (War Priest, War Magic, Battle Magic ...)
   const extraAttack = msg.bonusAttack ? bonusAttack(room, att, hero, String(msg.bonusAttack), opt) : null;
+  if (extraAttack) opt = extraAttack.opt;
   // the loading property: one shot with such a weapon per action (the other attacks of the Attack action go with something else)
   const inAction = ownTurn && !free && !legend && !opt.bonusAction && !(opt.source === 'unarmed' && att.flurry);
   if (opt.loading && !crossbowExpert && inAction && att.loaded && att.attacksLeft)
@@ -711,6 +718,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const shieldUp = guard.protector ? b.tokens.find((o) => o.id === guard.protector) : undefined;
   if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
   mods.dis.push(...guard.dis);
+  // a teleport just made (Shadow Step): the next attack of the turn
+  const edged = att.edge && att.edge.turn === (turnKey ?? '') && (melee || !att.edge.melee) ? att.edge : undefined;
+  if (edged) mods.adv.push(edged.name);
   if (distracts(att, tgt)) mods.adv.push('Invoke Duplicity');
   // an ally's aura (Aura of Authority)
   for (const name of allyAuraEdge(room, att, 'attack')) mods.adv.push(name);
@@ -804,11 +814,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     armed = true;
   }
   // what the attacker asked the hit to bring (checked now, paid when it hits)
-  const extras = hitOptions(
-    room,
-    { att, tgt, hero, opt, melee, ft, ownTurn: ownTurn || !b.combat.active, flurry: fist, secret: att.hidden || tgt.hidden },
-    msg.onHit,
-  );
+  const strike: Strike = { att, tgt, hero, opt, melee, ft, ownTurn: ownTurn || !b.combat.active, flurry: fist, secret: att.hidden || tgt.hidden };
+  const extras = hitOptions(room, strike, msg.onHit);
   // Protection: a companion of the target next to it may raise its shield (its reaction) before the roll: the attack waits for the answer
   const pre = preRollAsk(room, att, tgt, guard, dis.length > 0, opt.name);
   if (pre) {
@@ -830,7 +837,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     addLog(room, guardLine(shieldUp, `Protection (reakció) – a pajzsával védi ${publicName(tgt)} lényt, a támadás hátránnyal megy.`), att.hidden || tgt.hidden);
   }
   // the turn's economy is spent now that the attack is certain to happen
-  unveil(room, att);
+  if (att.veil !== 'Psychic Veil') unveil(room, att);
+  if (edged) delete att.edge;
+  if (opt.id === 'psyblade' && turnKey && ownTurn && !free) att.bladeOn = turnKey;
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
@@ -1090,9 +1099,9 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         ? ('hdefense' as const)
         : null;
     const dodging = !!defendKind;
-    // Interception: a companion next to the target may take some of the damage off with its reaction (asked first)
-    const interceptor = res.hit && dealt > 0 ? interceptorOf(room, att, tgt) : undefined;
-    const waits = dodging || !!interceptor;
+    // Interception, Protective Field: a companion may take some of the damage off with its reaction (asked first)
+    const shields = res.hit && dealt > 0 ? shieldsOf(room, att, tgt) : [];
+    const waits = dodging || shields.length > 0;
     // a blow from close by is a jump at the target; a hand-typed attack may "reach" across the room, that one flies
     const lunges = melee && ft <= Math.max(15, feetPerHex(room));
     fxStrike(att, tgt, lunges ? 'melee' : 'arrow', res.hit ? (res.crit ? 'crit' : 'hit') : 'miss', opt.damage[0]?.type);
@@ -1175,22 +1184,19 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         afterHurt(room, tgt, hh, taken, crit, att);
       });
     };
-    if (interceptor)
-      ask(room, interceptor.t, 'intercept', `${A} eltalálta ${T} lényt: ${dealt} sebzés`, (use) => {
-        let full = dealt;
-        if (use && canReact(interceptor.t)) {
-          interceptor.t.reactionUsed = true;
-          const roll = 1 + Math.floor(attackRng() * 10);
-          const cut = Math.min(full, roll + interceptor.proficiency);
-          full -= cut;
-          addLog(
-            room,
-            guardLine(interceptor.t, `Interception (reakció) – 1d10 [${roll}] +${interceptor.proficiency}: ${cut}-tel kevesebb sebzés (${dealt} → ${full}).`),
-            secret,
-          );
-        }
-        defend(full);
+    const shieldNext = (i: number, full: number): void => {
+      const g = shields[i];
+      if (!g || full <= 0) return defend(full);
+      if (!canReact(g.t)) return shieldNext(i + 1, full); // spent on something else meanwhile
+      ask(room, g.t, g.kind, `${A} eltalálta ${T} lényt: ${full} sebzés`, (use) => {
+        if (!use || !canReact(g.t)) return shieldNext(i + 1, full);
+        g.t.reactionUsed = true;
+        const { cut, line } = g.use(full);
+        addLog(room, guardLine(g.t, `${line}: ${cut}-tel kevesebb sebzés (${full} → ${full - cut}).`), secret);
+        shieldNext(i + 1, full - cut);
       });
+    };
+    if (shields.length) shieldNext(0, dealt);
     else if (dodging) defend(dealt);
     if (opt.mastery) applyMastery(room, att, tgt, opt, res.hit, dealt, secret, { noPush: !!msg.noPush, turnKey, cleaving: !!msg.cleave });
     // a monster's hit that grapples, knocks prone, poisons ... (its statblock text after "Hit:"); the Swallow's bite swallows
@@ -1213,7 +1219,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         s.spend();
         addLog(room, `   ${s.line}`, secret);
       }
+    strike.sneak = sneak;
     if (res.hit) for (const x of extras) x.land(dealt);
+    if (res.hit) hitFollows(room, strike);
+    if (res.hit && dealt > 0 && att.veil) unveil(room, att); // Psychic Veil: until it deals damage
     if (res.hit && b.combat.active) hitDraws(room, att, tgt);
     if (res.hit && frenzyDice) {
       if (turnKey) att.frenzyOn = turnKey;
@@ -1262,7 +1271,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   };
   const asked = new Set<string>();
   const weigh = (): void => {
-    const seen = { att, tgt, hit: res.hit, kept: res.kept, toHit: res.toHit, ac: acOf(tgt) + acPlus };
+    const seen = { att, tgt, hit: res.hit, kept: res.kept, toHit: res.toHit, ac: acOf(tgt) + acPlus, attackId: opt.id };
     const change = res.hit ? spoilerOf(room, seen, asked) : rescuerOf(room, seen, asked);
     if (!change) return finish();
     asked.add(change.key);
@@ -1446,10 +1455,10 @@ function subclassStrikes(
   const weapon = opt.source === 'weapon';
   const level = hero.ctx.level;
   const text = (re: RegExp) => hero.d.features.find((f) => re.test(f.name.trim()))?.text ?? '';
-  const mark = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn') => () => {
+  const mark = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn') => () => {
     if (turnKey) att[field] = turnKey;
   };
-  const used = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn') => !!turnKey && att[field] === turnKey;
+  const used = (field: 'furyOn' | 'divineStrikeOn' | 'dreadOn' | 'epitomeOn') => !!turnKey && att[field] === turnKey;
   if (has('divine-fury') && att.raging && ownTurn && (weapon || opt.source === 'unarmed') && !used('furyOn')) {
     const part = { dice: '1d6', flat: Math.floor(level / 2), type: 'radiant' };
     out.push({ part, line: `✨ Divine Fury: +1d6+${part.flat} sugárzó sebzés.`, spend: mark('furyOn') });
@@ -1474,6 +1483,10 @@ function subclassStrikes(
         if (turnKey) att.feyStruck = { turn: turnKey, ids: [...(att.feyStruck?.turn === turnKey ? att.feyStruck.ids : []), tgt.id] };
       },
     });
+  }
+  if (has('elemental-epitome') && opt.source === 'unarmed' && ownTurn && inState(att, 'Elemental Attunement') && !used('epitomeOn')) {
+    const dice = `1d${martialDie(level)}`;
+    out.push({ part: { dice, flat: 0, type: kind0 }, line: `🌊 Elemental Epitome: +${dice} sebzés.`, spend: mark('epitomeOn') });
   }
   const dread = hero.rules.find((r) => r.key === 'dreadful-strike');
   if (dread && weapon && !used('dreadOn') && (usesLeft(att, dread, hero.ctx) ?? 0) > 0) {
@@ -1697,6 +1710,11 @@ export const dnd5e: RulesEngine = {
       delete t.averting;
       delete t.smitedOn;
       delete t.castOn;
+      delete t.edge;
+      delete t.charge;
+      delete t.bladeOn;
+      delete t.psiOn;
+      delete t.epitomeOn;
       delete t.duplicate;
       unveil(room, t);
     }
@@ -1729,6 +1747,8 @@ export const dnd5e: RulesEngine = {
       rageEnds(room, t);
     }
     delete t.rageFed;
+    delete t.edge;
+    delete t.charge;
     duplicateAtTurnEnd(room, t);
     zonesAtTurnEnd(room, t);
     aurasAtTurnEnd(room, t);

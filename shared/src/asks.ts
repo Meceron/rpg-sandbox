@@ -39,6 +39,8 @@ export const ASKS = {
   cutting: { name: 'Cutting Words (reakció)', icon: '🎶', question: 'Cutting Words (reakció): levonsz a dobásából egy inspirációs kockát?', yes: 'Kigúnyolom' },
   peerless: { name: 'Peerless Skill', icon: '🎶', question: 'Peerless Skill: hozzáadsz egy inspirációs kockát (csak találatnál fogy el)?', yes: 'Hozzáadom' },
   combatinsp: { name: 'Combat Inspiration (reakció)', icon: '🎶', question: 'Combat Inspiration (reakció): az inspirációs kockád az AC-dre?', yes: 'Kivédem' },
+  field: { name: 'Protective Field (reakció)', icon: '🔮', question: 'Protective Field (reakció): pszi-kocka + Int le a sebzésből?', yes: 'Felfogom' },
+  homing: { name: 'Homing Strikes', icon: '🔮', question: 'Homing Strikes: hozzáadsz egy pszi-kockát (csak találatnál fogy el)?', yes: 'Hozzáadom' },
 } as const satisfies Record<string, AskText>;
 
 export type AskKind = keyof typeof ASKS;

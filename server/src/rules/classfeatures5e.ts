@@ -21,7 +21,7 @@ import { addCondition, wakeUp, rageEnds, conditionName } from './dying5e';
 import { usesLeft, spendUses, hitDiceOf, type Hero } from './features5e';
 import { heroForUse, healToken } from './rest5e';
 import { casterInfo } from './spells5e';
-import { eagle, subclassFeature } from './subclass5e';
+import { eagle, inState, subclassFeature } from './subclass5e';
 import { isWildRule, wildChoices, takeForm, isMoon, shedForm } from './wildshape5e';
 
 // ---------- class features ----------
@@ -317,6 +317,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       delete t.actionUsed;
       delete t.attacksLeft;
       delete t.warMagicUsed;
+      if (hero.rules.some((r) => r.key === 'arcane-charge')) t.charge = true;
       addLog(room, `⚡ ${name} Akciólöketet használ: még egy akciója van ebben a körben.`, t.hidden);
       return;
     case 'rage':
@@ -405,7 +406,8 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
     case 'step-dash':
     case 'step-disengage': {
       if (!inCombat) throw new UserError('A ki lépései csak harcban használhatók.');
-      settle(1);
+      // the 2024 Cloak of Shadows: the Flurry costs nothing
+      settle(rule.key === 'flurry-of-blows' && inState(t, 'Cloak of Shadows') ? 0 : 1);
       if (rule.key === 'flurry-of-blows') {
         t.flurry = 2;
         addLog(room, `👊 ${name} Ütéssorozatot indít: két fegyvertelen ütés az akciója nélkül.`, t.hidden);

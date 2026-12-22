@@ -2,7 +2,7 @@
 // abilities aimed on the map (a breath, a teleport), the choices a hit offers. Every hero here is made of the features the test names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
+import { acOf, mergeCatalogs, offsetToAxial, sanitizeCharacter, speedOf, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
 import {
   addPlayer,
   catalogOf,
@@ -737,5 +737,379 @@ hero(
     swing(w, 'w0', { bonusAttack: 'battle-magic' });
     assert.equal(w.me.bonusUsed, true);
     assert.equal(w.me.attacksLeft, 1);
+  },
+);
+
+// ---------- monks ----------
+
+const MARTIAL: Feature[] = [['Martial Arts'], ["Monk's Focus"]];
+const OPEN24: Feature = ['Open Hand Technique', "Addle. The target can't make Opportunity Attack until the start of its next turn. Push. Topple."];
+
+hero('Open Hand Technique (2024): a hit of the Flurry topples, pushes or addles the target, one of them a hit', [...MARTIAL, OPEN24], { level: 13 }, (w) => {
+  const { me, ogre, room, friend } = w;
+  place(w, friend, 12, 12);
+  startOn(room, me.id);
+  failsWith(() => swing(w, 'unarmed', { onHit: ['oh-prone'] }), /Flurry/);
+  feature(w, 'flurry-of-blows');
+  failsWith(() => swing(w, 'unarmed', { onHit: ['oh-prone', 'oh-push'] }), /csak az egyik/);
+  // DC 8 + 5 + 3 = 16: Dex 11 - 1 fails
+  swing(w, 'unarmed', { onHit: ['oh-prone'] });
+  assert.ok(ogre.conditions.includes('prone'), tail(room));
+  swing(w, 'unarmed', { onHit: ['oh-push'], d20: [12, 12] });
+  assert.deepEqual({ q: ogre.q, r: ogre.r }, at(9, 5), tail(room));
+  assert.equal(me.actionUsed, undefined);
+});
+hero('Open Hand: an addled creature makes no opportunity attack', [...MARTIAL, OPEN24], { level: 13 }, (w) => {
+  startOn(w.room, w.me.id);
+  feature(w, 'flurry-of-blows');
+  swing(w, 'unarmed', { onHit: ['oh-addle'] });
+  handleMessage(w.room, w.player, { type: 'moveToken', id: w.me.id, ...at(3, 5) });
+  assert.equal(w.ogre.opportunity, undefined, tail(w.room));
+  assert.equal(w.ogre.reactionUsed, undefined);
+});
+hero(
+  "Open Hand Technique (2014): no reactions at all until the end of the monk's next turn",
+  [
+    ['Martial Arts'],
+    ['Ki'],
+    ['Open Hand Technique', "It must succeed on a Dexterity saving throw or be knocked prone. It can't take reactions until the end of your next turn."],
+  ],
+  { level: 13 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'flurry-of-blows');
+    swing(w, 'unarmed', { onHit: ['oh-addle'] });
+    startOn(w.room, w.friend.id);
+    const react = () => blow(w, w.friend, 15, { reaction: true });
+    failsWith(react, /reakció/);
+    startOn(w.room, w.me.id);
+    startOn(w.room, w.friend.id);
+    react();
+  },
+);
+hero(
+  'Wholeness of Body (2024): a bonus action, the Martial Arts die and Wisdom, Wisdom modifier times',
+  [...MARTIAL, ['Wholeness of Body', 'As a Bonus Action, you can roll your Martial Arts die.']],
+  { level: 6 },
+  (w) => {
+    w.me.hp = 50;
+    startOn(w.room, w.me.id);
+    feature(w, 'wholeness-of-body');
+    assert.equal(w.me.hp, 50 + 4 + 3);
+    assert.equal(w.me.bonusUsed, true);
+    assert.equal(w.me.featureUsed?.['wholeness-of-body'], 1);
+  },
+);
+hero(
+  'Wholeness of Body (2014): an action, three times the level, once a long rest',
+  [...MARTIAL, ['Wholeness of Body', 'As an action, you can regain hit points equal to three times your monk level.']],
+  { level: 6 },
+  (w) => {
+    w.me.hp = 50;
+    startOn(w.room, w.me.id);
+    feature(w, 'wholeness-of-body-2014');
+    assert.equal(w.me.hp, 68);
+    assert.equal(w.me.actionUsed, true);
+  },
+);
+hero(
+  'Quivering Palm (2024): 4 focus on an unarmed hit, then an action: 10d12 force, half on a save',
+  [...MARTIAL, ['Quivering Palm', 'you can expend 4 Focus Points to start these imperceptible vibrations. 10d12 Force damage']],
+  { level: 17 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => feature(w, 'quivering-palm'), /rezgés/);
+    swing(w, 'unarmed', { onHit: ['quiver'] });
+    assert.equal(w.me.featureUsed?.ki, 4);
+    const hp = w.ogre.hp;
+    startOn(w.room, w.me.id);
+    // DC 17: Con 11 + 3 fails: 70 damage
+    feature(w, 'quivering-palm');
+    assert.equal(w.ogre.hp, Math.max(0, hp - 70), tail(w.room));
+    failsWith(() => feature(w, 'quivering-palm'), /akció|rezgés/);
+  },
+);
+hero(
+  'Quivering Palm (2014): 3 ki, a failed save drops the creature to 0',
+  [['Martial Arts'], ['Ki'], ['Quivering Palm', 'you can spend 3 ki points. If it fails, it is reduced to 0 hit points.']],
+  { level: 17 },
+  (w) => {
+    w.ogre.maxHp = w.ogre.hp = 500;
+    startOn(w.room, w.me.id);
+    swing(w, 'unarmed', { onHit: ['quiver'] });
+    assert.equal(w.me.featureUsed?.ki, 3);
+    startOn(w.room, w.me.id);
+    feature(w, 'quivering-palm-2014');
+    assert.equal(w.ogre.hp, 0);
+  },
+);
+
+hero(
+  'Shadow Step: a bonus-action teleport, then advantage on the next melee attack of the turn',
+  [...MARTIAL, ['Shadow Step', 'you can use a Bonus Action to teleport up to 60 feet.']],
+  { level: 6 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => cast(w, 'hero:shadow-step', { aim: at(6, 5) }), /áll valaki/);
+    failsWith(() => cast(w, 'hero:shadow-step', { aim: at(20, 5) }), /messze/);
+    cast(w, 'hero:shadow-step', { aim: at(6, 6) });
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(6, 6));
+    assert.equal(w.ogre.opportunity, undefined, 'a teleport draws no attack');
+    assert.equal(w.me.bonusUsed, true);
+    swing(w, 'unarmed', { d20: [3, 12] });
+    assert.match(tail(w.room), /előny: Shadow Step/);
+    assert.equal(w.me.edge, undefined);
+  },
+);
+hero(
+  'Cloak of Shadows (2024 monk): 3 focus, invisible for a minute whatever it does, and the Flurry is free',
+  [...MARTIAL, ['Cloak of Shadows', 'you can expend 3 Focus Points to shroud yourself with shadows for 1 minute.']],
+  { level: 17 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'shadow-cloak');
+    assert.ok(w.me.conditions.includes('invisible'));
+    assert.equal(w.me.featureUsed?.ki, 3);
+    feature(w, 'flurry-of-blows');
+    assert.equal(w.me.featureUsed?.ki, 3);
+    swing(w, 'unarmed', { d20: [12, 12] });
+    assert.ok(w.me.conditions.includes('invisible'));
+  },
+);
+hero(
+  'Cloak of Shadows (2014 monk): invisible until it attacks',
+  [['Martial Arts'], ['Ki'], ['Cloak of Shadows', 'you can use your action to become invisible. You remain invisible until you make an attack.']],
+  { level: 11 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'shadow-cloak-2014');
+    assert.ok(w.me.conditions.includes('invisible'));
+    startOn(w.room, w.me.id);
+    swing(w, 'unarmed', { d20: [12, 12] });
+    assert.ok(!w.me.conditions.includes('invisible'));
+  },
+);
+hero(
+  "Opportunist: another creature's hit next to the monk offers it a reaction attack",
+  [['Opportunist', 'Whenever a creature within 5 feet of you is hit by an attack made by a creature other than you, you can use your reaction.']],
+  { level: 17 },
+  (w) => {
+    startOn(w.room, w.friend.id);
+    handleMessage(w.room, w.mate, {
+      type: 'attack',
+      attackerId: w.friend.id,
+      targetId: w.ogre.id,
+      custom: { name: 'Bárd', bonus: 9, damage: '1d8', type: 'slashing', rangeFt: 5 },
+      d20: [15],
+    } as never);
+    assert.equal(w.me.opportunity?.[0]?.id, w.ogre.id, tail(w.room));
+    swing(w, 'unarmed', { reaction: true });
+    assert.equal(w.me.reactionUsed, true);
+  },
+);
+hero(
+  'Elemental Attunement: 10 more feet of reach for the fists, and a hit may drag the target; Elemental Burst: 3 martial dice in 20 feet',
+  [
+    ...MARTIAL,
+    ['Elemental Attunement', 'At the start of your turn, you can expend 1 Focus Point.'],
+    ['Elemental Burst', 'you can expend 2 Focus Points to cause elemental energy to burst.'],
+    ['Elemental Epitome', 'Empowered Strikes.'],
+  ],
+  { level: 17 },
+  (w) => {
+    place(w, w.friend, 20, 15);
+    place(w, w.ogre, 8, 5);
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'unarmed'), /messze/);
+    feature(w, 'elemental-attunement');
+    assert.equal(w.me.bonusUsed, undefined);
+    // DC 17: Str 11 + 4 = 15 fails; 1d10 + 3 and one more d10 (Epitome)
+    swing(w, 'unarmed', { onHit: ['el-pull'] });
+    assert.deepEqual({ q: w.ogre.q, r: w.ogre.r }, at(6, 5), tail(w.room));
+    assert.equal(w.ogre.hp, 59 - 9 - 6);
+    const hp = w.ogre.hp;
+    delete w.me.actionUsed;
+    delete w.me.attacksLeft;
+    cast(w, 'hero:burst:cold', { aim: at(8, 5) });
+    assert.equal(w.ogre.hp, hp - 18, tail(w.room));
+    assert.equal(w.me.featureUsed?.ki, 3);
+  },
+);
+
+// ---------- fighters ----------
+
+const SWORD = { equipment: [{ itemId: 'longsword-t' }] };
+hero(
+  'War Magic (2014): a cantrip with the action, then a weapon attack as a bonus action',
+  [['War Magic', 'when you use your action to cast a cantrip, you can make one weapon attack as a bonus action.']],
+  { ...SWORD, level: 7, sheet: { spells: ['sacred-t'] } },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'w0', { bonusAttack: 'war-magic' }), /varázsolj/i);
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    swing(w, 'w0', { bonusAttack: 'war-magic' });
+    assert.equal(w.me.bonusUsed, true);
+  },
+);
+hero(
+  'Eldritch Strike: a weapon hit makes the next save against a spell of the knight go with disadvantage, once',
+  [
+    [
+      'Eldritch Strike',
+      'When you hit a creature with an attack using a weapon, that creature has Disadvantage on the next saving throw it makes against a spell you cast.',
+    ],
+  ],
+  { ...SWORD, level: 10, sheet: { spells: ['sacred-t'] } },
+  (w) => {
+    startOn(w.room, w.me.id);
+    swing(w, 'w0');
+    startOn(w.room, w.me.id);
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    assert.match(tail(w.room), /Eldritch Strike – hátrány/);
+    const n = log(w.room).length;
+    delete w.me.actionUsed;
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    assert.doesNotMatch(log(w.room).slice(n).join('\n'), /Eldritch Strike/);
+  },
+);
+hero(
+  'Arcane Charge: the Action Surge brings a 30-foot teleport',
+  [['Action Surge'], ['Arcane Charge', 'you gain the ability to teleport up to 30 feet to an unoccupied space you can see when you use your Action Surge.']],
+  { ...SWORD, level: 15 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => cast(w, 'hero:arcane-charge', { aim: at(6, 6) }), /nincs ilyen/i);
+    swing(w, 'w0');
+    feature(w, 'action-surge');
+    cast(w, 'hero:arcane-charge', { aim: at(6, 6) });
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(6, 6));
+    assert.equal(w.me.actionUsed, undefined);
+    failsWith(() => cast(w, 'hero:arcane-charge', { aim: at(5, 5) }), /nincs ilyen/i);
+  },
+);
+
+const PSI: Feature = ['Psionic Power', 'You harbor a wellspring of psionic energy within yourself.'];
+hero(
+  'Psi Warrior: Psionic Strike adds a die and Intelligence once a turn, Telekinetic Thrust moves the target; one die comes back with a short rest',
+  [PSI, ['Psionic Strike'], ['Telekinetic Thrust'], ['Extra Attack', 'You can attack twice instead of once whenever you take the Attack action on your turn.']],
+  { ...SWORD, level: 13 },
+  (w) => {
+    place(w, w.friend, 12, 12);
+    startOn(w.room, w.me.id);
+    // 1d8 + 3 = 8, then 1d10 + 3 = 9 force; DC 8 + 3 + 5 = 16: Str 15 fails
+    swing(w, 'w0', { onHit: ['psi-move'] });
+    assert.equal(w.ogre.hp, 59 - 8 - 9, tail(w.room));
+    assert.deepEqual({ q: w.ogre.q, r: w.ogre.r }, at(8, 5));
+    assert.equal(w.me.featureUsed?.psi, 1);
+    place(w, w.ogre, 6, 5);
+    failsWith(() => swing(w, 'w0', { onHit: ['psi'] }), /körönként|körben/i);
+    handleMessage(w.room, dm, { type: 'endCombat' });
+    handleMessage(w.room, w.player, { type: 'rule', action: 'shortRest', payload: { id: w.me.id } });
+    assert.equal(w.me.featureUsed?.psi, undefined);
+  },
+);
+hero(
+  "Protective Field: the reaction takes a die and Intelligence off an ally's damage",
+  [PSI, ['Protective Field', 'you can take a Reaction to expend one Psionic Energy Die.']],
+  { level: 5 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.friend, 15);
+    assert.equal(w.friend.hp, 30, 'the damage waits');
+    answer(w, w.me, 'field');
+    // 10 - (5 + 3)
+    assert.equal(w.friend.hp, 28, tail(w.room));
+    assert.equal(w.me.reactionUsed, true);
+    assert.equal(w.me.featureUsed?.psi, 1);
+  },
+);
+hero(
+  'Guarded Mind ends charm and fright for a die; Bulwark of Force gives half cover, first free, then for a die',
+  [PSI, ['Guarded Mind', 'you can expend a Psionic Energy Die and end every effect'], ['Bulwark of Force', 'You can shield yourself and others.']],
+  { level: 15 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => feature(w, 'psi-guarded-mind'), /Elbájolt|Megrémült|bűvölve/);
+    w.me.conditions.push('frightened');
+    feature(w, 'psi-guarded-mind');
+    assert.ok(!w.me.conditions.includes('frightened'));
+    assert.equal(w.me.featureUsed?.psi, 1);
+    const ac = acOf(w.friend);
+    feature(w, 'bulwark-of-force');
+    assert.equal(acOf(w.friend), ac + 2);
+    assert.equal(w.me.featureUsed?.psi, 1);
+    delete w.me.bonusUsed;
+    feature(w, 'bulwark-of-force');
+    assert.equal(w.me.featureUsed?.psi, 2);
+    assert.equal(acOf(w.friend), ac + 2, 'it does not add up');
+  },
+);
+
+// ---------- rogues ----------
+
+hero(
+  'Magical Ambush: an invisible caster gives disadvantage on the save',
+  [['Magical Ambush', 'If you have the Invisible condition when you cast a spell on a creature, it has Disadvantage on any saving throw.']],
+  { level: 9, sheet: { spells: ['sacred-t'] } },
+  (w) => {
+    startOn(w.room, w.me.id);
+    w.me.conditions.push('invisible');
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    assert.match(tail(w.room), /Magical Ambush – hátrány/);
+  },
+);
+const BLADES: Feature[] = [PSI, ['Psychic Blades', 'You can manifest shimmering blades of psychic energy.']];
+hero(
+  'Psychic Blades: a 1d6 psychic finesse weapon, thrown 60 feet, and a second of 1d4 as a bonus action; Homing Strikes spends its die only when it helps',
+  [...BLADES, ['Homing Strikes', 'If this causes the attack to hit, the die is expended.']],
+  { level: 9 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'psyblade', { bonusAttack: 'psychic-blade' }), /Előbb támadj/);
+    swing(w, 'psyblade');
+    assert.equal(w.ogre.hp, 59 - 4 - 3, tail(w.room));
+    swing(w, 'psyblade', { bonusAttack: 'psychic-blade', d20: [12, 12] });
+    assert.equal(w.ogre.hp, 52 - 3 - 3, tail(w.room));
+    startOn(w.room, w.me.id);
+    delete w.me.vexes;
+    // 2 + 3 + 4 = 9 against 11: the d8 (5) is enough
+    swing(w, 'psyblade', { d20: [2] });
+    answer(w, w.me, 'homing');
+    assert.equal(w.ogre.hp, 46 - 7, tail(w.room));
+    assert.equal(w.me.featureUsed?.psi, 1);
+  },
+);
+hero(
+  'Psychic Teleportation: a die, ten feet for each point; Psychic Veil: invisible once, then for a die',
+  [...BLADES, ['Psychic Teleportation'], ['Psychic Veil', 'you gain the Invisible condition for 1 hour']],
+  { level: 13 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    // 1d10 = 6: 60 feet; asked for 70
+    cast(w, 'hero:psychic-teleport', { aim: at(5, 19) });
+    assert.equal(w.me.bonusUsed, true);
+    assert.equal(w.me.featureUsed?.psi, 1);
+    const far = Math.abs(at(5, 5).r - w.me.r);
+    assert.equal(far, 12, 'as far as the die let it');
+    feature(w, 'psychic-veil');
+    assert.ok(w.me.conditions.includes('invisible'));
+    assert.equal(w.me.featureUsed?.psi, 1);
+  },
+);
+hero(
+  'Rend Mind: a Sneak Attack with the blade may stun for a minute, once, then for three dice',
+  [...BLADES, ['Sneak Attack'], ['Rend Mind', 'you can force that target to make a Wisdom saving throw']],
+  { level: 17 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    // the friend stands next to the ogre: Sneak Attack; DC 8 + 2 + 6 = 16, Wis 11 - 2 fails
+    w.ogre.hp = w.ogre.maxHp = 500;
+    swing(w, 'psyblade', { onHit: ['rend'] });
+    assert.ok(w.ogre.conditions.includes('stunned'), tail(w.room));
+    assert.equal(w.me.featureUsed?.psi, undefined);
+    startOn(w.room, w.me.id);
+    w.ogre.conditions = [];
+    swing(w, 'psyblade', { onHit: ['rend'], d20: [12, 12] });
+    assert.equal(w.me.featureUsed?.psi, 3, tail(w.room));
   },
 );

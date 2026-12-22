@@ -1,11 +1,11 @@
 // The reactions (and other choices) that change an attack: before the roll (disadvantage), after it (a miss turned into a hit, a hit into a
 // miss) and on its damage. doAttack asks them one after another; the attack goes on with the answers.
-import { distance, inspirationDie, type AskKind, type Token } from '@rpg/shared';
+import { distance, inspirationDie, psiDie, type AskKind, type Token } from '@rpg/shared';
 import { addLog, feetPerHex, publicName, type Room } from '../room-core';
 import { canReact, offerOpportunity } from './damage5e';
 import { ask } from './decisions5e';
 import { attackRng, CANNOT_ACT, monsterOf } from './dnd5e';
-import { protectorOf, stillProtected } from './guard5e';
+import { interceptorOf, protectorOf, stillProtected } from './guard5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
 import { burst, giveTemp } from './subclass5e';
 
@@ -72,6 +72,8 @@ export interface AttackSeen {
   kept: number;
   toHit: number;
   ac: number;
+  /** The attack option used. */
+  attackId: string;
 }
 
 /** A choice that changes the total of an attack roll already made. */
@@ -198,6 +200,20 @@ export function rescuerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>)
         after: (hit) => hit && spend(lore, 'peerless-skill'),
       };
   }
+  // Homing Strikes: a Psychic Blade that misses
+  const soul = a.attackId === 'psyblade' ? self('homing-strikes') : undefined;
+  if (soul && !asked.has('homing')) {
+    const sides = psiDie(soul.hero.ctx.level);
+    if (sides >= short)
+      return {
+        key: 'homing',
+        t: a.att,
+        kind: 'homing',
+        text,
+        use: () => ({ name: 'Homing Strikes', delta: die(sides), die: `1d${sides}` }),
+        after: (hit) => hit && spend(soul, 'homing-strikes'),
+      };
+  }
   if (short > 10) return undefined;
   const war = self('guided-strike') ?? self('guided-strike-2014');
   if (war && !asked.has(`guided:${war.t.id}`))
@@ -244,4 +260,41 @@ export function hitDraws(room: Room, att: Token, tgt: Token): void {
     const dc = storm.hero.d.spellSaveDc ?? 8 + storm.hero.d.proficiency + storm.hero.d.mods.wis;
     burst(room, tgt, att, { name: 'Wrath of the Storm', ability: 'dex', dc, parts: [{ dice: '2d8', flat: 0, type: 'lightning' }], half: true });
   });
+}
+
+/** A reaction that takes some of a hit's damage off: Interception, Protective Field (asked one after the other). */
+export interface Shield {
+  t: Token;
+  kind: AskKind;
+  /** Use it (spent here): how much comes off the damage, and what is said. */
+  use: (damage: number) => { cut: number; line: string };
+}
+export function shieldsOf(room: Room, att: Token, tgt: Token): Shield[] {
+  const out: Shield[] = [];
+  const guard = interceptorOf(room, att, tgt);
+  if (guard)
+    out.push({
+      t: guard.t,
+      kind: 'intercept',
+      use: (damage) => {
+        const n = die(10);
+        return { cut: Math.min(damage, n + guard.proficiency), line: `Interception (reakció) – 1d10 [${n}] +${guard.proficiency}` };
+      },
+    });
+  if (!att.hidden)
+    for (const h of helpers(room, 'protective-field', tgt, 30)) {
+      if (h.t.kind !== tgt.kind || h.t.id === att.id) continue;
+      out.push({
+        t: h.t,
+        kind: 'field',
+        use: (damage) => {
+          spend(h, 'protective-field');
+          const sides = psiDie(h.hero.ctx.level);
+          const n = die(sides);
+          const int = h.hero.d.mods.int;
+          return { cut: Math.min(damage, Math.max(1, n + int)), line: `Protective Field (reakció) – 1d${sides} [${n}] ${int < 0 ? '−' : '+'}${Math.abs(int)}` };
+        },
+      });
+    }
+  return out;
 }

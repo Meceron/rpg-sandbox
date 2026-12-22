@@ -1,8 +1,9 @@
 // A hero's abilities that are aimed on the map (a Dragonborn's breath, a cleric's burst of light, a teleport): made as spells, like a
 // monster's saving-throw abilities, so they are aimed and rolled the same way. Their uses are counted under their feature (subclassRules.ts).
 import type { Ability, Derived } from './character';
-import { featureRulesFor } from './features';
+import { featureRulesFor, martialDie } from './features';
 import type { SpellArea, SpellDef } from './spell';
+import { psiDie } from './subclassRules';
 import type { Token } from './types';
 
 export interface HeroAbility extends SpellDef {
@@ -20,6 +21,12 @@ export interface HeroAbility extends SpellDef {
   special?: 'teleport' | 'duplicate';
   /** With the special: change places with the illusion. */
   swap?: boolean;
+  /** A teleport as far as a die rolled at the cast lets: this many feet for each point of it. */
+  perPoint?: { ft: number; sides: number };
+  /** The next attack of the turn goes with advantage after it. */
+  edge?: 'melee' | 'any';
+  /** An Unarmed Strike comes with it. */
+  strike?: boolean;
   /** It costs nothing of the turn. */
   noCost?: boolean;
 }
@@ -44,7 +51,7 @@ const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
 const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
 
 /** What of the hero's token decides which abilities it has now. */
-export type HeroState = Pick<Token, 'duplicate'>;
+export type HeroState = Pick<Token, 'duplicate' | 'charge'>;
 /** One cell picked on the map. */
 const CELL: SpellArea = { shape: 'sphere', size: 0, origin: 'point' };
 
@@ -129,6 +136,34 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
       const name = there ? 'Invoke Duplicity: az illúzió mozgatása' : 'Invoke Duplicity';
       add('duplicity', name, key, '', extra);
       if (has('tricksters-transposition')) add('duplicity:swap', `${name} és helycsere`, key, '', { ...extra, swap: true });
+    }
+
+  // the teleports
+  const teleport = (key: string, name: string, feature: string, ft: number, extra: Partial<HeroAbility>) =>
+    add(key, name, feature, '', { range: `${ft} láb`, area: CELL, special: 'teleport', castingTime: 'bonus', ...extra });
+  if (has('shadow-step')) {
+    teleport('shadow-step', 'Shadow Step', 'shadow-step', 60, { edge: 'melee' });
+    if (has('improved-shadow-step'))
+      teleport('shadow-step:strike', 'Improved Shadow Step (1 fókusz, ütéssel)', 'improved-shadow-step', 60, { edge: 'melee', strike: true });
+  }
+  if (has('arcane-charge') && state.charge) teleport('arcane-charge', 'Arcane Charge', 'arcane-charge', 30, { noCost: true });
+  if (has('psychic-teleportation')) {
+    const sides = psiDie(level);
+    teleport('psychic-teleport', 'Psychic Teleportation', 'psychic-teleportation', 10 * sides, { perPoint: { ft: 10, sides } });
+  }
+
+  // the Warrior of the Elements' burst, in the kind of damage chosen
+  if (has('elemental-burst'))
+    for (const type of ['acid', 'cold', 'fire', 'lightning', 'thunder']) {
+      const dice = `3d${martialDie(level)}`;
+      add(`burst:${type}`, `Elemental Burst (${type})`, 'elemental-burst', dice, {
+        range: '120 láb',
+        save: { ability: 'dex', half: true },
+        damage: [{ dice, flat: 0, type }],
+        area: { shape: 'sphere', size: 20, origin: 'point' },
+        saveDc: dcOf('wis'),
+        uses: 2,
+      });
     }
   return out;
 }

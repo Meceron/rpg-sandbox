@@ -912,6 +912,8 @@ export const slotPointCost = (level: number): number => [0, 2, 3, 5, 6, 7][level
 export const rageDamage = (level: number): number => (level >= 16 ? 4 : level >= 9 ? 3 : 2);
 /** The Sneak Attack dice of a level: half the level rounded up, d6s. */
 export const sneakDice = (level: number): string => `${Math.max(1, Math.ceil(level / 2))}d6`;
+/** The Martial Arts die of a monk. */
+export const martialDie = (level: number): number => (level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4);
 /** The Bardic Inspiration die of a level. */
 export const inspirationDie = (level: number): number => (level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6);
 

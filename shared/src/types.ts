@@ -104,6 +104,8 @@ export interface TokenRider {
   acBonus?: number;
   /** Barkskin: the AC can't be less than this. */
   acFloor?: number;
+  /** It takes no reactions, or only no opportunity attacks (Open Hand Technique). */
+  noReact?: 'all' | 'opportunity';
   /** Mage Armor: the AC the holder has with the spell's base (13 + Dex) in place of its own unarmored base. */
   acBase?: number;
 }
@@ -345,6 +347,17 @@ export interface Token {
   duplicate?: { q: number; r: number; rounds: number; conc?: boolean };
   /** Invisible by a feature that ends when it attacks or casts (Cloak of Shadows ...): its name. */
   veil?: string;
+  /** Advantage on the next attack of this turn ("round:token"), by a teleport (Shadow Step): `melee`, only a melee one. */
+  edge?: { turn: string; name: string; melee?: boolean };
+  /** An Action Surge brought the Eldritch Knight's Arcane Charge: the teleport is still open (until the turn ends). */
+  charge?: boolean;
+  /** Quivering Palm: the creature with the vibrations. */
+  quiver?: string;
+  /** The turn a Psychic Blade was used in with the action (the second one is a bonus action). */
+  bladeOn?: string;
+  /** Once a turn: Psionic Strike, Elemental Epitome ... used in this turn. */
+  psiOn?: string;
+  epitomeOn?: string;
   /** Destructive Wrath is armed: the next lightning or thunder damage is the highest. */
   destructive?: boolean;
   /** The held die of Bardic Inspiration is a Valor bard's: it may go to damage or to the AC too. */
@@ -452,6 +465,8 @@ export interface AttackChoice {
   name: string;
   /** Only one of the choices of a group goes with a hit (Open Hand's three). */
   group?: string;
+  /** The damage dice it goes with instead of the weapon's (the second Psychic Blade). */
+  dice?: string;
 }
 
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {

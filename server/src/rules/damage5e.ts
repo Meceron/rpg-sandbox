@@ -82,7 +82,8 @@ export function halt(room: Room, att: Token, t: Token, at: { q: number; r: numbe
   addLog(room, `   🛑 Sentinel: ${publicName(t)} megáll ${publicName(att)} mellett, ebben a körben már nem mozoghat.`, secret);
 }
 /** Whether a token can take a reaction now (alive, able to act, its reaction free). */
-export const canReact = (t: Token): boolean => !t.dead && t.hp > 0 && !t.reactionUsed && !t.conditions.some((c) => CANNOT_ACT.includes(c));
+export const canReact = (t: Token): boolean =>
+  !t.dead && t.hp > 0 && !t.reactionUsed && !t.riders?.some((r) => r.noReact === 'all') && !t.conditions.some((c) => CANNOT_ACT.includes(c));
 /**
  * Sentinel: after a creature within 5 ft of a sentinel attacks a target other than it (2014; not a target with Sentinel) or hits one
  * (2024), the sentinel is offered an attack at it with its reaction.

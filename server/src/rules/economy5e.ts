@@ -66,7 +66,10 @@ function watchersOf(room: Room, t: Token): { e: Token; reach: number }[] {
   // the reach of an enemy in hexes: its longest melee reach, at least the next hex (a hex may be 10 ft)
   const reachHexes = (e: Token): number => Math.max(1, Math.floor(Math.max(5, ...attackOptionsFor(room, e).map((o) => o.reach ?? 0)) / ft));
   return room.battle.tokens
-    .filter((e) => e.kind !== t.kind && !e.dead && e.hp > 0 && !e.reactionUsed && !e.conditions.some((c) => CANNOT_ACT.includes(c)))
+    .filter(
+      (e) =>
+        e.kind !== t.kind && !e.dead && e.hp > 0 && !e.reactionUsed && !e.riders?.some((r) => r.noReact) && !e.conditions.some((c) => CANNOT_ACT.includes(c)),
+    )
     .map((e) => ({ e, reach: reachHexes(e) }));
 }
 /**

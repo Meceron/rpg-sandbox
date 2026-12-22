@@ -1,6 +1,7 @@
 // Attacks: what a token can attack with (a bestiary action, a weapon of a character sheet, a hand-typed attack), and how one
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
+import { martialDie } from './features';
 import { masteryFits } from './mastery';
 import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
@@ -314,15 +315,15 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
   const martial = d.features.some((f) => /^martial arts\b/i.test(f.name.trim()));
   const fist = martial ? Math.max(str, dex) : str;
   // Unarmed Fighting: a d6 (a d8 with no weapon and no shield in hand) + Strength; a monk keeps the bigger die
-  const martialDie = martial ? (c.level >= 17 ? 10 : c.level >= 11 ? 8 : c.level >= 5 ? 6 : 4) : 0;
+  const monkDie = martial ? martialDie(c.level) : 0;
   const styleDie = unarmedStyle ? (!wielded.length && !shielded ? 8 : 6) : 0;
-  const fistDie = Math.max(martialDie, styleDie);
+  const fistDie = Math.max(monkDie, styleDie);
   out.push({
     id: 'unarmed',
     name: 'Ütés (fegyvertelen)',
     bonus: fist + d.proficiency,
     damage: [fistDie ? { dice: `1d${fistDie}`, flat: fist, type: 'bludgeoning' } : { dice: '', flat: Math.max(1, 1 + str), type: 'bludgeoning' }],
-    ...(styleDie > martialDie ? { style: 'Unarmed Fighting' } : {}),
+    ...(styleDie > monkDie ? { style: 'Unarmed Fighting' } : {}),
     reach: 5,
     range: null,
     source: 'unarmed',

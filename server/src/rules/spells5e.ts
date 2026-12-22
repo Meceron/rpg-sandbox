@@ -598,6 +598,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       if (isSpell) caster.castOn = { turn: turnOf(room), level: spell.level };
     }
   }
+  // (what the caster was as it cast: unseen, for its attack roll and for Magical Ambush)
+  const castWith = [...caster.conditions];
+  const ambush = !!heroOf(room, caster)?.rules.some((r) => r.key === 'magical-ambush') && (caster.hidden || castWith.includes('invisible'));
   if (isSpell) unveil(room, caster); // Cloak of Shadows ends with a spell
   if (!free) {
     caster.slotsUsed ??= Array(9).fill(0);
@@ -756,7 +759,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     (beamTargets ?? targets).forEach((t, i) => {
       const ft = distance({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }) * feet;
       const mods = attackModifiers(
-        [...caster.conditions, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
+        [...castWith, ...(caster.helpedBy ? ['helped'] : []), ...exhaustionStates(caster.exhaustion)],
         t.dodging ? [...t.conditions, 'dodging'] : t.conditions,
         ft,
         spell.attack === 'melee',
@@ -899,6 +902,8 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
               caster,
               t,
               parts.map((p) => p.type),
+              isSpell,
+              ambush,
             )
           : '';
       if (disWhy) addLog(room, `   ↳ ${publicName(t)}: ${disWhy} – hátrány a mentőre.`, secretOf(t));

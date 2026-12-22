@@ -2,12 +2,15 @@
 // abilities aimed on the map that are neither a save nor damage (heroSpecial, from doCast).
 import {
   areaBounds,
-  areaCells,
   distance,
   hexLine,
+  inBounds,
+  martialDie,
   parseDice,
   rollDamage,
   spellReachFeet,
+  terrainAt,
+  TERRAINS,
   type Ability,
   type DamagePart,
   type DamageRoll,
@@ -18,13 +21,14 @@ import {
 } from '@rpg/shared';
 import { fxMove } from '../fx';
 import { addLog, feetPerHex, publicName, UserError, type Actor, type Room } from '../room-core';
-import { afterHurt, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
+import { afterHurt, incapacitatedEndsConcentration, breakConcentration, damageTaken, evades, hurt, partsOf, saveEdge } from './damage5e';
 import { saveThen } from './decisions5e';
-import { attackRng } from './dnd5e';
-import { addCondition } from './dying5e';
+import { addHold, attackRng, releaseHolds } from './dnd5e';
+import { addCondition, conditionName } from './dying5e';
+import { healToken } from './rest5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
 import { describeParts } from './spells5e';
-import { blessDie, dropRiders, repel, saveBonusOf, saveD20 } from './zones5e';
+import { blessDie, dropRiders, immuneTo, repel, saveBonusOf, saveD20 } from './zones5e';
 
 /** The turn going on ("round:token"), '' out of combat. */
 export const turnOf = (room: Room): string => (room.battle.combat.active ? `${room.battle.combat.round}:${room.battle.combat.turnTokenId}` : '');
@@ -90,6 +94,90 @@ export function subclassFeature(u: FeatureUse): boolean {
       if (t.destructive) delete t.destructive;
       else t.destructive = true;
       addLog(room, `⚡ ${name} ${t.destructive ? 'élesíti' : 'leveszi'} a Destructive Wrath-ot.`, t.hidden);
+      return true;
+    case 'wholeness-of-body':
+    case 'wholeness-of-body-2014': {
+      if (t.hp >= t.maxHp) throw new UserError('Az életerőd már tele van.');
+      settle(1);
+      const dice = rule.key === 'wholeness-of-body' ? roll(1, martialDie(level)) : [];
+      const healed = healToken(room, t, dice.length ? Math.max(1, dice[0] + hero.d.mods.wis) : 3 * level);
+      addLog(room, `💚 ${name}: Wholeness of Body${dice.length ? ` – 1d${martialDie(level)} [${dice[0]}]` : ''} → +${healed} HP`, t.hidden);
+      return true;
+    }
+    case 'quivering-palm':
+    case 'quivering-palm-2014': {
+      const o = b.tokens.find((x) => x.id === t.quiver);
+      if (!o || o.dead) throw new UserError('Nincs elindított rezgés: előbb egy pusztakezes találattal indítsd el (a Támadás panelen).');
+      settle(0);
+      delete t.quiver;
+      addLog(room, `🖐 ${name} kioldja a rezgést (Quivering Palm): ${publicName(o)}`, t.hidden || o.hidden);
+      const dc = 8 + hero.d.proficiency + hero.d.mods.wis;
+      if (rule.key === 'quivering-palm')
+        burst(room, t, o, { name: 'Quivering Palm', ability: 'con', dc, parts: [{ dice: '10d12', flat: 0, type: 'force' }], half: true });
+      else
+        burst(room, t, o, {
+          name: 'Quivering Palm',
+          ability: 'con',
+          dc,
+          parts: [],
+          failed: () => {
+            const all = o.hp + (o.tempHp ?? 0) + (o.ward?.hp ?? 0);
+            afterHurt(room, o, hurt(o, all), all, false, t);
+            return '0 HP';
+          },
+          passed: () => deal(room, t, o, 'Quivering Palm', [{ dice: '10d10', flat: 0, type: 'necrotic' }]),
+        });
+      return true;
+    }
+    case 'shadow-cloak':
+      if ((usesLeft(t, rule, hero.ctx) ?? 0) < 3) throw new UserError('Ehhez 3 fókuszpont kell.');
+      settle(3);
+      state(t, 'Cloak of Shadows', 10, 'árnyékba burkolózik: láthatatlan, az Ütéssorozata ingyen van');
+      addCondition(room, t, 'invisible');
+      (t.conditionTurns ??= {}).invisible = 10;
+      addLog(room, `🌫 ${name}: Cloak of Shadows, 1 percig láthatatlan (10 kör).`, t.hidden);
+      return true;
+    case 'shadow-cloak-2014':
+      settle(0);
+      veil(room, t, 'Cloak of Shadows');
+      return true;
+    case 'elemental-attunement':
+      if (inState(t, rule.names[0])) throw new UserError('Az Elemental Attunement már tart.');
+      settle(1);
+      state(t, 'Elemental Attunement', 100, 'pusztakézzel 10 lábbal messzebb ér, a találata elmozdíthat');
+      addLog(room, `🌊 ${name}: Elemental Attunement (10 perc).`, t.hidden);
+      return true;
+    case 'psi-guarded-mind': {
+      const bad = ['charmed', 'frightened'].filter((c) => t.conditions.includes(c));
+      if (!bad.length) throw new UserError('Nem vagy sem Elbájolt, sem Megrémült.');
+      settle(1);
+      releaseHolds(room, t, (h) => h.conditions.some((c) => bad.includes(c)), ': Guarded Mind');
+      t.conditions = t.conditions.filter((c) => !bad.includes(c));
+      for (const c of bad) delete t.conditionTurns?.[c];
+      addLog(room, `🔮 ${name}: Guarded Mind (pszi-kocka) – megszabadul a bűvölettől és a félelemtől.`, t.hidden);
+      return true;
+    }
+    case 'bulwark-of-force': {
+      if (!canPay(t, hero, rule.key, 1)) throw new UserError('Elfogytak a pszi-kockáid.');
+      const n = Math.max(1, hero.d.mods.int);
+      const who = b.tokens
+        .filter((o) => !o.dead && o.kind === t.kind && feet(o) <= 30 && !(strict && o.hidden))
+        .sort((a, c) => feet(a) - feet(c))
+        .slice(0, n);
+      settle(0);
+      payOnce(t, hero, rule.key, 1);
+      for (const o of who) {
+        dropRiders(o, (r) => r.spell === 'Bulwark of Force');
+        (o.riders ??= []).push({ spell: 'Bulwark of Force', by: t.id, dice: '', type: '', acBonus: 2, rounds: 10 });
+      }
+      addLog(room, `🛡 ${name}: Bulwark of Force – félfedezék (+2 AC) 1 percig: ${who.map(publicName).join(', ')}.`, t.hidden);
+      return true;
+    }
+    case 'psychic-veil':
+      if (!canPay(t, hero, rule.key, 1)) throw new UserError('Elfogytak a pszi-kockáid.');
+      settle(0);
+      payOnce(t, hero, rule.key, 1);
+      veil(room, t, 'Psychic Veil');
       return true;
     case 'trickery-cloak':
       settle(1);
@@ -164,7 +252,17 @@ export function burst(
   room: Room,
   by: Token,
   o: Token,
-  e: { name: string; ability: Ability; dc: number; parts: DamagePart[]; half?: boolean; conditions?: string[]; failed?: () => string; magic?: boolean },
+  e: {
+    name: string;
+    ability: Ability;
+    dc: number;
+    parts: DamagePart[];
+    half?: boolean;
+    conditions?: string[];
+    failed?: () => string;
+    passed?: () => void;
+    magic?: boolean;
+  },
 ): void {
   const secret = by.hidden || o.hidden;
   const rolled = e.parts.length ? destructive(room, by, rollDamage(e.parts, undefined, attackRng)) : { damage: [], total: 0 };
@@ -184,6 +282,7 @@ export function burst(
       `   ↳ ${e.name}: ${publicName(o)} ${e.ability.toUpperCase()}-mentője ${d20}${note} → ${total}${blessed.note} (DC ${e.dc}) – ${ok ? 'sikeres' : 'sikertelen'}${taken.total ? `, ${taken.total} sebzés (${describeParts(rolled.damage)}${taken.note})` : ''}${more ? `; ${more}` : ''}.`,
       secret,
     );
+    if (ok) e.passed?.();
     if (taken.total <= 0) return;
     addLog(room, `   ↳ ${publicName(o)}: ${h.before} → ${o.hp}/${o.maxHp} HP`, true);
     afterHurt(room, o, h, taken.total, false, by);
@@ -192,8 +291,68 @@ export function burst(
 }
 const partTypes = (parts: DamagePart[]): string[] => parts.map((p) => p.type);
 
-/** Why a creature saves against this spell with disadvantage ('' when it does not). */
-export function spellSaveDis(room: Room, _caster: Token, o: Token, types: string[]): string {
+/** Damage with no roll to hit and no save (Psionic Strike). */
+export function deal(room: Room, by: Token, o: Token, name: string, parts: DamagePart[]): void {
+  const rolled = rollDamage(parts, undefined, attackRng);
+  const taken = damageTaken(room, o, partsOf(rolled.damage), rolled.total, { magical: true });
+  const h = hurt(o, taken.total);
+  addLog(room, `   ↳ ${name}: ${publicName(o)} +${taken.total} sebzés (${describeParts(rolled.damage)}${taken.note}).`, by.hidden || o.hidden);
+  addLog(room, `   ↳ ${publicName(o)}: ${h.before} → ${o.hp}/${o.maxHp} HP`, true);
+  if (taken.total > 0) afterHurt(room, o, h, taken.total, false, by);
+}
+
+/** A condition held for some turns, with the save again at the end of each of the creature's turns. */
+export function heldFor(room: Room, by: Token, o: Token, name: string, c: string, rounds: number, save: { ability: Ability; dc: number }): string {
+  if (immuneTo(room, o, c)) return 'immunis rá';
+  addCondition(room, o, c);
+  (o.conditionTurns ??= {})[c] = rounds;
+  addHold(o, { by: by.id, spell: name, conditions: [c], save });
+  incapacitatedEndsConcentration(room, o);
+  return `${conditionName(room, c)} (${rounds} kör)`;
+}
+
+/** Pull a creature straight toward another, as far as the feet let, up to the cell next to it. */
+export function drag(room: Room, by: Token, t: Token, ft: number, label: string): void {
+  const steps = Math.floor(ft / feetPerHex(room));
+  const way = hexLine(t, by).slice(1, -1);
+  let n = 0;
+  while (n < steps && n < way.length && standable(room, t, way[n])) n++;
+  if (!n) return addLog(room, `   ↳ ${label}: ${publicName(t)} nem mozdul.`, by.hidden || t.hidden);
+  jump(room, t, way[n - 1]);
+  addLog(room, `   ↳ ${label}: ${publicName(t)} ${n * feetPerHex(room)} lábbal közelebb kerül.`, by.hidden || t.hidden);
+}
+/** A cell the token could stand on: on the map, not a wall or a closed door, nobody there. */
+export function standable(room: Room, t: Token, at: Hex): boolean {
+  const b = room.battle;
+  const terrain = terrainAt(b.terrain, at.q, at.r);
+  return (
+    inBounds(b.cols, b.rows, at.q, at.r) &&
+    TERRAINS[terrain].cost !== null &&
+    terrain !== 'door' &&
+    !b.tokens.some((o) => o.id !== t.id && !o.dead && o.q === at.q && o.r === at.r)
+  );
+}
+
+// ---------- the psionic powers that are free once, then cost dice (until a long rest) ----------
+const psiRule = (hero: Hero) => hero.rules.find((r) => r.pool === 'psi');
+/** Whether it can be used now: not used yet, or enough Psionic Energy Dice left. */
+export function canPay(t: Token, hero: Hero, key: string, dice: number): boolean {
+  const pool = psiRule(hero);
+  return !t.featureUsed?.[key] || (!!pool && (usesLeft(t, pool, hero.ctx) ?? 0) >= dice);
+}
+export function payOnce(t: Token, hero: Hero, key: string, dice: number): void {
+  if (!t.featureUsed?.[key]) t.featureUsed = { ...t.featureUsed, [key]: 1 };
+  else spendUses(t, psiRule(hero)!, dice);
+}
+
+/** Why a creature saves against this spell with disadvantage ('' when it does not). `ambush`: the caster was unseen (Magical Ambush). */
+export function spellSaveDis(room: Room, caster: Token, o: Token, types: string[], isSpell: boolean, ambush: boolean): string {
+  // Eldritch Strike: the next save against a spell of the knight that hit it
+  if (isSpell && o.riders?.some((r) => r.spell === 'Eldritch Strike' && r.by === caster.id)) {
+    dropRiders(o, (r) => r.spell === 'Eldritch Strike' && r.by === caster.id);
+    return 'Eldritch Strike';
+  }
+  if (isSpell && ambush && o.id !== caster.id) return 'Magical Ambush';
   // Corona of Light: the enemies within 60 feet of the light, against any spell that deals fire or radiant damage
   if (types.some((x) => /^(?:fire|radiant)$/i.test(x))) {
     const light = room.battle.tokens.find((c) => inState(c, 'Corona of Light') && c.kind !== o.kind && distance(c, o) * feetPerHex(room) <= 60);
@@ -221,8 +380,8 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
   const range = spellReachFeet(own.range) ?? 0;
   if (far > range) throw new UserError(`Túl messze van (${far} láb, legfeljebb ${range}).`);
   const bounds = areaBounds(b.terrain, b.cols, b.rows);
-  if (!areaCells({ shape: 'sphere', size: 0, origin: 'point' }, t, at, ft, bounds).length) throw new UserError('Oda nem lehet: fal, vagy a pályán kívül van.');
   if (b.tokens.some((o) => o.id !== t.id && !o.dead && o.q === at.q && o.r === at.r)) throw new UserError('Ott már áll valaki.');
+  if (!standable(room, t, at)) throw new UserError('Oda nem lehet: fal, ajtó, vagy a pályán kívül van.');
   if (
     strict &&
     hexLine(t, at)
@@ -241,6 +400,28 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
   }
   if (rule?.uses && own.uses) spendUses(t, rule, own.uses);
   if (own.special === 'duplicate') return placeDuplicate(room, t, hero, own, at);
+  teleport(room, t, own, at, far);
+}
+
+function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number): void {
+  let to: Hex | undefined = at;
+  let note = '';
+  if (own.perPoint) {
+    // the die says how far: no farther than that along the way to the chosen cell
+    const [die] = roll(1, own.perPoint.sides);
+    const most = die * own.perPoint.ft;
+    note = ` – 1d${own.perPoint.sides} [${die}]: ${most} láb`;
+    if (far > most)
+      to = hexLine(t, at)
+        .slice(1)
+        .filter((h) => distance(t, h) * feetPerHex(room) <= most && standable(room, t, h))
+        .pop();
+  }
+  if (to) jump(room, t, to);
+  addLog(room, `✨ ${publicName(t)} ${to ? 'teleportál' : 'helyben marad'} (${own.name}${note}).`, t.hidden);
+  if (own.edge) t.edge = { turn: turnOf(room), name: 'Shadow Step', ...(own.edge === 'melee' ? { melee: true } : {}) };
+  if (own.strike) t.flurry = (t.flurry ?? 0) + 1;
+  delete t.charge;
 }
 
 function placeDuplicate(room: Room, t: Token, hero: Hero, own: HeroAbility, at: Hex): void {
