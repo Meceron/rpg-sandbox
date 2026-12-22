@@ -433,6 +433,8 @@ export interface Token {
   /** The turn Horde Breaker was used in (once a turn), and the creatures attacked in this turn (the second target is a new one). */
   hordeOn?: string;
   attackedIds?: { turn: string; ids: string[] };
+  /** The creatures it made a melee attack at in this turn, a spell's too (Mobile, Fancy Footwork: no opportunity attack from them). */
+  struckAt?: { turn: string; ids: string[] };
   /** Multiattack Defense: `by` hit the hero in this turn (`turn`): its other attacks at the hero in the turn are harder. */
   mdef?: { by: string; turn: string };
   /** Indomitable is armed (a fighter): the next failed saving throw is rolled again, which spends a use. */
@@ -526,6 +528,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   warCaster?: boolean;
   /** War Caster or Eldritch Mind: the concentration saves are rolled with advantage (two d20s, the higher counts). */
   concentrationAdvantage?: boolean;
+  /** The auras of allied paladins the creature stands in (Aura of Protection ...): `by` is the paladin's token. */
+  auras?: { key: string; name: string; by: string; what: string }[];
   /** Hunter's Lore: the damage the creature marked by the hero's Hunter's Mark is immune / resistant / vulnerable to. */
   markLore?: { resist: string[]; immune: string[]; vulnerable: string[] };
   /** The weapons and shields of the character's sheet and which of them are in hand; for the owner and the DM. */

@@ -700,6 +700,12 @@ export interface MonsterAllyAura {
   self: boolean;
 }
 
+/** Flyby (an owl), Agile (a 2024 deer): the creature leaves an enemy's reach without an opportunity attack. */
+export const leavesFreely = (m: Pick<MonsterDef, 'traits'>): boolean =>
+  (m.traits ?? []).some(
+    (t) => /^\s*flyby\b/i.test(t.name) || /\bprovokes? (?:an )?opportunity attacks? when (?:it|he|she|they) (?:flies|fly|moves?)\b/i.test(t.text ?? ''),
+  );
+
 /** The monster's traits that give its allies near it advantage (its incapacitation suppresses them). */
 export function monsterAllyAuras(m: Pick<MonsterDef, 'traits'>): MonsterAllyAura[] {
   const out: MonsterAllyAura[] = [];

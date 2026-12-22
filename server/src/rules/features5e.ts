@@ -38,6 +38,8 @@ const FEAT_RULE_NAMES: Record<string, (text: string) => string> = {
   sentinel: (text) => (/guardian|takes the disengage action/i.test(text) ? 'sentinel' : 'sentinel 2014'),
   polearmmaster: () => 'polearm master',
   spellsniper: () => 'spell sniper',
+  mobile: () => 'mobile',
+  speedy: () => 'speedy',
   // 2024: "Guarded Mind. If you fail an Intelligence, a Wisdom, or a Charisma saving throw ..."
   mageslayer: (text) => (/guarded mind/i.test(text) ? 'mage slayer' : 'mage slayer 2014'),
   crossbowexpert: (text) => (/bonus action to attack with a hand crossbow/i.test(text) ? 'crossbow expert 2014' : 'crossbow expert'),
@@ -53,6 +55,8 @@ const FEAT_FEATURES = [
   'spell sniper',
   'crossbow expert',
   'mage slayer',
+  'mobile',
+  'speedy',
 ];
 
 export function heroOf(room: Room, t: Token): Hero | null {

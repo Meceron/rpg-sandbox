@@ -69,6 +69,14 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       what: riderWhat(r) + (r.by !== t.id ? ` · ${nameOf(r.by)} varázslata` : ''),
       until: r.rounds ? `még ${r.rounds} kör` : r.concentration ? whileConc(r.by) : 'az időtartam végéig (hosszú pihenő)',
     });
+  for (const a of t.auras ?? [])
+    out.push({
+      key: `aura-${a.key}`,
+      icon: '🌟',
+      name: a.name,
+      what: a.what + (a.by !== t.id ? ` · ${nameOf(a.by)} aurája` : ''),
+      until: a.by === t.id ? 'amíg cselekvőképes vagy' : `amíg ${nameOf(a.by)} közelében áll`,
+    });
   if (t.smiteReady)
     out.push({
       key: 'smite-ready',

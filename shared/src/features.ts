@@ -213,6 +213,33 @@ export const FEATURE_RULES: FeatureRule[] = [
     summary:
       'Rúdfegyverrel (glaive, halberd, pike, quarterstaff, spear, nehéz és hosszú fegyver) lehetőségi támadás jár arra, aki a hatókörödbe lép; az Attack akció után bónusz ütés a nyél végével (1d4).',
   },
+  // no opportunity attack from the creature it struck at (Mobile, the Swashbuckler), or one with disadvantage (Speedy)
+  {
+    key: 'mobile',
+    label: 'Mobile',
+    names: ['mobile'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: '+10 láb sebesség; akire a körödben közelharci támadást tettél (akár mellé is), attól a kör végéig nem vonsz lehetőségi támadást.',
+  },
+  {
+    key: 'speedy',
+    label: 'Speedy',
+    names: ['speedy'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: '+10 láb sebesség; a lehetőségi támadások ellened hátránnyal mennek.',
+  },
+  {
+    key: 'fancy-footwork',
+    names: ['fancy footwork'],
+    cost: 'none',
+    recharge: 'long',
+    auto: true,
+    summary: 'Akire a körödben közelharci támadást tettél, az a kör végéig nem tehet ellened lehetőségi támadást.',
+  },
   {
     key: 'crossbow-expert-2014',
     label: 'Crossbow Expert',
