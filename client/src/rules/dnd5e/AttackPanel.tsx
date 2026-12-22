@@ -1,4 +1,5 @@
 import { refuse, takeRequest, useActionRequest, type ActionRequest } from './actionRequest';
+import { choicesAfter, strikeResult, type Carried } from './strikePlan';
 import { useAttackOptions } from './useAttackOptions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -259,14 +260,17 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
 
   const sSpell = smiteSpells.find((x) => x.id === smiteSpell) ?? null;
 
-  /** One attack: the 3D dice, the message; resolves true when the server answered with a result (false: it refused or did not answer). */
+  /**
+   * One attack: the 3D dice, the message; resolves with the server's result (null: it refused or did not answer).
+   * `goes`: whether the choices for the next hit, and the maneuver, still go with this one of the series.
+   */
   const swing = async (
     listed: AttackOption,
     r: NonNullable<ReturnType<typeof rulesOf>>,
     tg: NonNullable<typeof target>,
     asReact: boolean,
-    first: boolean,
-  ): Promise<boolean> => {
+    goes: Carried,
+  ): Promise<ReturnType<typeof strikeResult> | null> => {
     // a bonus attack may have its own die (the second Psychic Blade: 1d4)
     const o = bonusAttack?.dice ? { ...listed, damage: listed.damage.map((p, i) => (i === 0 ? { ...p, dice: bonusAttack.dice! } : p)) } : listed;
     const needD20 = r.mode === 'normal' ? 1 : 2;
@@ -298,10 +302,10 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(asReact && forgoing ? { forgo: true } : {}),
       ...(ranger && !asReact && !beastStrikes ? { [order]: true } : {}),
       ...(bonusAttack ? { bonusAttack: bonusAttack.key } : {}),
-      ...(first && brings.length ? { onHit: brings } : {}),
-      ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
+      ...(goes.hit && brings.length ? { onHit: brings } : {}),
+      ...(goes.hit && smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       ...(power && powerFits(o, r.melee) ? { power: true } : {}),
-      ...(maneuver && (o.source === 'weapon' || o.source === 'unarmed') ? { maneuver } : {}),
+      ...(goes.maneuver && maneuver && (o.source === 'weapon' || o.source === 'unarmed') ? { maneuver } : {}),
       ...((o.mastery ?? '').toLowerCase() === 'push' && !push ? { noPush: true } : {}),
       ...(extra === 'cleave' && cleaveOpen ? { cleave: true } : {}),
       ...(extra === 'offhand' && lightOpen ? { offhand: true } : {}),
@@ -310,7 +314,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(extra === 'frenzy' && frenzyOpen ? { frenzy: true } : {}),
       ...(extra === 'crossbow' && crossbowOpen ? { crossbow: true } : {}),
       ...(reckless && recklessOpen ? { reckless: true } : {}),
-      ...(sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
+      ...(goes.hit && sSpell && (o.source === 'weapon' || o.source === 'unarmed') && (r.melee || smiteAllowsRanged(sSpell))
         ? { smiteSpell: sSpell.id, smiteSlot: Math.max(sSpell.level, smiteSlot) }
         : {}),
       d20,
@@ -325,13 +329,14 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
     for (let i = 0; i < 40; i++) {
       await new Promise((r2) => window.setTimeout(r2, 100));
-      if ((viewRef.current.rolls.at(-1)?.id ?? 0) > before) return true;
+      const result = strikeResult(viewRef.current.rolls, before, isDm ? null : me);
+      if (result) return result;
     }
     if (pending.current !== null) {
       pending.current = null;
       foldTable();
     }
-    return false;
+    return null;
   };
 
   const attack = async () => {
@@ -343,6 +348,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       const plan = (opt.steps ?? [opt.id]).map((id) => (id === opt.id ? opt : options.find((o) => o.id === id))).filter((o): o is AttackOption => !!o);
       // out of turn it is one attack, a reaction; in a started action only what is left of it
       const steps = asReaction || extraOn ? plan.slice(0, 1) : ownTurn && token.attacksLeft ? plan.slice(0, token.attacksLeft) : plan;
+      const diceLeft = () => viewRef.current.battle.tokens.find((x) => x.id === token.id)?.features?.find((f) => f.key === 'superiority')?.left ?? 0;
+      let goes: Carried = { hit: true, maneuver: true };
       for (let i = 0; i < steps.length; i++) {
         const tg = viewRef.current.battle.tokens.find((x) => x.id === target.id);
         if (!tg || tg.dead) {
@@ -355,11 +362,13 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           break;
         }
         if (steps.length > 1) setNote(`${i + 1}. támadás a(z) ${steps.length}-ból…`);
-        const ok = await swing(steps[i], r, tg, asReaction, i === 0);
-        if (!ok) {
+        const dice = diceLeft();
+        const result = await swing(steps[i], r, tg, asReaction, goes);
+        if (!result) {
           setNote('');
           break;
         }
+        goes = choicesAfter(goes, result.text, diceLeft() < dice);
         if (i < steps.length - 1) await new Promise((r2) => window.setTimeout(r2, 1400)); // the table shows the result before the next throw
       }
       if (steps.length > 1) setNote((n) => (/megáll/.test(n) ? n : ''));
