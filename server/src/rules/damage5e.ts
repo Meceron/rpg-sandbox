@@ -199,6 +199,7 @@ function damageModsOf(room: Room, t: Token): DamageMods {
   if (hero) {
     out.resist.push(...hero.d.defense.resist);
     out.immune.push(...hero.d.defense.immune);
+    if (hero.rules.some((r) => r.key === 'avatar-of-battle-2014')) out.resistMundane.push(...RAGE_RESISTED);
     // the Totem Warrior's Bear (2014: all but psychic) and the Wild Heart's Bear (2024: all but force, necrotic, psychic, radiant), raging
     if (t.raging) {
       const bear = hero.d.features.find((f) => /^(?:totem: bear|bear)$/i.test(f.name.trim()));
@@ -451,6 +452,7 @@ export function breakConcentration(room: Room, t: Token, why: string): void {
   delete t.mark; // Hunter's Mark, Hex
   for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.concentration); // Fount of Moonlight, Elemental Weapon ...
   for (const o of room.battle.tokens) if (o.burning?.by === t.id && o.burning.concentration) delete o.burning; // the 2014 Searing Smite
+  if (t.duplicate?.conc) delete t.duplicate; // the 2014 Invoke Duplicity
   delete t.smiteReady; // a 2014 smite that never landed
   for (const o of room.battle.tokens) if (o.blessed?.by === t.id) delete o.blessed; // Bless
   for (const o of room.battle.tokens) if (o.heroism?.by === t.id) endHeroism(o);

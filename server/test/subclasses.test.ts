@@ -429,3 +429,313 @@ hero(
     assert.equal(w.me.bonusUsed, true);
   },
 );
+
+// ---------- clerics ----------
+
+const CLERIC = { className: 'Cleric', cls: { spellcasting: 'wis', caster: 'full' } as Partial<ClassDef> };
+
+hero(
+  'Radiance of the Dawn: 2d10 + the level radiant to every enemy within 30 feet, half on a save, a Channel Divinity',
+  [['Channel Divinity: Radiance of the Dawn', 'As an action, you present your holy symbol.']],
+  { ...CLERIC, level: 5 },
+  (w) => {
+    startOn(w.room, w.me.id);
+    // DC 14; the ogre 11 + 3 = 14 saves: (12 + 5) / 2
+    cast(w, 'hero:radiance');
+    assert.equal(w.ogre.hp, 59 - 8, tail(w.room));
+    assert.equal(w.friend.hp, 30, 'the ally is spared');
+    assert.equal(w.me.featureUsed?.['channel-divinity'], 1);
+  },
+);
+
+const FLARE24: Feature = [
+  'Warding Flare',
+  'When a creature that you can see within 30 feet of yourself makes an attack roll, you can take a Reaction to impose Disadvantage on the attack roll.',
+];
+hero(
+  'Warding Flare (2024): disadvantage on an attack at an ally; Improved: temporary hit points for it',
+  [FLARE24, ['Improved Warding Flare', 'You regain all expended uses of your Warding Flare when you finish a Short Rest or Long Rest.']],
+  { ...CLERIC, level: 6 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.friend, 15);
+    assert.equal(w.friend.hp, 30, 'waits for the answer');
+    answer(w, w.me, 'flare');
+    // two d20s of 11 + 5 hit AC 14: 10 damage, 4 + 4 + 3 of it temporary
+    assert.equal(w.friend.hp, 30, tail(w.room));
+    assert.equal(w.friend.tempHp, 1);
+    assert.equal(w.me.reactionUsed, true);
+    assert.equal(w.me.featureUsed?.['warding-flare'], 1);
+  },
+);
+hero(
+  'Warding Flare (2014): only for an attack at the cleric itself',
+  [
+    [
+      'Warding Flare',
+      'When you are attacked by a creature within 30 feet of you that you can see, you can use your reaction to impose disadvantage on the attack roll.',
+    ],
+  ],
+  { ...CLERIC, level: 3 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.friend, 15);
+    assert.equal(w.friend.hp, 20, 'nobody is asked');
+    delete w.ogre.actionUsed;
+    blow(w, w.me, 15);
+    answer(w, w.me, 'flare', false);
+    assert.equal(w.me.hp, 90);
+  },
+);
+
+hero(
+  'Corona of Light: enemies within 60 feet save against fire and radiant spells with disadvantage',
+  [
+    [
+      'Corona of Light',
+      'As a Magic action, you cause yourself to emit an aura of sunlight. You can use this feature a number of times equal to your Wisdom modifier.',
+    ],
+  ],
+  { ...CLERIC, level: 17, sheet: { spells: ['sacred-t'] } },
+  (w) => {
+    feature(w, 'corona-of-light');
+    cast(w, 'sacred-t', { targetIds: [w.ogre.id] });
+    assert.match(tail(w.room), /DEX mentő.*hátrány/);
+  },
+);
+
+hero(
+  'Wrath of the Storm: the reaction burns whoever hits the cleric from next to it; Destructive Wrath makes the dice the highest',
+  [
+    ['Wrath of the Storm', 'you can use your reaction to cause the creature to make a Dexterity saving throw.'],
+    ['Channel Divinity: Destructive Wrath', 'to deal maximum damage, instead of rolling.'],
+    ['Thunderbolt Strike', 'when you deal lightning damage to a Large or smaller creature, you can also push it up to 10 feet away from you.'],
+  ],
+  { ...CLERIC, level: 6, sheet: { spells: ['shock-t'] } },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.me, 15);
+    answer(w, w.me, 'wrath');
+    // DC 14, Dex 11 - 1 = 10 fails: 2d8 of 5s; pushed away 10 feet by the lightning (the friend stands behind it: not at all)
+    assert.equal(w.ogre.hp, 59 - 10, tail(w.room));
+    feature(w, 'destructive-wrath');
+    delete w.me.reactionUsed;
+    delete w.ogre.actionUsed;
+    place(w, w.friend, 12, 12);
+    blow(w, w.me, 15);
+    answer(w, w.me, 'wrath');
+    assert.equal(w.ogre.hp, 49 - 16, tail(w.room));
+    assert.equal(w.me.featureUsed?.['channel-divinity'], 1);
+    assert.deepEqual({ q: w.ogre.q, r: w.ogre.r }, at(8, 5), 'pushed two hexes');
+  },
+);
+
+hero(
+  'War Priest (2024): a weapon attack as a bonus action, Wisdom modifier times',
+  [['War Priest', 'As a Bonus Action, you can make one attack with a weapon or an Unarmed Strike.']],
+  { ...CLERIC, level: 3, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    swing(w, 'w0', { bonusAttack: 'war-priest' });
+    assert.equal(w.me.bonusUsed, true);
+    assert.equal(w.me.actionUsed, undefined);
+    assert.equal(w.me.featureUsed?.['war-priest'], 1);
+    swing(w, 'w0');
+    failsWith(() => swing(w, 'w0', { bonusAttack: 'war-priest' }), /bónusz cselekvésedet már/);
+  },
+);
+hero(
+  'War Priest (2014): only after the Attack action',
+  [['War Priest', 'When you use the Attack action, you can make one weapon attack as a bonus action.']],
+  { ...CLERIC, level: 3, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'w0', { bonusAttack: 'war-priest' }), /Előbb támadj/);
+    swing(w, 'w0');
+    swing(w, 'w0', { bonusAttack: 'war-priest' });
+    assert.equal(w.me.bonusUsed, true);
+  },
+);
+
+hero(
+  "Guided Strike: +10 turns the cleric's miss into a hit (no reaction), and in 2024 an ally's (its reaction)",
+  [
+    [
+      'Guided Strike',
+      'When you or a creature within 30 feet of you misses with an attack roll, you can expend one use of your Channel Divinity and give that roll a +10 bonus.',
+    ],
+  ],
+  { ...CLERIC, level: 3, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    swing(w, 'w0', { d20: [2] });
+    assert.equal(w.ogre.hp, 59);
+    answer(w, w.me, 'guided');
+    assert.ok(w.ogre.hp < 59, tail(w.room));
+    assert.equal(w.me.reactionUsed, undefined);
+    handleMessage(w.room, dm, { type: 'nextTurn' });
+    const before = w.ogre.hp;
+    handleMessage(w.room, w.mate, {
+      type: 'attack',
+      attackerId: w.friend.id,
+      targetId: w.ogre.id,
+      custom: { name: 'Bárd', bonus: 3, damage: '1d8', type: 'slashing', rangeFt: 5 },
+      d20: [3],
+    } as never);
+    answer(w, w.me, 'guided');
+    assert.ok(w.ogre.hp < before, tail(w.room));
+    assert.equal(w.me.reactionUsed, true);
+    assert.equal(w.me.featureUsed?.['channel-divinity'], 2);
+  },
+);
+hero(
+  "War God's Blessing (2014): the reaction gives an ally's miss +10; Avatar of Battle: half of the nonmagical weapon damage",
+  [
+    [
+      "Channel Divinity: War God's Blessing",
+      'when a creature within 30 feet of you makes an attack roll, you can use your reaction to grant that creature a +10 bonus to the roll.',
+    ],
+    ['Avatar of Battle', 'you gain resistance to bludgeoning, piercing, and slashing damage from nonmagical attacks.'],
+  ],
+  { ...CLERIC, level: 17 },
+  (w) => {
+    startOn(w.room, w.friend.id);
+    handleMessage(w.room, w.mate, {
+      type: 'attack',
+      attackerId: w.friend.id,
+      targetId: w.ogre.id,
+      custom: { name: 'Bárd', bonus: 3, damage: '1d8', type: 'slashing', rangeFt: 5 },
+      d20: [3],
+    } as never);
+    answer(w, w.me, 'blessing');
+    assert.ok(w.ogre.hp < 59, tail(w.room));
+    startOn(w.room, w.ogre.id);
+    blow(w, w.me, 15, { custom: { name: 'Bunkó', bonus: 5, damage: '2d6+4', type: 'slashing', rangeFt: 5 } });
+    assert.equal(w.me.hp, 95, tail(w.room));
+  },
+);
+
+hero(
+  'Invoke Duplicity (2024): the illusion next to the target gives advantage; it moves with a bonus action, and swaps places',
+  [
+    ['Invoke Duplicity', 'As a Bonus Action, you can expend one use of your Channel Divinity to create a perfect visual illusion of yourself.'],
+    ["Trickster's Transposition", 'you can teleport, swapping places with the illusion.'],
+  ],
+  { ...CLERIC, level: 6, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    cast(w, 'hero:duplicity', { aim: at(6, 4) });
+    assert.equal(w.me.bonusUsed, true);
+    assert.deepEqual({ q: w.me.duplicate!.q, r: w.me.duplicate!.r }, at(6, 4));
+    swing(w, 'w0', { d20: [2, 15] });
+    assert.match(tail(w.room), /előny: Invoke Duplicity/);
+    delete w.me.bonusUsed;
+    cast(w, 'hero:duplicity:swap', { aim: at(7, 4) });
+    assert.deepEqual({ q: w.me.q, r: w.me.r }, at(7, 4));
+    assert.deepEqual({ q: w.me.duplicate!.q, r: w.me.duplicate!.r }, at(5, 5));
+    assert.equal(w.me.featureUsed?.['channel-divinity'], 1, 'moving it costs no Channel Divinity');
+  },
+);
+
+hero(
+  'Cloak of Shadows (2014 Trickery): invisible until it attacks',
+  [
+    [
+      'Channel Divinity: Cloak of Shadows',
+      'As an action, you become invisible until the end of your next turn. You become visible if you attack or cast a spell.',
+    ],
+  ],
+  { ...CLERIC, level: 6, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    feature(w, 'trickery-cloak');
+    assert.ok(w.me.conditions.includes('invisible'));
+    delete w.me.actionUsed;
+    swing(w, 'w0', { d20: [2, 15] });
+    assert.ok(!w.me.conditions.includes('invisible'), tail(w.room));
+    assert.ok(w.ogre.hp < 59, 'the attack still went with advantage');
+  },
+);
+
+// ---------- bards ----------
+
+const BARD = { className: 'Bard', cls: { spellcasting: 'cha', caster: 'full' } as Partial<ClassDef> };
+const INSPIRE: Feature = ['Bardic Inspiration', 'You can supernaturally inspire others.'];
+
+hero(
+  'Cutting Words: a die of Bardic Inspiration comes off the roll that hit an ally',
+  [INSPIRE, ['Cutting Words', 'you can use your reaction to expend one of your uses of Bardic Inspiration, subtracting the number rolled.']],
+  { ...BARD, level: 5 },
+  (w) => {
+    startOn(w.room, w.ogre.id);
+    blow(w, w.friend, 10); // 15 vs 14, a d8 of 5
+    answer(w, w.me, 'cutting');
+    assert.equal(w.friend.hp, 30, tail(w.room));
+    assert.equal(w.me.featureUsed?.['bardic-inspiration'], 1);
+    delete w.ogre.actionUsed;
+    delete w.me.reactionUsed;
+    blow(w, w.friend, 18); // 23: no d8 is enough
+    assert.equal(w.friend.hp, 20);
+  },
+);
+
+hero(
+  'Peerless Skill (2024): the bard adds the die to its own miss; it is kept when it is not enough',
+  [INSPIRE, ['Peerless Skill', 'When you make an ability check or attack roll and fail, you can expend one use of Bardic Inspiration.']],
+  { ...BARD, level: 14, equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    startOn(w.room, w.me.id);
+    // +3 +5 = 8: a 2 makes 10 vs 11, the d10 of 6 is enough
+    swing(w, 'w0', { d20: [2] });
+    answer(w, w.me, 'peerless');
+    assert.ok(w.ogre.hp < 59, tail(w.room));
+    assert.equal(w.me.featureUsed?.['bardic-inspiration'], 1);
+  },
+);
+
+const VALOR: Feature = [
+  'Combat Inspiration',
+  'A creature that has a Bardic Inspiration die from you can use it for one of the following effects. Defense. Offense.',
+];
+hero('Combat Inspiration: the die on the AC against a hit (a reaction), or on the damage of a hit', [INSPIRE, VALOR], { ...BARD, level: 5 }, (w) => {
+  feature(w, 'bardic-inspiration', { targetId: w.friend.id });
+  startOn(w.room, w.ogre.id);
+  blow(w, w.friend, 10);
+  answer(w, w.friend, 'combatinsp');
+  assert.equal(w.friend.hp, 30, tail(w.room));
+  assert.equal(w.friend.inspiration, undefined);
+  startOn(w.room, w.me.id);
+  feature(w, 'bardic-inspiration', { targetId: w.friend.id });
+  handleMessage(w.room, dm, { type: 'nextTurn' });
+  handleMessage(w.room, w.mate, {
+    type: 'attack',
+    attackerId: w.friend.id,
+    targetId: w.ogre.id,
+    custom: { name: 'Bárd', bonus: 3, damage: '1d8', type: 'slashing', rangeFt: 5 },
+    d20: [15],
+    onHit: ['inspire'],
+  } as never);
+  assert.equal(w.ogre.hp, 59 - 5 - 5, tail(w.room));
+  assert.equal(w.friend.inspiration, undefined);
+});
+
+hero(
+  "Valor (2024): a cantrip in place of an attack, and Battle Magic's bonus attack after a spell of an action",
+  [
+    [
+      'Extra Attack',
+      'You can attack twice instead of once whenever you take the Attack action on your turn. In addition, you can cast one of your cantrips that has a casting time of an action in place of one of those attacks.',
+    ],
+    ['Battle Magic', 'After you cast a spell that has a casting time of an action, you can make one attack with a weapon as a Bonus Action.'],
+  ],
+  { ...BARD, level: 14, equipment: [{ itemId: 'longsword-t' }], sheet: { spells: ['bolt-t'] } },
+  (w) => {
+    startOn(w.room, w.me.id);
+    failsWith(() => swing(w, 'w0', { bonusAttack: 'battle-magic' }), /varázsolj/i);
+    cast(w, 'bolt-t', { targetIds: [w.ogre.id] });
+    assert.equal(w.me.attacksLeft, 1, tail(w.room));
+    swing(w, 'w0', { bonusAttack: 'battle-magic' });
+    assert.equal(w.me.bonusUsed, true);
+    assert.equal(w.me.attacksLeft, 1);
+  },
+);

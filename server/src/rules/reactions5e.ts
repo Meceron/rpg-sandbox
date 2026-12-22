@@ -1,11 +1,13 @@
 // The reactions (and other choices) that change an attack: before the roll (disadvantage), after it (a miss turned into a hit, a hit into a
 // miss) and on its damage. doAttack asks them one after another; the attack goes on with the answers.
-import { distance, type AskKind, type Token } from '@rpg/shared';
-import { feetPerHex, publicName, type Room } from '../room-core';
+import { distance, inspirationDie, type AskKind, type Token } from '@rpg/shared';
+import { addLog, feetPerHex, publicName, type Room } from '../room-core';
 import { canReact, offerOpportunity } from './damage5e';
-import { CANNOT_ACT } from './dnd5e';
+import { ask } from './decisions5e';
+import { attackRng, CANNOT_ACT, monsterOf } from './dnd5e';
 import { protectorOf, stillProtected } from './guard5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
+import { burst, giveTemp } from './subclass5e';
 
 /** What was asked about an attack before its roll, and what came of it (doAttack runs again with it). */
 export interface Guard {
@@ -27,13 +29,37 @@ export interface PreRoll {
 }
 
 /** What may still be asked before the attack is rolled. `dis`: it goes with disadvantage already. */
-export function preRollAsk(room: Room, att: Token, tgt: Token, guard: Guard, _dis: boolean, attack: string): PreRoll | undefined {
+export function preRollAsk(room: Room, att: Token, tgt: Token, guard: Guard, dis: boolean, attack: string): PreRoll | undefined {
   const text = `${publicName(att)} megtámadja ${publicName(tgt)} lényt (${attack})`;
   // Protection: a companion of the target next to it may raise its shield (its reaction)
   if (!guard.asked.includes('protect') && !stillProtected(room, tgt)) {
     const t = protectorOf(room, att, tgt);
     if (t) return { key: 'protect', t, kind: 'protect', text, use: (g) => void (g.protector = t.id) };
   }
+  if (att.hidden) return undefined;
+  // Warding Flare (Light Domain): the reaction gives disadvantage; 2014: only against the cleric's own attacker (Improved Flare: an ally's)
+  if (!dis)
+    for (const key of ['warding-flare', 'warding-flare-2014'])
+      for (const h of helpers(room, key, att, 30)) {
+        if (guard.asked.includes(`flare:${h.t.id}`) || h.t.kind !== tgt.kind || h.t.kind === att.kind) continue;
+        const has = (k: string) => h.hero.rules.some((r) => r.key === k);
+        if (key === 'warding-flare-2014' && ((h.t.id !== tgt.id && !has('improved-flare')) || conditionImmune(room, att, 'blinded'))) continue;
+        return {
+          key: `flare:${h.t.id}`,
+          t: h.t,
+          kind: 'flare',
+          text,
+          use: (g) => {
+            h.t.reactionUsed = true;
+            spend(h, key);
+            g.dis.push('Warding Flare');
+            if (!has('improved-warding-flare')) return;
+            const temp = Math.max(0, die(6) + die(6) + h.hero.d.mods.wis);
+            giveTemp(tgt, temp);
+            addLog(room, `   ☀️ Improved Warding Flare: ${publicName(tgt)} ${temp} ideiglenes HP-t kap.`, tgt.hidden);
+          },
+        };
+      }
   return undefined;
 }
 
@@ -65,6 +91,10 @@ interface Helper {
   hero: Hero;
 }
 
+const die = (sides: number): number => 1 + Math.floor(attackRng() * sides);
+/** A monster whose stat block makes it immune to a condition. */
+const conditionImmune = (room: Room, t: Token, c: string): boolean =>
+  !!(t.monsterId ? monsterOf(room, t) : undefined)?.conditionImmune.some((x) => x.toLowerCase().includes(c));
 const awake = (t: Token) => !t.dead && t.hp > 0 && !t.conditions.some((c) => CANNOT_ACT.includes(c));
 /** The heroes that could use a feature on this attack now, with a use left: in a fight, within `ft` feet of `near`. */
 function helpers(room: Room, key: string, near: Token, ft: number, reaction = true): Helper[] {
@@ -114,10 +144,104 @@ export function spoilerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>)
         },
       };
     }
+  // Cutting Words (Lore): a die of Bardic Inspiration off the roll of an enemy within 60 feet that can be charmed
+  if (a.kept < 20 && !conditionImmune(room, a.att, 'charmed'))
+    for (const h of helpers(room, 'cutting-words', a.att, 60)) {
+      const sides = inspirationDie(h.hero.ctx.level);
+      if (h.t.kind === a.att.kind || sides < short || !open('cutting', h)) continue;
+      return {
+        key: `cutting:${h.t.id}`,
+        t: h.t,
+        kind: 'cutting',
+        text: what,
+        use: () => {
+          h.t.reactionUsed = true;
+          spend(h, 'cutting-words');
+          return { name: 'Cutting Words', delta: -die(sides), die: `1d${sides}` };
+        },
+      };
+    }
+  // Combat Inspiration (Valor): the die the target holds goes on its AC
+  const held = a.tgt.inspirationFight ? a.tgt.inspiration : undefined;
+  if (a.kept < 20 && held && held >= short && room.battle.combat.active && canReact(a.tgt) && !asked.has('combatinsp'))
+    return {
+      key: 'combatinsp',
+      t: a.tgt,
+      kind: 'combatinsp',
+      text: what,
+      use: () => {
+        a.tgt.reactionUsed = true;
+        delete a.tgt.inspiration;
+        return { name: 'Combat Inspiration', delta: -die(held), die: `1d${held}` };
+      },
+    };
   return undefined;
 }
 
 /** A miss that somebody may still turn into a hit. */
-export function rescuerOf(_room: Room, _a: AttackSeen, _asked: ReadonlySet<string>): RollChange | undefined {
+export function rescuerOf(room: Room, a: AttackSeen, asked: ReadonlySet<string>): RollChange | undefined {
+  if (a.kept === 1) return undefined;
+  const short = a.ac - a.toHit; // this much more and it hits
+  const text = `${publicName(a.att)} mellé támad (${a.toHit}): ${publicName(a.tgt)}`;
+  // the attacker's own first: they cost no reaction
+  const self = (key: string): Helper | undefined => helpers(room, key, a.att, 0, false)[0];
+  const lore = self('peerless-skill');
+  if (lore && !asked.has('peerless')) {
+    const sides = inspirationDie(lore.hero.ctx.level);
+    if (sides >= short)
+      return {
+        key: 'peerless',
+        t: a.att,
+        kind: 'peerless',
+        text,
+        use: () => ({ name: 'Peerless Skill', delta: die(sides), die: `1d${sides}` }),
+        after: (hit) => hit && spend(lore, 'peerless-skill'),
+      };
+  }
+  if (short > 10) return undefined;
+  const war = self('guided-strike') ?? self('guided-strike-2014');
+  if (war && !asked.has(`guided:${war.t.id}`))
+    return {
+      key: `guided:${war.t.id}`,
+      t: a.att,
+      kind: 'guided',
+      text,
+      use: () => {
+        spend(war, war.hero.rules.some((r) => r.key === 'guided-strike') ? 'guided-strike' : 'guided-strike-2014');
+        return { name: 'Guided Strike', delta: 10 };
+      },
+    };
+  for (const [key, kind, name] of [
+    ['guided-strike', 'guided', 'Guided Strike'],
+    ['war-gods-blessing-2014', 'blessing', "War God's Blessing"],
+  ] as const)
+    for (const h of helpers(room, key, a.att, 30)) {
+      if (h.t.id === a.att.id || h.t.kind !== a.att.kind || asked.has(`${kind}:${h.t.id}`)) continue;
+      return {
+        key: `${kind}:${h.t.id}`,
+        t: h.t,
+        kind,
+        text,
+        use: () => {
+          h.t.reactionUsed = true;
+          spend(h, key);
+          return { name, delta: 10 };
+        },
+      };
+    }
   return undefined;
+}
+
+/** What a hit draws from the creature it hurt: Wrath of the Storm (Tempest), on an attacker next to it. */
+export function hitDraws(room: Room, att: Token, tgt: Token): void {
+  if (tgt.dead || tgt.hp <= 0 || att.dead || att.hidden || distance(att, tgt) > 1) return;
+  const storm = helpers(room, 'wrath-of-the-storm', tgt, 0)[0];
+  if (!storm) return;
+  ask(room, tgt, 'wrath', `${publicName(att)} eltalált`, (use) => {
+    if (!use || !canReact(tgt)) return;
+    tgt.reactionUsed = true;
+    spend(storm, 'wrath-of-the-storm');
+    const dc = storm.hero.d.spellSaveDc ?? 8 + storm.hero.d.proficiency + storm.hero.d.mods.wis;
+    burst(room, tgt, att, { name: 'Wrath of the Storm', ability: 'dex', dc, parts: [{ dice: '2d8', flat: 0, type: 'lightning' }], half: true });
+  });
 }

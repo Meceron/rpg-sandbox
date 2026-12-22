@@ -3,6 +3,7 @@
 import type { Ability, Derived } from './character';
 import { featureRulesFor } from './features';
 import type { SpellArea, SpellDef } from './spell';
+import type { Token } from './types';
 
 export interface HeroAbility extends SpellDef {
   saveDc: number;
@@ -16,7 +17,11 @@ export interface HeroAbility extends SpellDef {
   /** Not magic: Magic Resistance and the like do not help against it. */
   mundane?: boolean;
   /** Not a save or damage: what the server does at the aimed cell. */
-  special?: 'teleport';
+  special?: 'teleport' | 'duplicate';
+  /** With the special: change places with the illusion. */
+  swap?: boolean;
+  /** It costs nothing of the turn. */
+  noCost?: boolean;
 }
 
 const PREFIX = 'hero:';
@@ -38,8 +43,13 @@ const BREATHS: Record<string, { type: string; line?: boolean; con?: boolean }> =
 const LINE: SpellArea = { shape: 'line', size: 30, width: 5, origin: 'self' };
 const CONE: SpellArea = { shape: 'cone', size: 15, origin: 'self' };
 
+/** What of the hero's token decides which abilities it has now. */
+export type HeroState = Pick<Token, 'duplicate'>;
+/** One cell picked on the map. */
+const CELL: SpellArea = { shape: 'sphere', size: 0, origin: 'point' };
+
 /** The aimed abilities a hero has now, by its features and level. */
-export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficiency' | 'spellSaveDc'>, level: number): HeroAbility[] {
+export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficiency' | 'spellSaveDc'>, level: number, state: HeroState = {}): HeroAbility[] {
   const rules = featureRulesFor(d.features);
   const has = (key: string) => rules.some((r) => r.key === key);
   const out: HeroAbility[] = [];
@@ -94,5 +104,31 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
         asAttack: true,
       });
   }
+
+  // Light Domain: the burst of light, on the enemies only
+  for (const key of ['radiance-of-the-dawn', 'radiance-of-the-dawn-2014'])
+    if (has(key))
+      add('radiance', 'Radiance of the Dawn', key, '2d10', {
+        save: { ability: 'con', half: true },
+        damage: [{ dice: '2d10', flat: level, type: 'radiant' }],
+        area: { shape: 'emanation', size: 30, origin: 'self' },
+        foes: true,
+      });
+
+  // Trickery Domain: the illusion is placed within 30 feet, and moved later (no Channel Divinity) as a bonus action
+  for (const key of ['invoke-duplicity', 'invoke-duplicity-2014'])
+    if (has(key)) {
+      const there = !!state.duplicate;
+      const extra: Partial<HeroAbility> = {
+        range: `${there ? 120 : 30} láb`,
+        area: CELL,
+        special: 'duplicate',
+        ...(there || key === 'invoke-duplicity' ? { castingTime: 'bonus' as const } : {}),
+        ...(there ? { uses: 0 } : {}),
+      };
+      const name = there ? 'Invoke Duplicity: az illúzió mozgatása' : 'Invoke Duplicity';
+      add('duplicity', name, key, '', extra);
+      if (has('tricksters-transposition')) add('duplicity:swap', `${name} és helycsere`, key, '', { ...extra, swap: true });
+    }
   return out;
 }

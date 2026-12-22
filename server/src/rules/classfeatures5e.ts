@@ -395,6 +395,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
       if (distance({ q: t.q, r: t.r }, { q: who.q, r: who.r }) * feet > 60) throw new UserError('A célpont túl messze van (60 láb).');
       const die = inspirationDie(level);
       who.inspiration = die;
+      who.inspirationFight = hero.rules.some((r) => r.key === 'combat-inspiration') || undefined;
       settle(1);
       addLog(room, `🎶 ${name} inspirálja ${publicName(who)}-t: d${die} inspirációs kocka (egy mellé ment támadást hit-té fordíthat).`, t.hidden || who.hidden);
       return;

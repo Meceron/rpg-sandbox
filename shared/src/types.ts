@@ -1,4 +1,5 @@
 import type { AskKind } from './asks';
+import type { HeroAbility } from './heroAbility';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
@@ -340,6 +341,16 @@ export interface Token {
   radiantSoulOn?: string;
   /** The turn ("round:token", '' out of combat) of the last Divine Smite that hit: Inspiring Smite follows it. */
   smitedOn?: string;
+  /** The Trickery cleric's illusion (Invoke Duplicity): where it is, and the turns it still lasts; `conc`: with the concentration (2014). */
+  duplicate?: { q: number; r: number; rounds: number; conc?: boolean };
+  /** Invisible by a feature that ends when it attacks or casts (Cloak of Shadows ...): its name. */
+  veil?: string;
+  /** Destructive Wrath is armed: the next lightning or thunder damage is the highest. */
+  destructive?: boolean;
+  /** The held die of Bardic Inspiration is a Valor bard's: it may go to damage or to the AC too. */
+  inspirationFight?: boolean;
+  /** The turn ("round:token") of the last spell cast with an action, and its level (War Magic, Battle Magic). */
+  castOn?: { turn: string; level: number };
   /** A druid in a beast's shape. */
   wild?: TokenWild;
   /** Raging (a Barbarian): more melee damage, resistance to weapon damage. Ends with the combat, at 0 HP, on a rest or when the hero ends it. */
@@ -435,6 +446,14 @@ export interface PendingAsk {
   text: string;
 }
 
+/** A choice of an attack: its key in the message, and how the panel shows it. */
+export interface AttackChoice {
+  key: string;
+  name: string;
+  /** Only one of the choices of a group goes with a hit (Open Hand's three). */
+  group?: string;
+}
+
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   hp?: number;
   maxHp?: number;
@@ -455,6 +474,11 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */
   features?: FeatureView[];
+  /** The hero's abilities aimed on the map now (a breath, a teleport ...): listed and aimed like spells. */
+  abilities?: HeroAbility[];
+  /** The bonus attacks its subclass gives now (War Priest ...), and what a hit may bring (attack message: bonusAttack, onHit). */
+  bonusAttacks?: AttackChoice[];
+  hitOptions?: AttackChoice[];
   /** A hero with a character sheet: the hit dice (the short rest spends them). */
   hitDice?: HitDiceView;
   /**
@@ -871,6 +895,10 @@ export type ClientMsg =
       horde?: boolean;
       /** The extra attack of the Light property with the other Light weapon (a bonus action; Nick: part of the Attack action). */
       offhand?: boolean;
+      /** A subclass's bonus-action attack (see TokenView.bonusAttacks): War Priest, the 2014 War Magic, Battle Magic ... */
+      bonusAttack?: string;
+      /** What the hit brings besides its damage, of the choices the attacker has (see TokenView.hitOptions). */
+      onHit?: string[];
       /** Crossbow Expert (2014): the bonus-action shot with a hand crossbow after the Attack action. */
       crossbow?: boolean;
       /** Push (weapon mastery): the hit does not push the creature. */

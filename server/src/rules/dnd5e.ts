@@ -2,6 +2,7 @@
 // reaction), timed conditions. The room core calls it through the RulesEngine interface (see engine.ts).
 import { randomBytes } from 'node:crypto';
 import {
+  heroAbilities,
   MANEUVERS,
   superiorityDie,
   sanitizeCharacter,
@@ -95,7 +96,9 @@ import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './au
 import { coverOf } from './cover5e';
 import { interceptorOf, protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
 import { alacrity } from './heroauras5e';
-import { preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
+import { hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
+import { bonusAttack, bonusAttacksOf, hitOptions, hitOptionsOf } from './strikes5e';
+import { destructive, distracts, duplicateAtTurnEnd, endDuplicate, unveil } from './subclass5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -480,7 +483,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const paid = asReaction && !!att.opportunity?.some((o) => o.id === tgt.id && o.paid); // the strike back of a reaction already spent
   if (asReaction && att.reactionUsed && !paid) throw new UserError('A reakciód már elhasználtad.');
   // a Cleave or the Light property's extra attack costs no attack of the action (checked below)
-  const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || !!msg.crossbow || msg.attackId === 'pole';
+  const free = !!msg.cleave || !!msg.offhand || !!msg.horde || !!msg.frenzy || !!msg.crossbow || !!msg.bonusAttack || msg.attackId === 'pole';
   if (ownTurn && !att.attacksLeft && !att.flurry && att.actionUsed && !free) throw new UserError('Az akciód már elhasználtad ebben a körben.');
 
   // an opportunity attack: the target is struck where it stood when it left the reach
@@ -554,7 +557,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     if (!att.actionUsed) throw new UserError('Előbb támadj az Attack akcióval a rúdfegyverrel.');
     if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
   }
-  if ([msg.cleave, msg.offhand, msg.horde, msg.frenzy, msg.crossbow].filter(Boolean).length > 1)
+  if ([msg.cleave, msg.offhand, msg.horde, msg.frenzy, msg.crossbow, msg.bonusAttack].filter(Boolean).length > 1)
     throw new UserError('Egy támadás csak egyféle plusz támadás lehet (Cleave, könnyű fegyver, Horde Breaker, Frenzy, Crossbow Expert).');
   // Crossbow Expert: the loading property does not bind; (2014) a bonus-action shot with a hand crossbow after the Attack action
   const crossbowExpert = heroHas('crossbow-expert') || heroHas('crossbow-expert-2014');
@@ -567,6 +570,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
       if (att.bonusUsed) throw new UserError('A bónusz cselekvésedet már elhasználtad.');
     }
   }
+  // a subclass's bonus-action attack (War Priest, War Magic, Battle Magic ...)
+  const extraAttack = msg.bonusAttack ? bonusAttack(room, att, hero, String(msg.bonusAttack), opt) : null;
   // the loading property: one shot with such a weapon per action (the other attacks of the Attack action go with something else)
   const inAction = ownTurn && !free && !legend && !opt.bonusAction && !(opt.source === 'unarmed' && att.flurry);
   if (opt.loading && !crossbowExpert && inAction && att.loaded && att.attacksLeft)
@@ -706,6 +711,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const shieldUp = guard.protector ? b.tokens.find((o) => o.id === guard.protector) : undefined;
   if (shieldUp || stillProtected(room, tgt)) mods.dis.push('Protection');
   mods.dis.push(...guard.dis);
+  if (distracts(att, tgt)) mods.adv.push('Invoke Duplicity');
   // an ally's aura (Aura of Authority)
   for (const name of allyAuraEdge(room, att, 'attack')) mods.adv.push(name);
   // averted eyes: the gazer is not seen
@@ -797,6 +803,12 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     smiteInfo = casterInfo(room, att);
     armed = true;
   }
+  // what the attacker asked the hit to bring (checked now, paid when it hits)
+  const extras = hitOptions(
+    room,
+    { att, tgt, hero, opt, melee, ft, ownTurn: ownTurn || !b.combat.active, flurry: fist, secret: att.hidden || tgt.hidden },
+    msg.onHit,
+  );
   // Protection: a companion of the target next to it may raise its shield (its reaction) before the roll: the attack waits for the answer
   const pre = preRollAsk(room, att, tgt, guard, dis.length > 0, opt.name);
   if (pre) {
@@ -818,6 +830,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
     addLog(room, guardLine(shieldUp, `Protection (reakció) – a pajzsával védi ${publicName(tgt)} lényt, a támadás hátránnyal megy.`), att.hidden || tgt.hidden);
   }
   // the turn's economy is spent now that the attack is certain to happen
+  unveil(room, att);
   if (att.helpedBy) delete att.helpedBy; // the Help is used up by this attack
   if (att.vexes === tgt.id) delete att.vexes;
   delete att.sapped;
@@ -833,6 +846,10 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   } else if (msg.horde) {
     delete att.horde;
     if (turnKey) att.hordeOn = turnKey;
+  } else if (extraAttack) {
+    if (b.combat.active) att.bonusUsed = true;
+    extraAttack.spend();
+    addLog(room, `➕ ${publicName(att)}: ${extraAttack.name}, bónusz támadás.`, att.hidden);
   } else if (msg.frenzy || msg.crossbow) {
     if (b.combat.active) att.bonusUsed = true;
   } else if (opt.bonusAction) {
@@ -899,6 +916,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   // the subclasses' once-a-turn extra damage of a weapon hit (added to the roll; spent only if it hits)
   const strikes = hero ? subclassStrikes(room, att, tgt, hero, opt, kind0, turnKey, ownTurn || !b.combat.active) : [];
   for (const s of strikes) damage = [...damage, s.part];
+  for (const x of extras) if (x.part) damage = [...damage, x.part];
   // a slayer weapon (Dragon Slayer, Sun Blade, Holy Avenger, Mace of Disruption): its dice against the creature types it names
   const slayKind = opt.slayer ? creatureTypeOf(room, tgt) : null;
   const slaying = opt.slayer && slayKind && opt.slayer.vs.some((v) => isCreatureType(slayKind, v)) ? opt.slayer : null;
@@ -981,6 +999,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   }
   // the roll may still be changed (Glorious Defense ...): what the attack does comes once nobody has anything to add
   const finish = (): void => {
+    if (res.hit) res = destructive(room, att, res);
     // Savage Attacker: once a turn, the weapon's dice of a hit are rolled again and the better roll counts (2014: a melee weapon)
     let savageNote = '';
     const savager =
@@ -1194,6 +1213,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
         s.spend();
         addLog(room, `   ${s.line}`, secret);
       }
+    if (res.hit) for (const x of extras) x.land(dealt);
+    if (res.hit && b.combat.active) hitDraws(room, att, tgt);
     if (res.hit && frenzyDice) {
       if (turnKey) att.frenzyOn = turnKey;
       addLog(room, `   😡 Frenzy: +${frenzyDice} sebzés (vakmerő támadás dühöngés közben).`, secret);
@@ -1606,6 +1627,7 @@ export const dnd5e: RulesEngine = {
     shedWhereForced(room);
     swallowSettle(room); // a dead swallower lets its meal out
     shapeSettle(room); // a dead shapechanger is in its true form
+    for (const t of room.battle.tokens) if (t.duplicate && (t.dead || t.conditions.some((c) => CANNOT_ACT.includes(c)))) endDuplicate(room, t);
     grappleSettle(room); // a grapple whose grappler fell or is out of reach ends
   },
   syncSheet(room, t, sync) {
@@ -1674,6 +1696,9 @@ export const dnd5e: RulesEngine = {
       delete t.innerHurt;
       delete t.averting;
       delete t.smitedOn;
+      delete t.castOn;
+      delete t.duplicate;
+      unveil(room, t);
     }
     delete room.battle.combat.resumeAfter;
   },
@@ -1704,6 +1729,7 @@ export const dnd5e: RulesEngine = {
       rageEnds(room, t);
     }
     delete t.rageFed;
+    duplicateAtTurnEnd(room, t);
     zonesAtTurnEnd(room, t);
     aurasAtTurnEnd(room, t);
     tickConditionTimers(room, t);
@@ -1764,6 +1790,10 @@ export const dnd5e: RulesEngine = {
     const hero = heroOf(room, t);
     if (hero) {
       if (hero.rules.length) out.features = featureViews(t, hero);
+      const abilities = heroAbilities(hero.d, hero.ctx.level, t);
+      if (abilities.length) out.abilities = abilities;
+      const bonus = bonusAttacksOf(room, t, hero);
+      if (bonus.length) out.bonusAttacks = bonus;
       out.hitDice = hitDiceOf(t, hero);
       const upTo = warMagicUpTo(hero.d.features);
       if (upTo !== null) out.warMagic = upTo;
@@ -1779,6 +1809,8 @@ export const dnd5e: RulesEngine = {
       const m = marked ? monsterOf(room, marked) : undefined;
       if (m) out.markLore = { resist: m.resist, immune: [...m.immune, ...m.conditionImmune], vulnerable: m.vulnerable };
     }
+    const hits = hitOptionsOf(room, t);
+    if (hits.length) out.hitOptions = hits;
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);
     if (form?.image) {

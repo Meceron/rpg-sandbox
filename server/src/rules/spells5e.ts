@@ -147,6 +147,7 @@ import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 import { sideOf } from './auras5e';
+import { destructive, heroSpecial, spellSaveDis, thunderbolt, turnOf, unveil } from './subclass5e';
 import { NO_COVER, coverOf } from './cover5e';
 import { swallowOnFailedSave } from './swallow5e';
 
@@ -276,7 +277,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     throw new UserError(`${caster.name} ebben az alakban nem használhatja: ${entryName}.`);
   // a hero's own ability aimed on the map (a Dragonborn's breath ...): made as a spell too, its uses are its feature's
   const ownHero = isHeroAbility(String(msg.spellId ?? '')) ? heroOf(room, caster) : null;
-  const own = ownHero ? heroAbilities(ownHero.d, ownHero.ctx.level).find((a) => a.id === msg.spellId) : undefined;
+  const own = ownHero ? heroAbilities(ownHero.d, ownHero.ctx.level, caster).find((a) => a.id === msg.spellId) : undefined;
   const ownRule = own ? ownHero!.rules.find((r) => r.key === own.feature) : undefined;
   const known = cat.spells.find((s) => s.id === msg.spellId);
   const spell = own ?? abilitySpell ?? (known ? asCast(known) : undefined);
@@ -325,6 +326,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       throw new UserError(`A(z) ${featSpell.feat} ingyenes ${spell.name}-ját már elhasználtad: a következő hosszú pihenővel jön vissza.`);
   }
   if (!isDm && info.kind !== 'pc') throw new UserError('Karakterlap nélkül csak a DM varázsolhat a nevedben.');
+  if (own?.special) return heroSpecial(room, actor, caster, ownHero!, own, ownRule, msg);
   // armor the hero is not trained with: no spell can be cast in it (the DM too: take it off on the sheet)
   const badArmor = ability || own ? undefined : untrainedArmorOf(caster);
   if (badArmor) throw new UserError(`${caster.name} nem tud varázsolni: nem jártas ebben a páncélban (${badArmor}).`);
@@ -593,8 +595,10 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       if (swaps && !own) caster.warMagicUsed = true;
       if (left > 0) caster.attacksLeft = left;
       else delete caster.attacksLeft;
+      if (isSpell) caster.castOn = { turn: turnOf(room), level: spell.level };
     }
   }
+  if (isSpell) unveil(room, caster); // Cloak of Shadows ends with a spell
   if (!free) {
     caster.slotsUsed ??= Array(9).fill(0);
     caster.slotsUsed[slot - 1] += 1;
@@ -672,6 +676,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const inflictOn = (t: Token, total: number, crit: boolean): { before: number } => {
     const h = hurt(t, total);
     afterHurt(room, t, h, total, crit, caster);
+    if (!msg.noPush && casterHas('thunderbolt-strike'))
+      thunderbolt(
+        room,
+        caster,
+        t,
+        parts.map((p) => p.type),
+        total,
+      );
     return { before: h.before };
   };
   // the conditions a spell holds a creature with (Hold Person) end with the caster's concentration or a save made again at the end of the
@@ -786,6 +798,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         addLog(room, `   🔮 Seeking Spell: ${describeToHit(res, terms)} – mellé, újradob.`, secretOf(t));
         res = resolveAttack(roll);
       }
+      if (res.hit) res = destructive(room, caster, res);
       const empowered = res.hit && mm === 'empowered' && i === 0 ? empowerDamage(res, meta!.n, attackRng) : '';
       if (caster.helpedBy && i === 0) delete caster.helpedBy;
       const verdict = res.hit ? (res.crit ? 'KRITIKUS TALÁLAT' : 'találat') : res.fumble ? 'mellé (1-es)' : 'mellé';
@@ -813,6 +826,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         applyConditions(t);
         dealt += taken.total;
         if (boost?.pushFt && !msg.noPush) repel(room, caster, t, boost);
+        if (!msg.noPush && casterHas('thunderbolt-strike'))
+          thunderbolt(
+            room,
+            caster,
+            t,
+            parts.map((p) => p.type),
+            taken.total,
+          );
       } else if (potentMiss && parts.length) {
         // Potent Cantrip (2024): a missed cantrip still does half its damage, with no other effect
         const rolledMiss = rollDamage(parts, undefined, attackRng);
@@ -832,7 +853,9 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     });
   } else if (spell.save) {
     // one damage roll for everybody; every target makes its own saving throw
-    const rolled = parts.length ? rollDamage(parts, firstDice.dmg, attackRng) : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
+    const rolled = parts.length
+      ? destructive(room, caster, rollDamage(parts, firstDice.dmg, attackRng))
+      : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
     const empowered = mm === 'empowered' ? empowerDamage(rolled, meta!.n, attackRng) : '';
     if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, caster.hidden);
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;
@@ -869,7 +892,17 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         magic: !ability && !own?.mundane,
         from: ability || own ? undefined : caster,
       });
-      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened, advWhy);
+      const disWhy =
+        isSpell || own!.foes
+          ? spellSaveDis(
+              room,
+              caster,
+              t,
+              parts.map((p) => p.type),
+            )
+          : '';
+      if (disWhy) addLog(room, `   ↳ ${publicName(t)}: ${disWhy} – hátrány a mentőre.`, secretOf(t));
+      const { d20, note: twice } = saveD20(t, spell.save.ability, heightened || !!disWhy, advWhy);
       const save = spell.save;
       // (a failed save that Legendary Resistance or Indomitable may save waits for that answer; the summary goes on without it)
       saveThen(room, t, save.ability, dc, d20 + bonus, (got) => {
@@ -948,7 +981,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   } else if (spell.damage) {
     // damage without a roll or a save: it just hits
     for (const t of targets) {
-      const rolled = rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng);
+      const rolled = destructive(room, caster, rollDamage(parts, t === targets[0] ? firstDice.dmg : undefined, attackRng));
       const empowered = mm === 'empowered' && t === targets[0] ? empowerDamage(rolled, meta!.n, attackRng) : '';
       if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, secretOf(t));
       if (!areaHexes) fxStrike(caster, t, 'magic', 'hit', parts[0]?.type);

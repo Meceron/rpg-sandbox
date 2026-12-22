@@ -424,7 +424,11 @@ export function heroAttacksPerAction(features: readonly { name: string }[], clas
 export function warMagicUpTo(features: readonly { name: string; text?: string }[]): number | null {
   const says = (what: RegExp) => features.some((f) => what.test(f.text ?? ''));
   if (says(/replace two of the attacks with a casting of one of your level 1 or (?:level )?2/i)) return 2;
-  return says(/replace one of the attacks with a casting of one of your [\w ]*cantrips/i) ? 0 : null;
+  // (the 2024 College of Valor's Extra Attack: a cantrip in place of one of the attacks)
+  return says(/replace one of the attacks with a casting of one of your [\w ]*cantrips/i) ||
+    says(/cast one of your cantrips .{0,60}in place of one of those attacks/i)
+    ? 0
+    : null;
 }
 
 /** How many attacks such a spell takes the place of: a cantrip one, a spell of level 1-2 two (Improved War Magic); 0: it cannot. */

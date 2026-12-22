@@ -107,7 +107,10 @@ export function featureViews(t: Token, hero: Hero): FeatureView[] {
       ...(rule.restOnly ? { restOnly: true } : {}),
       ...(rule.auto ? { auto: true } : {}),
       ...(rule.aimed ? { aimed: true } : {}),
-      ...((rule.key === 'rage' && t.raging) || (rule.key.startsWith('indomitable') && t.indomitable) || (rule.key.startsWith('wild-shape') && t.wild)
+      ...((rule.key === 'rage' && t.raging) ||
+      (rule.key.startsWith('indomitable') && t.indomitable) ||
+      (rule.key.startsWith('wild-shape') && t.wild) ||
+      (rule.key === 'destructive-wrath' && t.destructive)
         ? { active: true }
         : {}),
     };
