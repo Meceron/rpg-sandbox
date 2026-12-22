@@ -2082,6 +2082,68 @@ test('Polearm Master: a creature stepping into the reach of the held glaive draw
   }
 });
 
+COMBAT_FEATS.push(
+  {
+    id: 'mobile14',
+    name: 'Mobile',
+    source: 'builtin',
+    text: "Your speed increases by 10 feet. When you make a melee attack against a creature, you don't provoke opportunity attacks from that creature for the rest of the turn, whether you hit or not.",
+  },
+  {
+    id: 'speedy24',
+    name: 'Speedy',
+    source: 'builtin',
+    text: 'Speed Increase. Your Speed increases by 10 feet. Agile Movement. Opportunity Attacks have Disadvantage against you.',
+  },
+);
+
+test('Mobile (#7): no opportunity attack from the creature it made a melee attack at in the turn, a miss counts too; from the others there is', () => {
+  for (const [feats, strikes, reacts] of [
+    [['mobile14'], true, false],
+    [['mobile14'], false, true],
+    [[], true, true],
+  ] as const) {
+    const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+    try {
+      withFeats(w, [...feats]);
+      w.ogre.hp = w.ogre.maxHp = 500;
+      handleMessage(w.room, dm, { type: 'startCombat' });
+      while (w.room.battle.combat.turnTokenId !== w.me.id) handleMessage(w.room, dm, { type: 'nextTurn' });
+      delete w.ogre.monsterId; // a plain token: the attack stays an offer, so it can be seen
+      if (strikes) handleMessage(w.room, w.player, swing(w, 'w0', { d20: [2] }));
+      handleMessage(w.room, dm, { type: 'moveToken', id: w.me.id, q: w.me.q - 3, r: w.me.r });
+      assert.equal(offeredTo(w.ogre, w.me.id), reacts, `${feats.join()} ${strikes}`);
+    } finally {
+      w.done();
+    }
+  }
+});
+
+test('Speedy (#7): the opportunity attacks at the hero go with disadvantage', () => {
+  const w = setup('fighter-en', { str: 16 }, ['greatsword-t']);
+  try {
+    withFeats(w, ['speedy24']);
+    handleMessage(w.room, dm, { type: 'startCombat' });
+    while (w.room.battle.combat.turnTokenId !== w.me.id) handleMessage(w.room, dm, { type: 'nextTurn' });
+    delete w.ogre.monsterId;
+    handleMessage(w.room, dm, { type: 'moveToken', id: w.me.id, q: w.me.q - 3, r: w.me.r });
+    assert.ok(offeredTo(w.ogre, w.me.id));
+    handleMessage(w.room, dm, {
+      type: 'attack',
+      attackerId: w.ogre.id,
+      targetId: w.me.id,
+      reaction: true,
+      custom: { name: 'Bunkó', bonus: 5, damage: '1d8', rangeFt: 5 },
+    });
+    assert.ok(
+      log(w.room).some((l) => l.includes('Speedy')),
+      log(w.room).slice(-3).join(' | '),
+    );
+  } finally {
+    w.done();
+  }
+});
+
 const withFeats = (w: Ctx, feats: string[]) => {
   setCatalog(mergeCatalogs(getCatalog(), { feats: COMBAT_FEATS } as never));
   const book = getCharacterBook();

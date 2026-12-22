@@ -143,7 +143,7 @@ import {
   touchedWeapon,
 } from './zones5e';
 import { wakeUp } from './dying5e';
-import { hasWarCaster, warMagicOf, attacksPerAction } from './economy5e';
+import { hasWarCaster, warMagicOf, attacksPerAction, noteStruck } from './economy5e';
 import { type Hero, heroOf, usesLeft, spendUses } from './features5e';
 import { castsInForm } from './wildshape5e';
 import { sideOf } from './auras5e';
@@ -767,6 +767,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       );
       // a ranged spell attack with a hostile creature next to the caster goes with disadvantage
       if (spell.attack !== 'melee' && hostileNextTo(room, caster)) mods.dis.push('közeli ellenség');
+      if (spell.attack === 'melee') noteStruck(room, caster, t);
       featureEdges(caster, t, mods);
       spendEdges(caster, t);
       const mode = combineMode(mods, manual);

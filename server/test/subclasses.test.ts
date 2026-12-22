@@ -383,6 +383,55 @@ hero(
 );
 
 hero(
+  'The auras are listed among the active effects of whoever stands in them (#2), and go when it walks out',
+  [PROTECTION, ['Aura of Devotion', "You and friendly creatures within 10 feet of you can't be charmed while you are conscious."]],
+  { level: 7 },
+  (w) => {
+    const { room, me, friend, ogre, mate } = w;
+    const aurasOf = (id: string) => buildView(room, mate, new Set()).battle.tokens.find((t) => t.id === id)?.auras;
+    assert.deepEqual(
+      aurasOf(friend.id)?.map((a) => [a.name, a.what, a.by]),
+      [
+        ['Aura of Protection', '+3 a mentőkre', me.id],
+        ['Aura of Devotion', 'nem bájolható el', me.id],
+      ],
+    );
+    assert.equal(aurasOf(me.id)?.length, 2);
+    assert.equal(aurasOf(ogre.id), undefined, 'not the enemy');
+    place(w, friend, 8, 5);
+    assert.equal(aurasOf(friend.id), undefined, 'out of the aura');
+  },
+);
+
+hero(
+  'Fancy Footwork (#7): the creature it made a melee attack at cannot strike when it walks away in the turn',
+  [
+    [
+      'Fancy Footwork',
+      "During your turn, if you make a melee attack against a creature, that creature can't make Opportunity Attacks against you for the rest of your turn.",
+    ],
+  ],
+  { equipment: [{ itemId: 'longsword-t' }] },
+  (w) => {
+    const { room, me, ogre } = w;
+    delete ogre.monsterId; // a plain token: the attack would stay an offer
+    startOn(room, me.id);
+    blow(w, ogre, 2, { attackerId: me.id });
+    place(w, me, 2, 5);
+    assert.equal(ogre.opportunity, undefined);
+    // the next turn starts over
+    startOn(room, ogre.id);
+    place(w, me, 5, 5);
+    startOn(room, me.id);
+    place(w, me, 2, 5);
+    assert.deepEqual(
+      (w.ogre as { opportunity?: { id: string }[] }).opportunity?.map((o) => o.id),
+      [me.id],
+    );
+  },
+);
+
+hero(
   'Aura of Alacrity: 10 feet for the paladin, and for an ally that starts its turn in the aura until the end of its next turn',
   [PROTECTION, ['Aura of Alacrity', 'Your Speed increases by 10 feet.']],
   { level: 7 },

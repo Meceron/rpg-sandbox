@@ -472,3 +472,52 @@ test("#36: the DM is bound by the economy in the token's own turn: Multiattack, 
     done();
   }
 });
+
+// ---------- who leaves without an opportunity attack (issue #7) ----------
+
+/** The ogre's turn, next to Arthas: it walks away. Was the hero offered the attack? */
+function ogreLeaves(traits: { name: string; text: string }[], change: (w: ReturnType<typeof setup>) => void = () => {}): boolean {
+  const w = setup();
+  try {
+    setCatalog(mergeCatalogs(getCatalog(), { monsters: [{ ...OGRE, traits }] }));
+    handleMessage(w.room, dm, { type: 'moveToken', id: w.ogre.id, ...offsetToAxial(6, 5) });
+    startOn(w.room, w.ogre.id);
+    change(w);
+    handleMessage(w.room, dm, { type: 'moveToken', id: w.ogre.id, ...offsetToAxial(9, 5) });
+    return !!w.pc.opportunity?.some((o) => o.id === w.ogre.id);
+  } finally {
+    w.done();
+  }
+}
+
+test('#7: Flyby (2014) and Agile (2024) leave the reach without an opportunity attack, other traits do not', () => {
+  assert.equal(ogreLeaves([]), true);
+  assert.equal(ogreLeaves([{ name: 'Flyby', text: "The owl doesn't provoke opportunity attacks when it flies out of an enemy's reach." }]), false);
+  assert.equal(ogreLeaves([{ name: 'Agile', text: "The deer doesn't provoke an Opportunity Attack when it moves out of an enemy's reach." }]), false);
+  assert.equal(ogreLeaves([{ name: 'Keen Smell', text: 'The ogre has advantage on Perception checks that rely on smell.' }]), true);
+});
+
+test('#7: an opportunity attack needs a mover one can see: none at an invisible one or by a blinded one, unless another sense helps', () => {
+  assert.equal(
+    ogreLeaves([], (w) => w.ogre.conditions.push('invisible')),
+    false,
+  );
+  assert.equal(
+    ogreLeaves([], (w) => w.pc.conditions.push('blinded')),
+    false,
+  );
+  // the other way round: an invisible hero leaves the ogre, then one with blindsight
+  for (const senses of [[], ['Blindsight 60 ft.']]) {
+    const w = setup();
+    try {
+      setCatalog(mergeCatalogs(getCatalog(), { monsters: [{ ...OGRE, senses }] }));
+      handleMessage(w.room, dm, { type: 'moveToken', id: w.ogre.id, ...offsetToAxial(6, 5) });
+      startOn(w.room, w.pc.id);
+      w.pc.conditions.push('invisible');
+      handleMessage(w.room, w.player, { type: 'moveToken', id: w.pc.id, ...offsetToAxial(2, 5) });
+      assert.equal(!!w.ogre.reactionUsed, senses.length > 0);
+    } finally {
+      w.done();
+    }
+  }
+});
