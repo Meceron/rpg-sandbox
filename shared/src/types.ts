@@ -517,6 +517,8 @@ export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
   concentrationAdvantage?: boolean;
   /** Hunter's Lore: the damage the creature marked by the hero's Hunter's Mark is immune / resistant / vulnerable to. */
   markLore?: { resist: string[]; immune: string[]; vulnerable: string[] };
+  /** The auras of allied paladins the creature stands in (Aura of Protection ...): `by` is the paladin's token. */
+  auras?: { key: string; name: string; by: string; what: string }[];
   /** The weapons and shields of the character's sheet and which of them are in hand; for the owner and the DM. */
   handItems?: HandItem[];
   /** A hero with a character sheet: its class features that do something (uses left, cost ...). */

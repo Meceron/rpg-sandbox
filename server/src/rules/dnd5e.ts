@@ -97,7 +97,7 @@ import { CasterInfo, casterInfo, doCast } from './spells5e';
 import { allyAuraEdge, aurasAtTurnStart, aurasAtTurnEnd, touchAuras } from './auras5e';
 import { coverOf } from './cover5e';
 import { protectionLasts, stillProtected, protectionEnds, guardLine } from './guard5e';
-import { alacrity } from './heroauras5e';
+import { alacrity, auraNotes } from './heroauras5e';
 import { shieldsOf, hitDraws, preRollAsk, rescuerOf, spoilerOf, type Guard } from './reactions5e';
 import { bonusAttack, bonusAttacksOf, hitFollows, hitOptions, hitOptionsOf, subclassAttacks, type Strike } from './strikes5e';
 import { beastMark, companionStrike, forgoAttack, isCompanion, trainedStrikes } from './companion5e';
@@ -1890,6 +1890,8 @@ export const dnd5e: RulesEngine = {
     if (hits.length) out.hitOptions = hits;
     // the beast's picture instead of the hero's portrait
     const form = formOf(room, t);
+    const auras = auraNotes(room, t);
+    if (auras.length) out.auras = auras;
     if (form?.image) {
       out.portrait = undefined;
       out.monsterImage = form.image;
