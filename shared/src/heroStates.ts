@@ -7,12 +7,15 @@ import { WILD } from './wildSurge';
 export function pointSpells(features: readonly { name: string; text?: string }[]): string[] {
   const text = (name: string) => features.find((f) => f.name.trim().toLowerCase() === name)?.text;
   if (text('psionic sorcery') === undefined) return [];
-  return [...(text('psionic spells') ?? '').matchAll(/^\s*\d+:\s*(.+)$/gm)].flatMap((m) =>
-    m[1]
+  return (text('psionic spells') ?? '').split('\n').flatMap((line) => {
+    const colon = line.indexOf(':');
+    if (colon < 0 || !/^\d+$/.test(line.slice(0, colon).trim())) return []; // a row of the table: "3: Arms of Hadar, ..."
+    return line
+      .slice(colon + 1)
       .split(',')
       .map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
-  );
+      .filter(Boolean);
+  });
 }
 
 /** The names of the lasting states of the high level features, as the riders on the hero carry them. */
