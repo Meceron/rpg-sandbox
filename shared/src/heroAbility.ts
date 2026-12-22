@@ -39,6 +39,10 @@ export interface HeroAbility extends SpellDef {
   noCost?: boolean;
   /** The state of the hero it uses up. */
   spends?: string;
+  /** Whoever stood near the space left behind is crushed and pulled there. */
+  implode?: boolean;
+  /** Free once until a long rest, then this many sorcery points. */
+  orPoints?: number;
 }
 
 const PREFIX = 'hero:';
@@ -220,6 +224,8 @@ export function heroAbilities(d: Pick<Derived, 'features' | 'mods' | 'proficienc
   const now = (name: string) => !!state.id && stateOn({ id: state.id, riders: state.riders }, name);
   if (now(WILD.teleport)) teleport('wild-teleport', 'Vad mágia: teleport', 'wild-magic-surge', 60, { noCost: true, uses: 0, spends: WILD.teleport });
   if (now(WILD.step)) teleport('wild-step', 'Vad mágia: villanás', 'wild-magic-surge', 20, { uses: 0 });
+  if (has('warping-implosion'))
+    teleport('implosion', 'Warping Implosion', 'warping-implosion', 120, { castingTime: 'action', uses: 0, implode: true, orPoints: 5 });
   if (has('moonlight-step')) teleport('moonlight-step', 'Moonlight Step', 'moonlight-step', 30, { edge: 'any' });
   return out;
 }

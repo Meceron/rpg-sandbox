@@ -88,6 +88,7 @@ import {
   type TokenRider,
   type DamageRoll,
   swiftCast,
+  pointSpells,
   WILD,
   summonOf,
   statBuffOf,
@@ -158,6 +159,7 @@ import {
   seenConditions,
   spendEdges,
   destructive,
+  poolRule,
   heroSpecial,
   spellSaveDis,
   thunderbolt,
@@ -276,10 +278,17 @@ function arcaneWard(room: Room, t: Token, hero: Hero, slot: number): void {
 /** A Metamagic option is put on a cast: the line of the log. */
 const metaLine = (o: MetamagicOption, cost: number, left: number): string =>
   `   🔮 Metamágia: ${o.name} (${cost} varázslópont, ${left} maradt) – ${METAMAGIC_NOTE[o.key]}.`;
+/** The sorcery points a hero has left. */
+const sorceryLeft = (t: Token, hero: Hero): number => {
+  const pool = poolRule(hero, 'sorcery');
+  return pool ? (usesLeft(t, pool, hero.ctx) ?? 0) : 0;
+};
 /** A spell a feature casts by itself (a surge of wild magic): nothing of the turn, no slot, no concentration, whatever its reach. */
 export interface OwnCast {
   /** The save against it fails by itself (a willing target). */
   sureFail?: boolean;
+  /** It needs its concentration all the same. */
+  concentration?: boolean;
 }
 
 export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type: 'cast' }>, wild?: OwnCast): void {
@@ -305,7 +314,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   const known = cat.spells.find((s) => s.id === msg.spellId);
   const found = own ?? abilitySpell ?? (known ? asCast(known) : undefined);
   if (!found) throw new UserError('Nincs ilyen varázslat a katalógusban.');
-  const spell: SpellDef = wild ? { ...found, concentration: false } : found;
+  const spell: SpellDef = wild && !wild.concentration ? { ...found, concentration: false } : found;
   if (isAway(caster)) throw new UserError(`${caster.name} most nincs itt (${WILD.astral}).`);
   const limited = ability ? limitedUse(room, caster, ability.section, ability.index) : null;
   checkUsable(caster, limited);
@@ -366,6 +375,14 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
         : 'Ezt a varázslatot nem ismered (a karakterlapodon felvehetsz újat).',
     );
 
+  // Psionic Sorcery: a psionic spell for its level in sorcery points
+  const pointHero = msg.points && isSpell && spell.level > 0 ? heroOf(room, caster) : null;
+  if (msg.points) {
+    if (!pointHero || !pointSpells(pointHero.d.features).includes(spell.name.toLowerCase()))
+      throw new UserError('Varázslópontból csak a Psionic Spells varázslatai mondhatók (Psionic Sorcery).');
+    if (sorceryLeft(caster, pointHero) < spell.level) throw new UserError(`Ehhez ${spell.level} varázslópont kell.`);
+  }
+
   // a ritual: the spell's own level, no slot, 10 minutes longer (so never in combat, not even for the DM's hero)
   const ritual = !!msg.ritual && spell.level > 0 && !featFree;
   if (ritual && !spell.ritual) throw new UserError('Ez a varázslat nem rituálé.');
@@ -385,15 +402,18 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
             ? (featSpell?.level ?? spell.level)
             : charged
               ? charged.level
-              : ritual
+              : ritual || pointHero
                 ? spell.level
                 : clampInt(msg.slot ?? spell.level, spell.level, 9, spell.level);
   // a monster pays a slot only for a spell its block lists by slot level (its at-will and daily spells are counted apart)
-  const free = (info.kind !== 'pc' && entry?.use.kind !== 'slot') || spell.level === 0 || featFree || ritual || !!charged || (isDm && !!msg.free);
+  const free =
+    (info.kind !== 'pc' && entry?.use.kind !== 'slot') || spell.level === 0 || featFree || ritual || !!pointHero || !!charged || (isDm && !!msg.free);
   if (!free && (info.slots[slot - 1] ?? 0) - (caster.slotsUsed?.[slot - 1] ?? 0) <= 0) throw new UserError(`Nincs szabad ${slot}. szintű varázshelyed.`);
 
   // the turn: the action, bonus action or reaction the spell takes (a feat's free cast may take its own: Pact of the Chain's Find Familiar)
   const meta = msg.metamagic && !own ? metamagicFor(room, caster, spell, slot, String(msg.metamagic), msg.metamagicType) : null;
+  if (pointHero && meta && sorceryLeft(caster, pointHero) < spell.level + meta.cost)
+    throw new UserError(`Ehhez ${spell.level + meta.cost} varázslópont kell (a metamágiával együtt).`);
   const mm = meta?.o.key;
   const combat = b.combat.active && !wild;
   const ownTurn = combat && b.combat.turnTokenId === caster.id;
@@ -637,6 +657,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
   if (featFree && featSpell?.free === 'long')
     caster.featureUsed = { ...caster.featureUsed, [featSpellKey(spell.id)]: (caster.featureUsed?.[featSpellKey(spell.id)] ?? 0) + 1 };
   if (meta) spendUses(caster, meta.rule, meta.cost);
+  if (pointHero) spendUses(caster, poolRule(pointHero, 'sorcery')!, spell.level);
   if (own && ownRule?.uses && own.uses) spendUses(caster, ownRule, own.uses);
   // the surges that wait for a spell: the most of its damage, weaker saves against it
   const maxed = isSpell && !wild && !healDice && parts.length > 0 && inState(caster, WILD.max);
@@ -656,11 +677,13 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       ? ` (hely nélkül: ${featSpell!.feat})`
       : ritual
         ? ' (rituáléként, hely nélkül, +10 perc)'
-        : slot > spell.level
-          ? entry && entry.use.kind !== 'slot'
-            ? ` (${slot}. szintű változat)` // a monster's daily or at-will spell: no slot is spent
-            : ` (${slot}. szintű hellyel)`
-          : '';
+        : pointHero
+          ? ` (hely helyett ${spell.level} varázslópont: Psionic Sorcery)`
+          : slot > spell.level
+            ? entry && entry.use.kind !== 'slot'
+              ? ` (${slot}. szintű változat)` // a monster's daily or at-will spell: no slot is spent
+              : ` (${slot}. szintű hellyel)`
+            : '';
   addLog(
     room,
     `${lairCast ? `🏰 ${A} odú-akciója` : abilitySpell || own ? `${own ? '💥' : '🐉'} ${A} használja` : `✨ ${A} varázsol`}: ${spell.name}${upcast}${areaHexes ? ` (${describeArea(area!)})` : ''}${targets.length ? ` → ${targets.map(publicName).join(', ')}` : areaHexes ? ' – senkit nem ér el' : ''}`,
@@ -899,9 +922,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
     });
   } else if (spell.save) {
     // one damage roll for everybody; every target makes its own saving throw
-    const rolled = parts.length
-      ? strong(rollDamage(parts, firstDice.dmg, attackRng))
-      : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
+    const rolled = parts.length ? strong(rollDamage(parts, firstDice.dmg, attackRng)) : { damage: [] as ReturnType<typeof rollDamage>['damage'], total: 0 };
     const empowered = mm === 'empowered' ? empowerDamage(rolled, meta!.n, attackRng) : '';
     if (empowered) addLog(room, `   🔮 Empowered Spell: újradobott kockák ${empowered}.`, caster.hidden);
     const dc = isDm && Number.isFinite(msg.saveDc) ? Math.round(Number(msg.saveDc)) : info.saveDc;

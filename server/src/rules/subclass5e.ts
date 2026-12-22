@@ -19,6 +19,8 @@ import {
   type HeroAbility,
   type Hex,
   type Token,
+  FLESH,
+  SKILLS,
   WILD,
 } from '@rpg/shared';
 import { fxMove } from '../fx';
@@ -31,7 +33,7 @@ import { addCondition, conditionName } from './dying5e';
 import { healToken } from './rest5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
 import { describeParts } from './spells5e';
-import { surge, tamedSurge } from './surge5e';
+import { freeSpell, isAway, surge, tamedSurge } from './surge5e';
 import { blessDie, dropRiders, immuneTo, repel, saveBonusOf, saveD20 } from './zones5e';
 
 /** The turn going on ("round:token"), '' out of combat. */
@@ -279,6 +281,74 @@ export function subclassFeature(u: FeatureUse): boolean {
     case 'tamed-surge':
       tamedSurge(room, t, String(u.p.mode ?? ''), () => settle(1));
       return true;
+    case 'knowledge-of-the-ages': {
+      const skill = SKILLS.find((s) => s.id === u.p.mode);
+      if (!skill) throw new UserError('Válassz egy jártasságot.');
+      settle(1);
+      state(t, 'Knowledge of the Ages', 100, `jártas: ${skill.name}`);
+      t.riders!.at(-1)!.skill = skill.id;
+      addLog(room, `📚 ${name}: Knowledge of the Ages – 10 percig jártas: ${skill.name}.`, t.hidden);
+      return true;
+    }
+    case 'read-thoughts': {
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 60) throw new UserError('A célpont túl messze van (60 láb).');
+      const safe = `rt:${t.id}`;
+      if (o.auraSafe?.includes(safe)) throw new UserError(`${o.name} ellenállt: a következő hosszú pihenőig nem próbálhatod újra.`);
+      settle(1);
+      for (const x of b.tokens) dropRiders(x, (r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      burst(room, t, o, {
+        name: 'Read Thoughts',
+        ability: 'wis',
+        dc: hero.d.spellSaveDc ?? 8 + hero.d.proficiency + hero.d.mods.wis,
+        parts: [],
+        failed: () => {
+          const note = `${name} olvassa a gondolatait (60 lábon belül)`;
+          (o.riders ??= []).push({ spell: 'Read Thoughts', by: t.id, dice: '', type: '', note, rounds: 10 });
+          return `${note}, 1 percig`;
+        },
+        passed: () => {
+          o.auraSafe = [...(o.auraSafe ?? []), safe];
+        },
+      });
+      return true;
+    }
+    case 'thoughts-suggestion': {
+      const open = (o: Token) => !o.dead && !!o.riders?.some((r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      const o = b.tokens.find(open);
+      if (!o) throw new UserError('Most senkinek nem olvasod a gondolatait (előbb Read Thoughts).');
+      settle(0);
+      dropRiders(o, (r) => r.spell === 'Read Thoughts' && r.by === t.id);
+      addLog(room, `🧠 ${name} parancsot ad ${publicName(o)} elméjének.`, t.hidden || o.hidden);
+      if (!freeSpell(room, t, 'Suggestion', 2, { targetIds: [o.id] }, { sureFail: true, concentration: true }))
+        addLog(room, '   ↳ Suggestion: nincs a katalógusban, a DM vezeti (a célpont nem ment ellene).', t.hidden);
+      return true;
+    }
+    case 'visions-of-the-past':
+      settle(1);
+      addLog(room, `📚 ${name}: Visions of the Past – meditálni kezd, a látomásokat a DM meséli el.`, t.hidden);
+      return true;
+    case 'telepathic-speech': {
+      const o = u.target();
+      if (o.id === t.id) throw new UserError('Egy másik lényt válassz.');
+      if (feet(o) > 30) throw new UserError('A célpont túl messze van (30 láb).');
+      settle(0);
+      state(t, 'Telepathic Speech', 10 * level, `gondolatban beszél vele: ${publicName(o)}`);
+      addLog(room, `🧠 ${name}: Telepathic Speech – ${level} percig gondolatban beszélhet vele: ${publicName(o)}.`, t.hidden || o.hidden);
+      return true;
+    }
+    case 'revelation-in-flesh': {
+      const set = String(u.p.mode ?? '')
+        .split('+')
+        .filter((k) => FLESH[k]);
+      if (!set.length || new Set(set).size !== set.length) throw new UserError('Válaszd ki, miben változik a tested.');
+      if ((usesLeft(t, rule, hero.ctx) ?? 0) < set.length) throw new UserError(`Ehhez ${set.length} varázslópont kell.`);
+      settle(set.length);
+      state(t, 'Revelation in Flesh', 100, set.map((k) => FLESH[k]).join('; '));
+      addLog(room, `🐙 ${name}: Revelation in Flesh (10 perc) – ${set.map((k) => FLESH[k]).join('; ')}.`, t.hidden);
+      return true;
+    }
     case 'trickery-cloak':
       settle(1);
       veil(room, t, 'Cloak of Shadows', 2);
@@ -435,7 +505,7 @@ export function standable(room: Room, t: Token, at: Hex): boolean {
 
 // ---------- the psionic powers that are free once, then cost dice (until a long rest) ----------
 // (the Trance of Order costs sorcery points the same way)
-const poolRule = (hero: Hero, pool: string) => hero.rules.find((r) => r.pool === pool && r.uses);
+export const poolRule = (hero: Hero, pool: string) => hero.rules.find((r) => r.pool === pool && r.uses);
 /** Whether it can be used now: not used yet, or enough Psionic Energy Dice left. */
 export function canPay(t: Token, hero: Hero, key: string, dice: number, poolKey = 'psi'): boolean {
   const pool = poolRule(hero, poolKey);
@@ -491,7 +561,9 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
   )
     throw new UserError('Oda nem látsz.');
   if (own.special === 'duplicate' && t.duplicate && distance(t.duplicate, at) * ft > 30) throw new UserError('Az illúzió egyszerre 30 lábat mozog.');
+  if (own.orPoints && !canPay(t, hero, own.feature, own.orPoints, 'sorcery')) throw new UserError(`${own.name}: ehhez már ${own.orPoints} varázslópont kell.`);
   // from here on nothing fails
+  if (own.orPoints) payOnce(t, hero, own.feature, own.orPoints, 'sorcery');
   if (inCombat && !own.noCost) {
     if (bonus) t.bonusUsed = true;
     else {
@@ -529,6 +601,32 @@ function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number):
   if (own.feature === 'travel-along-the-tree') delete t.travel;
   if (own.far) t.travelFar = true;
   if (own.step) feyStep(room, t, own.step, own.saveDc, from);
+  if (own.implode) implode(room, t, own.saveDc, from);
+}
+/** Warping Implosion: everybody within 30 feet of the space left is crushed, and pulled as close to it as there is room. */
+function implode(room: Room, t: Token, dc: number, from: Hex): void {
+  const ft = feetPerHex(room);
+  const near = room.battle.tokens
+    .filter((o) => o.id !== t.id && !o.dead && !isAway(o) && distance(o, from) * ft <= 30)
+    .sort((x, y) => distance(x, from) - distance(y, from));
+  for (const o of near)
+    burst(room, t, o, {
+      name: 'Warping Implosion',
+      ability: 'str',
+      dc,
+      parts: [{ dice: '3d10', flat: 0, type: 'force' }],
+      half: true,
+      failed: () => {
+        let to: Hex | undefined;
+        for (const h of hexLine(o, from).slice(1)) {
+          if (!standable(room, o, h)) break;
+          to = h;
+        }
+        if (!to) return '';
+        jump(room, o, to);
+        return 'odarántja';
+      },
+    });
 }
 
 function placeDuplicate(room: Room, t: Token, hero: Hero, own: HeroAbility, at: Hex): void {
@@ -631,10 +729,12 @@ export function fatedD20(t: Token, mode: 'adv' | 'dis' | 'normal', given?: numbe
 
 /** The conditions of a creature as another one meets them: the invisible one is seen by who sees the invisible. */
 export function seenConditions(room: Room, viewer: Token, o: Token): string[] {
-  if (!o.conditions.includes('invisible') || !seesInvisible(viewer)) return o.conditions;
+  if (!o.conditions.includes('invisible') || !seesInvisible(viewer, distance(viewer, o) * feetPerHex(room))) return o.conditions;
   return o.conditions.filter((c) => c !== 'invisible');
 }
-const seesInvisible = (t: Token): boolean => inState(t, WILD.see) || !!t.riders?.some((r) => r.spell === 'See Invisibility');
+const seesInvisible = (t: Token, ft: number): boolean =>
+  inState(t, WILD.see) ||
+  !!t.riders?.some((r) => r.spell === 'See Invisibility' || (ft <= 60 && r.spell === 'Revelation in Flesh' && r.note?.includes(FLESH.see)));
 
 /** Portent (a Diviner): the d20s of the long rest. */
 export function rollPortent(room: Room, t: Token): void {

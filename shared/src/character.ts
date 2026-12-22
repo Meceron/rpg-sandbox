@@ -490,6 +490,11 @@ export function deriveStats(c: Character, catalog: Catalog): Derived {
   for (const o of chosenOptions(features, c.options)) {
     const from = features.find((f) => normalizeOptionFeature(f.name) === o.feature);
     features.push({ source: from?.source ?? cls?.name ?? '', name: o.name, text: o.text });
+    for (const s of skills) {
+      if (!o.skills?.includes(s.id) || s.expert) continue;
+      s.total += prof * (s.prof ? 1 : 2);
+      s.prof = s.expert = true;
+    }
   }
 
   if (background) {

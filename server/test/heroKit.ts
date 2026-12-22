@@ -2,15 +2,7 @@
 // companion, with the dice of the server at the middle, and the short ways to act with them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  mergeCatalogs,
-  offsetToAxial,
-  sanitizeCharacter,
-  type Character,
-  type ClassDef,
-  type ItemDef,
-  type RaceDef,
-} from '@rpg/shared';
+import { mergeCatalogs, offsetToAxial, sanitizeCharacter, type Character, type ClassDef, type ItemDef, type RaceDef } from '@rpg/shared';
 import {
   addPlayer,
   catalogOf,

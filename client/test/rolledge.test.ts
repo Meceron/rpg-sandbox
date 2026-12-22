@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Derived } from '@rpg/shared';
-import { rollEdge } from '../src/rules/dnd5e/diceChecks';
+import { rollEdge, skillTotal } from '../src/rules/dnd5e/diceChecks';
 
 const hero = (extra: Partial<Derived> = {}) => ({ defense: { resist: [], immune: [], saveAdv: [] }, ...extra }) as unknown as Derived;
 const tok = (exhaustion?: { level: number; rule: '2014' | '2024' }, conditions: string[] = []) => ({ exhaustion, conditions });
@@ -23,5 +23,22 @@ describe('rollEdge: the advantage and disadvantage of a roll of the dice tray', 
     const gnome = hero({ defense: { resist: [], immune: [], saveAdv: [{ source: 'Gnomish Cunning', abilities: ['int', 'wis', 'cha'] }] } });
     expect(rollEdge(gnome, tok(), 'save', 'wis')).toEqual({ mode: 'adv', why: 'Gnomish Cunning' });
     expect(rollEdge(gnome, tok(), 'check', 'wis')).toBeUndefined();
+  });
+});
+
+describe('skillTotal: a proficiency lent for ten minutes (Knowledge of the Ages)', () => {
+  const d = {
+    proficiency: 3,
+    skills: [
+      { id: 'stealth', total: 2, prof: false },
+      { id: 'arcana', total: 6, prof: true },
+    ],
+  } as unknown as Derived;
+  const lent = (skill: string) => [{ spell: 'Knowledge of the Ages', by: 'x', dice: '', type: '', skill }];
+  it('adds the proficiency bonus to the chosen skill, once', () => {
+    expect(skillTotal(d, lent('stealth'), 'stealth')).toBe(5);
+    expect(skillTotal(d, lent('arcana'), 'arcana')).toBe(6);
+    expect(skillTotal(d, lent('arcana'), 'stealth')).toBe(2);
+    expect(skillTotal(undefined, undefined, 'stealth')).toBeUndefined();
   });
 });

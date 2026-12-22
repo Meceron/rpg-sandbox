@@ -19,7 +19,7 @@ import { attackRng } from './dnd5e';
 import { addCondition } from './dying5e';
 import { heroOf, type Hero } from './features5e';
 import { healToken } from './rest5e';
-import { doCast } from './spells5e';
+import { doCast, type OwnCast } from './spells5e';
 import { deal, inState, roll, state, turnOf, veil } from './subclass5e';
 import { dropRiders, immuneTo } from './zones5e';
 
@@ -236,26 +236,32 @@ function surgeSpell(room: Room, t: Token, key: string, near: Token[]): void {
     .sort((x, y) => distance(t, x) - distance(t, y))
     .at(0);
   const target =
-    key === 'magic-missile' ? foe : key === 'fly' ? (near[Math.floor(attackRng() * near.length)] ?? t) : key === 'levitate' || key === 'polymorph' ? t : undefined;
+    key === 'magic-missile'
+      ? foe
+      : key === 'fly'
+        ? (near[Math.floor(attackRng() * near.length)] ?? t)
+        : key === 'levitate' || key === 'polymorph'
+          ? t
+          : undefined;
   if (key === 'magic-missile' && !foe) return missing('nincs ellenfél');
-  const done = freeSpell(room, t, name, slot, { ...(target ? { targetIds: [target.id] } : {}), aim: { q: t.q, r: t.r } }, key === 'levitate');
+  const done = freeSpell(room, t, name, slot, { ...(target ? { targetIds: [target.id] } : {}), aim: { q: t.q, r: t.r } }, { sureFail: key === 'levitate' });
   if (!done) missing('nincs a katalógusban');
 }
-/** A spell cast by a feature: no slot, nothing of the turn, no concentration; false when the catalog has none by the name. */
+/** A spell cast by a feature: no slot, nothing of the turn, no concentration (unless said); false when the catalog has none by the name. */
 export function freeSpell(
   room: Room,
   t: Token,
   name: string,
   slot: number,
   msg: { targetIds?: string[]; aim?: { q: number; r: number } },
-  sureFail = false,
+  how: OwnCast = {},
 ): boolean {
   const own = heroOf(room, t)?.d.cls?.source;
   const all = catalogOf(room.rulesetId, room.worldId).spells.filter((s: SpellDef) => s.name.toLowerCase() === name.toLowerCase());
   const spell = all.find((s) => s.source === own) ?? all[0];
   if (!spell) return false;
   try {
-    doCast(room, { role: 'dm', playerId: null }, { type: 'cast', casterId: t.id, spellId: spell.id, slot, free: true, ...msg }, { sureFail });
+    doCast(room, { role: 'dm', playerId: null }, { type: 'cast', casterId: t.id, spellId: spell.id, slot, free: true, ...msg }, how);
     return true;
   } catch (e) {
     if (!(e instanceof UserError)) throw e;

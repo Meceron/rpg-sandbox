@@ -1,7 +1,7 @@
 // The rarer subclass features (and the Dragonborn's Breath Weapon) of the features table: which names the 5e engine knows, what a use costs
 // and when it comes back. Joined to FEATURE_RULES (features.ts); the effects are in server/src/rules/subclass5e.ts, the abilities aimed on
 // the map in heroAbility.ts.
-import { proficiencyBonus } from './character';
+import { proficiencyBonus, SKILLS } from './character';
 import type { FeatureCtx, FeatureRule, Recharge } from './features';
 import { TAMED_ROWS } from './wildSurge';
 
@@ -34,6 +34,17 @@ const psi = { pool: 'psi', uses: (c: FeatureCtx) => psiDice(c.level), recharge: 
 
 /** The sorcerer's points (Font of Magic). */
 const sorcery = { pool: 'sorcery', uses: (c: FeatureCtx) => c.level, recharge: 'long' } as const;
+
+/** The changes of Revelation in Flesh, a point for each: every set of them is one choice. */
+export const FLESH: Record<string, string> = {
+  aquatic: 'úszás kétszeres sebességgel, víz alatti légzés',
+  flight: 'repülés és lebegés a sebességeddel',
+  see: 'láthatatlan-látás 60 lábon belül',
+  worm: 'féregtest, 1 hüvelykes résen is átférsz, 5 láb mozgással kiszabadulsz',
+};
+const FLESH_CHOICES = Array.from({ length: 15 }, (_, i) => Object.keys(FLESH).filter((_k, bit) => (i + 1) & (1 << bit)))
+  .sort((a, b) => a.length - b.length)
+  .map((set) => ({ value: set.join('+'), label: `${set.length} pont: ${set.map((k) => FLESH[k].split(/[ ,]/)[0]).join(', ')}` }));
 
 export const SUBCLASS_RULES: FeatureRule[] = [
   // ---------- the Dragonborn ----------
@@ -658,6 +669,76 @@ export const SUBCLASS_RULES: FeatureRule[] = [
     cost: 'bonus',
     recharge: 'long',
     summary: 'Bónusz cselekvés, 1 perc: ellened nincs előny, és a 10 alatti d20-dobásod 10-nek számít. Az első ingyen van, utána 5 varázslópont.',
+  },
+  {
+    key: 'psionic-sorcery',
+    names: ['psionic sorcery'],
+    ...auto,
+    recharge: 'long',
+    summary: 'A Psionic Spells varázslatait a szintjüknek megfelelő varázslópontért is elmondhatod, hely nélkül (a Varázslatok panelen jelölöd).',
+  },
+  {
+    key: 'telepathic-speech',
+    names: ['telepathic speech'],
+    cost: 'bonus',
+    target: 'creature',
+    recharge: 'long',
+    summary: 'Bónusz cselekvés: egy 30 lábon belüli lénnyel gondolatban beszélhetsz, szintednyi percig (egyszerre eggyel).',
+  },
+  {
+    key: 'revelation-in-flesh',
+    names: ['revelation in flesh'],
+    ...sorcery,
+    cost: 'bonus',
+    choices: FLESH_CHOICES,
+    summary: 'Bónusz cselekvés, 10 perc: a tested átalakul, előnyönként 1 varázslópontért.',
+  },
+  {
+    key: 'warping-implosion',
+    names: ['warping implosion'],
+    cost: 'action',
+    aimed: true,
+    recharge: 'long',
+    summary:
+      'Akció: 120 lábon belülre teleportálsz; akik az elhagyott helyed 30 lábán belül álltak, Erő-mentőt dobnak: 3d10 erő-sebzés, és odarántja őket (siker: csak a fele). Az első ingyen van, utána 5 varázslópont.',
+  },
+  // ---------- the Knowledge Domain ----------
+  {
+    key: 'knowledge-of-the-ages',
+    names: ['channel divinity: knowledge of the ages', 'knowledge of the ages'],
+    ...channel14,
+    cost: 'action',
+    get choices() {
+      return SKILLS.map((s) => ({ value: s.id, label: s.name }));
+    },
+    summary: 'Channel Divinity, akció: 10 percig jártas vagy a választott képzettségben (szerszámnál a DM-mel egyeztess).',
+  },
+  {
+    key: 'read-thoughts',
+    names: ['channel divinity: read thoughts', 'read thoughts'],
+    ...channel14,
+    cost: 'action',
+    target: 'creature',
+    range: 60,
+    summary:
+      'Channel Divinity, akció, 60 láb: Bölcsesség-mentő, kudarc: 1 percig olvasod a gondolatait. Aki sikeresen ment, arra hosszú pihenőig nem megy újra.',
+  },
+  {
+    key: 'thoughts-suggestion',
+    label: 'Read Thoughts: parancs (Suggestion)',
+    names: ['channel divinity: read thoughts', 'read thoughts'],
+    cost: 'action',
+    recharge: 'long',
+    summary: 'Akció: véget vetsz a gondolatolvasásnak, és hely nélkül Suggestion-t mondasz a lényre, amely nem ment ellene.',
+  },
+  {
+    key: 'visions-of-the-past',
+    names: ['visions of the past'],
+    cost: 'free',
+    uses: once,
+    recharge: 'short',
+    restOnly: true,
+    summary: 'Legalább 1 perc meditáció: látomások egy tárgy előző gazdájáról vagy a környék eseményeiről (a DM meséli el).',
   },
   // ---------- warlocks ----------
   {

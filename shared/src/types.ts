@@ -110,6 +110,8 @@ export interface TokenRider {
   noReact?: 'all' | 'opportunity';
   /** Mage Armor: the AC the holder has with the spell's base (13 + Dex) in place of its own unarmored base. */
   acBase?: number;
+  /** Knowledge of the Ages: the skill (SKILLS id) the holder is proficient with meanwhile. */
+  skill?: string;
 }
 
 /** The feet a lasting spell adds to its target's Speed ("The target's Speed increases by 10 feet": Longstrider), 0 for any other text. */
@@ -889,6 +891,8 @@ export type ClientMsg =
       free?: boolean;
       /** Cast a feat's spell without a slot (once per long rest, or at will, as the feat says). */
       featFree?: boolean;
+      /** Psionic Sorcery: a psionic spell paid with sorcery points (its level) in place of a slot. */
+      points?: boolean;
       /** Cast a ritual spell as a ritual: no slot, 10 minutes longer, so only out of combat. */
       ritual?: boolean;
       /** Cast from a charged item of the hero (its equipment entry): no slot, the item's charges (a Wand of Fireballs). */

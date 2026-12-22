@@ -16,7 +16,12 @@ const SORC = {
   sheet: { spells: ['shock-t', 'bolt-t', 'foresee-t'] },
   spells: [
     spellOf('ball-t', 'Fireball', 3, { range: '150 láb', ...BALL }),
-    spellOf('missile-t', 'Magic Missile', 1, { range: '120 láb', damage: [{ dice: '1d4', flat: 1, type: 'force' }], text: 'You create three glowing darts.', higher: 'The spell creates one more dart for each spell slot level above 1.' }),
+    spellOf('missile-t', 'Magic Missile', 1, {
+      range: '120 láb',
+      damage: [{ dice: '1d4', flat: 1, type: 'force' }],
+      text: 'You create three glowing darts.',
+      higher: 'The spell creates one more dart for each spell slot level above 1.',
+    }),
     spellOf('mirror-t', 'Mirror Image', 2, { range: 'Önmaga', duration: '1 perc' }),
     spellOf('fly-t', 'Fly', 3, { range: 'Érintés', duration: 'Koncentráció, legfeljebb 10 perc', concentration: true }),
   ],

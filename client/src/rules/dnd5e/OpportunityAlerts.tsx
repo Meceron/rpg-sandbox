@@ -54,9 +54,7 @@ export function OpportunityAlerts({ view, send, onAct }: { view: RoomView; send:
           <button className="primary" onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: true } })}>
             {ASKS[a.kind].icon} {ASKS[a.kind].yes}
           </button>
-          <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>
-            {noOf(a.kind)}
-          </button>
+          <button onClick={() => send({ type: 'rule', action: 'answerAsk', payload: { id: t.id, ask: a.id, use: false } })}>{noOf(a.kind)}</button>
         </div>
       ))}
       {offers.map(({ t, mover, riposte, react }) => (

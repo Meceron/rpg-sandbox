@@ -73,6 +73,13 @@ export function rollEdge(
   return dis.length ? { mode: 'dis', why: dis.join(', ') } : { mode: 'adv', why: adv.join(', ') };
 }
 
+/** The modifier of a skill, with the proficiency a feature lends for a while (Knowledge of the Ages). */
+export function skillTotal(d: Pick<Derived, 'skills' | 'proficiency'> | undefined, riders: Token['riders'], id: string): number | undefined {
+  const skill = d?.skills.find((s) => s.id === id);
+  if (!d || !skill) return undefined;
+  return skill.total + (!skill.prof && riders?.some((r) => r.skill === id) ? d.proficiency : 0);
+}
+
 const edgeNote = (edge: DiceCheck['edge']) => (edge ? ` (${edge.mode === 'adv' ? 'előny' : 'hátrány'}: ${edge.why})` : '');
 
 export function useDiceChecks(view: RoomView, session: Session, hero: Character | null): DiceCheck[] {
@@ -103,7 +110,7 @@ export function useDiceChecks(view: RoomView, session: Session, hero: Character 
       return [roll(`Támadás: ${a.name}`, w.bonus, 'attack', 'str'), { label: `Sebzés: ${a.name}`, mod: flat }];
     }),
     ...(d?.spellAttack === undefined ? [] : [roll('Varázstámadás', d.spellAttack, 'attack', null)]),
-    ...SKILLS.map((s) => roll(s.name, d?.skills.find((x) => x.id === s.id)?.total, 'check', s.ability, s.id === 'stealth' ? sneakNote : '')),
+    ...SKILLS.map((s) => roll(s.name, skillTotal(d, riders, s.id), 'check', s.ability, s.id === 'stealth' ? sneakNote : '')),
     ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} mentődobás`, d?.saves[a].total, 'save', a)),
     ...ABILITIES.map((a) => roll(`${ABILITY_NAMES[a]} próba`, d && d.mods[a] + itemChecks, 'check', a)),
   ];

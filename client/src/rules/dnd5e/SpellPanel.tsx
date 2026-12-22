@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
   swiftCast,
+  pointSpells,
   spellTargetCount,
   asCast,
   warMagicCost,
@@ -99,6 +100,7 @@ export function SpellPanel({
   const [busy, setBusy] = useState(false);
   const [free, setFree] = useState(false);
   const [featFree, setFeatFree] = useState(false);
+  const [byPoints, setByPoints] = useState(false);
   const [itemId, setItemId] = useState(''); // a charged item the spell is cast from (a wand, a staff): '' = none
   const [itemLevel, setItemLevel] = useState(0);
   const [asRitual, setAsRitual] = useState(false);
@@ -234,7 +236,11 @@ export function SpellPanel({
   const featFreeLeft = freeLeft === null || freeLeft > 0;
   const useFeatFree = !!fsp?.free && featFree && featFreeLeft && !fromItem;
   // a ritual spell may be cast as a ritual: no slot, 10 minutes longer, only out of combat
-  const canRitual = !!spell?.ritual && spell.level > 0 && !useFeatFree && !fromItem;
+  // Psionic Sorcery: a psionic spell for its level in sorcery points
+  const psionic = useMemo(() => (sheet && catalog ? pointSpells(deriveStats(sheet, catalog).features) : []), [sheet, catalog]);
+  const canPoints = !!spell && !own && spell.level > 0 && !useFeatFree && !fromItem && psionic.includes(spell.name.toLowerCase());
+  const usePoints = canPoints && byPoints;
+  const canRitual = !!spell?.ritual && spell.level > 0 && !usePoints && !useFeatFree && !fromItem;
   const useRitual = canRitual && asRitual;
   useEffect(() => {
     // a feat's spell with no free slot left: offer the free cast first
@@ -294,7 +300,7 @@ export function SpellPanel({
     view.battle.terrainRows,
   ]);
 
-  const castSlot = spell ? (fromItem ? itemLevel : useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
+  const castSlot = spell ? (fromItem ? itemLevel : useFeatFree ? (fsp?.level ?? spell.level) : useRitual || usePoints ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
   // Eldritch Blast: the beams of the caster's level, Scorching Ray: the rays of the slot, split between the targets like the darts
   const beamsN = spell?.attack && !area ? spellBeams(spell, sheet?.level ?? 5, castSlot) : null;
@@ -407,8 +413,10 @@ export function SpellPanel({
   // a feat's free cast may take its own casting time (Pact of the Chain: Find Familiar as an action)
   const usualTime = meta?.key === 'quickened' ? 'bonus' : spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
   // a state of the hero (a surge of wild magic) lets a spell of an action go as the bonus action, while that is free
-  const castingTime = spell && !own && !monsterSpellRef(spell.id) && usualTime === 'action' && ownTurn && !token.bonusUsed && swiftCast(token, spell) ? 'bonus' : usualTime;
+  const castingTime =
+    spell && !own && !monsterSpellRef(spell.id) && usualTime === 'action' && ownTurn && !token.bonusUsed && swiftCast(token, spell) ? 'bonus' : usualTime;
   const metaCost = meta && spell ? metamagicCost(meta, spell, castSlot) : 0;
+  const pointCost = usePoints && spell ? spell.level + metaCost : 0;
   // a monster ability: spent (Recharge, X/Day), or a legendary one off its turn and paid from the round's pool
   const ref = spell ? monsterSpellRef(spell.id) : null;
   const refAbility = ref ? abilitySpells.find((s) => s.id === spell!.id) : undefined;
@@ -430,6 +438,7 @@ export function SpellPanel({
   if (!spell) block = 'Válassz varázslatot.';
   else if (stuck) block = 'Most nem tud varázsolni.';
   else if (abilityBlock) block = abilityBlock;
+  else if (usePoints && (sorcery?.left ?? 0) < pointCost) block = `Ehhez ${pointCost} varázslópont kell (${sorcery?.left ?? 0} van).`;
   else if (meta && (sorcery?.left ?? 0) < metaCost) block = `A(z) ${meta.name} ${metaCost} varázslópontba kerül (${sorcery?.left ?? 0} van).`;
   else if (!isDm && isSmiteSpell(spell) && !smiteWaits(spell)) block = 'Sújtó varázslat: a Támadás panelen választod ki a találathoz.';
   else if (fromItem && !fromItem.attuned) block = `A(z) ${fromItem.name} használatához hangolódnod kell rá (a lapon).`;
@@ -439,7 +448,7 @@ export function SpellPanel({
   else if (!isDm && !own && !fromItem && castable && !castable.has(spell.id))
     block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
-  else if (!isDm && !(spell.level === 0 || fromItem || useFeatFree || useRitual || (max && freeSlots(slot) > 0)))
+  else if (!isDm && !(spell.level === 0 || fromItem || useFeatFree || useRitual || usePoints || (max && freeSlots(slot) > 0)))
     block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
   else if (own?.special && !locked) block = 'Kattints a térképen a helyre, ahová szánod.';
@@ -522,6 +531,7 @@ export function SpellPanel({
         spellId: spell.id,
         ...(spell.level > 0 ? { slot: castSlot } : {}),
         ...(useFeatFree ? { featFree: true } : {}),
+        ...(usePoints ? { points: true } : {}),
         ...(fromItem ? { itemId: fromItem.id } : {}),
         ...(useRitual ? { ritual: true } : {}),
         ...(chosenType ? { riderType: chosenType } : {}),
@@ -748,6 +758,11 @@ export function SpellPanel({
               )
             </label>
           )}
+          {canPoints && (
+            <label className="inline small" title="Psionic Sorcery: varázshely helyett a varázslat szintjének megfelelő varázslópontért">
+              <input type="checkbox" checked={usePoints} onChange={(e) => setByPoints(e.target.checked)} /> Varázslópontból ({spell.level} pont, hely nélkül)
+            </label>
+          )}
           {canRitual && (
             <label className="inline small" title="Rituáléként: nem kell hozzá varázshely, de 10 perccel tovább tart, ezért harcban nem megy">
               <input type="checkbox" checked={useRitual} onChange={(e) => setAsRitual(e.target.checked)} /> Rituáléként (hely nélkül, +10 perc)
@@ -799,7 +814,7 @@ export function SpellPanel({
               </select>
             </label>
           )}
-          {spell.level > 0 && max && !useFeatFree && !useRitual && !fromItem && (
+          {spell.level > 0 && max && !useFeatFree && !useRitual && !usePoints && !fromItem && (
             <label>
               Hely szintje
               <select value={slot} onChange={(e) => setSlot(Number(e.target.value))}>
