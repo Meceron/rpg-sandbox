@@ -135,7 +135,10 @@ app.disable('x-powered-by');
 app.use(securityHeaders());
 
 // rate limits: a loose one for everything under /api, tight ones where abuse is cheap and expensive for us
-const apiLimit = limit(new RateLimiter(240, 12)); // a burst of 240 (many pictures load at once), then 12 a second
+// a burst of 240 (many pictures load at once), then 12 a second for one IP. The browser tests play many players from one address without a
+// pause: they start the server with a bigger API_BURST.
+const API_BURST = Math.max(1, Number(process.env.API_BURST ?? 240) || 240);
+const apiLimit = limit(new RateLimiter(API_BURST, 12));
 // new accounts: SIGNUP_BURST (default 10) at once, then as many an hour for one IP: a group of friends at one home network can all sign up on
 // one evening, a script that makes accounts cannot. The demo seed makes six accounts in a row on a fresh server (and an end-to-end test many
 // more): start the server with a bigger SIGNUP_BURST for those. Behind a reverse proxy set TRUST_PROXY, or everybody is one address.
