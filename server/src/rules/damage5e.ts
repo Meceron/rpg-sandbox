@@ -14,6 +14,7 @@ import {
   type Ability,
   monsterHitEffect,
   rollDamage,
+  WILD,
 } from '@rpg/shared';
 import { fxMove, fxDamage } from '../fx';
 import { type Room, publicName, addLog, catalogOf } from '../room-core';
@@ -25,6 +26,7 @@ import { addCondition, conditionName, fallToZero, damageWhileDown } from './dyin
 import { type Hero, heroOf } from './features5e';
 import { auraSpellWarding, auraWarding } from './heroauras5e';
 import { describeParts } from './spells5e';
+import { inState } from './subclass5e';
 import { dismissSummons } from './summons5e';
 import { shedForm } from './wildshape5e';
 import { sizeOf, blessDie, saveD20, saveBonusOf, immuneTo, repel, dropRiders, endHeroism, dropZones } from './zones5e';
@@ -217,6 +219,9 @@ function damageModsOf(room: Room, t: Token): DamageMods {
       if (bear) out.resist.push(...DAMAGE_TYPES.filter((ty) => !spared.includes(ty)));
     }
   }
+  if (inState(t, WILD.resist)) out.resist.push(...DAMAGE_TYPES);
+  if (inState(t, WILD.plant)) out.vulnerable.push(...DAMAGE_TYPES);
+  if (t.riders?.some((r) => r.spell === WILD.pierced)) out.vulnerable.push('piercing');
   out.resist.push(...auraWarding(room, t)); // a paladin's Aura of Warding (2024)
   // the 2024 Superior Hunter's Defense: the type it was used against, until the end of that turn
   const c = room.battle.combat;

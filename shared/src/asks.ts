@@ -5,6 +5,8 @@ interface AskText {
   icon: string;
   question: string;
   yes: string;
+  /** The other button, when it is not a plain no. */
+  no?: string;
 }
 
 export const ASKS = {
@@ -56,6 +58,7 @@ export const ASKS = {
     question: 'Branches of the Tree (reakció): Erő-mentő, kudarc: melléd kerül, és nem mozoghat?',
     yes: 'Megragadom',
   },
+  chaos: { name: 'Controlled Chaos', icon: '🌈', question: 'Melyik sor történjen meg?', yes: 'Az első', no: 'A második' },
   illusory: { name: 'Illusory Self (reakció)', icon: '🎭', question: 'Illusory Self (reakció): a támadás mellémegy?', yes: 'Hasonmás' },
 } as const satisfies Record<string, AskText>;
 

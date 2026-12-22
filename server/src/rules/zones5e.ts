@@ -1,4 +1,5 @@
 import { inState } from './subclass5e';
+import { isAway } from './surge5e';
 import {
   type Zone,
   areaCells,
@@ -56,7 +57,7 @@ function zoneCells(room: Room, z: Zone): Set<string> | null {
   const b = room.battle;
   return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows)).map((h) => hexKey(h.q, h.r)));
 }
-const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !z.exclude.includes(t.id) && (t.id !== z.casterId || z.area.origin === 'point');
+const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !isAway(t) && !z.exclude.includes(t.id) && (t.id !== z.casterId || z.area.origin === 'point');
 /**
  * A creature starts its turn in a zone, or enters it: the saving throw and the damage (once a round for each creature). `after` hears
  * whether the creature saved (a monster's aura makes a creature that saved immune to it).

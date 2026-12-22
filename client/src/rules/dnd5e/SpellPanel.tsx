@@ -2,6 +2,7 @@ import { refuse, showPanel, takeRequest, useActionRequest, type ActionRequest } 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,
+  swiftCast,
   spellTargetCount,
   asCast,
   warMagicCost,
@@ -404,7 +405,9 @@ export function SpellPanel({
       : undefined;
 
   // a feat's free cast may take its own casting time (Pact of the Chain: Find Familiar as an action)
-  const castingTime = meta?.key === 'quickened' ? 'bonus' : spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
+  const usualTime = meta?.key === 'quickened' ? 'bonus' : spell && useFeatFree && fsp?.castAs ? fsp.castAs : spell?.castingTime;
+  // a state of the hero (a surge of wild magic) lets a spell of an action go as the bonus action, while that is free
+  const castingTime = spell && !own && !monsterSpellRef(spell.id) && usualTime === 'action' && ownTurn && !token.bonusUsed && swiftCast(token, spell) ? 'bonus' : usualTime;
   const metaCost = meta && spell ? metamagicCost(meta, spell, castSlot) : 0;
   // a monster ability: spent (Recharge, X/Day), or a legendary one off its turn and paid from the round's pool
   const ref = spell ? monsterSpellRef(spell.id) : null;

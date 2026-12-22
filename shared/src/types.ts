@@ -357,6 +357,10 @@ export interface Token {
   tides?: boolean;
   /** The turn of the last Wild Magic roll. */
   surgedOn?: string;
+  /** Tamed Surge may be used: the turn of the last spell cast with a slot ('free' out of combat). */
+  tameOn?: string;
+  /** The turn of the last Spell Bombardment. */
+  bombOn?: string;
   /** Bastion of Law: the d8s left, and whose they are. */
   bastion?: { dice: number; by: string };
   /** Clairvoyant Combatant: the creature the warlock's mind is tied to. */

@@ -19,6 +19,7 @@ import {
   type HeroAbility,
   type Hex,
   type Token,
+  WILD,
 } from '@rpg/shared';
 import { fxMove } from '../fx';
 import { addLog, feetPerHex, publicName, UserError, type Actor, type Room } from '../room-core';
@@ -30,6 +31,7 @@ import { addCondition, conditionName } from './dying5e';
 import { healToken } from './rest5e';
 import { heroOf, spendUses, usesLeft, type Hero } from './features5e';
 import { describeParts } from './spells5e';
+import { surge, tamedSurge } from './surge5e';
 import { blessDie, dropRiders, immuneTo, repel, saveBonusOf, saveD20 } from './zones5e';
 
 /** The turn going on ("round:token"), '' out of combat. */
@@ -274,6 +276,9 @@ export function subclassFeature(u: FeatureUse): boolean {
       addLog(room, `🐾 ${name} parancsára ${publicName(beast)} ${did}.`, t.hidden);
       return true;
     }
+    case 'tamed-surge':
+      tamedSurge(room, t, String(u.p.mode ?? ''), () => settle(1));
+      return true;
     case 'trickery-cloak':
       settle(1);
       veil(room, t, 'Cloak of Shadows', 2);
@@ -520,6 +525,7 @@ function teleport(room: Room, t: Token, own: HeroAbility, at: Hex, far: number):
   if (own.strike) t.flurry = (t.flurry ?? 0) + 1;
   delete t.charge;
   delete t.bewitch;
+  if (own.spends) dropRiders(t, (r) => r.spell === own.spends && r.by === t.id);
   if (own.feature === 'travel-along-the-tree') delete t.travel;
   if (own.far) t.travelFar = true;
   if (own.step) feyStep(room, t, own.step, own.saveDc, from);
@@ -623,6 +629,13 @@ export function fatedD20(t: Token, mode: 'adv' | 'dis' | 'normal', given?: numbe
   return (mode === 'dis' ? Math.min(...d20) : Math.max(...d20)) < 10 ? d20.map(() => 10) : d20;
 }
 
+/** The conditions of a creature as another one meets them: the invisible one is seen by who sees the invisible. */
+export function seenConditions(room: Room, viewer: Token, o: Token): string[] {
+  if (!o.conditions.includes('invisible') || !seesInvisible(viewer)) return o.conditions;
+  return o.conditions.filter((c) => c !== 'invisible');
+}
+const seesInvisible = (t: Token): boolean => inState(t, WILD.see) || !!t.riders?.some((r) => r.spell === 'See Invisibility');
+
 /** Portent (a Diviner): the d20s of the long rest. */
 export function rollPortent(room: Room, t: Token): void {
   const rules = heroOf(room, t)?.rules ?? [];
@@ -646,6 +659,7 @@ export function afterSlotSpell(room: Room, t: Token, hero: Hero, spell: { school
       }
   }
   if (rule('bewitching-magic') && /^[EI]$/.test(spell.school) && spell.castingTime === 'action') t.bewitch = true;
+  if (rule('tamed-surge')) t.tameOn = turnOf(room) || 'free';
   // the Wild Magic: a d20 once a turn; a used Tides of Chaos comes back with a sure surge
   const wild = rule('wild-magic-surge');
   const tides = t.featureUsed?.['tides-of-chaos'];
@@ -661,20 +675,6 @@ export function afterSlotSpell(room: Room, t: Token, hero: Hero, spell: { school
   }
 }
 const textOf = (hero: Hero, name: string): string => hero.d.features.find((f) => f.name.trim().toLowerCase() === name)?.text ?? '';
-/** The row of the table in the feature's own text ("01–04: ..."), for a d100. */
-function surgeRow(text: string, n: number): string {
-  for (const m of text.matchAll(/(\d{2,3})(?:\s*[–-]\s*(\d{2,3}))?:\s*([\s\S]*?)(?=\s*[\n/|]\s*\d{2,3}(?:\s*[–-]\s*\d{2,3})?:|$)/g)) {
-    const from = Number(m[1]) || 100;
-    if (n >= from && n <= (m[2] === undefined ? from : Number(m[2]) || 100)) return m[3].trim();
-  }
-  return '';
-}
-function surge(room: Room, t: Token, hero: Hero, why: string): void {
-  const text = textOf(hero, 'wild magic surge');
-  const rolls = roll(hero.rules.some((r) => r.key === 'controlled-chaos') ? 2 : 1, 100);
-  addLog(room, `🌈 ${publicName(t)}: Wild Magic Surge! (${why}) d100 [${rolls.join(', ')}]${rolls.length > 1 ? ' – az egyiket választja' : ''}`, t.hidden);
-  for (const n of new Set(rolls)) addLog(room, `   ↳ ${n}: ${surgeRow(text, n) || 'a táblázat sorát a DM olvassa fel'}`, t.hidden);
-}
 
 // ---------- the World Tree ----------
 /** The rage starts: Vitality Surge, and the way of the tree is open. */

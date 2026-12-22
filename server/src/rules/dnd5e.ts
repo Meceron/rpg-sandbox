@@ -53,6 +53,7 @@ import {
   lairWindow,
   exhaustionD20,
   exhaustionStates,
+  WILD,
   monsterSpellcasting,
   resistancePerDay,
   type AbilityLimit,
@@ -111,9 +112,11 @@ import {
   fatedD20,
   featureEdges,
   inState,
+  seenConditions,
   spendEdges,
   unveil,
 } from './subclass5e';
+import { glowAtTurnEnd, isAway, plantAtTurnStart, surgeAtTurnStart } from './surge5e';
 import { doAvert, hasGaze } from './gaze5e';
 import { doShape, shapeSettle } from './shape5e';
 import { doEscape, grappleSettle } from './grapple5e';
@@ -485,6 +488,7 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   const tgt = findToken(room, msg.targetId);
   if (att.id === tgt.id) throw new UserError('Magadat nem támadhatod.');
   if (tgt.dead) throw new UserError(`${tgt.name} már halott.`);
+  for (const x of [att, tgt]) if (isAway(x)) throw new UserError(`${x.name} most nincs itt (${WILD.astral}).`);
   const ruleset = getRuleset(room.rulesetId);
   const condName = (id: string) => ruleset.conditions.find((c) => c.id === id)?.name ?? TURN_STATES[id] ?? id;
   // in combat an attack is the Attack action (the first one; Multiattack / Extra Attack give more), or a reaction out of turn
@@ -684,8 +688,8 @@ export function doAttack(room: Room, actor: Actor, msg: Extract<ClientMsg, { typ
   }
 
   const mods = attackModifiers(
-    [...att.conditions, ...(att.helpedBy ? ['helped'] : []), ...exhaustionStates(att.exhaustion)],
-    tgt.dodging ? [...tgt.conditions, 'dodging'] : tgt.conditions,
+    [...seenConditions(room, tgt, att), ...(att.helpedBy ? ['helped'] : []), ...exhaustionStates(att.exhaustion)],
+    [...seenConditions(room, att, tgt), ...(tgt.dodging ? ['dodging'] : [])],
     ft <= feetPerHex(room) ? Math.min(ft, 5) : ft,
     melee,
   ); // next door counts as 5 ft whatever the hex size
@@ -1689,6 +1693,7 @@ export const dnd5e: RulesEngine = {
   },
   moveBlock(room, t) {
     if (t.dead) return `${t.name} halott.`;
+    if (isAway(t)) return `${t.name} most nincs itt (${WILD.astral}).`;
     const stuck = t.conditions.find((c) => IMMOBILE.includes(c));
     return stuck ? `${t.name} most nem mozoghat (${conditionName(room, stuck)}).` : null;
   },
@@ -1726,6 +1731,7 @@ export const dnd5e: RulesEngine = {
       delete t.savageOn;
       delete t.vexes;
       delete t.sapped;
+      plantAtTurnStart(room, t);
       dropRiders(t, (r) => !!r.rounds || !!r.untilTurnStart); // a minute (Divine Favor), a turn (Ebon Might), a Slow is over with the fight
       delete t.cleave;
       delete t.vow;
@@ -1753,6 +1759,8 @@ export const dnd5e: RulesEngine = {
       delete t.edge;
       delete t.tides;
       delete t.surgedOn;
+      delete t.tameOn;
+      delete t.bombOn;
       delete t.bond;
       delete t.wardEdge;
       delete t.bewitch;
@@ -1806,6 +1814,7 @@ export const dnd5e: RulesEngine = {
     zonesAtTurnEnd(room, t);
     aurasAtTurnEnd(room, t);
     tickConditionTimers(room, t);
+    glowAtTurnEnd(room, t);
     holdSavesAtTurnEnd(room, t);
     surpriseAtTurnEnd(t);
     swallowAtTurnEnd(room, t);
@@ -1824,12 +1833,14 @@ export const dnd5e: RulesEngine = {
     alacrity(room, t, 1);
     survivorAtTurnStart(room, t);
     regenAtTurnStart(room, t);
+    plantAtTurnStart(room, t);
     for (const o of room.battle.tokens) dropRiders(o, (r) => r.by === t.id && !!r.untilTurnStart); // the Slow mastery: until the attacker's next turn
     for (const o of room.battle.tokens) if (o.distracted === t.id) delete o.distracted; // a Distracting Strike: until the striker's next turn
     delete t.cleave;
     rechargeAtTurnStart(room, t);
     for (const o of room.battle.tokens) if (o.helpedBy === t.id) delete o.helpedBy; // the Help lasts until the helper's next turn
     announceDying(room, t);
+    surgeAtTurnStart(room, t);
     heroismAtTurnStart(room, t); // before the fire and the zones: the temporary hit points take their damage
     zonesAtTurnStart(room, t);
     aurasAtTurnStart(room, t);

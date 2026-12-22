@@ -3,6 +3,7 @@
 // the map in heroAbility.ts.
 import { proficiencyBonus } from './character';
 import type { FeatureCtx, FeatureRule, Recharge } from './features';
+import { TAMED_ROWS } from './wildSurge';
 
 /** As many uses as an ability modifier, at least one. */
 const mod = (a: keyof FeatureCtx['mods']) => (c: FeatureCtx) => Math.max(1, c.mods[a]);
@@ -593,7 +594,7 @@ export const SUBCLASS_RULES: FeatureRule[] = [
     ...auto,
     recharge: 'long',
     summary:
-      'Hellyel mondott varázslat után körönként egyszer d20: 2014-ben 1-esre, 2024-ben 20-asra a vad mágia táblázata jön (a sorát a napló mutatja, a hatását a DM alkalmazza).',
+      'Hellyel mondott varázslat után körönként egyszer d20: 2014-ben 1-esre, 2024-ben 20-asra a vad mágia táblázata jön, és a sora meg is történik (a mesélős sorokat a DM vezeti).',
   },
   {
     key: 'controlled-chaos',
@@ -601,6 +602,22 @@ export const SUBCLASS_RULES: FeatureRule[] = [
     ...auto,
     recharge: 'long',
     summary: 'A vad mágia táblázatára kétszer dobsz, és te választasz.',
+  },
+  {
+    key: 'tamed-surge',
+    names: ['tamed surge'],
+    cost: 'free',
+    uses: once,
+    recharge: 'long',
+    choices: TAMED_ROWS.map((r) => ({ value: r.key, label: r.text.length > 70 ? `${r.text.slice(0, 69)}…` : r.text })),
+    summary: 'Közvetlenül egy varázshellyel mondott varázslat után: a vad mágia táblázatának egy általad választott sora (az utolsó kivételével).',
+  },
+  {
+    key: 'spell-bombardment',
+    names: ['spell bombardment'],
+    ...auto,
+    recharge: 'long',
+    summary: 'Körönként egyszer, ha egy varázslatod sebzéskockája a legnagyobbat dobja, azt a kockát még egyszer dobod, és hozzáadódik.',
   },
   {
     key: 'bend-luck-2014',
