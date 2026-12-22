@@ -3,6 +3,7 @@
 import type { Ability } from './character';
 import { damageTypesInName } from './heroDefense';
 import type { ItemDef } from './item';
+import { weaponKind } from './mastery';
 
 export const ATTUNE_MAX = 3;
 
@@ -165,7 +166,7 @@ export function weaponOf(e: { name: string; itemId?: string }, items: readonly I
   const known = Object.entries(BASES).find(([k]) => keyOf(own.name).includes(k))?.[1];
   const said = wordsOf(`${e.name} | ${own.name} | ${known ?? ''}`);
   const base = items
-    .filter((i) => i.category === 'weapon' && !i.rarity && !!i.damage && said.includes(wordsOf(i.name)))
+    .filter((i) => i.category === 'weapon' && !i.rarity && !!i.damage && said.includes(wordsOf(weaponKind(i.name))))
     .sort((a, b) => b.name.length - a.name.length)[0];
   return base && { ...base, id: own.id, rarity: own.rarity, ...(own.bonus ? { bonus: own.bonus } : {}) };
 }

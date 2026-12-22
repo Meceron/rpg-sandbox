@@ -402,7 +402,8 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       {offers.map(({ o, mover }) => (
         <div key={o.id} className="opportunity">
           <span>
-            ⚠ <b>Lehetőségi támadás</b> {mover.name} ellen (reakció).
+            ⚠ <b>{o.riposte ? 'Riposte' : o.react ? 'Támadás reakcióval' : 'Lehetőségi támadás'}</b> {mover.name} ellen (reakció
+            {o.riposte ? ', fölénykockával' : ''}).
           </span>
           <button className="primary" onClick={() => takeOffer(mover.id)} title="Beállítja a célpontot és a reakciót; a támadást ezután te indítod">
             ⚔ Támadok

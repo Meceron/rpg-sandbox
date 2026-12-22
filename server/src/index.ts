@@ -261,9 +261,15 @@ app.get('/api/version', (_req, res) => {
 });
 
 // every loaded module's manifest (the client registers them before it draws anything)
-// the worlds carry the books they are made of (an editor's list included)
+// the worlds carry the books they are made of (an editor's list included), the installed packs a mark
 app.get('/api/modules', (_req, res) =>
-  res.json(modules.list().map((m) => (m.kind === 'world' && modules.booksOf(m.id).length ? { ...m, lexicons: modules.booksOf(m.id) } : m))),
+  res.json(
+    modules.list().map((m) => ({
+      ...m,
+      ...(m.kind === 'world' && modules.booksOf(m.id).length ? { lexicons: modules.booksOf(m.id) } : {}),
+      ...(modules.isPack(m.kind, m.id) ? { pack: true } : {}),
+    })),
+  ),
 );
 // the books (lexicons) with how many entries of each kind they hold now
 app.get('/api/lexicons', (_req, res) => res.json(lexiconStatus(modules, getCatalog())));

@@ -55,7 +55,7 @@ Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térkép
 - **Háttér:** képzettségek, képességbónusz (2024), leírás.
 - **Feat:** előfeltétel, fajta, leírás, kapott varázslatok.
 
-Az új bejegyzés a világ egyik könyvébe kerül, ezért **minden világban megjelenik, amelyik azt a könyvet használja**. A lap és a motor az angol könyvek mondatait ismeri fel a szövegben (pl. „You have resistance to fire damage.”); a többi olvasható leírás marad. A módosítások az adatbázisban vannak, az újraimportálás nem törli őket.
+Az új bejegyzés a világ egyik könyvébe (telepített csomagéba is, pl. PHB24) kerül, ezért **minden világban megjelenik, amelyik azt a könyvet használja**. A lap és a motor az angol könyvek mondatait ismeri fel a szövegben (pl. „You have resistance to fire damage.”); a többi olvasható leírás marad. A módosítások az adatbázisban vannak, az újraimportálás nem törli őket.
 
 ## Világ több szabálykönyvből
 

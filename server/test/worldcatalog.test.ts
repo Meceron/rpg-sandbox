@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sanitizeItemDef, sanitizeMonsterDef, sanitizeSpellEdit, type Catalog, type ItemDef, type MonsterDef, type SpellDef } from '@rpg/shared';
+import { isMundane, sanitizeItemDef, sanitizeMonsterDef, sanitizeSpellEdit, type Catalog, type ItemDef, type MonsterDef, type SpellDef } from '@rpg/shared';
 import { closeDb } from '../src/db';
 import { WorldCatalog } from '../src/worldcatalog';
 
@@ -279,4 +279,18 @@ test('races, backgrounds and feats: made by an editor, cleaned like a pack’s, 
     assert.equal(again.apply(base).races[0].name, 'Elf');
     assert.deepEqual(again.apply(base).feats, []);
   });
+});
+
+test('an item whose rarity varies stays a magic item: the players do not see it among the mundane gear', () => {
+  const rand = () => 'x';
+  const item = (extra: object) => sanitizeItemDef({ name: 'Öv', kind: 'item', category: 'wondrous', ...extra } as Partial<ItemDef>, null, rand);
+  assert.equal(item({ rarity: 'varies' }).rarity, 'varies');
+  assert.equal(item({ rarity: 'unknown (magic)' }).rarity, 'varies');
+  assert.equal(item({ rarity: 'none', category: 'gear' }).rarity, '');
+  assert.equal(isMundane(item({ rarity: 'varies' })), false);
+  // a pack installed before kept no rarity for it
+  assert.equal(isMundane({ ...item({}), rarity: '' }), false);
+  assert.equal(isMundane({ ...item({ category: 'weapon', attune: '' }), rarity: '' }), false);
+  assert.equal(isMundane(item({ category: 'potion', valueCp: 5000 })), true, 'priced by the world editor');
+  assert.equal(isMundane(item({ category: 'weapon' })), true);
 });

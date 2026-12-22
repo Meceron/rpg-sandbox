@@ -2,7 +2,7 @@
 // attack resolves (d20 against the target's AC, critical hits, damage). Pure functions: the dice come in as numbers, so the
 // server can use the values of the 3D dice (or its own random ones) and the tests can use fixed ones.
 import { martialDie, modernMonk } from './features';
-import { masteryFits } from './mastery';
+import { masteryFits, weaponKind } from './mastery';
 import { weaponTrained } from './training';
 import type { Ability, Character, Derived, Trait } from './character';
 import type { ItemDef } from './item';
@@ -234,12 +234,16 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
   const weapons = heldOnly && wielded.length ? wielded : [...c.equipment].sort((a, b) => Number(b.equipped) - Number(a.equipped));
   for (const e of weapons) {
     const item = weaponOf(e, items);
-    const m = item?.damage ? /^(\d+d\d+)\s*(\w+)?/i.exec(item.damage) : null;
+    const m = item?.damage ? /^(\d+(?:d\d+)?)\s*(\w+)?/i.exec(item.damage) : null;
     const kind = `${item?.id} ${item?.name}`; // two magic weapons of one catalog entry may have two bases
     if (!item || !m || seen.has(kind)) continue;
     seen.add(kind);
     const props = item.properties.filter((p): p is string => typeof p === 'string').map((p) => p.toLowerCase());
     const has = (p: string) => props.some((x) => x.startsWith(p));
+    const sort = weaponKind(item.name);
+    // the normal and the long range as the catalog writes it: "Thrown (30/120)", "Ammunition (Range 30/120; Bolt)", "Range (30/120)"
+    const feet = props.map((p) => /^(?:thrown|ammunition|range)\b[^\d]{0,12}(\d{1,4})\/(\d{1,4})/.exec(p)).find((x) => !!x);
+    const far: [number, number] | undefined = feet ? [Number(feet[1]), Number(feet[2])] : undefined;
     const ammo = has('ammunition');
     const thrown = has('thrown');
     const finesse = has('finesse');
@@ -268,7 +272,10 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         name: `${e.name}${suffix}`.slice(0, ATTACK_LIMITS.name),
         bonus: mod + (trained ? d.proficiency : 0) + plus + hit,
         damage: [
-          { dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() },
+          // a blowgun's needle is a flat 1
+          /d/i.test(m[1])
+            ? { dice: m[1].toLowerCase(), flat: mod + plus + duel + toss, type: (m[2] ?? '').toLowerCase() }
+            : { dice: '', flat: Math.max(0, Number(m[1]) + mod + plus + duel + toss), type: (m[2] ?? '').toLowerCase() },
           ...(wmOn?.extra ? [{ dice: wmOn.extra.dice, flat: 0, type: wmOn.extra.type }] : []),
         ],
         reach,
@@ -285,7 +292,7 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
         ...(melee && e.equipped && (POLEARMS.test(item.name) || (has('heavy') && has('reach'))) ? { polearm: true } : {}),
         ...(!melee && (ammo || /\bdarts?\b/i.test(item.name)) ? { rangedWeapon: true } : {}),
         ...(!melee && has('loading') ? { loading: true } : {}),
-        ...(/crossbow/i.test(item.name) ? { crossbow: /hand crossbow/i.test(item.name) ? ('hand' as const) : ('other' as const) } : {}),
+        ...(/crossbow/.test(sort) ? { crossbow: /hand crossbow/.test(sort) ? ('hand' as const) : ('other' as const) } : {}),
         abilityMod: mod,
         ...(mastery ? { mastery } : {}),
         ...(trained ? {} : { untrained: true }),
@@ -295,11 +302,16 @@ export function characterAttacks(c: Character, d: Derived, items: ItemDef[], { h
     };
     if (ammo)
       out.push(
-        make('', dex, null, /longbow/i.test(item.name) ? [150, 600] : /crossbow/i.test(item.name) && /heavy|light/i.test(item.name) ? [100, 400] : [80, 320]),
+        make(
+          '',
+          dex,
+          null,
+          far ?? (/longbow/.test(sort) ? [150, 600] : /heavy crossbow/.test(sort) ? [100, 400] : /hand crossbow/.test(sort) ? [30, 120] : [80, 320]),
+        ),
       );
     else {
       out.push(make('', finesse ? Math.max(str, dex) : str, has('reach') ? 10 : 5, null));
-      if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, [20, 60]));
+      if (thrown) out.push(make(' (hajítva)', finesse ? Math.max(str, dex) : str, null, far ?? [20, 60]));
     }
   }
   // Polearm Master: a bonus-action strike with the other end of the polearm in hand (1d4 bludgeoning, the weapon's modifiers)

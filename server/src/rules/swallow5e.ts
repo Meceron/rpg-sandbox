@@ -56,7 +56,7 @@ export function swallow(room: Room, mon: Token, t: Token, secret: boolean): bool
   t.q = mon.q;
   t.r = mon.r;
   say(
-    `${publicName(mon)} elnyeli ${publicName(t)} lényt: Vak és Megkötözött, kívülről semmi nem éri el${sw.damage.length ? `, ${describeParts(sw.damage.map((p) => ({ part: p, values: [], extra: [] })))} sebzés ${sw.when === 'end' ? 'a szörny köreinek végén' : 'a szörny köreinek elején'}` : ''}.`,
+    `${publicName(mon)} elnyeli ${publicName(t)} lényt: Vak és Lefogott, kívülről semmi nem éri el${sw.damage.length ? `, ${describeParts(sw.damage.map((p) => ({ part: p, values: [], extra: [] })))} sebzés ${sw.when === 'end' ? 'a szörny köreinek végén' : 'a szörny köreinek elején'}` : ''}.`,
   );
   return true;
 }

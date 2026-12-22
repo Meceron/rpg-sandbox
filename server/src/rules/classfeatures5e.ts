@@ -258,7 +258,7 @@ export function doFeature(room: Room, actor: Actor, payload: unknown): void {
           }
           addLog(
             room,
-            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Megkötözött (a köre végén újra ment)' : 'kiszabadul'}.`,
+            `   ↳ ${publicName(o)}: ${ability.toUpperCase()} ${d20}${note} → ${total} – ${failed ? 'Lefogott (a köre végén újra ment)' : 'kiszabadul'}.`,
             t.hidden || o.hidden,
           );
         });

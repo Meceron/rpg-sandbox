@@ -408,7 +408,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     uses: (c) => (c.level >= 11 ? 3 : 2),
     recharge: 'long',
     shortRegain: 1,
-    summary: 'Akció: a 15 lábon belüli ellenségek Erő-mentőt dobnak; akinek nem sikerül, 1 percig Megkötözött (a köre végén újra ment).',
+    summary: 'Akció: a 15 lábon belüli ellenségek Erő-mentőt dobnak; akinek nem sikerül, 1 percig Lefogott (a köre végén újra ment).',
   },
   {
     key: 'natures-wrath-2014',
@@ -420,7 +420,7 @@ export const FEATURE_RULES: FeatureRule[] = [
     target: 'creature',
     uses: () => 1,
     recharge: 'short',
-    summary: 'Akció: egy lény 10 lábon belül Erő- vagy Ügyesség-mentőt dob (a jobbikat); ha nem sikerül, Megkötözött (a köre végén újra ment).',
+    summary: 'Akció: egy lény 10 lábon belül Erő- vagy Ügyesség-mentőt dob (a jobbikat); ha nem sikerül, Lefogott (a köre végén újra ment).',
   },
   // the Life Domain: Preserve Life (2014: the subclass's "Channel Divinity: Preserve Life"; 2024: a feature of its own name)
   {

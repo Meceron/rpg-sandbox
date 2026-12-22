@@ -22,7 +22,7 @@ export function masteryCount(features: readonly { name: string; text?: string }[
   return Math.min(MASTERY_MAX, base + steps.filter((l) => level >= l).length);
 }
 
-/** The kind of a weapon by its name: "+1 Longsword" / "Longsword +1" / "Longsword (silvered)" -> "longsword". */
+/** The kind of a weapon by its name: "+1 Longsword" / "Longsword +1" / "Longsword (silvered)" -> "longsword"; "Crossbow, hand" (2014) -> "hand crossbow". */
 export function weaponKind(name: string): string {
   // the bracketed parts are cut without a regular expression (a name is data from a book: no slow pattern on it)
   let plain = '';
@@ -36,7 +36,8 @@ export function weaponKind(name: string): string {
     .replace(/[+-]\s*\d+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/^(crossbow), ([a-z]+)$/, '$2 $1');
 }
 
 /** The kinds the sheet offers: the mundane weapons of the catalog that have a mastery, each name once, by name. */

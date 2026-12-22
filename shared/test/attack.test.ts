@@ -13,6 +13,7 @@ import {
   parseDamageExpr,
   parseMonsterAttack,
   resolveAttack,
+  weaponCategory,
   withRiders,
   BUILTIN_CATALOG,
   type ItemDef,
@@ -471,4 +472,23 @@ test('withRiders: the attack list shows Magic Weapon on its own weapon only, and
   const melee: TokenRider = { spell: 'Melee', by: 'c', dice: '1d6', type: '', meleeOnly: true };
   assert.deepEqual(withRiders(bow, [favor, shroud, melee]).damage, [...bow.damage, { dice: '1d4', flat: 0, type: 'radiant' }]);
   assert.deepEqual(withRiders(sword, undefined), { bonus: 5, damage: sword.damage, spells: [] });
+});
+
+test('the ranges, the hand crossbow and the needle of a blowgun come from the catalog (2014 and 2024 spelling)', () => {
+  const arm = (id: string, name: string, damage: string, properties: string[]) =>
+    ({ id, name, source: 'PHB', category: 'weapon', kind: 'item', rarity: '', dexCap: null, damage, properties, mastery: [], text: '' }) as unknown as ItemDef;
+  const items = [
+    arm('h14', 'Crossbow, hand', '1d6 piercing', ['Ammunition', 'Range (30/120)', 'Light', 'Loading']),
+    arm('l24', 'Light Crossbow', '1d8 piercing', ['Ammunition (Range 80/320; Bolt)', 'Loading', 'Two-Handed']),
+    arm('jav', 'Javelin', '1d6 piercing', ['Thrown (Range 30/120)']),
+    arm('pipe', 'Blowgun', '1 piercing', ['Ammunition (Range 25/100; Needle)', 'Loading']),
+  ];
+  const c = { ...emptyCharacter('c1', 'u1', 'dnd5e'), level: 1, abilities: { str: 16, dex: 14, con: 10, int: 10, wis: 10, cha: 10 } };
+  c.equipment = items.map((i) => ({ id: i.id, name: i.name, qty: 1, kind: 'item' as const, equipped: false, ac: 0, dexCap: null, itemId: i.id }));
+  const by = Object.fromEntries(characterAttacks(c, deriveStats(c, BUILTIN_CATALOG), items).map((a) => [a.name, a]));
+  assert.deepEqual([by['Crossbow, hand'].range, by['Crossbow, hand'].crossbow], [[30, 120], 'hand']);
+  assert.deepEqual(by['Light Crossbow'].range, [80, 320]);
+  assert.deepEqual(by['Javelin (hajítva)'].range, [30, 120]);
+  assert.deepEqual([by.Blowgun.damage[0], by.Blowgun.range], [{ dice: '', flat: 3, type: 'piercing' }, [25, 100]]);
+  assert.equal(weaponCategory('Crossbow, hand'), 'martial');
 });
