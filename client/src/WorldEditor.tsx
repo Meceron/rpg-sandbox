@@ -25,7 +25,7 @@ import {
   type Terrain,
   type TokenView,
 } from '@rpg/shared';
-import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth } from './api';
+import { api, atlasEditorImageUrl, setEditorWorld, Unauthorized, clearAuth, type EditableKind } from './api';
 import { HexMap } from './HexMap';
 import { NumInput } from './Panels';
 import { loadImage, terrainFromPicture } from './BattleTools';
@@ -36,7 +36,7 @@ import { WorldRulesTab } from './WorldRulesTab';
 import { useImageKey } from './imageKey';
 import { MapGenerator } from './MapGenerator';
 
-type Tab = 'maps' | 'rules' | 'items' | 'monsters' | 'spells' | 'packs';
+type Tab = 'maps' | 'rules' | 'hero' | 'items' | 'monsters' | 'spells' | 'packs';
 
 /** The world editor: the global atlas (maps, pins, dungeons), and the shared items and bestiary. */
 export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void; onLoggedOut: () => void }) {
@@ -69,6 +69,7 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
                 ['items', '🎒 Tárgyak'],
                 ['monsters', '👹 Bestiary'],
                 ['spells', '✨ Varázslatok'],
+                ['hero', '🧬 Faj, háttér, feat'],
                 ['packs', '📦 Csomagok'],
               ] as [Tab, string][]
             ).map(([id, label]) => (
@@ -84,9 +85,33 @@ export function WorldEditorModal({ onClose, onLoggedOut }: { onClose: () => void
         {tab === 'items' && <CatalogEditor kind="items" />}
         {tab === 'monsters' && <CatalogEditor kind="monsters" />}
         {tab === 'spells' && <CatalogEditor kind="spells" />}
+        {tab === 'hero' && <HeroTab />}
         {tab === 'packs' && <PacksTab onChanged={() => setModulesVersion((v) => v + 1)} />}
       </div>
     </div>
+  );
+}
+
+const HERO_KINDS: [EditableKind, string][] = [
+  ['races', 'Fajok'],
+  ['backgrounds', 'Hátterek'],
+  ['feats', 'Feat-ek'],
+];
+
+/** What a hero is made of, written by the editors: races, backgrounds and feats (the spells have their own tab). */
+function HeroTab() {
+  const [kind, setKind] = useState<EditableKind>('races');
+  return (
+    <>
+      <div className="btn-row sub-tabs" role="tablist">
+        {HERO_KINDS.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'primary' : ''} onClick={() => setKind(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <CatalogEditor key={kind} kind={kind} />
+    </>
   );
 }
 

@@ -3040,3 +3040,7 @@ details[open] > summary.feature-head::before {
   background: #8c2a2a;
   border-color: #c65a5a;
 }
+.sub-tabs {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}

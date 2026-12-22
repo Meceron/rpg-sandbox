@@ -109,7 +109,7 @@ test('monsters: the lair actions survive the cleaning (a bestiary pack brings th
 
 test('world catalog: new entries are added, imported ones can be edited, removed and reset', () => {
   withCatalog((w) => {
-    const made = w.saveItem({ name: 'Mézsör', category: 'potion' }, undefined);
+    const made = w.saveEntry('items', { name: 'Mézsör', category: 'potion' }, undefined);
     assert.ok(made.id.startsWith('wx-'));
     assert.ok(
       w.apply(BASE).items.some((i) => i.id === made.id),
@@ -118,7 +118,7 @@ test('world catalog: new entries are added, imported ones can be edited, removed
     assert.equal(w.apply(BASE).items.length, 2);
 
     // editing an imported item replaces it (same id)
-    w.saveItem({ damage: '1d8+2 slashing', name: 'Longsword of Testing' }, SWORD);
+    w.saveEntry('items', { damage: '1d8+2 slashing', name: 'Longsword of Testing' }, SWORD);
     const merged = w.apply(BASE).items.filter((i) => i.id === SWORD.id);
     assert.equal(merged.length, 1);
     assert.equal(merged[0].name, 'Longsword of Testing');
@@ -139,8 +139,8 @@ test('world catalog: new entries are added, imported ones can be edited, removed
 
 test('world catalog: monsters work the same way and everything survives a restart', () => {
   withCatalog((w, dir) => {
-    const orc = w.saveMonster({ name: 'Orc Warlock', cr: '2', hp: 40 }, undefined);
-    w.saveMonster({ hp: 99 }, BASE.monsters[0] as MonsterDef);
+    const orc = w.saveEntry('monsters', { name: 'Orc Warlock', cr: '2', hp: 40 }, undefined);
+    w.saveEntry('monsters', { hp: 99 }, BASE.monsters[0] as MonsterDef);
     w.flush();
     const again = new WorldCatalog(dir);
     const merged = again.apply(BASE);
@@ -160,7 +160,7 @@ test('world catalog: pictures belong to the entry, survive form saves and go awa
 
     // a form save keeps the picture and cannot set one (only the upload can)
     const withPic = w.apply(BASE).items[0];
-    const saved = w.saveItem({ name: 'Longsword +1', image: 'bbbbbbbbbbbbbbbb.png' } as never, withPic);
+    const saved = w.saveEntry('items', { name: 'Longsword +1', image: 'bbbbbbbbbbbbbbbb.png' } as never, withPic);
     assert.equal(saved.image, 'aaaaaaaaaaaaaaaa.png');
     assert.equal(sanitizeItemDef({ name: 'Új', image: 'bbbbbbbbbbbbbbbb.png' } as never, null, rand).image, undefined);
 
@@ -215,8 +215,8 @@ test('world catalog: spells are edited, pictured, removed and reset like monster
   const BOLT = sanitizeSpellEdit({ name: 'Fire Bolt', level: 0, text: 'Hurl fire.' }, null, rand);
   const BASE_S: Catalog = { ...BASE, spells: [{ ...BOLT, id: 'fire-bolt|xphb', source: 'XPHB' }] };
   withCatalog((w, dir) => {
-    const mine = w.saveSpell({ name: 'Lángnyelv', level: 2 }, undefined);
-    w.saveSpell({ text: 'Hurl bright fire.' }, BASE_S.spells[0]);
+    const mine = w.saveEntry('spells', { name: 'Lángnyelv', level: 2 }, undefined);
+    w.saveEntry('spells', { text: 'Hurl bright fire.' }, BASE_S.spells[0]);
     const withPicture = w.apply(BASE_S).spells.find((s) => s.id === 'fire-bolt|xphb')!;
     w.setImage('spells', withPicture, 'pic.png');
     assert.ok(w.usedImages().has('pic.png'));
@@ -236,5 +236,47 @@ test('world catalog: spells are edited, pictured, removed and reset like monster
     const back = again.apply(BASE_S).spells.find((s) => s.id === 'fire-bolt|xphb')!;
     assert.equal(back.text, 'Hurl fire.');
     assert.equal(back.image, undefined);
+  });
+});
+
+test('races, backgrounds and feats: made by an editor, cleaned like a pack’s, kept over a restart; an edit keeps id, book and what the form does not show', () => {
+  const ELF = {
+    id: 'elf|wow',
+    name: 'Elf',
+    source: 'WoW',
+    speed: 30,
+    abilityBonus: { dex: 2 },
+    traits: [{ name: 'Trance' }],
+    spellChoices: [{ key: 'cantrip', count: 1, level: 0, lists: ['Wizard'] }],
+  };
+  const base: Catalog = { ...BASE, races: [ELF] }; // an older catalog: no backgrounds, no feats
+  withCatalog((w, dir) => {
+    const race = w.saveEntry(
+      'races',
+      { name: ' Ködfi ', speed: 999, abilityBonus: { dex: 2, str: 0 }, traits: [{ name: 'Köd', text: 'x' }, { name: '' }], source: 'Evil' },
+      undefined,
+    );
+    assert.deepEqual([race.name, race.speed, race.abilityBonus, race.traits.length, race.source], ['Ködfi', 120, { dex: 2 }, 1, 'WoW']);
+    assert.match(race.id, /^wx-kodfi-/);
+    const back = w.saveEntry('backgrounds', { name: 'Révész', skills: ['athletics', 'nonsense'], abilities: ['str', 'dex', 'con'], text: 'Folyó.' }, undefined);
+    assert.deepEqual(back.skills, ['athletics']);
+    const feat = w.saveEntry('feats', { name: 'Kőbőr', category: 'origin', text: 'Kemény.' }, undefined);
+    assert.equal(feat.category, 'origin');
+
+    const elf = w.saveEntry('races', { name: 'Holdelf', id: 'hack', source: 'PHB' }, ELF);
+    assert.deepEqual([elf.id, elf.source, elf.name, elf.spellChoices?.length], ['elf|wow', 'WoW', 'Holdelf', 1]);
+    w.flush();
+
+    const again = new WorldCatalog(dir);
+    const cat = again.apply(base);
+    assert.deepEqual(
+      cat.races.map((r) => r.name),
+      ['Holdelf', 'Ködfi'],
+    );
+    assert.deepEqual([cat.backgrounds!.map((b) => b.name), cat.feats!.map((f) => f.name)], [['Révész'], ['Kőbőr']]);
+    assert.equal(again.reset('races', 'elf|wow'), true);
+    again.remove('feats', feat.id, new Set());
+    assert.equal(again.apply(base).races[0].name, 'Elf');
+    assert.deepEqual(again.apply(base).feats, []);
   });
 });

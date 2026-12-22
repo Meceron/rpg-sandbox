@@ -140,6 +140,10 @@ export interface RoomSummary {
   players: number;
 }
 
+/** What the world editor can change of the rules catalog, and the kinds an entry of which has a picture. */
+export type EditableKind = PicturedKind | 'races' | 'backgrounds' | 'feats';
+export type PicturedKind = 'items' | 'monsters' | 'spells';
+
 /** The world (module id) the world editor works on: every atlas call of the editor carries it. */
 let editorWorld = 'azeroth';
 export const setEditorWorld = (id: string): void => void (editorWorld = id);
@@ -223,11 +227,11 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { file: string };
   },
-  worldEntries: <T>(kind: 'items' | 'monsters' | 'spells') => call<{ entries: T[]; edited: string[] }>(`/api/world/${kind}`),
-  saveWorldEntry: <T>(kind: 'items' | 'monsters' | 'spells', entry: Partial<T>, id?: string) =>
+  worldEntries: <T>(kind: EditableKind) => call<{ entries: T[]; edited: string[] }>(`/api/world/${kind}`),
+  saveWorldEntry: <T>(kind: EditableKind, entry: Partial<T>, id?: string) =>
     call<T>(id ? `/api/world/${kind}/${enc(id)}` : `/api/world/${kind}`, { method: id ? 'PUT' : 'POST', body: { entry } }),
-  deleteWorldEntry: (kind: 'items' | 'monsters' | 'spells', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
-  uploadWorldImage: async (kind: 'items' | 'monsters' | 'spells', id: string, file: File): Promise<{ image: string }> => {
+  deleteWorldEntry: (kind: EditableKind, id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}`, { method: 'DELETE' }),
+  uploadWorldImage: async (kind: PicturedKind, id: string, file: File): Promise<{ image: string }> => {
     const res = await fetch(`/api/world/${kind}/${enc(id)}/image`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${getAuth()?.token ?? ''}` },
@@ -237,7 +241,7 @@ export const api = {
     if (!res.ok) throw new Error((data as { error?: string }).error ?? `Hiba (${res.status})`);
     return data as { image: string };
   },
-  deleteWorldImage: (kind: 'items' | 'monsters' | 'spells', id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
+  deleteWorldImage: (kind: PicturedKind, id: string) => call<{ ok: true }>(`/api/world/${kind}/${enc(id)}/image`, { method: 'DELETE' }),
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
   worldBooks: () => call<WorldBooks>('/api/world-books'),
@@ -311,8 +315,7 @@ export const api = {
     return data as { notes: string[]; added: { scenes: number; maps: number; journal: number } };
   },
   leaveRoom: (code: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/leave`, { body: {} }),
-  resetWorldEntry: (kind: 'items' | 'monsters' | 'spells', id: string) =>
-    call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
+  resetWorldEntry: (kind: EditableKind, id: string) => call<{ ok: true; restored: boolean }>(`/api/world/${kind}/${enc(id)}/reset`, { body: {} }),
 };
 
 /** URL of an atlas map's picture for a world editor (an <img> cannot send headers, so the image key is in the query). */
