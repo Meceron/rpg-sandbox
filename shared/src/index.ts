@@ -62,3 +62,4 @@ export * from './subclassRules';
 export * from './asks';
 export * from './heroAbility';
 export * from './mapgen';
+export * from './encounter';

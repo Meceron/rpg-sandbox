@@ -21,6 +21,16 @@ export interface ConditionDef {
   short: string; // 1-2 letter badge on the token
   /** The picture of the badge on the token. */
   icon: string;
+  /** What it does, in a few sentences (the rules search shows it). */
+  text?: string;
+}
+
+/** A rule of the system worth looking up at the table that is not an entry of a book (cover, exhaustion ...). */
+export interface GlossaryEntry {
+  name: string;
+  /** Another name it is looked for by (the English one). */
+  alias?: string;
+  text: string;
 }
 
 interface Base {
@@ -43,6 +53,7 @@ export interface RulesModule extends Base {
   hexFeet: number; // how many feet (or metres, steps...) one hex is
   initiativeDie: number;
   conditions: ConditionDef[];
+  glossary?: GlossaryEntry[];
   /** The kinds of spell effect the system's engine understands (the keys of a spell's `effects` block are engine ids; the editor offers the system's form when this is not empty). */
   spellEffects?: string[];
 }
@@ -160,11 +171,18 @@ export function validateModule(raw: unknown): Module {
           name: text(o.name, 60, `conditions[${i}].name`),
           short: text(o.short, 4, `conditions[${i}].short`),
           icon: text(o.icon, 8, `conditions[${i}].icon`),
+          ...(optText(o.text, 1000) ? { text: optText(o.text, 1000) } : {}),
         };
+      });
+      const glossary = (Array.isArray(r.glossary) ? r.glossary : []).slice(0, 100).map((g, i): GlossaryEntry => {
+        const o = (g ?? {}) as Record<string, unknown>;
+        const alias = optText(o.alias, 60);
+        return { name: text(o.name, 60, `glossary[${i}].name`), ...(alias ? { alias } : {}), text: text(o.text, 1000, `glossary[${i}].text`) };
       });
       return {
         ...base,
         kind,
+        ...(glossary.length ? { glossary } : {}),
         engine: text(r.engine, 40, 'engine'),
         hexFeet: posNum(r.hexFeet, 'hexFeet', 5, 100),
         initiativeDie: posNum(r.initiativeDie, 'initiativeDie', 20, 100),

@@ -6,6 +6,7 @@ import { CharacterWizard } from './CharacterWizard';
 import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
 import { EffectList } from './Effects';
+import { EncounterMeter } from './EncounterMeter';
 import { ExhaustionPanel } from './ExhaustionPanel';
 import { FeaturePanel } from './FeaturePanel';
 import { MarkPanel } from './MarkPanel';
@@ -64,6 +65,7 @@ registerRulesUi({
   Alerts: OpportunityAlerts,
   Bar: ActionBar,
   SpellEffects: SpellEffectsForm,
+  Encounter: EncounterMeter,
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

@@ -79,6 +79,12 @@ export interface SpellEffectsProps {
   patch: (p: Record<string, unknown>) => void;
 }
 
+/** What the difficulty of a fight is counted from: the party (the view) and the monsters by challenge rating. */
+export interface EncounterProps {
+  view: RoomView;
+  foes: { cr: string; count: number }[];
+}
+
 export interface RulesUi {
   /** The engine id of the rules module (modules/<folder>/module.json "engine"). */
   engine: string;
@@ -94,6 +100,8 @@ export interface RulesUi {
   Bar?: ComponentType<RulesPanelProps>;
   /** The form of the spell effects the system understands (the world editor shows it under a spell). */
   SpellEffects?: ComponentType<SpellEffectsProps>;
+  /** The DM's: how hard a fight is for the party (scenes and the bestiary show it). */
+  Encounter?: ComponentType<EncounterProps>;
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;

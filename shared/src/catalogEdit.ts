@@ -11,6 +11,7 @@ import {
   type SubraceDef,
   type Trait,
 } from './character';
+import { sanitizeBackgroundDef, sanitizeFeatDef, type BackgroundDef, type FeatDef } from './background';
 import { sanitizeClassGear } from './classGear';
 import { sanitizeSpellPrep } from './spellPrep';
 import { ITEM_CATEGORIES, type ItemCategory, type ItemDef } from './item';
@@ -20,6 +21,9 @@ import { listRulesets } from './rulesets';
 
 /** The rulebooks an entry can belong to (it decides which rulesets offer it): every source some ruleset uses. */
 export const editableSources = (): string[] => [...new Set(listRulesets().flatMap((r) => [...r.sources, ...r.itemSources, ...r.spellSources]))];
+
+/** The rulebooks a race, a background or a feat can belong to: a book some ruleset takes only gear or spells from would never offer it. */
+export const heroSources = (): string[] => [...new Set(listRulesets().flatMap((r) => r.sources))];
 
 export const RARITIES = ['', 'common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'] as const;
 const EQUIPMENT_KINDS = ['item', 'armor', 'shield'] as const;
@@ -62,9 +66,8 @@ export const catalogImageUrl = (file: string, key: string): string => `/api/cata
 /** Entries made by editors get an id with this prefix, so they never clash with imported ones. */
 export const newEntryId = (name: string, rand: () => string): string => `wx-${slug(name) || 'uj'}-${rand()}`;
 
-const sourceOf = (input: unknown, base: { source: string } | null): string => {
+const sourceOf = (input: unknown, base: { source: string } | null, sources: string[] = editableSources()): string => {
   if (base) return base.source; // editing never moves an entry to another rulebook
-  const sources = editableSources();
   return typeof input === 'string' && sources.includes(input) ? input : (sources[0] ?? 'WoW');
 };
 
@@ -108,6 +111,17 @@ export function sanitizeSpellEdit(input: Partial<SpellDef>, base: SpellDef | nul
   if (base?.image) out.image = base.image;
   return out;
 }
+
+/** A race, a background or a feat written by a world editor: cleaned like a data pack's, a new one gets an id of its own. */
+const heroEdit =
+  <T extends { id: string; name: string; source: string }>(clean: (input: unknown, id: string, source: string) => T | null, unnamed: string) =>
+  (input: Partial<T>, base: T | null, rand: () => string): T => {
+    const name = str(input.name, 60, base?.name ?? unnamed);
+    return clean({ ...base, ...input, name }, base?.id ?? newEntryId(name, rand), sourceOf(input.source, base, heroSources()))!; // it has a name: never null
+  };
+export const sanitizeRaceEdit = heroEdit<RaceDef>((i, id, source) => sanitizeRaceDef(i, id, source), 'Új faj');
+export const sanitizeBackgroundEdit = heroEdit<BackgroundDef>(sanitizeBackgroundDef, 'Új háttér');
+export const sanitizeFeatEdit = heroEdit<FeatDef>(sanitizeFeatDef, 'Új feat');
 
 export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef | null, rand: () => string): MonsterDef {
   const name = str(input.name, 60, base?.name ?? 'Új szörny');
