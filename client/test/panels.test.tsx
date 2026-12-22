@@ -6,6 +6,8 @@ import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
 import { InitiativeBar, InitiativePanel, TokenPanel } from '../src/Panels';
+import { AttackPanel } from '../src/rules/dnd5e/AttackPanel';
+import { SpellPanel } from '../src/rules/dnd5e/SpellPanel';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
 import { OpportunityAlerts } from '../src/rules/dnd5e/OpportunityAlerts';
 import { RestPanel } from '../src/rules/dnd5e/RestPanel';
@@ -413,4 +415,99 @@ test('the active effects of a hero: what each does and until when; short on the 
   const compact = html(createElement(EffectList, { view: v, token: hero, compact: true }));
   expect(compact).toContain('title="Divine Favor: +1d4 radiant sebzés fegyveres találatkor – még 7 kör"');
   expect(html(createElement(EffectList, { view: v, token: token({ id: 'x', name: 'X' }) }))).toBe('');
+});
+
+// ---------- the rarer subclasses: abilities aimed on the map, choices of a feature, what a hit brings ----------
+
+const ability = (id: string, name: string, featureKey: string, extra: object = {}) =>
+  ({
+    id: `hero:${id}`,
+    name,
+    source: '',
+    level: 0,
+    school: '',
+    castingTime: 'action',
+    castingText: '',
+    range: 'Önmaga',
+    components: '',
+    duration: '',
+    concentration: false,
+    ritual: false,
+    text: '',
+    saveDc: 13,
+    feature: featureKey,
+    uses: 1,
+    ...extra,
+  }) as NonNullable<TokenView['abilities']>[number];
+const table = (t: TokenView, others: TokenView[] = [], extra: Partial<RoomView['battle']> = {}): RoomView =>
+  ({ ...view('player', [t, ...others], extra), rulesetId: 'dnd5e-wow', worldId: 'azeroth', characters: [], rolls: [] }) as unknown as RoomView;
+
+test('FeaturePanel: an aimed feature has a button for each of its abilities; one with choices asks which', () => {
+  const hero = token({
+    id: 'h',
+    name: 'Hős',
+    ownerId: 'p1',
+    features: [
+      feature({ key: 'breath-weapon', name: 'Breath Weapon', cost: 'action', aimed: true }),
+      feature({ key: 'travel-along-the-tree', name: 'Travel Along the Tree', aimed: true }),
+      feature({ key: 'primal-companion', name: 'Primal Companion', cost: 'none', max: null, left: null, choices: [{ value: 'land', label: 'Szárazföldi' }] }),
+    ],
+    abilities: [ability('breath:cone', 'Breath Weapon (kúp)', 'breath-weapon'), ability('breath:line', 'Breath Weapon (vonal)', 'breath-weapon')],
+  });
+  const out = html(createElement(FeaturePanel, { view: table(hero), send: noop, token: hero }));
+  expect(out).toContain('🎯 Breath Weapon (kúp)');
+  expect(out).toContain('🎯 Breath Weapon (vonal)');
+  expect(out).toContain('Most nem használható'); // no rage, no way along the tree
+  expect(out).toContain('<option value="land"');
+});
+
+test('SpellPanel: a hero who casts no spell still aims its abilities there; an ability with no use left says so', () => {
+  const hero = token({ id: 'h', name: 'Hős', ownerId: 'p1', abilities: [ability('breath:cone', 'Breath Weapon (kúp)', 'breath-weapon')] });
+  const out = html(createElement(SpellPanel, { view: table(hero), send: noop, token: hero }));
+  expect(out).toContain('⭐ Képességek');
+  expect(out).toContain('<option value="hero:breath:cone">Breath Weapon (kúp)</option>');
+  const plain = token({ id: 'h', name: 'Hős', ownerId: 'p1' });
+  expect(html(createElement(SpellPanel, { view: table(plain), send: noop, token: plain }))).toBe('');
+});
+
+const attackPanel = (v: RoomView, t: TokenView) =>
+  html(
+    createElement(AttackPanel, {
+      view: v,
+      send: noop,
+      session: { code: 'TEST0001', token: 'x' } as never,
+      token: t,
+      targetId: null,
+      setTargetId: noop,
+      picking: false,
+      setPicking: noop,
+    }),
+  );
+test('AttackPanel: the bonus attacks and what a hit brings are offered; the choices of one group in one list', () => {
+  const hero = token({
+    id: 'h',
+    name: 'Hős',
+    ownerId: 'p1',
+    bonusAttacks: [{ key: 'war-priest', name: 'War Priest' }],
+    hitOptions: [
+      { key: 'psi', name: 'Psionic Strike', group: 'psi' },
+      { key: 'psi-prone', name: 'Psionic Strike és földre dönt', group: 'psi' },
+      { key: 'rend', name: 'Rend Mind' },
+    ],
+  });
+  const out = attackPanel(table(hero), hero);
+  expect(out).toContain('War Priest');
+  expect(out.match(/<option value="psi/g)).toHaveLength(2);
+  expect(out).toMatch(/type="checkbox"[^>]*\/> 💥 Rend Mind/);
+});
+test("AttackPanel: a Beast Master's beast is told to strike for the bonus action or for an attack, in its ranger's turn", () => {
+  const ranger = token({ id: 'r', name: 'Vadász', ownerId: 'p1' });
+  const beast = token({ id: 'b', name: 'Bestia', ownerId: 'p1', summon: { by: 'r', spell: 'Primal Companion', level: 5, wis: 3 } });
+  const fight = { combat: { active: true, round: 1, turnTokenId: 'r' } } as Partial<RoomView['battle']>;
+  const out = attackPanel(table(beast, [ranger], fight), beast);
+  expect(out).toContain('bónusz cselekvésért');
+  expect(out).toContain('egy támadása helyett');
+  expect(out).not.toContain('Nem a te köröd');
+  const going = { ...ranger, command: { turn: '1:r', strikes: 1 } };
+  expect(attackPanel(table(beast, [going], fight), beast)).toContain('még 1 ütés');
 });

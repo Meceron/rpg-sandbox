@@ -124,7 +124,10 @@ export function SpellPanel({
 
   // the spell of the list chosen; slots: the lowest free one at least the spell's level
   const listed = (spells ?? []).find((s) => s.id === sel);
-  const spell: SpellDef | null = abilitySpells.find((s) => s.id === sel) ?? (listed ? asCast(listed) : null);
+  // the hero's own aimed abilities (a Dragonborn's breath, a teleport), listed by the server
+  const abilities = token?.abilities ?? [];
+  const own = abilities.find((a) => a.id === sel);
+  const spell: SpellDef | null = own ?? abilitySpells.find((s) => s.id === sel) ?? (listed ? asCast(listed) : null);
   const max = token?.slotsMax ?? null;
   const used = token?.slotsUsed ?? [];
   const freeSlots = (l: number) => (max ? (max[l - 1] ?? 0) - (used[l - 1] ?? 0) : 0);
@@ -193,7 +196,7 @@ export function SpellPanel({
   // the hero's Metamagic options (a sorcerer) that fit this spell, and the sorcery points left
   const metaOptions = useMemo(() => (sheet && catalog ? metamagicOf(heroFeats(sheet, catalog)) : []), [sheet, catalog]);
   const sorcery = token?.features?.find((f) => f.key === 'font-of-magic');
-  const metaFits = spell && sorcery ? metaOptions.filter((o) => metamagicFits(o, spell)) : [];
+  const metaFits = spell && sorcery && !own ? metaOptions.filter((o) => metamagicFits(o, spell)) : [];
   const meta = metaFits.find((o) => o.key === metaKey) ?? null;
   const baseReach = spell ? (boost ? boost.reachFt : spellReachFeet(spell.range)) : null;
   // Distant Spell: twice the range, a touch 30 feet
@@ -271,9 +274,24 @@ export function SpellPanel({
     if (!token || !area || !locked) return [];
     const bounds = areaBounds(parseTerrainRows(view.battle.terrainRows, view.battle.cols, view.battle.rows), view.battle.cols, view.battle.rows);
     const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, bounds).map((h) => `${h.q},${h.r}`));
-    return view.battle.tokens.filter((x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point'));
+    return view.battle.tokens.filter(
+      (x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point') && !(own?.foes && x.kind === token.kind),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- token and locked are read by their coordinates
-  }, [token?.id, token?.q, token?.r, area, locked?.q, locked?.r, feetPer, view.battle.tokens, view.battle.cols, view.battle.rows, view.battle.terrainRows]);
+  }, [
+    token?.id,
+    token?.q,
+    token?.r,
+    area,
+    own?.foes,
+    locked?.q,
+    locked?.r,
+    feetPer,
+    view.battle.tokens,
+    view.battle.cols,
+    view.battle.rows,
+    view.battle.terrainRows,
+  ]);
 
   const castSlot = spell ? (fromItem ? itemLevel : useFeatFree ? (fsp?.level ?? spell.level) : useRitual ? spell.level : slot) : 0;
   const dartsN = spell && !area ? spellDarts(spell, castSlot) : null;
@@ -334,7 +352,7 @@ export function SpellPanel({
     return (spells ?? []).filter((s) => ids.has(s.id) || fromItems.has(s.name.toLowerCase())).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   }, [spells, sheet?.spells, sheet?.equipment, casting]);
 
-  if (!token || !allowed || (!known.length && !isDm && !max)) return null;
+  if (!token || !allowed || (!known.length && !abilities.length && !isDm && !max)) return null;
 
   const others = view.battle.tokens.filter((t) => !t.dead);
   const feet = view.battle.feetPerHex ?? 5;
@@ -395,7 +413,11 @@ export function SpellPanel({
   const legend = monster ? legendaryOf(monster) : null;
   const refLegend = ref?.section === 'legendary' ? legend?.options.find((o) => o.index === ref.index) : undefined;
   const legendLeft = (legend?.uses ?? 0) - (token.legendaryUsed ?? 0);
+  const ownFeature = own ? token.features?.find((f) => f.key === own.feature) : undefined;
+  const swapsAttack = !!own?.asAttack && (token.attacksLeft ?? 0) > 0; // a breath in place of an attack still left
   let abilityBlock = '';
+  if (own && ownFeature && ownFeature.left !== null && ownFeature.left < own.uses)
+    abilityBlock = `Nincs több használat (${ownFeature.recharge === 'short' ? 'rövid' : 'hosszú'} pihenőig).`;
   if (ref && refLimit && abilitySpent(refLimit, token.abilityUsed?.[abilityKey(ref.section, ref.index)]))
     abilityBlock = 'Elhasználva (a Szörnyképességek panelen kézzel feltölthető).';
   else if (refLegend && legendaryWindow(view.battle.combat, view.battle.tokens, token))
@@ -411,12 +433,22 @@ export function SpellPanel({
   else if (fromItem && itemCost === null) block = `A(z) ${fromItem.name} ezen a szinten nem varázsolja.`;
   else if (fromItem && itemCost !== null && fromItem.left < itemCost)
     block = `A(z) ${fromItem.name} ehhez ${itemCost} töltetet kér, ${fromItem.left} van benne.`;
-  else if (!isDm && !fromItem && castable && !castable.has(spell.id)) block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
+  else if (!isDm && !own && !fromItem && castable && !castable.has(spell.id))
+    block = 'Nincs előkészítve (a következő hosszú pihenőnél, vagy ha a DM jóváhagyja).';
   else if (useRitual && combat.active) block = 'Rituálét csak harcon kívül (+10 perc).';
   else if (!isDm && !(spell.level === 0 || fromItem || useFeatFree || useRitual || (max && freeSlots(slot) > 0)))
     block = `Nincs szabad ${slot}. szintű helyed.`;
   else if (!isDm && combat.active && castingTime === 'longer') block = 'Csak harcon kívül.';
-  else if ((!isDm || ownTurn) && combat.active && castingTime === 'action' && !warCast && (!ownTurn || (token.actionUsed && !warSwap)))
+  else if (own?.special && !locked) block = 'Kattints a térképen a helyre, ahová szánod.';
+  else if (own?.noCost) block = aimedFar ? `Túl messze van (hatótáv ${reach} láb).` : '';
+  else if (
+    (!isDm || ownTurn) &&
+    combat.active &&
+    castingTime === 'action' &&
+    !warCast &&
+    !(ownTurn && swapsAttack) &&
+    (!ownTurn || (token.actionUsed && !warSwap))
+  )
     block = ownTurn ? 'Az akciót már elhasználtad.' : 'Nem a te köröd.';
   else if ((!isDm || ownTurn) && combat.active && castingTime === 'bonus' && (!ownTurn || token.bonusUsed))
     block = ownTurn ? 'A bónusz cselekvést már elhasználtad.' : 'Nem a te köröd.';
@@ -537,7 +569,7 @@ export function SpellPanel({
       showPanel('.spell-panel');
       return refuse(
         aimIt
-          ? `${spell.name}: kattints a térképen a területre, majd Kasztolás a Varázslatok panelen.`
+          ? `${spell.name}: kattints a térképen a ${own?.special ? 'helyre' : 'területre'}, majd ${own ? 'Használom' : 'Kasztolás'} a Varázslatok panelen.`
           : `${spell.name}: válaszd ki a részleteket a Varázslatok panelen, majd Kasztolás.`,
       );
     }
@@ -620,6 +652,15 @@ export function SpellPanel({
               })}
             </optgroup>
           )}
+          {abilities.length > 0 && (
+            <optgroup label="⭐ Képességek">
+              {abilities.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
           {shownLevels.map((l) => (
             <optgroup key={l} label={levelLabel(l)}>
               {known
@@ -655,9 +696,11 @@ export function SpellPanel({
           <details className="dm-edit">
             <summary>
               {spell.name} –{' '}
-              {refAbility
-                ? `szörnyképesség, ${refAbility.save?.ability.toUpperCase()} mentő DC ${refAbility.saveDc}${refAbility.area ? `, ${describeArea(refAbility.area)}` : ''}`
-                : `${levelLabel(spell.level)}, ${castingShort(spell.castingText)}, ${spell.range}`}
+              {own
+                ? `képesség${own.save ? `, ${own.save.ability.toUpperCase()} mentő DC ${own.saveDc}` : ''}${own.area && !own.special ? `, ${describeArea(own.area)}` : ''}, ${own.range}`
+                : refAbility
+                  ? `szörnyképesség, ${refAbility.save?.ability.toUpperCase()} mentő DC ${refAbility.saveDc}${refAbility.area ? `, ${describeArea(refAbility.area)}` : ''}`
+                  : `${levelLabel(spell.level)}, ${castingShort(spell.castingText)}, ${spell.range}`}
             </summary>
             <SpellDetail spell={spell} />
           </details>
@@ -815,7 +858,19 @@ export function SpellPanel({
             </label>
           )}
           {meta && <p className="muted small">🔮 {METAMAGIC_NOTE[meta.key]}</p>}
-          {area && (needsTarget || !!rider) && (
+          {own?.special && (
+            <div className="spell-targets">
+              <span className="muted small">
+                {locked ? `Hely kijelölve (${distance({ q: token.q, r: token.r }, locked) * feet} láb).` : 'Kattints a térképen a helyre (jobb klikk: újra).'}
+              </span>
+              {locked && (
+                <button className="btn-mini" onClick={() => lockAim(null)}>
+                  ↺ Újracélzás
+                </button>
+              )}
+            </div>
+          )}
+          {area && !own?.special && (needsTarget || !!rider) && (
             <div className="spell-targets">
               <span className="muted small">
                 Terület: <b>{describeArea(area)}</b>
@@ -900,7 +955,7 @@ export function SpellPanel({
       )}
       <div className="btn-row">
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void cast()}>
-          {busy ? 'Gurul…' : '✨ Kasztolás'}
+          {busy ? 'Gurul…' : own ? '⭐ Használom' : '✨ Kasztolás'}
         </button>
         {block && <span className="muted small">{block}</span>}
       </div>

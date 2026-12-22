@@ -123,6 +123,40 @@ export function effectsOf(t: TokenView, tokens: readonly TokenView[]): Effect[] 
       what: `${t.ward.hp}/${t.ward.max} HP (a sebzés előbb ezt viszi; abjurációs varázslat tölti)`,
       until: 'hosszú pihenőig',
     });
+  if (t.destructive)
+    out.push({
+      key: 'wrath',
+      icon: '⚡',
+      name: 'Destructive Wrath',
+      what: 'a következő villám- vagy mennydörgés-sebzése a legnagyobb',
+      until: 'felhasználásig',
+    });
+  if (t.tides) out.push({ key: 'tides', icon: '🎲', name: 'Tides of Chaos', what: 'előny a következő d20-dobására', until: 'felhasználásig' });
+  if (t.portent?.length) out.push({ key: 'portent', icon: '🔮', name: 'Portent', what: `d20-ak: ${t.portent.join(', ')}`, until: 'hosszú pihenőig' });
+  if (t.bastion)
+    out.push({
+      key: 'bastion',
+      icon: '⚖',
+      name: 'Bastion of Law',
+      what: `${t.bastion.dice}d8 jön le a rá mért sebzésből`,
+      until: 'elfogyásig vagy hosszú pihenőig',
+    });
+  if (t.duplicate)
+    out.push({
+      key: 'duplicate',
+      icon: '🎭',
+      name: 'Invoke Duplicity',
+      what: 'az illúziója mellett előnnyel támad',
+      until: `még ${t.duplicate.rounds} kör`,
+    });
+  if (t.quiver)
+    out.push({
+      key: 'quiver',
+      icon: '🖐',
+      name: 'Quivering Palm',
+      what: `rezgés ${tokens.find((x) => x.id === t.quiver)?.name ?? 'egy lény'} testében`,
+      until: 'amíg ki nem oldja',
+    });
   if (t.raging)
     out.push({ key: 'rage', icon: '😡', name: 'Düh', what: 'ellenállás a fizikai sebzésre, sebzésbónusz', until: 'a harc végéig, vagy ha véget veted' });
   if (t.inspiration)

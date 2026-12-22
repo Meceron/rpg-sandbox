@@ -67,7 +67,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const [push, setPush] = useState(true); // the Push mastery: the hit pushes the creature 10 ft
   // a free extra attack: Cleave's second one, or the Light property's with the other Light weapon (Nick: part of the Attack action)
   // Horde Breaker's attack at a creature next to the first target, the 2014 Frenzy's bonus-action attack
-  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy' | 'crossbow'>('');
+  const [extra, setExtra] = useState<'' | 'cleave' | 'offhand' | 'horde' | 'frenzy' | 'crossbow' | `bonus:${string}`>('');
+  const [onHit, setOnHit] = useState<string[]>([]); // what the next hit brings (Psionic Strike, Open Hand Technique ...)
+  const [order, setOrder] = useState<'command' | 'forgo'>('command'); // a Beast Master's beast: how its strike is paid
   const [preyId, setPreyId] = useState(''); // 2024 Superior Hunter's Prey: the second creature ('' = none)
   const [reckless, setReckless] = useState(false); // Reckless Attack, with the turn's first attack
   const spells = useSpells(view.rulesetId, view.worldId);
@@ -181,12 +183,17 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
   const inCombat = view.battle.combat.active;
   const ownTurn = inCombat && view.battle.combat.turnTokenId === token.id;
   // a familiar in its master's turn: it may attack in place of one of the master's attacks (Pact of the Chain / the Legion; the server checks the pact)
-  const master = inCombat && token.summon ? view.battle.tokens.find((t) => t.id === token.summon!.by && t.id === view.battle.combat.turnTokenId) : undefined;
+  const summoner = inCombat && token.summon ? view.battle.tokens.find((t) => t.id === token.summon!.by && t.id === view.battle.combat.turnTokenId) : undefined;
+  // a Beast Master's beast strikes when it is told to: for the bonus action, or in place of one of the ranger's attacks
+  const isBeast = token.summon?.spell === 'Primal Companion';
+  const ranger = isBeast ? summoner : undefined;
+  const master = isBeast ? undefined : summoner;
   const forgoing = !!master && forgo;
   // out of turn an attack is a reaction (an opportunity attack): the player has to say so
   const asReaction = inCombat && !ownTurn && (reaction || forgoing);
   const fist = !!token.flurry && opt?.source === 'unarmed'; // a strike of the Flurry of Blows costs no action
   const turnKey = inCombat ? `${view.battle.combat.round}:${view.battle.combat.turnTokenId}` : null;
+  const beastStrikes = ranger?.command?.turn === turnKey ? ranger.command.strikes : 0; // strikes still left of the last command
   // Cleave: after a hit with a Cleave weapon, its second attack at a creature next to the first (same turn)
   const cleaveOpen = !!token.cleave && token.cleave.turn === turnKey;
   // the Light property: after an Attack action with a Light weapon, the extra attack with the other one (once a turn)
@@ -214,34 +221,54 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     !token.bonusUsed;
   // Reckless Attack: offered before the turn's first attack (once chosen it holds for the turn)
   const recklessOpen = hasFeature('reckless-attack') && !token.reckless && (!inCombat || (ownTurn && token.attackedOn !== turnKey));
+  // a subclass's bonus attack (War Priest, War Magic ...) and what a hit may bring: the server says what is open now
+  const bonusAttack = token.bonusAttacks?.find((x) => extra === `bonus:${x.key}`);
+  const hitOptions = token.hitOptions ?? [];
+  const hitGroups = [...new Set(hitOptions.map((o) => o.group ?? o.key))].map((g) => hitOptions.filter((o) => (o.group ?? o.key) === g));
+  const brings = onHit.filter((k) => hitOptions.some((o) => o.key === k));
+  /** One of a group (or none of it). */
+  const bring = (group: typeof hitOptions, key: string) => setOnHit((now) => [...now.filter((k) => !group.some((o) => o.key === k)), ...(key ? [key] : [])]);
   const extraOn =
+    !!bonusAttack ||
     (extra === 'cleave' && cleaveOpen) ||
     (extra === 'offhand' && lightOpen) ||
     (extra === 'horde' && hordeOpen) ||
     (extra === 'frenzy' && frenzyOpen) ||
     (extra === 'crossbow' && crossbowOpen);
   const spent = ownTurn && !token.attacksLeft && !fist && !!token.actionUsed && !extraOn && !opt?.bonusAction; // the butt end of a polearm is the bonus action
-  const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing;
+  const notYourTurn = !isDm && inCombat && !ownTurn && !reaction && !forgoing && !ranger;
   const block = notYourTurn
     ? 'Nem a te köröd (lehetőségi támadáshoz jelöld a reakciót).'
     : asReaction && token.reactionUsed
       ? 'A reakciót már elhasználtad.'
-      : forgoing && master!.actionUsed && !master!.attacksLeft
-        ? `${master!.name} akciója már elfogyott.`
-        : spent // the DM too, in the token's own turn (#36)
-          ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
-          : stuck
-            ? `${token.name} most nem tud támadni.`
-            : !target
-              ? 'Válassz célpontot.'
-              : !opt
-                ? 'Hiányos támadás (bónusz, sebzés).'
-                : rules?.problem || '';
+      : ranger && !reaction && !beastStrikes && order === 'command' && ranger.bonusUsed
+        ? `${ranger.name} bónusz cselekvése már elfogyott.`
+        : ranger && !reaction && !beastStrikes && order === 'forgo' && ranger.actionUsed && !ranger.attacksLeft
+          ? `${ranger.name} akciója már elfogyott.`
+          : forgoing && master!.actionUsed && !master!.attacksLeft
+            ? `${master!.name} akciója már elfogyott.`
+            : spent // the DM too, in the token's own turn (#36)
+              ? 'Az akciót már elhasználtad (Multiattack: nincs több támadás).'
+              : stuck
+                ? `${token.name} most nem tud támadni.`
+                : !target
+                  ? 'Válassz célpontot.'
+                  : !opt
+                    ? 'Hiányos támadás (bónusz, sebzés).'
+                    : rules?.problem || '';
 
   const sSpell = smiteSpells.find((x) => x.id === smiteSpell) ?? null;
 
   /** One attack: the 3D dice, the message; resolves true when the server answered with a result (false: it refused or did not answer). */
-  const swing = async (o: AttackOption, r: NonNullable<ReturnType<typeof rulesOf>>, tg: NonNullable<typeof target>, asReact: boolean): Promise<boolean> => {
+  const swing = async (
+    listed: AttackOption,
+    r: NonNullable<ReturnType<typeof rulesOf>>,
+    tg: NonNullable<typeof target>,
+    asReact: boolean,
+    first: boolean,
+  ): Promise<boolean> => {
+    // a bonus attack may have its own die (the second Psychic Blade: 1d4)
+    const o = bonusAttack?.dice ? { ...listed, damage: listed.damage.map((p, i) => (i === 0 ? { ...p, dice: bonusAttack.dice! } : p)) } : listed;
     const needD20 = r.mode === 'normal' ? 1 : 2;
     const spec = [{ sides: 20, qty: needD20 }];
     for (const p of o.damage) {
@@ -269,6 +296,9 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
       ...(manual !== 'normal' ? { mode: manual } : {}),
       ...(asReact ? { reaction: true } : {}),
       ...(asReact && forgoing ? { forgo: true } : {}),
+      ...(ranger && !asReact && !beastStrikes ? { [order]: true } : {}),
+      ...(bonusAttack ? { bonusAttack: bonusAttack.key } : {}),
+      ...(first && brings.length ? { onHit: brings } : {}),
       ...(smite && o.source === 'weapon' && r.melee ? { smite } : {}),
       ...(power && powerFits(o, r.melee) ? { power: true } : {}),
       ...(maneuver && (o.source === 'weapon' || o.source === 'unarmed') ? { maneuver } : {}),
@@ -289,6 +319,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
     if (smite) setSmite(0); // it belongs to this one attack
     if (reckless) setReckless(false); // chosen once: the token keeps it for the turn
     if (extra) setExtra(''); // so does a Cleave or the extra attack
+    if (brings.length) setOnHit([]); // and what the hit was to bring
     if (maneuver) setManeuver(''); // and a maneuver
     if (sSpell) setSmiteSpell(''); // so does a smite spell (spent on a hit; on a miss it may be chosen again)
     // wait for the result entry of the throw: none within a few seconds = the server refused it (its message shows as an error)
@@ -324,7 +355,7 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           break;
         }
         if (steps.length > 1) setNote(`${i + 1}. támadás a(z) ${steps.length}-ból…`);
-        const ok = await swing(steps[i], r, tg, asReaction);
+        const ok = await swing(steps[i], r, tg, asReaction, i === 0);
         if (!ok) {
           setNote('');
           break;
@@ -568,6 +599,36 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
           cselekvés)
         </label>
       )}
+      {(token.bonusAttacks ?? []).map((x) => (
+        <label key={x.key} className="inline small" title={`${x.name}: ez a támadás bónusz cselekvés`}>
+          <input type="checkbox" checked={extra === `bonus:${x.key}`} onChange={(e) => setExtra(e.target.checked ? `bonus:${x.key}` : '')} /> ➕ {x.name}{' '}
+          (bónusz cselekvés)
+        </label>
+      ))}
+      {hitGroups.map((group) =>
+        group.length === 1 ? (
+          <label key={group[0].key} className="inline small" title="A következő találat ezt is hozza (csak találatnál fogy)">
+            <input type="checkbox" checked={onHit.includes(group[0].key)} onChange={(e) => bring(group, e.target.checked ? group[0].key : '')} /> 💥{' '}
+            {group[0].name}
+          </label>
+        ) : (
+          <label key={group[0].group} className="inline small" title="A következő találat ezt is hozza (csak találatnál fogy); egyszerre az egyik">
+            💥 Találatkor:{' '}
+            <select
+              value={group.find((o) => onHit.includes(o.key))?.key ?? ''}
+              aria-label={`Találatkor: ${group[0].name}`}
+              onChange={(e) => bring(group, e.target.value)}
+            >
+              <option value="">–</option>
+              {group.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ),
+      )}
       {token.smiteReady && (
         <p className="muted small" title="Az előre elmondott (2014-es) sújtás: a következő fegyveres találatod viszi">
           ✨ {token.smiteReady.spell} vár a következő találatra ({token.smiteReady.slot}. szintű hely).
@@ -617,8 +678,21 @@ export function AttackPanel({ view, send, session, token, targetId, setTargetId,
         <button className="primary" disabled={!!block || busy} title={block || 'A kockák az asztalra gurulnak'} onClick={() => void attack()}>
           {busy
             ? 'Gurul…'
-            : `${opt?.steps && !extraOn ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : extraOn ? (extra === 'cleave' ? ' (Cleave)' : extra === 'horde' ? ' (Horde Breaker)' : extra === 'frenzy' ? ' (Frenzy)' : ' (plusz támadás)') : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
+            : `${opt?.steps && !extraOn ? `⚔ Támadássor (${opt.steps.length})` : '⚔ Támadás'}!${inCombat ? (asReaction ? ' (reakció)' : extraOn ? (extra === 'cleave' ? ' (Cleave)' : extra === 'horde' ? ' (Horde Breaker)' : extra === 'frenzy' ? ' (Frenzy)' : bonusAttack ? ' (bónusz)' : ' (plusz támadás)') : token.attacksLeft ? ` (még ${token.attacksLeft})` : fist ? ` (ütéssorozat, még ${token.flurry})` : ownTurn ? ' (akció)' : '') : ''}`}
         </button>
+        {ranger && !reaction && (
+          <label className="inline small" title="A bestia parancsra támad: bónusz cselekvésért, vagy a gazdája Attack akciójának egy támadása helyett">
+            🐾 Parancs:{' '}
+            {beastStrikes ? (
+              `kiadva, még ${beastStrikes} ütés`
+            ) : (
+              <select value={order} aria-label="A bestia parancsa" onChange={(e) => setOrder(e.target.value as 'command' | 'forgo')}>
+                <option value="command">{ranger.name} bónusz cselekvésért</option>
+                <option value="forgo">{ranger.name} egy támadása helyett</option>
+              </select>
+            )}
+          </label>
+        )}
         {master && (
           <label
             className="inline small"

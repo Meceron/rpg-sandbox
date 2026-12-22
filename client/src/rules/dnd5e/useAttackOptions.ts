@@ -9,6 +9,9 @@ export function useAttackOptions(view: RoomView, session: Session, token: TokenV
   const shillelagh = token?.riders?.find((r) => r.weaponDie)?.weaponDie ?? '';
   // in a fight only the weapons in hand are offered: the list changes with them and with the fight starting or ending
   const hands = `${view.battle.combat.active}:${token?.handItems?.filter((h) => h.held).map((h) => h.id)}`;
+  // what a subclass changes on them: a longer reach in the own turn (Battering Roots), an effect going on (Elemental Attunement), a beast's shape
+  const { combat } = view.battle;
+  const changes = `${combat.active && combat.turnTokenId === token?.id}:${token?.riders?.filter((r) => r.by === token.id).map((r) => r.spell)}:${token?.wild?.monsterId ?? ''}`;
   const tokenId = token?.id;
   useEffect(() => {
     setOptions([]);
@@ -23,6 +26,6 @@ export function useAttackOptions(view: RoomView, session: Session, token: TokenV
     return () => {
       live = false;
     };
-  }, [tokenId, token?.name, shillelagh, hands, allowed, session.code, session.token]);
+  }, [tokenId, token?.name, shillelagh, hands, changes, allowed, session.code, session.token]);
   return options;
 }

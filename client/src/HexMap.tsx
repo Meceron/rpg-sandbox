@@ -748,6 +748,21 @@ export function HexMap({
             );
           })}
 
+          {/* the illusion of Invoke Duplicity: a faint double of its cleric */}
+          {tokens.map((t) => {
+            if (!t.duplicate) return null;
+            const p = hexToPixel(t.duplicate.q, t.duplicate.r, SIZE);
+            return (
+              <g key={`dup-${t.id}`} pointerEvents="none" className="duplicate-mark" opacity={0.75}>
+                <title>{`${t.name} illúziója`}</title>
+                <circle cx={p.x} cy={p.y} r={SIZE * 0.6} fill={t.color} fillOpacity={0.3} stroke={t.color} strokeWidth={2} strokeDasharray="5 4" />
+                <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize={20}>
+                  🎭
+                </text>
+              </g>
+            );
+          })}
+
           {tokens.map((t) => (
             <TokenGlyph
               key={t.id}
