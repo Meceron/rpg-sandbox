@@ -2,6 +2,7 @@
 // read it through this thin "ruleset" view: the scale, the initiative die, the conditions and which books are offered.
 // The data lives in the module folders (modules/*/module.json), not here.
 import { modules, type Ruleset } from './modules';
+import { sheetSummary } from './system';
 
 export type { ConditionDef, Ruleset } from './modules';
 
@@ -94,4 +95,10 @@ export function canJoinTable(character: { rulesetId: string; worldId?: string },
   if (character.rulesetId === rulesetId) return true;
   if (!worldId || character.worldId !== worldId || !modules.booksOf(worldId).length) return false;
   return getRuleset(character.rulesetId).rulesModule === getRuleset(rulesetId).rulesModule;
+}
+
+/** What a character of a data-described system is, in a line; null for the systems that have race, class and level (D&D 5e). */
+export function systemLine(c: { rulesetId: string; ext?: Record<string, unknown> }): string | null {
+  const def = getRuleset(c.rulesetId).system;
+  return def ? sheetSummary(def, c.ext) || 'kitöltetlen lap' : null;
 }

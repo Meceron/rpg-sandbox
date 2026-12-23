@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRuleset, initiativeOrder, raceLabel, speedOf, acOf, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { getRuleset, initiativeOrder, raceLabel, speedOf, acOf, systemLine, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
 import { Avatar } from './Portrait';
 import { rulesUiFor } from './rules';
@@ -34,6 +34,7 @@ export function PartyPanel({
   const offMap = view.characters.filter((c) => !tokens.some((t) => t.characterId === c.id));
   const conditions = getRuleset(view.rulesetId).conditions;
   const conditionName = (id: string) => conditions.find((c) => c.id === id)?.name ?? id;
+  const system = getRuleset(view.rulesetId).system; // a system described as data has no AC
   const Effects = rulesUiFor(view.rulesetId).TokenEffects; // the buffs on a hero (Bless, Elemental Weapon ...), short
 
   return (
@@ -73,7 +74,7 @@ export function PartyPanel({
                   {initIdx >= 0 && !turn && <span className="muted small">#{initIdx + 1}</span>}
                 </div>
                 <div className="muted small ellipsis">
-                  {[race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(' · ') || 'karakterlap nélkül'}
+                  {(sheet && systemLine(sheet)) ?? ([race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(' · ') || 'karakterlap nélkül')}
                 </div>
                 <div className="muted small">
                   <span className={`status-dot ${owner?.online ? 'on' : 'off'}`} /> {owner?.name ?? 'nincs játékos'}
@@ -85,7 +86,7 @@ export function PartyPanel({
                   <span>
                     ❤ {t.hp ?? '?'}/{t.maxHp ?? '?'}
                   </span>
-                  <span>🛡 {acOf(t) ?? '?'}</span>
+                  {!system && <span>🛡 {acOf(t) ?? '?'}</span>}
                   <span>👟 {speedOf(t)} láb</span>
                 </div>
                 {t.conditions.length > 0 && <div className="small party-conds">{t.conditions.map(conditionName).join(', ')}</div>}

@@ -55,7 +55,23 @@ A `source` kódot viselik az elemek (`catalog/*.json`-ban); a preset `sources`/`
 
 A preset `packPrefix` mezője (nem kötelező, pl. `"dnd5e-2014-"`) azt mondja, hogy a **telepített lexikon-csomagok** közül csak azokat kínálja fel, amelyek azonosítója ezzel kezdődik (enélkül azokat, amelyeket a szabályrendszeréhez írtak, **kivéve** amit egy másik preset az előtagjával magáénak vall: az általános „D&D 5e” így nem keveri a 2014-es és a 2024-es könyvet, egy szabálykönyvnek a saját varázslatai, tárgyai, fajai és osztályai vannak): így lehet a 2014-es és a 2024-es D&D 5e két külön „Szabálykönyv” az új kaland űrlapján (`preset-dnd5e-2014`, `preset-dnd5e-2024`; a csomagok a `pack:build-books` parancsból jönnek). A `sharePacks: true` mellett a preset előtagjának csomagjai a többi presetnek is megmaradnak (a WoW szabályok zip a „D&D 5e – World of Warcraft” (`dnd5e-wow-open`, csak a keretrendszer profilban) mellett az általános „D&D 5e” asztalokon is látszik, így a régi kalandok és karakterek nem veszítik el a fajaikat); egy `dnd5e-wow` kalandfájl az „-open” ikerbe jön, ha van hozzá telepített csomag. A `only` egy lexikont egy-két fajtára szűkít. Bármelyik modul megnevezheti a **profiljait**: `"profiles": ["full"]` (az összes modullal futó fejlesztői szerver) vagy `["framework"]` (a csupasz keretrendszer, a Docker image); a szerver a `HEXA_PROFILE` környezeti változóval választ (alapból `full`), és a más profilú modult **be sem tölti**. Profil nélküli modul minden profilban betöltődik. A repó WoW-modulja `full`, az általános `dnd5e-open` preset `framework`. A preset azonosítója kerül a szoba `rulesetId` mezőjébe, ezért a régi azonosítók (`dnd5e-wow`) érvényesek maradnak.
 
-## Új szabályrendszer
+## Új szabályrendszer kód nélkül (a közös motor)
+
+Ha a `module.json`-ban `"engine": "generic"` áll, a rendszert a `system` blokk írja le, és kód nem kell hozzá: a karakterlapot, a harci panelt és a sávokat a kliens ebből rajzolja ki, a szerver ebből számol. Minta: `modules/rules-magus` (M.A.G.U.S. próbaváltozat). A leírás formátuma és ellenőrzése: `shared/src/system.ts`, a motor: `server/src/rules/generic.ts`.
+
+| rész | mi ez |
+|---|---|
+| `fields` | a lapra beírt adatok: `id`, `name`, `type` (`number` / `text`), `group`, `min`, `max`, `default` |
+| `derived` | számolt értékek sorban: `id`, `name`, `formula` |
+| `tracks` | ami fogy és gyógyul: `max` (képlet), `short`, `color`. Pontosan egy `main: true` (ez a token életereje a térképen, 0-nál eszméletlen); `overflow`: hová megy át, ami nem fér bele; `deadly: true`: 0-nál halott |
+| `lists` | sorok a lapon (fegyverek): `columns` (`number` / `dice`), `start` (az új lap sorai) |
+| `actions` | akció egy másik lény ellen: `dice` + `bonus` a célpont `against` értékével szemben, `damage`, `range`, `perTurn`, `values`, `outcomes` |
+| `initiative`, `speed` | `dice` + `bonus`; mozgás körönként |
+| `summary` | mely mezők írják le a karaktert egy sorban |
+
+**Képletek:** számok, nevek, `+ - * /`, összehasonlítás, `and` / `or` / `not`, `min max floor ceil round abs if`. A kézben tartott fegyver oszlopa `item.<oszlop>`. Az akció `values` és `outcomes` része a célpont értékeit `target.<név>`-ként látja, továbbá ismeri a `roll`, `margin` (a dobás ennyivel haladja meg a célpont értékét), `damage` és `mod` (helyzeti módosító) nevet. Az első olyan kimenetel történik meg, amelynek a `when` feltétele igaz. A képletet a program maga értelmezi, kódként sosem fut; ismeretlen névre a modul nem töltődik be, és a napló megmondja, hol a hiba.
+
+## Új szabályrendszer saját motorral
 
 Három dolog kell a mappában, mind a `modules/rules-<név>/` alatt:
 

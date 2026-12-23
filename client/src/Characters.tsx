@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canJoinTable, mergeBase, mergeSheet, raceLabel, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView } from '@rpg/shared';
+import {
+  canJoinTable,
+  mergeBase,
+  mergeSheet,
+  raceLabel,
+  systemLine,
+  type Catalog,
+  type Character,
+  type ClientMsg,
+  type ItemDef,
+  type RoomView,
+} from '@rpg/shared';
 import { api } from './api';
 import { MoneyTransfer } from './MoneyTransfer';
 import { sheetFor } from './rules';
@@ -123,7 +134,7 @@ export function CharactersModal({
                     <Avatar file={c.portrait} name={c.name} size={22} /> {c.name}
                   </b>
                   <span className="muted small">
-                    {[race, cls].filter(Boolean).join(' ') || 'nincs faj/osztály'} · {c.level}. szint
+                    {systemLine(c) ?? `${[race, cls].filter(Boolean).join(' ') || 'nincs faj/osztály'} · ${c.level}. szint`}
                     {tokenOf(c.id) ? ' · 🎯' : ''}
                     {isDm && owner(c) ? ` · ${owner(c)}` : ''}
                   </span>
@@ -150,7 +161,7 @@ export function CharactersModal({
                 <button key={c.id} className="char-item" onClick={() => send({ type: 'attachCharacter', characterId: c.id })}>
                   <b>+ {c.name}</b>
                   <span className="muted small">
-                    {c.level}. szint · {isDm ? 'DM-karakterként behozom a csapatba' : 'behozom a kalandba'}
+                    {systemLine(c) ?? `${c.level}. szint`} · {isDm ? 'DM-karakterként behozom a csapatba' : 'behozom a kalandba'}
                   </span>
                 </button>
               ))}

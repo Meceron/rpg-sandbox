@@ -9,6 +9,8 @@
 // Everything here is plain data and pure functions, so the server loads the folders and the client gets the same
 // manifests from /api/modules.
 
+import { SystemError, validateSystem, type SystemDef } from './system';
+
 export type ModuleKind = 'rules' | 'world' | 'lexicon' | 'preset';
 
 /** The kinds of entries a lexicon can hold. */
@@ -56,6 +58,8 @@ export interface RulesModule extends Base {
   glossary?: GlossaryEntry[];
   /** The kinds of spell effect the system's engine understands (the keys of a spell's `effects` block are engine ids; the editor offers the system's form when this is not empty). */
   spellEffects?: string[];
+  /** The whole system as data, for the "generic" engine: sheet, tracks, actions (see system.ts). */
+  system?: SystemDef;
 }
 
 export interface LexiconModule extends Base {
@@ -114,6 +118,9 @@ export interface PresetModule extends Base {
 export type Module = RulesModule | LexiconModule | WorldModule | PresetModule;
 
 export class ModuleError extends Error {}
+
+/** The engine that runs a system described as data (the `system` block of its manifest). */
+export const GENERIC_ENGINE = 'generic';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -179,11 +186,22 @@ export function validateModule(raw: unknown): Module {
         const alias = optText(o.alias, 60);
         return { name: text(o.name, 60, `glossary[${i}].name`), ...(alias ? { alias } : {}), text: text(o.text, 1000, `glossary[${i}].text`) };
       });
+      const engine = text(r.engine, 40, 'engine');
+      let system: SystemDef | undefined;
+      if (engine === GENERIC_ENGINE) {
+        try {
+          system = validateSystem(r.system);
+        } catch (e) {
+          if (e instanceof SystemError) throw new ModuleError(e.message);
+          throw e;
+        }
+      }
       return {
         ...base,
         kind,
+        ...(system ? { system } : {}),
         ...(glossary.length ? { glossary } : {}),
-        engine: text(r.engine, 40, 'engine'),
+        engine,
         hexFeet: posNum(r.hexFeet, 'hexFeet', 5, 100),
         initiativeDie: posNum(r.initiativeDie, 'initiativeDie', 20, 100),
         conditions,
@@ -273,6 +291,8 @@ export interface Ruleset {
   /** The module ids behind the preset. */
   rulesModule: string;
   engine: string;
+  /** The system as data, when the generic engine runs it. */
+  system?: SystemDef;
   world: string | null;
   lexicons: string[];
   /** The world does not play with subclasses. */
@@ -419,6 +439,7 @@ export class ModuleRegistry {
       spellSources: books(['spells']),
       rulesModule: rules.id,
       engine: rules.engine,
+      ...(rules.system ? { system: rules.system } : {}),
       world: p.world,
       lexicons: refs.map((l) => l.id),
       ...(worldKey && this.noSubclasses.has(worldKey) ? { noSubclasses: true } : {}),

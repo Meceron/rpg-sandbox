@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { chooseWorld, getRuleset, modules, type Character } from '@rpg/shared';
+import { chooseWorld, getRuleset, modules, systemLine, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { ThemePicker } from './ThemePicker';
@@ -373,7 +373,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
               <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
                 <b className="grow ellipsis">{c.name}</b>
                 <span className="muted small">
-                  {c.level}. szint · {bookOf(c)}
+                  {systemLine(c) ?? `${c.level}. szint`} · {bookOf(c)}
                 </span>
               </li>
             ))}

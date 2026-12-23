@@ -23,6 +23,7 @@ import {
   areaCells,
   areaBounds,
   type Character,
+  systemLine,
 } from '@rpg/shared';
 import {
   getCatalog,
@@ -76,6 +77,11 @@ function tokenView(t: Token, role: 'dm' | 'player'): TokenView {
     aurasOff: _aurasOff,
     ...rest
   } = visible;
+  if (rest.ext) {
+    // the numbers of an enemy in a system described as data are the DM's, like its HP and AC
+    const { sheet: _sheet, tracks: _tracks, ...ext } = rest.ext;
+    rest.ext = ext;
+  }
   return { ...rest, bloodied, down };
 }
 /** Players only get shared maps, and on them only revealed pins with their public text (no DM notes, no scene links). */
@@ -196,6 +202,7 @@ function partyOf(room: Room): PartyMember[] {
         race: raceLabel(c, cat),
         className: cat.classes.find((k) => k.id === c.classId)?.name ?? '',
         level: c.level,
+        ...(systemLine(c) ? { line: systemLine(c)! } : {}),
         ...(token ? { tokenId: token.id } : {}),
       });
     }
