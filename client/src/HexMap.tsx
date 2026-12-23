@@ -54,6 +54,8 @@ import {
   catalogImageUrl,
   facingAngle,
   speedOf,
+  tokenTracks,
+  type SystemDef,
 } from '@rpg/shared';
 
 const SIZE = 32;
@@ -774,6 +776,7 @@ export function HexMap({
               combat={combat.active}
               turn={combat.active && combat.turnTokenId === t.id}
               conditions={ruleset.conditions}
+              system={ruleset.system}
               facing={showFacing && t.kind === 'pc' ? (t.facing ?? 0) : null}
               motion={live && timeline.moves.has(t.id) ? { n: live.n, ...timeline.moves.get(t.id)! } : undefined}
               hit={timeline.hits.find((h) => h.id === t.id && h.kind === 'damage')}
@@ -795,6 +798,7 @@ export function HexMap({
                 combat={false}
                 turn={false}
                 conditions={ruleset.conditions}
+                system={ruleset.system}
                 facing={null}
                 onGone={() => setGhosts((list) => list.filter((x) => x.id !== g.id))}
               />
@@ -886,6 +890,7 @@ function TokenGlyph({
   turn,
   combat,
   conditions,
+  system,
   facing,
   motion,
   hit,
@@ -901,6 +906,8 @@ function TokenGlyph({
   turn: boolean;
   combat: boolean;
   conditions: { id: string; short: string; name: string; icon: string }[];
+  /** A system described as data: its other tracks are thin bars under the first, and it has no death saves. */
+  system?: SystemDef;
   /** The way the token looks (a hex direction), null = no arrow (a full field of view, or not a hero). */
   facing: number | null;
   /** The way the token just came; `n` tells one move from the next. */
@@ -978,7 +985,8 @@ function TokenGlyph({
     t.helpedBy && { id: 'helped', icon: '🤝' },
   ].filter(Boolean) as { id: string; icon: string }[];
   const conds = [...conditions.filter((c) => t.conditions.includes(c.id)), ...states].slice(0, 6) as { id: string; icon: string }[];
-  const dying = t.kind === 'pc' && !t.dead && !!t.down;
+  const dying = !system && t.kind === 'pc' && !t.dead && !!t.down;
+  const bars = system && hpPct !== null ? tokenTracks(system, t).filter((s) => !s.track.main && s.max > 0) : [];
   const fails = t.deathSaves?.failures ?? 0;
   const wins = t.deathSaves?.successes ?? 0;
   const [clawsAtFirst] = useState(fails); // the marks made since the token is on screen are drawn stroke by stroke
@@ -1054,11 +1062,18 @@ function TokenGlyph({
           <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
             <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
             <rect className="hp-fill" width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
+            {bars.map((s, i) => (
+              <g key={s.track.id} className="track-bar" transform={`translate(0 ${5 + i * 4})`}>
+                <title>{`${s.track.name}: ${s.value} / ${s.max}`}</title>
+                <rect width={R * 1.6} height="3" rx="1.5" fill="#000a" />
+                <rect width={(R * 1.6 * s.value) / s.max} height="3" rx="1.5" fill={s.track.color} />
+              </g>
+            ))}
           </g>
         )}
         {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
         {face && (
-          <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
+          <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15) + bars.length * 4} textAnchor="middle">
             {t.name}
           </text>
         )}

@@ -136,9 +136,7 @@ export function PartyCards({ party, exceptId, onPick }: { party: PartyMember[]; 
           <Avatar file={m.portrait} name={m.name} size={44} />
           <span className="party-mini-text">
             <b>{m.name}</b>
-            <span className="muted small">
-              {[m.race, m.className].filter(Boolean).join(' ') || 'karakterlap nélkül'} · {m.level}. szint
-            </span>
+            <span className="muted small">{m.line ?? `${[m.race, m.className].filter(Boolean).join(' ') || 'karakterlap nélkül'} · ${m.level}. szint`}</span>
             <span className="muted small">{m.npc ? '🎭 DM-karakter' : m.playerName}</span>
           </span>
         </button>

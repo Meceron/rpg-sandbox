@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { BrushShape, Terrain, TokenView } from '@rpg/shared';
+import { getRuleset, type BrushShape, type Terrain, type TokenView } from '@rpg/shared';
 import type { ItemDef, MonsterDef } from '@rpg/shared';
 import { api, clearAuth, getAuth, Unauthorized, type AuthState, type Session } from './api';
 import { AuthScreen } from './AuthScreen';
@@ -283,7 +283,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                   />
                 ),
               ],
-              ['newtoken', isDm && <NewTokenTools send={send} />],
+              ['newtoken', isDm && <NewTokenTools send={send} system={getRuleset(view.rulesetId).system} />],
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
               ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],

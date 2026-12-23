@@ -788,6 +788,8 @@ export interface PartyMember {
   race: string;
   className: string;
   level: number;
+  /** What the character is in a system without race, class and level (see systemLine): shown instead of them. */
+  line?: string;
   tokenId?: string;
 }
 

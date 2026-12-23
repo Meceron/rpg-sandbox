@@ -46,8 +46,10 @@ test('the framework profile is the bare framework: the rule systems, the empty s
     'preset:dnd5e-2024',
     'preset:dnd5e-open',
     'preset:dnd5e-wow-open',
+    'preset:magus',
     'rules:dicepool',
     'rules:dnd5e',
+    'rules:magus',
     'world:sandbox',
   ]);
   assert.ok(r.hidden.includes('world:azeroth') && r.hidden.includes('preset:dnd5e-wow') && r.hidden.includes('lexicon:wow'));
@@ -63,5 +65,8 @@ test('the framework profile is the bare framework: the rule systems, the empty s
 
 test('an unknown profile loads only the modules that name no profile at all', () => {
   const r = readModules(MODULES_DIR, 'something-else');
-  assert.deepEqual(ids(r), ['rules:dicepool', 'rules:dnd5e', 'preset:dicepool-demo', 'preset:dnd5e-2014', 'preset:dnd5e-2024', 'world:sandbox'].sort());
+  assert.deepEqual(
+    ids(r),
+    ['rules:dicepool', 'rules:dnd5e', 'rules:magus', 'preset:dicepool-demo', 'preset:dnd5e-2014', 'preset:dnd5e-2024', 'preset:magus', 'world:sandbox'].sort(),
+  );
 });

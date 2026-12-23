@@ -3060,3 +3060,42 @@ details[open] > summary.feature-head::before {
 .new-world .map-editor {
   padding: 14px 18px;
 }
+
+/* The sheet and panels of the rule systems described as data (rules/generic) */
+.sys-group {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.sys-group legend {
+  color: var(--muted);
+  padding: 0 4px;
+}
+.sys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+.sys-grid input {
+  max-width: 100%;
+}
+.sys-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.sys-table {
+  overflow-x: auto;
+}
+.sys-table td:first-child input {
+  min-width: 110px;
+}
+.sys-table th {
+  text-align: left;
+  font-weight: normal;
+  color: var(--muted);
+}

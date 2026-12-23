@@ -65,6 +65,7 @@ import {
 import { DEFAULT_WORLD } from './atlas';
 import { NO_RULES, getEngine } from './rules/engine';
 import './rules/dnd5e'; // the D&D 5e engine registers itself
+import './rules/generic'; // and the engine of the systems described as data
 import {
   UserError,
   addLog,

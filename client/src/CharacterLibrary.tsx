@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { chooseWorld, modules, type Catalog, type Character, type ItemDef } from '@rpg/shared';
+import { chooseWorld, modules, systemLine, type Catalog, type Character, type ItemDef } from '@rpg/shared';
 import { api } from './api';
 import { sheetFor, wizardFor } from './rules';
 
@@ -122,7 +122,7 @@ export function CharacterLibraryModal({
               <button key={c.id} className={`char-item ${selected === c.id && !creating ? 'sel' : ''}`} onClick={() => pick(c)}>
                 <b>{c.name}</b>
                 <span className="muted small">
-                  {c.level}. szint · {c.worldId && c.worldId !== 'sandbox' && worldName(c.worldId) ? worldName(c.worldId) + ' · ' : ''}
+                  {systemLine(c) ?? `${c.level}. szint`} · {c.worldId && c.worldId !== 'sandbox' && worldName(c.worldId) ? worldName(c.worldId) + ' · ' : ''}
                   {rulesetName(c.rulesetId)}
                 </span>
               </button>

@@ -1,0 +1,9 @@
+{
+  "kind": "preset",
+  "id": "magus",
+  "name": "M.A.G.U.S. (próbaváltozat)",
+  "description": "M.A.G.U.S.-szerű közelharc egy üres világban: KÉ, TÉ, VÉ, Fp, Ép, túlütés és SFÉ. Nem hivatalos, szabálykönyvi szöveg és adat nincs benne; az értékeket te írod be.",
+  "rules": "magus",
+  "world": "sandbox",
+  "lexicons": []
+}
