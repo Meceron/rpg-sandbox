@@ -156,10 +156,13 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
   };
 
   const roomRow = (r: RoomSummary) => (
-    <li key={r.code} className="init-row" onClick={() => onOpenRoom(r.code)}>
-      <b className="grow ellipsis">{r.name}</b>
-      <span className="muted small">
-        {rulesetName(r.rulesetId)} · {r.role === 'dm' ? `${r.players} játékos` : `DM: ${r.owner}`}
+    <li key={r.code} className="init-row room-row" onClick={() => onOpenRoom(r.code)}>
+      {/* the name has a line of its own: beside the other parts of the row it shrank to nothing */}
+      <span className="room-title">
+        <b>{r.name}</b>
+        <span className="muted small">
+          {rulesetName(r.rulesetId)} · {r.role === 'dm' ? `${r.players} játékos` : `DM: ${r.owner}`}
+        </span>
       </span>
       <span className="chip code">{r.code}</span>
       {r.role === 'dm' && (
