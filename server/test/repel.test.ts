@@ -99,6 +99,11 @@ test('Repelling Blast in play: a hit pushes 10 feet away; a wall, a creature or 
     blast(walled.id);
     assert.deepEqual([walled.q, walled.r], [offsetToAxial(7, 7).q, offsetToAxial(7, 7).r], 'it stays at the wall');
     assert.ok(room.log.some((l) => /Walled nem mozdul \(falnak ütközik\)/.test(l.text)));
+    // a forge in the place of the wall stops it the same way
+    handleMessage(room, dm, { type: 'paint', cells: [{ q: w.q, r: w.r, terrain: 'floor' }] });
+    handleMessage(room, dm, { type: 'saveFurniture', item: { kind: 'forge', q: w.q, r: w.r } });
+    blast(walled.id);
+    assert.ok(room.log.some((l) => /Walled nem mozdul \(egy tárgynak ütközik\)/.test(l.text)));
 
     handleMessage(room, dm, { type: 'moveToken', id: me.id, ...offsetToAxial(5, 9) });
     const front = enemy('Front', 6, 9);

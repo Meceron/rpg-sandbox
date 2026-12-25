@@ -3,8 +3,7 @@ import {
   hexKey,
   distance,
   inBounds,
-  TERRAINS,
-  terrainAt,
+  groundCost,
   heroFeats,
   pactFamiliarForms,
   pactFixesFamiliar,
@@ -30,15 +29,16 @@ export function dismissSummons(room: Room, casterId: string, which: (s: NonNulla
   b.tokens = b.tokens.filter((t) => !gone.includes(t));
   for (const t of gone) addLog(room, `✨ ${publicName(t)} eltűnt.`, t.hidden);
 }
-/** The free cell nearest to a token (walls and other tokens excluded), within 6 cells. */
+/** The free cell nearest to a token (walls, blocking furniture and other tokens excluded), within 6 cells. */
 function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: number } | null {
   const b = room.battle;
+  const ground = groundCost(b);
   const taken = new Set(b.tokens.map((t) => hexKey(t.q, t.r)));
   for (let d = 1; d <= 6; d++)
     for (let q = at.q - d; q <= at.q + d; q++)
       for (let r = at.r - d; r <= at.r + d; r++) {
         if (distance(at, { q, r }) !== d || !inBounds(b.cols, b.rows, q, r) || taken.has(hexKey(q, r))) continue;
-        if (TERRAINS[terrainAt(b.terrain, q, r)].cost === null) continue;
+        if (ground(q, r) === null) continue;
         return { q, r };
       }
   return null;

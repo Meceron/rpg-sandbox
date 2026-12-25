@@ -12,6 +12,7 @@ import {
   type BattleState,
   type LogEntry,
   type LootRoll,
+  type FurnitureImage,
   type Shop,
   type Token,
   getRuleset,
@@ -56,6 +57,8 @@ export interface Room {
   /** Need / greed rolls still open. */
   lootRolls?: LootRoll[];
   shop?: Shop;
+  /** The DM's own pictures for the furniture of the battle map (files of the uploads folder). */
+  furnitureImages?: FurnitureImage[];
   log: LogEntry[];
   /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
   rolls: DiceRollEntry[];

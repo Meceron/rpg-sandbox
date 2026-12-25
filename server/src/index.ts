@@ -23,6 +23,7 @@ import {
   isSpirit,
   spiritVariants,
   summonMaxCount,
+  FURNITURE_LIMITS,
 } from '@rpg/shared';
 import { fxForView, type MapFx } from './fx';
 import { Store } from './store';
@@ -76,6 +77,7 @@ import { buildView } from './roomView';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
+import { addFurnitureImage } from './furniture';
 import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdventure, mergeAdventure, readAdventureFile } from './adventure-io';
 import { packImages, loadPacks } from './packs';
 import { themeAssetsDir } from './themepacks';
@@ -804,6 +806,43 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), file));
 });
 
+// The DM's own pictures for the furniture of the battle map: small ones, kept beside the maps' pictures.
+app.post('/api/rooms/:code/furniture', express.raw({ type: () => true, limit: FURNITURE_LIMITS.imageBytes }), (req, res) => {
+  const room = store.get(req.params.code);
+  if (!room || actorOf(room, tokenOf(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM tölthet fel tárgyképet.' });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
+  const img = detectImage(body);
+  if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
+  const bad = imageProblem(body, img);
+  if (bad) return res.status(400).json({ error: bad });
+  const dir = uploadsDir(DATA_DIR, room.code);
+  try {
+    const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+    writeFileSync(path.join(dir, file), body);
+    const image = addFurnitureImage(room, file, typeof req.query.name === 'string' ? req.query.name : '');
+    store.touch(room);
+    broadcast(room);
+    res.json(image);
+  } catch (e) {
+    pruneUploads(dir, usedMapFiles(room));
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    console.error('upload failed', e);
+    res.status(500).json({ error: 'A feltöltés nem sikerült.' });
+  }
+});
+
+app.get('/api/rooms/:code/furniture/:file', (req, res) => {
+  const room = store.get(req.params.code);
+  const actor = room ? actorFor(room, imageUser(req)?.id ?? null) : null;
+  const file = room?.furnitureImages?.find((i) => i.file === req.params.file)?.file;
+  if (!room || !actor || !file || !isSafeImageName(file)) return res.status(404).end();
+  res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), file));
+});
+
 // An atlas map's picture inside an adventure: the DM sees any, players only where the party is or has been.
 app.get('/api/rooms/:code/atlas/:mapId/image', (req, res) => {
   const room = store.get(req.params.code);
@@ -1079,7 +1118,7 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
     }
     try {
       const fx = handleMessage(room, actor, msg);
-      if (msg.type === 'deleteMap') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
+      if (msg.type === 'deleteMap' || msg.type === 'removeFurnitureImage') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
       // characters are shared between adventures: keep the other tables in sync
       if (msg.type === 'saveCharacter') propagateCharacter(msg.character.id, room);
       if (msg.type === 'awardLoot') propagateCharacter(msg.characterId, room);

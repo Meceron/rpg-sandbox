@@ -2,6 +2,7 @@ import type { AskKind } from './asks';
 import type { HeroAbility } from './heroAbility';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
+import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { hexKey, inBounds, offsetToAxial } from './hex';
@@ -583,6 +584,8 @@ export interface BattleState {
   locks?: Record<string, DoorLock>;
   /** Treasure on the map. */
   chests?: Chest[];
+  /** Beds, tables, anvils ... standing on the map. */
+  furniture?: Furniture[];
 }
 
 /** A lock on a door: how hard it is to pick, and the name of the key that opens it (an item of the hero's character), if there is one. */
@@ -687,7 +690,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests' | 'furniture'> {
+  /** The furniture (a player: only where the heroes have been). */
+  furniture: Furniture[];
   /** The DM: every chest; a player: the ones found, without their contents. */
   chests: ChestView[];
   /** The locked doors that have a lock (the DM also sees the difficulty and the key; a player only that there is a lock). */
@@ -819,6 +824,8 @@ export interface RoomView {
   atlas: AtlasRoomView;
   /** The items of opened chests still waiting for need / greed. */
   lootRolls: LootRollView[];
+  /** DM only (empty for players): the DM's own pictures for the furniture. */
+  furnitureImages: FurnitureImage[];
   /** The DM's shop; players get it only while it is open. */
   shop: ShopView | null;
 }
@@ -1014,6 +1021,12 @@ export type ClientMsg =
   /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */
   | { type: 'money'; from?: string; to?: string; coins: Coins }
   /** The DM's reward: XP and money for each hero, all at once. */
+  /** DM: put a piece of furniture on the map, or change one (`id`: what is left out stays). */
+  | { type: 'saveFurniture'; item: Partial<Furniture> }
+  | { type: 'removeFurniture'; id: string }
+  | { type: 'clearFurniture' }
+  /** DM: throw away an uploaded picture, with everything drawn with it. */
+  | { type: 'removeFurnitureImage'; file: string }
   /** DM: put a chest on the map or change one; show it to the players; open it (money shared, items rolled for). */
   | { type: 'saveChest'; chest: Partial<Chest> & { q: number; r: number } }
   | { type: 'removeChest'; id: string }

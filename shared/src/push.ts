@@ -3,7 +3,7 @@
 import { distance, hexRound, hexToPixel, neighbors, pixelToHex, SQRT3, type Hex } from './hex';
 
 /** What stands in a cell of the way: nothing (the push goes on), or what stops it. */
-export type PushStop = 'wall' | 'creature' | 'edge';
+export type PushStop = 'wall' | 'thing' | 'creature' | 'edge';
 
 export interface PushResult {
   /** Where the creature ends up (where it started when it cannot move at all). */
