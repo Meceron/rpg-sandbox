@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
+import { centredOn, offerMover, publishView, visibleRect } from './mapView';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
@@ -346,13 +347,20 @@ export function HexMap({
   };
   // only the cells on screen (and a margin) are drawn: see windowOf
   const [win, setWin] = useState<MapWindow | null>(null);
+  /** Tell the minimap what is on the screen (nothing here is drawn again for it). */
+  const reportView = () => {
+    const svg = svgRef.current;
+    if (svg) publishView(visibleRect(viewRef.current, box, svg.clientWidth, svg.clientHeight));
+  };
   const updateWindow = () => {
     const svg = svgRef.current;
     const g = gRef.current;
     if (!svg || !g) return;
+    reportView();
     const next = windowOf(svg, g, box);
     setWin((prev) => (sameWindow(prev, next) ? prev : next));
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs; what it depends on is the view and the size of the map
   useLayoutEffect(updateWindow, [view, box]);
   useEffect(() => {
     const svg = svgRef.current;
@@ -362,6 +370,7 @@ export function HexMap({
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one observer for the life of the map; updateWindow reads refs
   }, [box]);
+  useEffect(() => offerMover((x, y) => setView((v) => centredOn(v, box, x, y))), [box]);
   const visible = useMemo(() => (win ? cells.filter((c) => c.x >= win.x0 && c.x <= win.x1 && c.y >= win.y0 && c.y <= win.y1) : cells), [cells, win]);
   // A pan's frame: the newest pointer position is drawn once per animation frame. When the whole map is drawn (no window), the
   // drawing itself is not touched: the svg element slides as a picture (a CSS transform, which the browser moves without painting
@@ -376,8 +385,10 @@ export function HexMap({
     panFrame.current = requestAnimationFrame(() => {
       panFrame.current = 0;
       const shift = panShift.current;
-      if (shift && svgRef.current) svgRef.current.style.transform = `translate(${shift.dx}px, ${shift.dy}px)`;
-      else {
+      if (shift && svgRef.current) {
+        svgRef.current.style.transform = `translate(${shift.dx}px, ${shift.dy}px)`;
+        reportView();
+      } else {
         gRef.current?.setAttribute('transform', transformOf(viewRef.current));
         updateWindow();
       }

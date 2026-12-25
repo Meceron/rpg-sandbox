@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react';
-import { getRuleset, initiativeOrder, raceLabel, speedOf, acOf, type Catalog, type ClientMsg, type RoomView, type TokenView } from '@rpg/shared';
+import { acOf, catalogImageUrl, getRuleset, portraitUrl, raceLabel, speedOf, type Catalog, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
-import { Avatar } from './Portrait';
+import { useImageKey } from './imageKey';
 import { rulesUiFor } from './rules';
 
-type Send = (m: ClientMsg) => void;
+/** A creature's round picture: the hero's portrait or the monster's picture from the bestiary, else its initials on its colour. */
+export function TokenFace({ token, size }: { token: TokenView; size: number }) {
+  const imageKey = useImageKey();
+  const [broken, setBroken] = useState<string | null>(null);
+  const url = token.portrait ? portraitUrl(token.portrait, imageKey) : token.monsterImage ? catalogImageUrl(token.monsterImage, imageKey) : null;
+  return (
+    <span className={`face ${token.kind}`} style={{ width: size, height: size, fontSize: size * 0.36, background: token.color }}>
+      {url && url !== broken ? (
+        <img src={url} alt="" draggable={false} onError={() => setBroken(url)} />
+      ) : (
+        Array.from(token.name.trim()).slice(0, 2).join('').toUpperCase()
+      )}
+    </span>
+  );
+}
 
-/** DM: the party at a glance on the left - every player character with its player, class, HP and conditions. */
-export function PartyPanel({
-  view,
-  send,
-  selectedId,
-  onSelect,
-}: {
-  view: RoomView;
-  send: Send;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-}) {
+/** Hit points as a bar with the numbers on it (without numbers when the viewer may not know them). */
+export function HpBar({ token }: { token: TokenView }) {
+  const known = token.hp !== undefined && !!token.maxHp;
+  const pct = known ? Math.max(0, Math.min(1, token.hp! / token.maxHp!)) : 1;
+  return (
+    <span className={`hp-bar ${token.kind} ${pct <= 0.25 ? 'low' : ''}`}>
+      <span className="fill" style={{ width: `${pct * 100}%` }} />
+      <b>{known ? `${token.hp} / ${token.maxHp}${token.tempHp ? ` +${token.tempHp}` : ''}` : '?'}</b>
+    </span>
+  );
+}
+
+/** DM: the party at the left edge of the map, every hero with its hit points and conditions; a click selects it. */
+export function PartyFrames({ view, selectedId, onSelect }: { view: RoomView; selectedId: string | null; onSelect: (id: string | null) => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   useEffect(() => {
     api
@@ -28,91 +44,45 @@ export function PartyPanel({
 
   const { tokens, combat } = view.battle;
   const heroes = tokens.filter((t) => t.kind === 'pc' && !t.summon); // a summon is no hero of the party
-  const turnOrder = initiativeOrder([...tokens]);
-  const player = (id: string | null) => view.players.find((p) => p.id === id);
-  const sheetOf = (t: TokenView) => view.characters.find((c) => c.id === t.characterId);
-  const offMap = view.characters.filter((c) => !tokens.some((t) => t.characterId === c.id));
   const conditions = getRuleset(view.rulesetId).conditions;
-  const conditionName = (id: string) => conditions.find((c) => c.id === id)?.name ?? id;
   const Effects = rulesUiFor(view.rulesetId).TokenEffects; // the buffs on a hero (Bless, Elemental Weapon ...), short
 
   return (
-    <>
-      <section className="panel">
-        <h3>Csapat</h3>
-        {!heroes.length && <p className="muted small">Még nincs játékos karakter a pályán.</p>}
-        <ul className="party-list">
-          {heroes.map((t) => {
-            const sheet = sheetOf(t);
-            const owner = player(t.ownerId);
-            const race = catalog && sheet ? raceLabel(sheet, catalog) : undefined;
-            const cls = catalog?.classes.find((k) => k.id === sheet?.classId)?.name;
-            const pct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : 1;
-            const turn = combat.active && combat.turnTokenId === t.id;
-            const initIdx = turnOrder.findIndex((x) => x.id === t.id);
-            return (
-              <li
-                key={t.id}
-                className={`party-card ${selectedId === t.id ? 'sel' : ''} ${turn ? 'turn' : ''} ${t.down ? 'down' : ''}`}
-                onClick={() => onSelect(t.id === selectedId ? null : t.id)}
-              >
-                <div className="party-head">
-                  {t.portrait ? <Avatar file={t.portrait} name={t.name} size={28} /> : <span className="dot" style={{ background: t.color }} />}
-                  <b className="grow ellipsis">{t.name}</b>
-                  {t.heroicInspiration && (
-                    <span title="Hősi ihlet" aria-label="Hősi ihlet">
-                      ✨
-                    </span>
-                  )}
-                  {t.resourceful && (
-                    <span title="Resourceful-pont" aria-label="Resourceful-pont">
-                      🌟
-                    </span>
-                  )}
-                  {turn && <span className="chip small">köre</span>}
-                  {initIdx >= 0 && !turn && <span className="muted small">#{initIdx + 1}</span>}
-                </div>
-                <div className="muted small ellipsis">
-                  {[race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(' · ') || 'karakterlap nélkül'}
-                </div>
-                <div className="muted small">
-                  <span className={`status-dot ${owner?.online ? 'on' : 'off'}`} /> {owner?.name ?? 'nincs játékos'}
-                </div>
-                <div className="hpbar" title={t.hp !== undefined ? `${t.hp} / ${t.maxHp} HP` : ''}>
-                  <span style={{ width: `${pct * 100}%`, background: pct > 0.5 ? '#5cb85c' : pct > 0.25 ? '#e6a23c' : '#e0524d' }} />
-                </div>
-                <div className="party-stats small">
-                  <span>
-                    ❤ {t.hp ?? '?'}/{t.maxHp ?? '?'}
-                  </span>
-                  <span>🛡 {acOf(t) ?? '?'}</span>
-                  <span>👟 {speedOf(t)} láb</span>
-                </div>
-                {t.conditions.length > 0 && <div className="small party-conds">{t.conditions.map(conditionName).join(', ')}</div>}
+    <ul className="party-frames" aria-label="Csapat">
+      {heroes.map((t) => {
+        const sheet = view.characters.find((c) => c.id === t.characterId);
+        const owner = view.players.find((p) => p.id === t.ownerId);
+        const race = catalog && sheet ? raceLabel(sheet, catalog) : undefined;
+        const cls = catalog?.classes.find((k) => k.id === sheet?.classId)?.name;
+        const about = [
+          [race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(', ') || 'karakterlap nélkül',
+          `AC ${acOf(t) ?? '?'}, sebesség ${speedOf(t)} láb`,
+          owner ? `${owner.name} játssza (${owner.online ? 'itt van' : 'nincs itt'})` : 'nincs játékosa',
+        ].join('\n');
+        const states = conditions.filter((c) => t.conditions.includes(c.id));
+        return (
+          <li key={t.id}>
+            <button
+              className={`party-card ${selectedId === t.id ? 'sel' : ''} ${combat.active && combat.turnTokenId === t.id ? 'turn' : ''} ${t.down ? 'down' : ''}`}
+              title={about}
+              onClick={() => onSelect(t.id === selectedId ? null : t.id)}
+            >
+              <TokenFace token={t} size={48} />
+              <span className="party-info">
+                <span className="party-name">
+                  <b className="ellipsis">{t.name}</b>
+                  {owner && <span className={`status-dot ${owner.online ? 'on' : 'off'}`} />}
+                  {t.heroicInspiration && <span aria-label="Hősi ihlet">✨</span>}
+                  {t.resourceful && <span aria-label="Resourceful-pont">🌟</span>}
+                </span>
+                <HpBar token={t} />
+                {states.length > 0 && <span className="party-conds">{states.map((c) => `${c.icon ?? ''} ${c.name}`.trim()).join(', ')}</span>}
                 {Effects && <Effects view={view} token={t} compact />}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      {offMap.length > 0 && (
-        <section className="panel">
-          <h3>Nincs a pályán</h3>
-          <ul className="party-list">
-            {offMap.map((c) => (
-              <li key={c.id} className="party-card off">
-                <div className="party-head">
-                  <b className="grow ellipsis">{c.name}</b>
-                  <button className="btn-mini" title="Token a pályára" onClick={() => send({ type: 'spawnCharacter', id: c.id })}>
-                    + pályára
-                  </button>
-                </div>
-                <div className="muted small">{player(c.ownerId)?.name ?? ''}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

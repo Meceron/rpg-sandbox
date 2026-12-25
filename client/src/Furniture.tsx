@@ -95,7 +95,60 @@ async function shrink(file: File, max = 512): Promise<Blob> {
 
 const GROUPS: FurnitureDef['group'][] = ['Lakás', 'Műhely', 'Egyéb'];
 
-/** The DM's box of furniture: pick a piece, click on the map; turn, resize, remove what is there. */
+export const furnitureName = (view: RoomView, f: { kind: string; image?: string }): string =>
+  furnitureById(f.kind)?.name ?? view.furnitureImages.find((i) => i.file === f.image)?.name ?? 'Saját tárgy';
+
+/** The piece the DM has selected: turn it, resize it, what it does to its cell, take it away. */
+export function FurnitureEdit({ view, send, piece, onRemoved }: { view: RoomView; send: (m: ClientMsg) => void; piece: Furniture; onRemoved: () => void }) {
+  const imageKey = useImageKey();
+  const change = (patch: Partial<Furniture>) => send({ type: 'saveFurniture', item: { id: piece.id, ...patch } });
+  return (
+    <div className="furniture-edit" role="group" aria-label="A kijelölt tárgy">
+      <span className="unit-portrait square">
+        {piece.image ? <img src={furnitureImageUrl(view.code, piece.image, imageKey)} alt="" /> : <FurnitureIcon kind={piece.kind} />}
+      </span>
+      <div className="unit-main">
+        <h2>{furnitureName(view, piece)}</h2>
+        <label className="inline">
+          Hatása a mezőre{' '}
+          <select value={piece.effect} onChange={(e) => change({ effect: e.target.value as FurnitureEffect })}>
+            {(Object.keys(FURNITURE_EFFECTS) as FurnitureEffect[]).map((k) => (
+              <option key={k} value={k}>
+                {FURNITURE_EFFECTS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="btn-row">
+          <button title="Forgatás balra (Shift + R)" onClick={() => change({ rot: piece.rot - 30 })}>
+            ↺
+          </button>
+          <button title="Forgatás jobbra (R)" onClick={() => change({ rot: piece.rot + 30 })}>
+            ↻ Forgatás
+          </button>
+          <button title="Kisebb" disabled={piece.size <= FURNITURE_LIMITS.minSize} onClick={() => change({ size: piece.size - 0.25 })}>
+            −
+          </button>
+          <button title="Nagyobb" disabled={piece.size >= FURNITURE_LIMITS.maxSize} onClick={() => change({ size: piece.size + 0.25 })}>
+            +
+          </button>
+          <button
+            className="danger"
+            title="Törlés (Delete)"
+            onClick={() => {
+              send({ type: 'removeFurniture', id: piece.id });
+              onRemoved();
+            }}
+          >
+            ✕ Törlés
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The DM's furniture: pick a piece, click on the map. It is open while the DM arranges (Escape with nothing in hand ends that). */
 export function FurnitureTools({
   view,
   send,
@@ -116,11 +169,7 @@ export function FurnitureTools({
   const [busy, setBusy] = useState(false);
   const list = view.battle.furniture;
   const selected = list.find((f) => f.id === state?.selectedId) ?? null;
-  const nameOf = (f: Pick<Furniture, 'kind' | 'image'>) =>
-    furnitureById(f.kind)?.name ?? view.furnitureImages.find((i) => i.file === f.image)?.name ?? 'Saját tárgy';
-
-  const change = (patch: Partial<Furniture>) => selected && send({ type: 'saveFurniture', item: { id: selected.id, ...patch } });
-  const turn = (by: number) => selected && change({ rot: selected.rot + by });
+  const turn = (by: number) => selected && send({ type: 'saveFurniture', item: { id: selected.id, rot: selected.rot + by } });
   const remove = () => {
     if (!selected) return;
     send({ type: 'removeFurniture', id: selected.id });
@@ -168,24 +217,18 @@ export function FurnitureTools({
 
   return (
     <section className="panel furniture-tools">
-      <h3>🪑 Berendezés</h3>
       <div className="chips">
-        <button className={`chip ${state ? 'on' : ''}`} aria-pressed={!!state} onClick={() => setState(state ? null : { place: null, selectedId: null })}>
-          ✋ Rendezés {state ? 'be' : 'ki'}
-        </button>
         {[...GROUPS, 'Saját' as const].map((g) => (
           <button key={g} className={`chip ${group === g ? 'on' : ''}`} onClick={() => setGroup(g)}>
             {g}
           </button>
         ))}
+        {list.length > 0 && (
+          <button className="chip" onClick={() => confirm(`Mind a ${list.length} tárgyat leveszed a pályáról?`) && send({ type: 'clearFurniture' })}>
+            Minden tárgy levétele ({list.length})
+          </button>
+        )}
       </div>
-      <p className="muted small">
-        {state?.place
-          ? `Kattints a térképre: oda kerül (${nameOf(state.place)}). Többet is lerakhatsz, Esc: elég.`
-          : state
-            ? 'Kattints egy tárgyra a kijelöléshez, húzd odébb a mozgatáshoz. Amíg a rendezés be van kapcsolva, a tokenek nem mozdulnak.'
-            : 'Válassz egy tárgyat, és kattints a térképre. A már lerakottakat bekapcsolt rendezéssel mozgathatod.'}
-      </p>
       <div className="furniture-grid">
         {group !== 'Saját' &&
           FURNITURE.filter((f) => f.group === group).map((f) => (
@@ -243,45 +286,6 @@ export function FurnitureTools({
         </>
       )}
       {error && <p className="error small">{error}</p>}
-      {selected && (
-        <div className="furniture-edit" role="group" aria-label="A kijelölt tárgy">
-          <b>{nameOf(selected)}</b>
-          <div className="btn-row">
-            <button title="Forgatás balra (Shift + R)" onClick={() => turn(-30)}>
-              ↺
-            </button>
-            <button title="Forgatás jobbra (R)" onClick={() => turn(30)}>
-              ↻
-            </button>
-            <button title="Kisebb" disabled={selected.size <= FURNITURE_LIMITS.minSize} onClick={() => change({ size: selected.size - 0.25 })}>
-              −
-            </button>
-            <button title="Nagyobb" disabled={selected.size >= FURNITURE_LIMITS.maxSize} onClick={() => change({ size: selected.size + 0.25 })}>
-              +
-            </button>
-            <button className="danger" title="Törlés (Delete)" onClick={remove}>
-              ✕ Törlés
-            </button>
-          </div>
-          <label className="inline">
-            Hatása a mezőre{' '}
-            <select value={selected.effect} onChange={(e) => change({ effect: e.target.value as FurnitureEffect })}>
-              {(Object.keys(FURNITURE_EFFECTS) as FurnitureEffect[]).map((k) => (
-                <option key={k} value={k}>
-                  {FURNITURE_EFFECTS[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {list.length > 0 && (
-        <div className="btn-row">
-          <button onClick={() => confirm(`Mind a ${list.length} tárgyat leveszed a pályáról?`) && send({ type: 'clearFurniture' })}>
-            Minden tárgy levétele ({list.length})
-          </button>
-        </div>
-      )}
     </section>
   );
 }

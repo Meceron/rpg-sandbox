@@ -14,6 +14,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
   // an adventure: creating it opens it (the DM's own table)
   await page.getByPlaceholder('Pl. Elwynn erdő').fill('Első kaland');
   await page.getByRole('button', { name: 'Kaland létrehozása' }).click();
+  await page.getByRole('button', { name: 'Menü' }).click();
   await expect(page.getByRole('button', { name: /Meghívó link/ })).toBeVisible();
   await page.goto('/');
   await expect(page.locator('li.init-row', { hasText: 'Első kaland' })).toBeVisible();

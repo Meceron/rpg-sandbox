@@ -1,17 +1,23 @@
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, clickToken, mapToken, openAdventure, otherPerson, party } from './helpers';
+import { ADVENTURE, DEMO_DM, command, dmMode, env, login, clickToken, mapToken, openAdventure, otherPerson, party } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
 test('the DM opens the demo adventure: the map, the party, the DM tools; selecting a hero shows its class features', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
+  await page.getByRole('button', { name: 'Menü' }).click();
   await expect(page.getByRole('button', { name: /Meghívó link/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Terep festése' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /Meghívó link/ })).toHaveCount(0);
+  await dmMode(page, 'Terep');
+  await expect(page.getByRole('region', { name: 'Parancsok' }).getByRole('button', { name: 'Nehéz terep' })).toBeVisible();
+  await dmMode(page, 'Játék');
   for (const hero of ['Lyra Napfény', 'Grommak Vasököl', 'Selene Hajnalfény', 'Vex Zsebes']) await expect(party(page, hero)).toBeVisible();
 
   // the rogue: Sneak Attack is listed (automatic), the short rest is offered
   await party(page, 'Vex Zsebes').click();
+  await command(page, 'Képesség');
   const panel = page.locator('section.feature-panel');
   await expect(panel.getByRole('heading', { name: '⚔ Képességek' })).toBeVisible();
   // the automatic features sit in one collapsed group: opening it shows them
@@ -19,17 +25,20 @@ test('the DM opens the demo adventure: the map, the party, the DM tools; selecti
   await panel.getByText('Automatikus képességek').click();
   await expect(panel.getByText('Sneak Attack')).toBeVisible();
   // the two rests share a box of their own (the rogue casts nothing, the long rest is there too)
+  await command(page, 'Pihenő');
   const rests = page.locator('section.rest-panel');
   await expect(rests.getByRole('button', { name: /Hosszú pihenő/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /Pihenek/ })).toHaveCount(0);
   // a short rest goes through to the server and into the log
   await rests.getByRole('button', { name: /Pihenek/ }).click();
-  await expect(page.getByText(/Vex Zsebes rövid pihenőt tart/)).toBeVisible();
+  await expect(page.locator('.log-feed').getByText(/Vex Zsebes rövid pihenőt tart/)).toBeVisible();
 });
 
 test('the DM’s grid, background picture and generator are one box with one size field', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
+  await dmMode(page, 'Terep');
+  await command(page, 'Pálya, háttér');
   const box = page.locator('section.panel', { has: page.getByRole('heading', { name: 'Pálya és háttér' }) });
   await expect(box).toHaveCount(1);
   // the three parts sit in it, in this order
@@ -57,7 +66,7 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await openAdventure(jaina, ADVENTURE);
     await expect(mapToken(jaina, 'Lyra Napfény')).toBeVisible();
     await expect(jaina.locator('.party-card')).toHaveCount(0); // the party list is the DM's
-    await expect(jaina.getByRole('heading', { name: 'Terep festése' })).toHaveCount(0);
+    await expect(jaina.locator('.dm-console')).toHaveCount(0);
     await expect(jaina.getByRole('heading', { name: 'Pálya és háttér' })).toHaveCount(0);
     await expect(jaina.getByRole('button', { name: /Bestiary/ })).toHaveCount(0);
 
@@ -146,7 +155,12 @@ test('the action bar: one click acts on the marked target, a missing or wrong ta
   // marked: the attack is made at once
   await mapToken(page, 'Vex Zsebes').locator('circle').first().click({ button: 'right', force: true });
   await strike.click();
-  await expect(page.getByText(/Grommak Vasököl → Vex Zsebes \(Ütés/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page
+      .locator('.log-feed')
+      .getByText(/Grommak Vasököl → Vex Zsebes \(Ütés/)
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
 
   // hidden with a right click, put back from the list; the order is kept in the browser
   const first = bar.locator('button.action-slot').first();

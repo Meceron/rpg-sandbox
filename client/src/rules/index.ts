@@ -4,6 +4,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type SpellDef, type TokenView } from '@rpg/shared';
 import type { Session } from '../api';
+import type { IconName, Plate } from '../icons';
 import { BasicSheet, BasicWizard } from './basic';
 
 type Send = (m: ClientMsg) => void;
@@ -90,6 +91,10 @@ export interface RulesUi {
   engine: string;
   /** Panels below the token panel, in order. */
   sidebar: ComponentType<RulesPanelProps>[];
+  /** The buttons that open those panels in the DM's console, in the same order (a panel without one gets a numbered button). */
+  commands?: { name: string; icon: IconName; plate: Plate }[];
+  /** Blocks that wait for an answer (death saves, a concentration save): first in the token panel, and by the map at the DM. */
+  tokenAlerts?: ComponentType<TokenExtraProps>[];
   /** Blocks inside the token panel, in order (each decides by itself whether it has anything to show). */
   tokenExtras: ComponentType<TokenExtraProps>[];
   /** The active effects of a creature (buffs, marks, concentration ...): `compact` for the party card. */

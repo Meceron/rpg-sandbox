@@ -329,13 +329,6 @@ label.inline {
 .btn-mini {
   padding: 1px 8px;
 }
-.swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  border: 1px solid #fff4;
-  display: inline-block;
-}
 .dot {
   width: 10px;
   height: 10px;
@@ -414,6 +407,16 @@ label.inline {
 }
 .init-row.dim {
   opacity: 0.6;
+}
+/* an adventure on the home page: the name over what is known of it, both as wide as the row allows */
+.room-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.room-title b {
+  overflow-wrap: anywhere;
 }
 .init-val {
   width: 46px;
@@ -1436,14 +1439,6 @@ svg.map.has-bg .hex.t-difficult {
   background: var(--bg2);
   border-right: 1px solid var(--line);
 }
-.party-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .party-card {
   border: 1px solid transparent;
   border-radius: 6px;
@@ -1467,32 +1462,8 @@ svg.map.has-bg .hex.t-difficult {
 .party-card.down {
   opacity: 0.65;
 }
-.party-card.off {
-  cursor: default;
-  opacity: 0.85;
-}
-.party-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.party-stats {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-}
 .party-conds {
   color: var(--gold);
-}
-.hpbar {
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-}
-.hpbar span {
-  display: block;
-  height: 100%;
 }
 .status-dot {
   display: inline-block;
