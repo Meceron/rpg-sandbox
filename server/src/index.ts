@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   defaultRulesetId,
@@ -153,6 +154,17 @@ const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600), un
 });
 const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
 const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
+// the DM's own furniture pictures: a few uploads a minute; a map full of them loads at once for a whole table behind one address
+const pictureLimit = (perMinute: number) =>
+  rateLimit({
+    windowMs: 60_000,
+    limit: perMinute,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Túl sok kép egyszerre, várj egy percet.' },
+  });
+const furnitureUploadLimit = pictureLimit(30);
+const furnitureImageLimit = pictureLimit(600);
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
 const MAX_ROOMS_PER_USER = 25;
 app.use('/api', apiLimit);
@@ -807,7 +819,7 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
 });
 
 // The DM's own pictures for the furniture of the battle map: small ones, kept beside the maps' pictures.
-app.post('/api/rooms/:code/furniture', express.raw({ type: () => true, limit: FURNITURE_LIMITS.imageBytes }), (req, res) => {
+app.post('/api/rooms/:code/furniture', furnitureUploadLimit, express.raw({ type: () => true, limit: FURNITURE_LIMITS.imageBytes }), (req, res) => {
   const room = store.get(req.params.code);
   if (!room || actorOf(room, tokenOf(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM tölthet fel tárgyképet.' });
   const body = req.body as Buffer;
@@ -832,7 +844,7 @@ app.post('/api/rooms/:code/furniture', express.raw({ type: () => true, limit: FU
   }
 });
 
-app.get('/api/rooms/:code/furniture/:file', (req, res) => {
+app.get('/api/rooms/:code/furniture/:file', furnitureImageLimit, (req, res) => {
   const room = store.get(req.params.code);
   const actor = room ? actorFor(room, imageUser(req)?.id ?? null) : null;
   const file = room?.furnitureImages?.find((i) => i.file === req.params.file)?.file;
