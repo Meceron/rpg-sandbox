@@ -1,6 +1,7 @@
 // The settings of a generated map, as the editor panel holds them and as they are stored with the map (AtlasMap.gen), so
 // a map can be re-opened, tweaked and drawn again later. The picture and the terrain are stored as usual; these are only
 // the recipe.
+import { sanitizeAreas, type GenArea } from './areas';
 import { biomeById } from './biomes';
 import type { RenderOptions, MapStyle } from './render';
 import { GEN_LIMITS, type GenOptions } from './terrain';
@@ -22,6 +23,8 @@ export interface MapGenSettings {
   /** The decoration layer: on / off, and its density (0.25..2). */
   decorOn: boolean;
   decorDensity: number;
+  /** Landscapes and buildings placed on the map; absent = none. */
+  areas?: GenArea[];
 }
 
 export const GEN_SEED_MAX = 60;
@@ -67,11 +70,13 @@ export function sanitizeGenSettings(input: unknown): MapGenSettings | null {
     const v = share(s[k]);
     if (v !== undefined) out[k] = v;
   }
+  const areas = sanitizeAreas(s.areas, out.cols, out.rows);
+  if (areas.length) out.areas = areas;
   return out;
 }
 
 /** The terrain generator's options for these settings. */
-export const genOptionsOf = (s: MapGenSettings): GenOptions => ({
+export const genOptionsOf = (s: MapGenSettings): GenOptions & { areas?: GenArea[] } => ({
   biome: s.biome,
   cols: s.cols,
   rows: s.rows,
@@ -79,6 +84,7 @@ export const genOptionsOf = (s: MapGenSettings): GenOptions => ({
   wall: s.wall,
   difficult: s.difficult,
   water: s.water,
+  ...(s.areas ? { areas: s.areas } : {}),
 });
 
 /** The renderer's options for these settings at a hex size (px). */
@@ -89,4 +95,5 @@ export const renderOptionsOf = (s: MapGenSettings, hexPx: number): RenderOptions
   treeScale: s.treeScale,
   decor: s.decorOn ? s.decorDensity : 0,
   style: s.style,
+  ...(s.areas ? { areas: s.areas } : {}),
 });

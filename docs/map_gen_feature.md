@@ -33,6 +33,22 @@ Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs
 | 🕳️ Barlang | kanyargó járatok és termek tömör sziklában, föld alatti tavak, cseppkövek, kristályok |
 | ⛏️ Bánya | szobák és folyosók **ajtókkal**, fatámaszok, ládák, hordók, érc, elárasztott szobák |
 
+### Területek és épületek egy térképen
+
+A panel előnézete fölött választható ki, mit raksz le: **tájat** (erdő, mocsár, mező, sivatag, barlang, bánya) vagy **épületet**. Kattintásra a szokásos méretben, húzásra a kihúzott méretben kerül a képre; a lista soraiban levehető, az épület bejárata északra vagy délre fordítható. A külső és a belső rész egy pályán van:
+
+| Épület | Legkisebb méret | Mi van benne |
+|---|---|---|
+| 🏠 Ház | 5 × 5 | szoba tűzhellyel és asztallal, nagyobb méretnél külön háló |
+| 🍺 Fogadó | 10 × 9 | ivó pulttal, hordókkal és asztalokkal, vendégszobák ajtóval |
+| 🛒 Bolt | 7 × 7 | eladótér pulttal és polcokkal, raktár |
+| 🎪 Piac | 8 × 7 | fal nélküli kövezett tér standokkal és kúttal |
+| ⛪ Templom | 7 × 9 | oltár, szőnyeg, padsorok, nagyobb méretnél oszlopok |
+| 🏰 Vár | 18 × 16 | várfal kapuval, négy torony, udvar kúttal, öregtorony trónteremmel, nagyobb méretnél szállás és raktár |
+
+- **Világszerkesztő:** a területek a recepttel együtt mentődnek, és az adatcsomagba is bekerülnek.
+- **Kalandban** (a **🏘 Területek és épületek** lenyíló): a **🏘 Területek a festett terepre + háttér** gomb a rács mostani terepére rakja őket, a többi mező marad; az **🎲 Új terep + háttér** az új terepre is ráteszi. A kijelölt területeket az adott böngésző jegyzi meg.
+
 ### Beállítások
 
 - **Biom**, **stílus**, **oszlopok / sorok** (12–100 × 10–80 hexa), **láb / mező** (alap 5), **seed**.
@@ -63,7 +79,8 @@ Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs
 ### Terep és elrendezés
 
 - A generátor csak a **terepfajtákat** használja: padló, fal, víz, nehéz terep és (bányában) ajtó. **Zárat, csapdát, titkos ajtót, többszintes pályát** nem készít; zárt ajtó (`L`) és zár nincs.
-- **Szabadtéri biomoknál** (erdő, mocsár, mező, sivatag) nincs épület; **barlangnál** nincsenek szobák; **a bánya** csak téglalap alakú szobákat és L-alakú folyosókat ismer. Épületbelső (bútor, padló, falak) és város nincs.
+- Épület csak **lerakva** kerül a térképre, magától nem; kész város vagy falu sablon, út és emelet nincs. Az épületek téglalap alakúak, a bejáratuk északra vagy délre nézhet. **Barlangnál** nincsenek szobák; **a bánya** csak téglalap alakú szobákat és L-alakú folyosókat ismer.
+- A **listából levett terület** a már lerakott terepet nem állítja vissza, azt a terepecsettel kell átfesteni vagy újragenerálni. A **csúszkák** csak az alapbiomra hatnak, a lerakott tájak a saját alaparányukkal készülnek.
 - A **belépési pont** mindig a legalsó nyílt mezők egyike, nem állítható a generálás előtt (utána a szerkesztőben át lehet tenni).
 - A **folyó** csak az erdőben és a mezőn van, mindig két gázlóval, a rövidebb oldalon átszelve; kikapcsolni nem lehet, csak a víz csúszkát lehet nullára venni.
 - Szélsőséges csúszkaértékeknél (pl. 70% fal egy kis térképen) a térkép **kevés járható részt** hagy; ilyenkor érdemes a méretet növelni vagy a falat csökkenteni. A csúszkák felső határa a felületen 70%.
@@ -81,7 +98,7 @@ Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs
 
 ### Bővíthetőség
 
-- Új biom **adat** (`shared/src/mapgen/biomes.ts`), ha a meglévő elrendezéseket (`open`, `cave`, `rooms`), falfajtákat és díszeket használja. **Új sprite-fajta** (pálma, hó, jég, kapu ...) vagy **új elrendezés** (város, épületbelső) kódot kér a generátorban.
+- Új biom **adat** (`shared/src/mapgen/biomes.ts`), ha a meglévő elrendezéseket (`open`, `cave`, `rooms`), falfajtákat és díszeket használja. **Új sprite-fajta** (pálma, hó, jég, kapu ...) vagy **új elrendezés**, épület kódot kér a generátorban.
 - Ez **beépített funkció**, nem telepíthető modul: a modulkeret szándékosan nem tölt be kódot a `DATA_DIR`-ből (biztonság), így új biomot csak a repóba lehet tenni.
 
 ### Ellenőrzöttség
