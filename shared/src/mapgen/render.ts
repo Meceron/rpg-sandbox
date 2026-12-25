@@ -3,10 +3,13 @@
 // (see biomes.ts). No DOM, no dependencies: it fills an RGBA pixel buffer, which the browser turns into a picture
 // (canvas) and the tests read directly.
 import { SQRT3, gridBox } from '../hex';
-import { BIOMES, FOREST, type BiomeDef, type RGB, type Scatter } from './biomes';
+import { areaLayout, straightCell, type GenArea } from './areas';
+import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
+import { floorPattern } from './buildings';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
-import { cliffShade, DIFF, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
+import { cliffShade, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
+import { drawProp } from './props';
 
 /** The two looks of the renderer. */
 export type MapStyle = 'cartoon' | 'realistic';
@@ -23,6 +26,8 @@ export interface RenderOptions {
   decor?: number;
   /** 'cartoon' (default): outlines, flat ball-shaded sprites. 'realistic': soft borders, textured ground, leaf-dab trees, soft shadows. */
   style?: MapStyle;
+  /** The placed areas of the map: other landscapes and buildings, painted in their own look over the terrain given. */
+  areas?: GenArea[];
 }
 
 export interface RenderedMap {
@@ -34,7 +39,6 @@ export interface RenderedMap {
 
 export function renderMap(terrain: string[], cols: number, rows: number, opts: RenderOptions): RenderedMap {
   const biome = typeof opts.biome === 'string' ? (BIOMES.find((b) => b.id === opts.biome) ?? FOREST) : opts.biome;
-  const st = biome.style;
   const seed = seedOf(opts.seed);
   const box = gridBox(cols, rows);
   const S = Math.max(4, opts.hexPx);
@@ -46,8 +50,15 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   // ---- 1. which terrain lies under every pixel (the lookup is warped by noise, so the borders are organic, not hexagonal)
   const cellClass = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cellClass[r * cols + c] = classOf(terrain[r]?.[c] ?? '.');
+  // the placed areas: every cell has a look (0 = the map's biome), buildings are drawn on a straight grid
+  const areas = opts.areas?.length ? areaLayout(biome, opts.areas, cols, rows) : null;
+  const looks = areas ? areas.styles : [{ style: biome.style, biome }];
+  const look = areas?.look ?? new Uint8Array(cols * rows);
+  const built = areas?.built ?? new Uint8Array(cols * rows);
+  const props = (areas?.props ?? []).filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
+  for (const p of props) cellClass[p.row * cols + p.col] = FLOOR; // the floor goes on under the furniture
 
-  const warp = st.warp ?? 0.95;
+  const warp = biome.style.warp ?? 0.95;
   const STEP = 4;
   const gw = Math.ceil(W / STEP) + 2;
   const gh = Math.ceil(H / STEP) + 2;
@@ -61,7 +72,25 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       warpY[gy * gw + gx] = (fbm(ux * 0.9 + 17.3, uy * 0.9 + 9.1, seed + 2, 3) - 0.5) * warp;
     }
 
+  /** The cell over a point (hex sizes, pointy top), cube rounding. */
+  const cellAt = (ux: number, uy: number): number => {
+    const cx = (SQRT3 / 3) * ux - uy / 3;
+    const cz = (2 / 3) * uy;
+    const cy = -cx - cz;
+    let rx = Math.round(cx);
+    const ry = Math.round(cy);
+    let rz = Math.round(cz);
+    const dx = Math.abs(rx - cx);
+    const dy = Math.abs(ry - cy);
+    const dz = Math.abs(rz - cz);
+    if (dx > dy && dx > dz) rx = -ry - rz;
+    else if (dy <= dz) rz = -rx - ry;
+    const col = rx + (rz - (rz & 1)) / 2;
+    return Math.max(0, Math.min(rows - 1, rz)) * cols + Math.max(0, Math.min(cols - 1, col));
+  };
+
   const cls = new Uint8Array(W * H);
+  const sty = new Uint8Array(W * H); // the look of every pixel
   for (let y = 0; y < H; y++) {
     const gy = y / STEP;
     const gy0 = Math.floor(gy);
@@ -73,29 +102,23 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const a = gy0 * gw + gx0;
       const wx = (warpX[a] * (1 - fx) + warpX[a + 1] * fx) * (1 - fy) + (warpX[a + gw] * (1 - fx) + warpX[a + gw + 1] * fx) * fy;
       const wy = (warpY[a] * (1 - fx) + warpY[a + 1] * fx) * (1 - fy) + (warpY[a + gw] * (1 - fx) + warpY[a + gw + 1] * fx) * fy;
-      const ux = box.minX + (x + 0.5) / sx + wx;
-      const uy = box.minY + (y + 0.5) / sy + wy;
-      // pixel -> hex (size 1, pointy top), cube rounding
-      const q = (SQRT3 / 3) * ux - uy / 3;
-      const rr = (2 / 3) * uy;
-      const cx = q;
-      const cz = rr;
-      const cy = -cx - cz;
-      let rx = Math.round(cx);
-      const ry = Math.round(cy);
-      let rz = Math.round(cz);
-      const dx = Math.abs(rx - cx);
-      const dy = Math.abs(ry - cy);
-      const dz = Math.abs(rz - cz);
-      if (dx > dy && dx > dz) rx = -ry - rz;
-      else if (dy > dz) {
-        /* ry is recomputed from rx and rz */
-      } else rz = -rx - ry;
-      let col = rx + (rz - (rz & 1)) / 2;
-      let row = rz;
-      col = col < 0 ? 0 : col >= cols ? cols - 1 : col;
-      row = row < 0 ? 0 : row >= rows ? rows - 1 : row;
-      cls[y * W + x] = cellClass[row * cols + col];
+      const ux = box.minX + (x + 0.5) / sx;
+      const uy = box.minY + (y + 0.5) / sy;
+      let cell = cellAt(ux + wx, uy + wy);
+      const i = y * W + x;
+      if (areas) {
+        // buildings have straight walls: inside one (and right at its foot) the plain, unshifted grid decides
+        const s = straightCell(cols, rows, ux, uy);
+        const plain = s.row * cols + s.col;
+        if (built[plain] || built[cell]) cell = plain;
+        sty[i] = look[cell];
+        if (!built[cell]) {
+          // two landscapes melt into each other over about a cell
+          const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
+          if (!built[near]) sty[i] = look[near];
+        }
+      }
+      cls[i] = cellClass[cell];
     }
   }
 
@@ -105,14 +128,10 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
 
   // ---- 3. the ground: texture, water depth, soft shade along every border
   const data = new Uint8ClampedArray(W * H * 4);
-  const solid = st.wall.kind === 'solid'; // caves and mines: the walls are painted into the ground, no sprites
+  const solidLook = looks.map((l) => l.style.wall.kind === 'solid'); // caves, mines, buildings: the walls are painted into the ground, no sprites
   if (opts.style === 'realistic') {
-    paintGroundReal({ W, H, cls, dEdge, dShore, minX: box.minX, minY: box.minY, sx, sy, seed, S, biome, data });
+    paintGroundReal({ W, H, cls, dEdge, dShore, minX: box.minX, minY: box.minY, sx, sy, seed, S, styles: looks.map((l) => l.style), sty, data });
   } else {
-    const [g0, g1] = st.ground;
-    const shallow = st.water.shallow;
-    const deep = st.water.deep;
-    const foam = st.water.foam;
     const aoReach = 0.42 * S;
     const depthReach = 0.95 * S;
     const foamReach = 0.2 * S;
@@ -122,6 +141,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         const ux = box.minX + (x + 0.5) / sx;
         const uy = box.minY + (y + 0.5) / sy;
         const c = cls[i];
+        const st = looks[sty[i]].style;
+        const solid = solidLook[sty[i]];
         const n1 = fbm(ux * 1.1, uy * 1.1, seed + 3, 3);
         const n2 = valueNoise(ux * 4.2, uy * 4.2, seed + 4);
         const grain = (hash2(x, y, seed + 5) - 0.5) * 7;
@@ -130,6 +151,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         let b: number;
         let shade = 1;
         if (c === WATER) {
+          const { shallow, deep, foam } = st.water;
           const depth = Math.pow(clamp01(dShore[i] / depthReach), 0.8);
           const ripple = valueNoise(ux * 2.4, uy * 7.5, seed + 6);
           const light = ripple > 0.64 ? (ripple - 0.64) * 70 : 0;
@@ -155,6 +177,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           b = st.difficult.ground[2] * k + grain;
           shade = 1 - 0.2 * clamp01(1 - dEdge[i] / aoReach);
         } else {
+          const [g0, g1] = st.ground;
           const t = clamp01(n1 * 1.9 - 0.45);
           r = g0[0] + (g1[0] - g0[0]) * t;
           g = g0[1] + (g1[1] - g0[1]) * t;
@@ -163,6 +186,12 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           r += (st.patch[0] - r) * p * 0.6 + grain;
           g += (st.patch[1] - g) * p * 0.6 + grain;
           b += (st.patch[2] - b) * p * 0.6 + grain;
+          if (st.floor) {
+            const f = floorPattern(st.floor, ux, uy, seed);
+            r *= f;
+            g *= f;
+            b *= f;
+          }
           shade = 1 - 0.24 * clamp01(1 - dEdge[i] / aoReach);
           if (dShore[i] < 0.1 * S) shade *= 0.82; // wet bank
         }
@@ -203,7 +232,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const shadowTint: RGB = [10, 18, 12];
   for (let row = 0; row < rows; row++)
     for (let col = 0; col < cols; col++) {
-      if (solid || cellClass[row * cols + col] !== WALL) continue;
+      const st = looks[look[row * cols + col]].style;
+      if (st.wall.kind === 'solid' || cellClass[row * cols + col] !== WALL) continue;
       const kind = st.wall.kind;
       const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : 0.5) * S * ts;
       if (real) {
@@ -212,14 +242,20 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       } else for (const t of treesOf(col, row)) paint.disc(t.x + 0.28 * S * ts, t.y + 0.34 * S * ts, rad, shadowTint, kind === 'deadtree' ? 0.14 : 0.3);
     }
 
+  const propAt = new Map(props.map((p) => [p.row * cols + p.col, p]));
   for (let row = 0; row < rows; row++)
     for (let col = 0; col < cols; col++) {
+      const { style: st, biome: own } = looks[look[row * cols + col]];
       const cc = cellClass[row * cols + col];
       const p = centre(col, row);
       const h = (k: number) => hash2(col, row, seed + 200 + k);
-      if (cc === WALL) {
-        if (!solid) for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, biome, t.x, t.y, S * ts, t.h);
-      } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, biome, p.x, p.y, S, h);
+      const prop = propAt.get(row * cols + col);
+      if (prop) {
+        const x = (SQRT3 * (col + 0.25) - box.minX) * sx; // on the straight grid of the buildings
+        drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)));
+      } else if (cc === WALL) {
+        if (st.wall.kind !== 'solid') for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, own ?? biome, t.x, t.y, S * ts, t.h);
+      } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, st, p.x, p.y, S, h);
       else if (decor > 0) {
         const list = cc === WATER ? st.waterScatter : st.floorScatter;
         let n = 0;
@@ -302,8 +338,8 @@ function drawWall(paint: Paint, biome: BiomeDef, x: number, y: number, S: number
   }
 }
 
-function drawDifficult(paint: Paint, biome: BiomeDef, x: number, y: number, S: number, h: (k: number) => number): void {
-  const d = biome.style.difficult;
+function drawDifficult(paint: Paint, style: BiomeStyle, x: number, y: number, S: number, h: (k: number) => number): void {
+  const d = style.difficult;
   if (d.kind === 'bush') {
     const n = 4 + Math.floor(h(1) * 3);
     for (let k = 0; k < n; k++) {

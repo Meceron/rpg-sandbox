@@ -1,0 +1,71 @@
+// Landscapes and buildings placed with the map generator: on a map of the world editor, and on the grid of an adventure.
+import { expect, test, type Page } from '@playwright/test';
+import { ADVENTURE, DEMO_DM, env, login, openAdventure } from './helpers';
+import { ADMIN, ADMIN_PASSWORD } from './global-setup';
+
+test.use({ baseURL: process.env.HEXA_BASE });
+
+/** Pick a kind and click it onto the preview at a point given as fractions. */
+async function placeAt(page: Page, kind: RegExp, fx: number, fy: number): Promise<void> {
+  const placer = page.locator('.area-placer');
+  const chip = placer.getByRole('button', { name: kind }).first();
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  const canvas = placer.locator('.area-canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: box.width * fx, y: box.height * fy } });
+  await chip.click();
+}
+
+test('the world editor: an inn and a swamp placed on a forest are drawn, saved with the map and come back', async ({ page }) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByPlaceholder('Neve').fill('Területpróba');
+  await page.locator('.side-list select').last().selectOption('battle');
+  await page.getByRole('button', { name: '+ Térkép' }).click();
+  await page.locator('.map-generator summary').first().click();
+  await placeAt(page, /Fogadó/, 0.3, 0.3);
+  await placeAt(page, /Mocsár/, 0.75, 0.65);
+  const list = page.locator('.area-list li');
+  await expect(list).toHaveCount(2);
+  await list
+    .first()
+    .getByRole('button', { name: /Bejárat délen/ })
+    .click();
+  await expect(list.first()).toContainText('északon');
+  await page.screenshot({ path: test.info().outputPath('editor.png') });
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
+  await expect(page.locator('.map-generator')).toContainText('Kész: ', { timeout: 30_000 });
+  // the recipe is stored with the map
+  await page.reload();
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.locator('.side-list li', { hasText: 'Területpróba' }).click();
+  await page.locator('.map-generator summary').first().click();
+  await expect(list).toHaveCount(2);
+  await expect(list.first()).toContainText('Fogadó');
+  await page.getByRole('button', { name: 'Térkép törlése' }).click();
+  await expect(page.locator('.side-list li', { hasText: 'Területpróba' })).toHaveCount(0);
+});
+
+test('an adventure: a house placed on the painted terrain changes only its own surroundings and keeps its doors', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  page.on('dialog', (d) => void d.accept());
+  const gen = page.locator('.map-generator.boxed');
+  await gen.scrollIntoViewIfNeeded();
+  await gen.getByText('🏘 Területek és épületek').click();
+  await placeAt(page, /Ház/, 0.5, 0.5);
+  await expect(page.locator('.area-list li')).toHaveCount(1);
+  await gen.getByRole('button', { name: /Területek a festett terepre/ }).click();
+  await expect(gen).toContainText('A területek a pályán vannak: 1 darab', { timeout: 30_000 });
+  await expect(gen).toContainText('A harci pálya ezt mutatja.');
+  await page.screenshot({ path: test.info().outputPath('adventure.png') });
+  // remembered in this browser until it is taken off
+  await page.reload();
+  await expect(gen.getByText('🏘 Területek és épületek (1)')).toBeVisible();
+  await gen.getByText('🏘 Területek és épületek (1)').click();
+  await gen.getByRole('button', { name: 'Ház levétele' }).click();
+  await expect(gen.getByText('🏘 Területek és épületek', { exact: true })).toBeVisible();
+});
