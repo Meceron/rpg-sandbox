@@ -807,7 +807,7 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
 });
 
 // The DM's own pictures for the furniture of the battle map: small ones, kept beside the maps' pictures.
-app.post('/api/rooms/:code/furniture', express.raw({ type: () => true, limit: FURNITURE_LIMITS.imageBytes }), (req, res) => {
+app.post('/api/rooms/:code/furniture', express.raw({ type: () => true, limit: FURNITURE_LIMITS.imageBytes }), limit('upload'), (req, res) => {
   const room = store.get(req.params.code);
   if (!room || actorOf(room, tokenOf(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM tölthet fel tárgyképet.' });
   const body = req.body as Buffer;
