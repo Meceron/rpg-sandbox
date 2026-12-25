@@ -3,6 +3,7 @@
 import type { EquipmentKind } from './character';
 import { sanitizeCoins, type Coins } from './money';
 import { CHEST_LIMITS, type Chest } from './chests';
+import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture';
 import { GRID_LIMITS } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
@@ -69,6 +70,8 @@ export interface SceneBattle {
   locks?: Record<string, DoorLock>;
   /** The chests of the map, closed and not yet found. */
   chests?: Chest[];
+  /** The furniture of the map. */
+  furniture?: Furniture[];
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -229,6 +232,12 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
         .filter((c): c is Chest => !!c && !c.opened)
         .map((c) => ({ ...c, revealed: false }));
       return chests.length ? { chests } : {};
+    })(),
+    ...((): { furniture?: Furniture[] } => {
+      const furniture = list(b.furniture, FURNITURE_LIMITS.items)
+        .map((f, i) => sanitizeFurniture({ ...f, id: `f${i}` }, () => `f${i}`))
+        .filter((f): f is Furniture => !!f);
+      return furniture.length ? { furniture } : {};
     })(),
   };
 }

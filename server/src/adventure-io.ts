@@ -11,13 +11,26 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
-import { ADVENTURE_LIMITS, PIN_KINDS, WORLD_LIMITS, defaultRulesetId, getRuleset, hasRuleset, listRulesets, modules, type Adventure } from '@rpg/shared';
+import {
+  ADVENTURE_LIMITS,
+  FURNITURE_LIMITS,
+  PIN_KINDS,
+  WORLD_LIMITS,
+  defaultRulesetId,
+  getRuleset,
+  hasRuleset,
+  listRulesets,
+  modules,
+  type Adventure,
+  type FurnitureImage,
+} from '@rpg/shared';
 import { MAX_IMAGE_BYTES, detectImage, imageProblem, isSafeImageName, uploadsDir } from './images';
+import { addFurnitureImage } from './furniture';
 import { type Actor, type Room, UserError, addMap, atlasHasMap, atlasMapsOf, catalogOf, createRoom, handleMessage, newId, worldOf } from './rooms';
 import { readZip, type ZipLimits } from './zipread';
 
 export const ADVENTURE_FORMAT = 1;
-export const ADVENTURE_FILE_LIMITS: ZipLimits = { zipBytes: 100 * 1024 * 1024, entries: 40, fileBytes: 16 * 1024 * 1024, totalBytes: 128 * 1024 * 1024 };
+export const ADVENTURE_FILE_LIMITS: ZipLimits = { zipBytes: 100 * 1024 * 1024, entries: 80, fileBytes: 16 * 1024 * 1024, totalBytes: 128 * 1024 * 1024 };
 
 export class AdventureFileError extends Error {
   constructor(
@@ -71,6 +84,16 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
           })),
     };
   });
+  // the DM's own furniture pictures (their file names stay: they are random, and the saved scenes point at them)
+  const furnitureImages = (room.furnitureImages ?? []).filter((i) => {
+    const from = path.join(uploadsDir(dataDir, room.code), i.file);
+    if (!isSafeImageName(i.file) || !existsSync(from)) return false;
+    const data = readFileSync(from);
+    bytes += data.length;
+    if (bytes > ADVENTURE_FILE_LIMITS.totalBytes - 1024 * 1024) throw new AdventureFileError('A kaland képei együtt túl nagyok egy fájlhoz.', 413);
+    zip[`images/${i.file}`] = [new Uint8Array(data), { level: 0 }];
+    return true;
+  });
   // loot that was awarded to a character stays loot of the scene, not yet awarded: the characters do not travel
   const adventure: Adventure = JSON.parse(JSON.stringify(room.adventure));
   for (const s of adventure.scenes) for (const l of s.loot) l.awardedTo = null;
@@ -85,6 +108,7 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
     adventure,
     journal: room.journal.map((e) => ({ t: e.t, title: e.title, text: e.text })),
     maps,
+    ...(furnitureImages.length ? { furnitureImages } : {}),
     focusMapId: room.world.focusMapId,
   };
   zip['adventure.json'] = strToU8(JSON.stringify(doc, null, 1));
@@ -102,6 +126,7 @@ export interface ParsedAdventure {
   adventure: unknown;
   journal: { t: number; title: string; text: string }[];
   maps: { id: string; name: string; shared: boolean; image: string | null; atlasId: string | null; pins: Record<string, unknown>[] }[];
+  furnitureImages: FurnitureImage[];
   focusMapId: string | null;
   images: Map<string, { data: Buffer; ext: string }>;
 }
@@ -127,6 +152,21 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
   if (typeof raw.rulesetId !== 'string' || !raw.rulesetId) throw new AdventureFileError('Az adventure.json-ból hiányzik a szabálykönyv (rulesetId).');
 
   const images = new Map<string, { data: Buffer; ext: string }>();
+  /** A picture of the file, checked by its bytes; its entry in `images`. */
+  const takeImage = (name: string, where: string): string => {
+    const entry = `images/${name}`;
+    if (!IMAGE_ENTRY.test(entry) || !files[entry]) throw new AdventureFileError(`${where}: a(z) ${name.slice(0, 40)} kép nincs a fájlban.`);
+    if (!images.has(entry)) {
+      const data = Buffer.from(files[entry]);
+      const img = detectImage(data);
+      if (!img) throw new AdventureFileError(`${entry}: csak PNG, JPG, GIF vagy WebP kép lehet.`);
+      if (data.length > MAX_IMAGE_BYTES) throw new AdventureFileError(`${entry}: a kép túl nagy (legfeljebb ${MAX_IMAGE_BYTES / 1024 / 1024} MB).`);
+      const bad = imageProblem(data, img);
+      if (bad) throw new AdventureFileError(`${entry}: ${bad}`);
+      images.set(entry, { data, ext: img.ext });
+    }
+    return entry;
+  };
   const mapList = Array.isArray(raw.maps) ? raw.maps : [];
   if (mapList.length > WORLD_LIMITS.linked) throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.linked} térkép lehet egy kalandban.`);
   if (mapList.filter((m) => !(isObj(m) && m.atlasId)).length > WORLD_LIMITS.maps)
@@ -138,20 +178,7 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
     if (ids.has(m.id)) throw new AdventureFileError(`${where}: kétszer szereplő azonosító: ${m.id}`);
     ids.add(m.id);
     let image: string | null = null;
-    if (typeof m.image === 'string' && m.image) {
-      const entry = `images/${m.image}`;
-      if (!IMAGE_ENTRY.test(entry) || !files[entry]) throw new AdventureFileError(`${where}: a(z) ${m.image.slice(0, 40)} kép nincs a fájlban.`);
-      image = entry;
-      if (!images.has(entry)) {
-        const data = Buffer.from(files[entry]);
-        const img = detectImage(data);
-        if (!img) throw new AdventureFileError(`${entry}: csak PNG, JPG, GIF vagy WebP kép lehet.`);
-        if (data.length > MAX_IMAGE_BYTES) throw new AdventureFileError(`${entry}: a kép túl nagy (legfeljebb ${MAX_IMAGE_BYTES / 1024 / 1024} MB).`);
-        const bad = imageProblem(data, img);
-        if (bad) throw new AdventureFileError(`${entry}: ${bad}`);
-        images.set(entry, { data, ext: img.ext });
-      }
-    }
+    if (typeof m.image === 'string' && m.image) image = takeImage(m.image, where);
     const pins = Array.isArray(m.pins) ? m.pins.filter(isObj).slice(0, WORLD_LIMITS.pins) : [];
     return {
       id: m.id,
@@ -162,6 +189,14 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
       pins,
     };
   });
+  const furnitureImages = (Array.isArray(raw.furnitureImages) ? raw.furnitureImages : [])
+    .filter(isObj)
+    .slice(0, FURNITURE_LIMITS.images)
+    .map((f, i): FurnitureImage => {
+      const file = String(f.file);
+      takeImage(file, `adventure.json furnitureImages[${i}]`);
+      return { file, name: typeof f.name === 'string' ? f.name : '' };
+    });
   const journal = (Array.isArray(raw.journal) ? raw.journal : [])
     .filter(isObj)
     .slice(0, ADVENTURE_LIMITS.journal)
@@ -174,6 +209,7 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
     adventure: raw.adventure,
     journal,
     maps,
+    furnitureImages,
     focusMapId: typeof raw.focusMapId === 'string' ? raw.focusMapId : null,
     images,
   };
@@ -382,6 +418,13 @@ export function importAdventure(
       handleMessage(room, DM, { type: 'updateMap', id: created.id, patch: { name: m.name, shared: m.shared } });
     }
 
+    for (const f of parsed.furnitureImages) {
+      if (room.furnitureImages?.some((i) => i.file === f.file)) continue;
+      addFurnitureImage(room, f.file, f.name);
+      writeFileSync(path.join(uploadsDir(dataDir, room.code), f.file), parsed.images.get(`images/${f.file}`)!.data);
+      written.push(f.file);
+    }
+
     // 2. the adventure: scenes whose saved battle is drawn on one of the adventure's own maps follow the new map ids
     let lostBattles = 0;
     for (const s of Array.isArray(adv.scenes) ? adv.scenes : []) {
@@ -487,6 +530,10 @@ export function mergeAdventure(
     if (target.journal.length + temp.journal.length > ADVENTURE_LIMITS.journal)
       throw new AdventureFileError(`Nem fér bele: legfeljebb ${ADVENTURE_LIMITS.journal} útinapló-bejegyzés lehet.`, 409);
 
+    const newImages = (temp.furnitureImages ?? []).filter((f) => !target.furnitureImages?.some((i) => i.file === f.file));
+    if ((target.furnitureImages?.length ?? 0) + newImages.length > FURNITURE_LIMITS.images)
+      throw new AdventureFileError(`Nem fér bele: legfeljebb ${FURNITURE_LIMITS.images} saját tárgykép lehet egy kalandban.`, 409);
+
     // maps: the pictures move to this adventure's folder, every map gets a new id
     const mapIds = new Map<string, string>();
     const destDir = uploadsDir(dataDir, target.code);
@@ -498,6 +545,10 @@ export function mergeAdventure(
       const id = newId(4);
       mapIds.set(m.id, id);
       if (m.file && existsSync(path.join(tempDir, m.file))) renameSync(path.join(tempDir, m.file), path.join(destDir, m.file));
+    }
+    for (const f of newImages) {
+      renameSync(path.join(tempDir, f.file), path.join(destDir, f.file));
+      (target.furnitureImages ??= []).push(f);
     }
     const sceneIds = new Map<string, string>(temp.adventure.scenes.map((s) => [s.id, newId(4)]));
     for (const m of newMaps) {

@@ -12,7 +12,7 @@ import {
   rollDamage,
   spellReachFeet,
   terrainAt,
-  TERRAINS,
+  groundCost,
   type Ability,
   type DamagePart,
   type DamageRoll,
@@ -493,13 +493,13 @@ export function drag(room: Room, by: Token, t: Token, ft: number, label: string)
   jump(room, t, way[n - 1]);
   addLog(room, `   ↳ ${label}: ${publicName(t)} ${n * feetPerHex(room)} lábbal közelebb kerül.`, by.hidden || t.hidden);
 }
-/** A cell the token could stand on: on the map, not a wall or a closed door, nobody there. */
+/** A cell the token could stand on: on the map, not a wall, a closed door or blocking furniture, nobody there. */
 export function standable(room: Room, t: Token, at: Hex): boolean {
   const b = room.battle;
   const terrain = terrainAt(b.terrain, at.q, at.r);
   return (
     inBounds(b.cols, b.rows, at.q, at.r) &&
-    TERRAINS[terrain].cost !== null &&
+    groundCost(b)(at.q, at.r) !== null &&
     terrain !== 'door' &&
     !b.tokens.some((o) => o.id !== t.id && !o.dead && o.q === at.q && o.r === at.r)
   );

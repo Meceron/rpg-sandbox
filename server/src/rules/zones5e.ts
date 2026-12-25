@@ -14,6 +14,7 @@ import {
   inBounds,
   terrainAt,
   TERRAINS,
+  furnitureEffects,
   creatureTypeText,
   type AttackOption,
   type TokenRider,
@@ -188,13 +189,15 @@ export function repel(room: Room, caster: Token, t: Token, boost: { pushFt: numb
   const ft = feetPerHex(room);
   const n = pushCells(boost.pushFt, ft);
   if (n < 1) return say(`${T} nem mozdul (egy mező ${ft} láb).`);
+  const things = furnitureEffects(b.furniture);
   const res = pushAway({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }, n, (q, r) => {
     if (!inBounds(b.cols, b.rows, q, r)) return 'edge';
     const terrain = terrainAt(b.terrain, q, r);
     if (TERRAINS[terrain].cost === null || terrain === 'door') return 'wall';
+    if (things.get(hexKey(q, r)) === 'block') return 'thing';
     return b.tokens.some((o) => o.id !== t.id && o.q === q && o.r === r) ? 'creature' : undefined;
   });
-  const why = res.stop === 'wall' ? 'falnak ütközik' : res.stop === 'creature' ? 'valaki útban van' : res.stop === 'edge' ? 'a pálya széléig' : '';
+  const why = res.stop ? { wall: 'falnak ütközik', thing: 'egy tárgynak ütközik', creature: 'valaki útban van', edge: 'a pálya széléig' }[res.stop] : '';
   if (!res.steps) return say(`${T} nem mozdul (${why}).`);
   fxMove(t, 'push', [{ q: t.q, r: t.r }, res.to]);
   t.q = res.to.q;

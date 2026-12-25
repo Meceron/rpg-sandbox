@@ -55,6 +55,7 @@ const battle = {
   locks: {},
   tokens,
   chests: [],
+  furniture: [],
   zones: [],
   combat: { active: false, round: 1, turnTokenId: null },
   backgroundImage: q.get('bg') === '0' ? null : 'bench.jpg',

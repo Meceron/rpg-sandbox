@@ -241,6 +241,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...battleRest,
+    furniture: (b.furniture ?? []).filter((f) => !hideFromPlayers || explored.has(hexKey(f.q, f.r))),
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
@@ -297,6 +298,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     },
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     banned: dm ? (room.banned ?? []) : [],
+    furnitureImages: dm ? (room.furnitureImages ?? []) : [],
     battle,
     log: room.log.filter((l) => dm || !l.dmOnly).slice(-80),
     rolls: room.rolls.filter((r) => dm || !r.secret || r.playerId === actor.playerId),

@@ -3085,3 +3085,59 @@ details[open] > summary.feature-head::before {
 .new-world .map-editor {
   padding: 14px 18px;
 }
+
+/* the DM's furniture box, and the pieces on the map */
+.furniture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+  margin: 6px 0;
+}
+.furniture-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 2px;
+  font-size: 12px;
+}
+.furniture-grid button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.furniture-grid img {
+  object-fit: contain;
+}
+.furniture-own {
+  position: relative;
+}
+.furniture-own .danger {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: auto;
+  padding: 0 4px;
+}
+.furniture-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.furniture-selected {
+  fill: none;
+  stroke: #ffd766;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.map.furnishing {
+  cursor: grab;
+}
+.map.furnishing.placing {
+  cursor: copy;
+}

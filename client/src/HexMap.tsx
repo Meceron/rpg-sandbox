@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { ChestShape } from './ChestIcon';
+import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
   CRIT_SHAKE,
   FALL,
@@ -24,6 +25,9 @@ import {
 import { Bursting, Flying, type Placed, Pulsing, Rising, type Shot, ZoneShape } from './MapFxLayer';
 import {
   type BattleView,
+  type Furniture,
+  furnitureImageUrl,
+  groundCost,
   type Hex,
   type Terrain,
   type TokenView,
@@ -88,6 +92,12 @@ interface Props {
   onDoorMenu?: (q: number, r: number) => void;
   /** The DM is marking the entry point: the next click on a cell calls this instead of selecting or moving. */
   onPickCell?: ((q: number, r: number) => void) | null;
+  /** The DM is arranging the furniture: clicks and drags belong to it (null: it only lies there). */
+  furnishing?:
+    | (Furnishing & { onPlace: (q: number, r: number) => void; onSelect: (id: string | null) => void; onMove: (id: string, q: number, r: number) => void })
+    | null;
+  /** The adventure's code: the DM's own furniture pictures are asked for under it. */
+  roomCode?: string;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
@@ -225,6 +235,8 @@ export function HexMap({
   onToggleDoor,
   onDoorMenu,
   onPickCell,
+  furnishing,
+  roomCode,
   onPaint,
   imageUrl,
   fx,
@@ -384,7 +396,14 @@ export function HexMap({
   };
   const [hover, setHover] = useState<Hex | null>(null);
   const [pending, setPending] = useState<Map<string, Terrain>>(new Map());
-  const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; mode: 'pan' | 'paint' } | null>(null);
+  const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; mode: 'pan' | 'paint' | 'furniture' } | null>(null);
+  // a piece of furniture being dragged: where it would go, and where on it the pointer took hold
+  const [carried, setCarried] = useState<Furniture | null>(null);
+  const grip = useRef({ dx: 0, dy: 0 });
+  useEffect(() => {
+    if (drag.current?.mode !== 'furniture') setCarried(null); // the server has answered (what others do meanwhile does not end a drag)
+  }, [battle.furniture]);
+  const arranging = !!furnishing && !paintBrush && !onPickCell;
 
   const selected = tokens.find((t) => t.id === selectedId) ?? null;
   const aim = useAim(); // an area spell is being aimed: the template follows the pointer, a click locks it
@@ -419,10 +438,14 @@ export function HexMap({
     return () => svg.removeEventListener('wheel', onWheel);
   }, [maxZoom]);
 
-  const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
+  /** The pointer's place in map units. */
+  const pointFromEvent = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const m = gRef.current?.getScreenCTM();
-    if (!m) return null;
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
+  };
+  const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
+    const p = pointFromEvent(e);
+    if (!p) return null;
     const h = pixelToHex(p.x, p.y, SIZE);
     return inBounds(cols, rows, h.q, h.r) ? h : null;
   };
@@ -472,6 +495,18 @@ export function HexMap({
     svgRef.current?.setPointerCapture(e.pointerId);
     const painting = paintBrush !== null && e.button === 0;
     drag.current = { x: e.clientX, y: e.clientY, tx: viewRef.current.tx, ty: viewRef.current.ty, moved: false, mode: painting ? 'paint' : 'pan' };
+    if (arranging && !aim && !furnishing!.place && e.button === 0) {
+      const p = pointFromEvent(e);
+      const piece = p && pieceAt(battle.furniture, p.x, p.y, SIZE);
+      if (p && piece) {
+        const at = hexToPixel(piece.q, piece.r, SIZE);
+        grip.current = { dx: at.x - p.x, dy: at.y - p.y };
+        drag.current.mode = 'furniture';
+        setCarried(piece);
+        furnishing!.onSelect(piece.id);
+      }
+      return;
+    }
     if (painting) {
       const h = hexFromEvent(e);
       if (brushShape === 'free') paintAt(h);
@@ -499,6 +534,12 @@ export function HexMap({
     }
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
     d.moved = true;
+    if (d.mode === 'furniture') {
+      const p = pointFromEvent(e);
+      const to = p && pixelToHex(p.x + grip.current.dx, p.y + grip.current.dy, SIZE);
+      if (to && inBounds(cols, rows, to.q, to.r)) setCarried((c) => (c && (c.q !== to.q || c.r !== to.r) ? { ...c, q: to.q, r: to.r } : c));
+      return;
+    }
     setHover(null);
     if (!win && svgRef.current) {
       panShift.current = { dx: 0, dy: 0 };
@@ -532,6 +573,13 @@ export function HexMap({
       }
       return;
     }
+    if (d.mode === 'furniture') {
+      const from = battle.furniture.find((f) => f.id === carried?.id);
+      if (!carried || !from || (from.q === carried.q && from.r === carried.r)) return setCarried(null);
+      furnishing?.onMove(carried.id, carried.q, carried.r);
+      window.setTimeout(() => setCarried(null), 1500); // a refused move sends no new state
+      return;
+    }
     // only the left button selects, moves and aims: the right one targets (onContextMenu)
     if (d.moved || e.button !== 0) return;
     const h = hexFromEvent(e);
@@ -541,6 +589,11 @@ export function HexMap({
       return;
     }
     if (onPickCell && h) return onPickCell(h.q, h.r);
+    if (arranging) {
+      if (furnishing!.place && h) furnishing!.onPlace(h.q, h.r);
+      else furnishing!.onSelect(null);
+      return;
+    }
     if (!h) return onSelect(null);
     const tok = atCell(tokens, h);
     // a second click takes the DM's selection back; a player's own hero stays selected (it is selected by itself, the first click must not drop it)
@@ -560,16 +613,17 @@ export function HexMap({
     const slow = new Set(
       (battle.zones ?? []).filter((z) => z.difficult && !z.spares?.includes(selected.id)).flatMap((z) => z.cells.map((c) => hexKey(c.q, c.r))),
     );
+    const ground = groundCost({ terrain, furniture: battle.furniture });
     return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
       inBounds: (q, r) => inBounds(cols, rows, q, r),
       cost: (q, r) => {
-        const c = TERRAINS[terrainAt(terrain, q, r)].cost;
+        const c = ground(q, r);
         if (c === null) return null;
         const occ = tokens.find((t) => t.q === q && t.r === r && t.id !== selected.id);
         return occ && occ.kind !== selected.kind ? null : zoneStepCost(c, slow.has(hexKey(q, r)));
       },
     });
-  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones]);
+  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones, battle.furniture]);
 
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;
@@ -604,13 +658,16 @@ export function HexMap({
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
   const paintPreview = paintBrush !== null ? pending : null;
 
+  const pictureOf = (f: { image?: string }) => (f.image && roomCode ? furnitureImageUrl(roomCode, f.image, imageKey ?? '') : undefined);
+  const ghost = arranging && furnishing!.place ? draftOf(furnishing!.place) : null;
+
   const dist = selected && hover ? distance(selected, hover) : null;
 
   return (
     <div className="map-wrap">
       <svg
         ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${animate ? 'anim' : ''}`}
+        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${arranging ? `furnishing ${furnishing!.place ? 'placing' : ''}` : ''} ${animate ? 'anim' : ''}`}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -618,10 +675,11 @@ export function HexMap({
         onPointerCancel={() => {
           if (drag.current?.mode === 'pan' && drag.current.moved) endPan();
           drag.current = null;
+          setCarried(null);
         }}
         onPointerLeave={() => setHover(null)}
         onDoubleClick={(e) => {
-          const h = !aim && !paintBrush && !onPickCell ? hexFromEvent(e) : null;
+          const h = !aim && !paintBrush && !onPickCell && !arranging ? hexFromEvent(e) : null;
           const tok = h && atCell(tokens, h);
           if (tok && onOpen) {
             onSelect(tok.id);
@@ -668,6 +726,32 @@ export function HexMap({
               .map((c) => (
                 <polygon key={c.key} points={c.points} fill={TERRAINS[paintPreview.get(c.key)!].color} className={`hex preview t-${paintPreview.get(c.key)}`} />
               ))}
+
+          {battle.furniture.length > 0 && (
+            <g pointerEvents="none">
+              {battle.furniture.map((f) => {
+                const at = carried?.id === f.id ? carried : f;
+                return (
+                  <FurniturePiece
+                    key={f.id}
+                    kind={f.kind}
+                    url={pictureOf(f)}
+                    q={at.q}
+                    r={at.r}
+                    rot={f.rot}
+                    size={f.size}
+                    cell={SIZE}
+                    selected={arranging && furnishing!.selectedId === f.id}
+                  />
+                );
+              })}
+            </g>
+          )}
+          {ghost && hover && (
+            <g pointerEvents="none">
+              <FurniturePiece kind={ghost.kind} url={pictureOf(ghost)} q={hover.q} r={hover.r} rot={ghost.rot} size={ghost.size} cell={SIZE} ghost />
+            </g>
+          )}
 
           {reach &&
             visible

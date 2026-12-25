@@ -20,6 +20,7 @@ import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
 import { ShopModal } from './Shop';
 import { ChestTools, LootRollWindow } from './Chests';
+import { FurnitureTools, type Furnishing } from './Furniture';
 import { WorldMapModal } from './WorldMap';
 import { ThemePicker } from './ThemePicker';
 import { DiceToasts, DiceTray } from './DiceTray';
@@ -119,6 +120,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [rulesOpen, setRulesOpen] = useState(false);
   const [pickingChest, setPickingChest] = useState(false); // the next click on the map puts a chest there
   const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
+  const [furnishing, setFurnishing] = useState<Furnishing | null>(null); // the DM is arranging the furniture
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
@@ -188,6 +190,15 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
     setSelectedId(tokenId);
     setTargets((t) => ({ ...t, [targetKey(tokenId)]: target }));
     window.setTimeout(() => document.querySelector('.attack-panel')?.scrollIntoView({ block: 'nearest' }), 100);
+  };
+  // the left button does one thing at a time: painting or arranging
+  const startBrush = (b: Terrain | null) => {
+    setBrush(b);
+    if (b) setFurnishing(null);
+  };
+  const startFurnishing = (f: Furnishing | null) => {
+    setFurnishing(f);
+    if (f) setBrush(null);
   };
   const link = `${location.origin}/#${view.code}`;
 
@@ -271,7 +282,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                 `rules-${i}`,
                 <Panel view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />,
               ]),
-              ['dmtools', isDm && <TerrainTools send={send} brush={brush} setBrush={setBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
+              ['dmtools', isDm && <TerrainTools send={send} brush={brush} setBrush={startBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
               [
                 'grid',
                 isDm && (
@@ -287,6 +298,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
               ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
               ['fog', isDm && <FogTools view={view} send={send} />],
               ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],
+              ['furniture', isDm && <FurnitureTools view={view} send={send} session={session} state={furnishing} setState={startFurnishing} />],
               ['journal', <JournalPanel view={view} send={send} />],
               ['log', <LogPanel view={view} send={send} />],
             ] as [string, ReactNode][]
@@ -346,6 +358,17 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                         setPickingEntrance(false);
                       }
                     : null
+              }
+              roomCode={view.code}
+              furnishing={
+                isDm && furnishing
+                  ? {
+                      ...furnishing,
+                      onPlace: (q, r) => send({ type: 'saveFurniture', item: { ...furnishing.place, q, r } }),
+                      onSelect: (id) => setFurnishing({ place: null, selectedId: id }),
+                      onMove: (id, q, r) => send({ type: 'saveFurniture', item: { id, q, r } }),
+                    }
+                  : null
               }
               onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
               onPaint={(cells) => send({ type: 'paint', cells })}
