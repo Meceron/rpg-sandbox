@@ -189,16 +189,40 @@ export function gridBox(cols: number, rows: number): GridBox {
   return { minX: -SQRT3 / 2, minY: -1, width: SQRT3 * (cols + 0.5), height: 1.5 * rows + 0.5 };
 }
 
+/**
+ * Where the picture lies when it is NOT stretched over the grid's box: its rectangle in unit geometry (hex corner radius = 1, the
+ * centre of the top left hex = 0,0). Set for a picture with a hex grid of its own, so the two grids lie on each other.
+ */
+export interface PictureFrame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The rectangle of the picture under a grid: its own frame, or the grid's bounding box. */
+export function pictureBox(cols: number, rows: number, frame?: PictureFrame | null): GridBox {
+  return frame ? { minX: frame.x, minY: frame.y, width: frame.w, height: frame.h } : gridBox(cols, rows);
+}
+
+/** A frame from outside (a message, a file) -> a usable one, or undefined. */
+export function cleanFrame(v: unknown): PictureFrame | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const { x, y, w, h } = v as Record<string, unknown>;
+  const ok = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+  return ok(x, -1000, 1000) && ok(y, -1000, 1000) && ok(w, 1, 1000) && ok(h, 1, 1000) ? { x, y, w, h } : undefined;
+}
+
 /** Where a hex centre lies on the picture, as fractions (0..1) of its width and height. */
-export function cellCenterFraction(cols: number, rows: number, q: number, r: number): { x: number; y: number } {
-  const b = gridBox(cols, rows);
+export function cellCenterFraction(cols: number, rows: number, q: number, r: number, frame?: PictureFrame | null): { x: number; y: number } {
+  const b = pictureBox(cols, rows, frame);
   const p = hexToPixel(q, r, 1);
   return { x: (p.x - b.minX) / b.width, y: (p.y - b.minY) / b.height };
 }
 
 /** The hex under a point of the picture (fractions of width / height), clamped into the grid. */
-export function fractionToCell(cols: number, rows: number, fx: number, fy: number): Hex {
-  const b = gridBox(cols, rows);
+export function fractionToCell(cols: number, rows: number, fx: number, fy: number, frame?: PictureFrame | null): Hex {
+  const b = pictureBox(cols, rows, frame);
   const h = pixelToHex(b.minX + fx * b.width, b.minY + fy * b.height, 1);
   const { col, row } = axialToOffset(h.q, h.r);
   return offsetToAxial(Math.min(cols - 1, Math.max(0, col)), Math.min(rows - 1, Math.max(0, row)));

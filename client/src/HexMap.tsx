@@ -49,7 +49,7 @@ import {
   hexToPixel,
   inBounds,
   offsetToAxial,
-  gridBox,
+  pictureBox,
   parseTerrainRows,
   pixelToHex,
   reachable,
@@ -330,7 +330,7 @@ export function HexMap({
   const terrain = useMemo(() => parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows), [terrainKey, cols, rows]);
   const ruleset = getRuleset(rulesetId);
   const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
-  const pic = gridBox(cols, rows); // the picture is stretched over the grid's bounding box
+  const pic = pictureBox(cols, rows, battle.background?.frame);
   const { cells, box } = useCells(cols, rows);
   const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
   const svgRef = useRef<SVGSVGElement>(null);

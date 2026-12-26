@@ -5,7 +5,7 @@ import type { Coins } from './money';
 import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
-import { hexKey, inBounds, offsetToAxial } from './hex';
+import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -570,7 +570,12 @@ export interface BattleState {
   /** Feet one hex stands for on THIS map; absent = the ruleset's hex size. Maps with a printed scale set it (e.g. 10). */
   feetPerHex?: number;
   /** A map image drawn under the grid, so the party can walk the real map. */
-  background?: { mapId: string; opacity: number; /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean } | null;
+  background?: {
+    mapId: string;
+    opacity: number;
+    /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
+    /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
+  } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
   combat: Combat;
@@ -856,7 +861,7 @@ export type ClientMsg =
   | { type: 'openLock'; q: number; r: number; method: 'key' | 'pick' | 'force'; tokenId?: string }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
-  | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }
+  | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number; frame?: PictureFrame | null }
   /** DM: replace all terrain from text rows (see TERRAIN_CHARS) - the compact form for whole-map terrain. */
   | { type: 'setTerrainRows'; rows: string[] }
   /** DM: move every player token next to a point of the background picture (fractions of its width / height). */

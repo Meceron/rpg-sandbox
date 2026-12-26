@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   PIN_KINDS,
+  cleanFrame,
   fractionToCell,
   neighbors,
   parseTerrainRows,
@@ -404,7 +405,7 @@ export function freeSpot(room: Room): { q: number; r: number } | null {
 
 /** Put every hero next to a point of the battle picture (fractions of its width / height). */
 function gatherHeroes(room: Room, fx: number, fy: number): void {
-  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy));
+  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy, room.battle.background?.frame));
 }
 
 /** Put every hero on the free cells nearest to `at`. */
@@ -756,7 +757,10 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       }
       const map = room.world.maps.find((m) => m.id === msg.mapId);
       if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
-      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1) };
+      // the picture keeps its place when only its look or scale changes; another picture or a new grid size starts from a stretched one
+      const same = b.background?.mapId === map.id && !b.background.atlas && msg.cols === undefined && msg.rows === undefined;
+      const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
+      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1), ...(frame ? { frame } : {}) };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       return;
@@ -1363,7 +1367,7 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
   if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
   const color = TYPE_COLORS[m.type] ?? '#e0524d';
   // With a position the group appears around that point of the picture; otherwise at the party's side of the map.
-  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y) : null;
+  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y, b.background?.frame) : null;
   const near = start ? nearestFree(room, start.q, start.r, count) : [];
   for (let i = 1; i <= count; i++) {
     const spot = start ? near[i - 1] : freeSpot(room);

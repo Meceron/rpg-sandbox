@@ -51,6 +51,7 @@ export * from './subclass';
 export * from './race';
 export * from './featLimits';
 export * from './terrainDetect';
+export * from './gridDetect';
 export * from './vision';
 export * from './cover';
 export * from './atlas';
