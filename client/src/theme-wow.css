@@ -108,10 +108,6 @@
     0 2px 0 #000,
     0 4px 14px rgba(0, 0, 0, 0.6);
 }
-[data-theme='wow'] .sidebar {
-  background: #130d07;
-  border-left: 2px solid #5c4524;
-}
 [data-theme='wow'] .modal {
   background: linear-gradient(180deg, #281d10, #150f08);
   border: 2px solid #8a6a2a;

@@ -304,59 +304,6 @@ label.inline {
   flex-wrap: wrap;
   gap: 4px;
 }
-.layout {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr var(--dock-right, 360px);
-  min-height: 0;
-  position: relative;
-}
-/* the handles at the inner edges of the two columns (the widths are set by the Dock) */
-.dock-resizer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 8px;
-  cursor: col-resize;
-  z-index: 5;
-  touch-action: none;
-}
-.dock-resizer.right {
-  right: calc(var(--dock-right, 360px) - 4px);
-}
-.dock-resizer.left {
-  left: calc(var(--dock-left, 230px) - 4px);
-}
-.dock-resizer:hover,
-.dock-resizer:focus-visible,
-.dock-resizer:active {
-  background: var(--blue);
-  opacity: 0.5;
-  outline: none;
-}
-.sidebar {
-  overflow-y: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: var(--bg2);
-  border-left: 1px solid var(--line);
-}
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: 55vh 1fr;
-  }
-  .sidebar {
-    border-left: none;
-    border-top: 1px solid var(--line);
-  }
-  .dock-resizer {
-    display: none;
-  }
-}
-
 .panel {
   background: var(--bg);
   border: 1px solid var(--line);
@@ -1508,18 +1455,6 @@ svg.map.has-bg .hex.t-difficult {
 }
 
 /* DM: the party on the left */
-.layout.has-party {
-  grid-template-columns: var(--dock-left, 230px) 1fr var(--dock-right, 360px);
-}
-.partybar {
-  overflow-y: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: var(--bg2);
-  border-right: 1px solid var(--line);
-}
 .party-card {
   border: 1px solid transparent;
   border-radius: 6px;
@@ -1555,22 +1490,6 @@ svg.map.has-bg .hex.t-difficult {
 }
 .status-dot.on {
   background: #5cb85c;
-}
-@media (max-width: 900px) {
-  /* narrow screens: map first, then the party, then the rest of the tools */
-  .layout.has-party {
-    grid-template-columns: 1fr;
-    grid-template-rows: 55vh auto 1fr;
-  }
-  .partybar {
-    order: 2;
-    border-right: none;
-    border-top: 1px solid var(--line);
-    max-height: 35vh;
-  }
-  .layout.has-party .sidebar {
-    order: 3;
-  }
 }
 
 /* world editor */
@@ -1669,16 +1588,6 @@ svg.map.has-bg .hex.t-difficult {
   min-width: 0;
 }
 
-/* the middle column: where the party is + the map (a free map or the hex battle) */
-.center-col {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-.center-col > .map-wrap {
-  flex: 1;
-}
 /* the action bar under the map */
 .action-bar {
   --action-h: 62px; /* the slots' height: 50–75 px, set by dragging the top edge */
@@ -1723,12 +1632,6 @@ svg.map.has-bg .hex.t-difficult {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
-}
-/* the dice button standing first in the bar (when there is no left column for it) */
-.action-bar .dice-toggle {
-  width: calc(var(--action-h) - 4px);
-  height: var(--action-h);
-  font-size: calc(var(--action-h) * 0.4);
 }
 .action-slots,
 .action-hidden {
@@ -1796,36 +1699,6 @@ svg.map.has-bg .hex.t-difficult {
   font-size: 13px;
 }
 
-/* the map's column and, under it, the strip the boxes can be dragged into */
-.dock-middle {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-.dock-middle > .center-col {
-  flex: 1;
-}
-.footbar {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  min-height: 56px;
-  max-height: 34vh;
-  padding: 8px;
-  overflow: auto;
-  background: var(--bg2);
-  border-top: 1px solid var(--line);
-}
-.footbar .panel {
-  flex: 0 0 320px;
-  max-height: calc(34vh - 18px);
-  overflow-y: auto;
-}
-.layout .footbar.dropping {
-  outline: 2px dashed var(--gold);
-  outline-offset: -4px;
-}
 .location-bar {
   display: flex;
   align-items: center;
@@ -2036,16 +1909,6 @@ svg.map.has-bg .hex.t-difficult {
 .dice-stage canvas {
   width: 100%;
   height: 100%;
-}
-.dice-dock {
-  position: fixed;
-  left: 14px;
-  bottom: 14px;
-  z-index: 14;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
 }
 .dice-toggle {
   width: 44px;
@@ -2585,56 +2448,6 @@ svg.map.picking {
   cursor: crosshair;
 }
 
-/* the turn order above the map (players, during a combat) */
-.initiative-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 6px 8px;
-  background: var(--bg2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  margin-bottom: 6px;
-}
-.initiative-bar .round {
-  font-size: 12px;
-  color: var(--muted);
-  margin-right: 4px;
-  white-space: nowrap;
-}
-.init-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  font-size: 12px;
-}
-.init-chip b {
-  font-size: 11px;
-  opacity: 0.75;
-}
-.init-chip .dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.init-chip.turn {
-  border-color: var(--gold);
-  background: var(--primary);
-}
-.init-chip.sel {
-  outline: 1px solid var(--accent-line);
-}
-.init-chip.down {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-.initiative-bar .end-turn {
-  margin-left: auto;
-}
-
 /* class features */
 .feature-row {
   border-top: 1px solid #ffffff14;
@@ -2777,66 +2590,6 @@ details[open] > summary.feature-head::before {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 1rem;
-}
-
-/* the adventure screen: a box folds to its title line (collapsible.ts) */
-.layout .fold-head {
-  cursor: pointer;
-  user-select: none;
-}
-.layout h2.fold-head::before,
-.layout h3.fold-head::before,
-.layout h4.fold-head::before,
-.layout .fold-head > h2::before,
-.layout .fold-head > h3::before,
-.layout .fold-head > h4::before {
-  content: '▾ ';
-  opacity: 0.6;
-}
-.layout .panel[data-folded] h2.fold-head::before,
-.layout .panel[data-folded] h3.fold-head::before,
-.layout .panel[data-folded] h4.fold-head::before,
-.layout .panel[data-folded] .fold-head > h2::before,
-.layout .panel[data-folded] .fold-head > h3::before,
-.layout .panel[data-folded] .fold-head > h4::before {
-  content: '▸ ';
-}
-.layout .panel[data-folded] {
-  flex: 0 0 auto;
-  min-height: 0;
-  max-height: none;
-}
-.layout .panel[data-folded] > :not(.fold-head) {
-  display: none;
-}
-/* the title line fills the top of the box edge to edge; only the inside of an open box has padding, a folded box is just its title line */
-.layout .panel > .fold-head {
-  margin: -12px -12px 10px;
-  padding: 8px 12px;
-  border-radius: 7px 7px 0 0;
-}
-.layout .panel > .fold-head > h2,
-.layout .panel > .fold-head > h3,
-.layout .panel > .fold-head > h4 {
-  margin: 0;
-  padding: 0;
-}
-.layout .panel[data-folded] {
-  padding: 0;
-}
-.layout .panel[data-folded] > .fold-head {
-  margin: 0;
-  border-bottom: 0;
-  border-radius: 7px;
-}
-
-/* the boxes move between the two columns (Dock.tsx); the wrapper of a box takes no part in the layout */
-.dock-item {
-  display: contents;
-}
-.layout aside.dropping {
-  outline: 2px dashed var(--gold);
-  outline-offset: -4px;
 }
 
 /* money stands apart from the rest of the sheet */

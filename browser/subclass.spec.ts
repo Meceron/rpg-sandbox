@@ -1,6 +1,6 @@
 // A hero's own aimed abilities: a Dragonborn's breath and a monk's Shadow Step are started from the feature list, aimed on the map and used.
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, env, login, openAdventure, tell } from './helpers';
+import { ADVENTURE, command, env, login, openAdventure, tell } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -40,6 +40,7 @@ test('a dragonborn monk aims a breath and a teleport from the feature list', asy
   // the feature leads to the spell panel; a click on the map says where
   const spells = page.locator('section.spell-panel');
   const features = page.locator('.feature-panel');
+  await command(page, 'Képesség');
   const step = features.locator('details', { hasText: 'Shadow Step' });
   await step.locator('summary').click();
   await step.getByRole('button', { name: '🎯 Shadow Step' }).click();
@@ -55,6 +56,7 @@ test('a dragonborn monk aims a breath and a teleport from the feature list', asy
   // it is used: the next click on the map is a click again, not the aim of a second one
   await expect(spells.getByText('Kattints a térképen a helyre (jobb klikk: újra).')).toHaveCount(0);
 
+  await command(page, 'Képesség');
   const breath = features.locator('details', { hasText: 'Breath Weapon' });
   await breath.locator('summary').click();
   await breath.getByRole('button', { name: '🎯 Breath Weapon (kúp)' }).click();

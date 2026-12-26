@@ -1,13 +1,12 @@
 // The DM's screen: the map with the party and the turn order over it, and under it the console - the whole map small, the selected
 // creature (or piece of furniture), and a card of commands that changes with the mode (play, terrain, furniture, creatures, fog ...).
 // A command does its thing at once, or opens its panel in the drawer at the right edge of the map.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   BRUSH_SHAPES,
   TERRAINS,
   VISION_ARCS,
   acOf,
-  initiativeOrder,
   isDoor,
   speedOf,
   type BrushShape,
@@ -24,13 +23,13 @@ import { BattleBackgroundTools, battleImageUrl } from './BattleTools';
 import { ChestTools } from './Chests';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { FurnitureEdit, FurnitureTools, furnitureName, type Furnishing } from './Furniture';
-import { Icon, IconPlate, type IconName, type Plate } from './icons';
+import { Icon, type IconName, type Plate } from './icons';
 import { BattleMapGenerator } from './MapGenerator';
 import { Minimap } from './Minimap';
 import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPanel } from './Panels';
 import { HpBar, PartyFrames, TokenFace } from './Party';
+import { Command, Drawer, TurnOrder, useTableKey, type ToolPanel } from './RoomParts';
 import { rulesUiFor, type Targeting } from './rules';
-import { SHOW_TOOL } from './showPanel';
 import { RoomBar } from './TopBar';
 
 type Send = (m: ClientMsg) => void;
@@ -91,102 +90,6 @@ export interface DmRoomProps {
   open: (w: DmWindow) => void;
   onLeave: () => void;
   onLogout: () => void;
-}
-
-/** One button of the command card. */
-function Command({
-  icon,
-  plate,
-  name,
-  title,
-  on,
-  badge,
-  disabled,
-  onClick,
-}: {
-  icon: IconName;
-  plate: Plate;
-  name: string;
-  title?: string;
-  on?: boolean;
-  badge?: number | string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button className={`command ${on ? 'on' : ''}`} aria-pressed={on} title={title ?? name} disabled={disabled} onClick={onClick}>
-      <IconPlate name={icon} plate={plate} />
-      <span className="command-name">{name}</span>
-      {!!badge && (
-        <span className="command-badge" aria-hidden>
-          {badge}
-        </span>
-      )}
-    </button>
-  );
-}
-
-/**
- * A panel of the drawer. All of them stay mounted (what was typed in them is kept, and the action bar reaches the attack and the spell
- * panel whether they are open or not); a panel may have nothing to show for the selected creature, and says so to its button.
- */
-function Tool({ open, onEmpty, onShow, children }: { open: boolean; onEmpty: (empty: boolean) => void; onShow: () => void; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const tell = useRef({ onEmpty, onShow });
-  useEffect(() => {
-    tell.current = { onEmpty, onShow };
-  });
-  useLayoutEffect(() => {
-    const el = box.current!;
-    const look = () => tell.current.onEmpty(!el.childElementCount);
-    const show = () => tell.current.onShow();
-    look();
-    const watch = new MutationObserver(look);
-    watch.observe(el, { childList: true });
-    el.addEventListener(SHOW_TOOL, show);
-    return () => {
-      watch.disconnect();
-      el.removeEventListener(SHOW_TOOL, show);
-    };
-  }, []);
-  return (
-    <div ref={box} className="tool" hidden={!open}>
-      {children}
-    </div>
-  );
-}
-
-/** Who comes in what order, over the map while a fight runs. */
-function TurnOrder({ view, selectedId, onSelect }: Pick<DmRoomProps, 'view' | 'selectedId'> & { onSelect: (id: string) => void }) {
-  const { combat, tokens } = view.battle;
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = row.current;
-    const now = el?.querySelector<HTMLElement>('.turn');
-    if (el && now) el.scrollLeft = now.offsetLeft - (el.clientWidth - now.offsetWidth) / 2;
-  }, [combat.turnTokenId, combat.active]);
-  if (!combat.active) return null;
-  return (
-    <div className="turn-order">
-      <span className="round-dial">
-        <b>{combat.round}.</b> kör
-      </span>
-      <div className="turn-row" ref={row} role="list" aria-label="Kezdeményezési sorrend">
-        {initiativeOrder([...tokens]).map((t) => (
-          <div role="listitem" key={t.id}>
-            <button
-              className={`turn-face ${combat.turnTokenId === t.id ? 'turn' : ''} ${selectedId === t.id ? 'sel' : ''} ${t.hidden || t.down ? 'dim' : ''} ${t.kind}`}
-              title={`${t.name}, kezdeményezés: ${t.initiative ?? '–'}${t.hidden ? ', rejtett' : ''}${t.down ? ', földön' : ''}`}
-              onClick={() => onSelect(t.id)}
-            >
-              <TokenFace token={t} size={combat.turnTokenId === t.id ? 56 : 44} />
-              <span className="ellipsis">{t.name}</span>
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 /** The selected creature: its picture, hit points, and the two things the DM does to it all the time. */
@@ -261,25 +164,15 @@ export function DmRoom(p: DmRoomProps) {
   const toggle = (id: string) => setTool((t) => (t === id ? null : id));
 
   // Escape puts down what is in hand, then closes the drawer (not while typing, nor behind a window)
-  const onEscape = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    onEscape.current = () => {
-      if (brush) setBrush(null);
-      else if (placing) setPlacing(null);
-      else if (!furnishing && !targeting.picking) setTool(null);
-    };
+  useTableKey((e) => {
+    if (e.key !== 'Escape') return;
+    if (brush) setBrush(null);
+    else if (placing) setPlacing(null);
+    else if (!furnishing && !targeting.picking) setTool(null);
   });
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('input, textarea, select') || document.querySelector('.modal-back')) return;
-      onEscape.current();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, []);
 
   const rulesCommands = ui.sidebar.map((_, i) => ui.commands?.[i] ?? { name: `Szabály ${i + 1}`, icon: 'book' as const, plate: 'wood' as const });
-  const tools: { id: string; name: string; node: ReactNode }[] = [
+  const tools: ToolPanel[] = [
     ...ui.sidebar.map((Panel, i) => ({
       id: `rules-${i}`,
       name: rulesCommands[i].name,
@@ -309,7 +202,6 @@ export function DmRoom(p: DmRoomProps) {
     },
     { id: 'journal', name: 'Útinapló', node: <JournalPanel view={view} send={send} /> },
   ];
-  const drawer = tools.find((t) => t.id === tool);
 
   const panel = (id: string, name: string, icon: IconName, plate: Plate, extra: { title?: string; badge?: number; needsToken?: boolean } = {}) => (
     <Command
@@ -575,25 +467,17 @@ export function DmRoom(p: DmRoomProps) {
         <div className="stage-alerts">
           {selected?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={selected} canRoll />)}
         </div>
-        <aside className="drawer" hidden={!drawer} aria-label={drawer?.name}>
-          <button className="drawer-close" aria-label="Panel bezárása" title="Bezárás (Esc)" onClick={() => setTool(null)}>
-            ✕
-          </button>
-          {tools.map((t) => (
-            <Tool
-              key={t.id}
-              open={tool === t.id}
-              onEmpty={(e) => setEmpty((m) => (!!m[t.id] === e ? m : { ...m, [t.id]: e }))}
-              onShow={() => {
-                if (mode !== 'play') setMode('play');
-                setTool(t.id);
-              }}
-            >
-              {t.node}
-            </Tool>
-          ))}
-          {drawer && empty[drawer.id] && <p className="muted">Ennél a lénynél itt nincs mit mutatni.</p>}
-        </aside>
+        <Drawer
+          tools={tools}
+          tool={tool}
+          setTool={setTool}
+          empty={empty}
+          setEmpty={setEmpty}
+          onShow={(id) => {
+            if (mode !== 'play') setMode('play');
+            setTool(id);
+          }}
+        />
       </main>
 
       <footer className="dm-console">

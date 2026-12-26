@@ -1,0 +1,456 @@
+/* A player's screen (PlayerRoom.tsx): the frames over the map and the console. What it shares with the DM's screen is in dm.css. */
+.pl-frames {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none; /* the clicks between the frames are the map's */
+}
+.pl-frames > * {
+  pointer-events: auto;
+}
+.pl-frames .party-frames {
+  position: static;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.unit-frame {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  width: 316px;
+}
+.unit-frame .unit-face {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-right: -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  line-height: 0;
+}
+.unit-level {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: #1b1208;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.unit-plate {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 5px 9px 7px 22px;
+  background: var(--bg2);
+  border: 2px solid var(--line);
+}
+.unit-plate header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+}
+.room .unit-plate header h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--gold);
+  text-transform: none;
+}
+.room .unit-frame.npc header h2 {
+  color: #ff9a84;
+}
+.unit-plate .hp-bar {
+  height: 19px;
+}
+.unit-plate .hp-bar b {
+  font-size: 14px;
+  line-height: 18px;
+}
+.slot-gems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.slot-gems span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.slot-gems i {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  border: 1px solid #000;
+  background: linear-gradient(135deg, #a8dcff, #2b7fd8 55%, #0d3f86);
+  box-shadow: 0 0 0 1px #6fbcff66;
+}
+.slot-gems i.used {
+  background: #0b0705;
+}
+
+/* the top right corner: the round minimap, and the newest page of the journal under it */
+.pl-corner {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  width: 188px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.pl-corner > * {
+  pointer-events: auto;
+}
+.room .pl-corner .minimap {
+  width: 172px;
+  height: 172px;
+  border: 4px solid var(--gold);
+  border-image: none;
+  border-color: #f0d79a #c79c55 #6b4a20 #a87a38;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #000,
+    0 3px 12px #000c;
+}
+.room .journal-note {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.3;
+  background: #000a;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  box-shadow: none;
+  color: var(--text);
+}
+.room .journal-note:hover,
+.room .journal-note:focus-visible {
+  border-color: var(--accent-line);
+}
+.journal-title {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--accent-line);
+  color: var(--gold);
+}
+.journal-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pl-stage .stage-top {
+  left: 340px;
+  right: 216px;
+}
+.pl-stage .drawer {
+  top: 194px;
+  bottom: 40px;
+}
+
+/* the console */
+.pl-console {
+  flex: none;
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr) 432px;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--frame-bg, var(--bg2));
+  border-top: 3px solid var(--frame-line, var(--line));
+  position: relative;
+  z-index: 7;
+}
+.pl-log {
+  position: relative;
+}
+/* the log takes the height the action bar gives the console; pulled up, it stands over the map */
+.pl-log .panel {
+  position: absolute;
+  inset: auto 0 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.pl-log.tall .panel {
+  height: min(60vh, 560px);
+}
+.pl-log :is(h3, .chips) {
+  display: none;
+}
+.pl-log .log {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  background: var(--well, var(--bg));
+}
+.pl-log .btn-row {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.pl-log .btn-row input {
+  min-width: 0;
+}
+.log-size {
+  position: absolute;
+  right: 14px;
+  bottom: calc(100% - 26px);
+  z-index: 1;
+}
+.pl-log.tall .log-size {
+  bottom: calc(min(60vh, 560px) - 26px);
+}
+.pl-console .unit-pane {
+  justify-content: flex-start;
+  padding: 6px 10px;
+}
+.pl-console .action-bar {
+  padding: 0;
+}
+.pl-console .action-sizer {
+  top: -10px;
+}
+/* always two rows high: the map does not jump when the fight adds the turn's actions */
+.pl-console .action-slots {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: calc(var(--action-h) * 2 + 8px);
+  max-height: none;
+  overflow: hidden auto;
+}
+.pl-console .action-empty {
+  margin: auto;
+}
+.pl-console .unit-pane > p {
+  margin: auto;
+}
+.pl-console .action-owner {
+  display: block;
+  max-width: 34%;
+  padding: 0;
+  font-size: 16px;
+}
+.turn-line {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  height: 30px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.turn-line .own-turn {
+  color: var(--green);
+}
+.turn-move {
+  margin-left: auto;
+}
+.orb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.orb::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px var(--accent-line);
+  background: radial-gradient(circle at 35% 30%, #fff4c0, #e0a91f 45%, #6b4404);
+}
+.orb.eco-bonus::before {
+  background: radial-gradient(circle at 35% 30%, #ffd9b8, #e8672b 45%, #6b1f04);
+}
+.orb.eco-reaction::before {
+  background: radial-gradient(circle at 35% 30%, #d8f0ff, #3f9be0 45%, #0c3560);
+}
+.orb.used {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.orb.used::before {
+  background: #0b0705;
+}
+.action-key {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 15px;
+  padding: 0 3px;
+  background: #000b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 15px;
+}
+.pl-console .action-slot.turn-start {
+  position: relative;
+  margin-left: 11px;
+}
+.pl-console .action-slot.turn-start::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -11px;
+  width: 3px;
+  background: var(--frame-line, var(--gold));
+}
+.pl-console .action-notice,
+.pl-console .action-hidden {
+  bottom: calc(100% + 22px);
+}
+
+/* what the action under the pointer does: in the corner over the map, always at the same place */
+.action-tip {
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--action-bar-top, 200px) + 28px);
+  width: 310px;
+  padding: 11px 14px;
+  font-size: 15px;
+  line-height: 1.35;
+  background: #080c22f5;
+  border: 2px solid #b9bed0;
+  border-radius: 5px;
+  color: #f2f4ff;
+  box-shadow: 0 6px 20px #000c;
+  pointer-events: none;
+}
+.action-tip header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.action-tip header b {
+  font-size: 18px;
+}
+.action-tip p {
+  margin: 4px 0 0;
+  color: #6be84f;
+}
+.action-tip .tip-note {
+  color: #ffd24a;
+}
+.action-tip .tip-how {
+  color: #a9afc6;
+  font-size: 13px;
+}
+
+.pl-commands {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pl-buttons {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: 58px;
+  align-content: start;
+  gap: 5px;
+}
+.pl-buttons .icon-plate {
+  width: 34px;
+  height: 34px;
+}
+.pl-buttons .icon-plate .icon {
+  width: 21px;
+  height: 21px;
+}
+.pl-commands > button {
+  justify-content: center;
+}
+.initiative-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-weight: 700;
+}
+/* the notices of the throws stand over the hint, not on the console's buttons */
+.pl-stage ~ .dice-toasts {
+  bottom: calc(var(--action-bar-top, 200px) + 60px);
+}
+@media (max-width: 1500px) {
+  .pl-console {
+    grid-template-columns: 240px minmax(0, 1fr) 372px;
+  }
+  .pl-buttons .command {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1240px) {
+  .pl-console {
+    grid-template-columns: 190px minmax(0, 1fr) 300px;
+    gap: 8px;
+    padding: 8px;
+  }
+  .pl-buttons .command-name {
+    display: none;
+  }
+  .pl-buttons {
+    grid-auto-rows: 46px;
+  }
+  .orb {
+    font-size: 0;
+  }
+  .turn-line {
+    gap: 4px 9px;
+  }
+  .unit-frame {
+    width: 270px;
+  }
+  .pl-stage .stage-top {
+    left: 292px;
+  }
+}
+/* a low window: the drawer takes the whole height, over the minimap */
+@media (max-height: 820px) {
+  .pl-stage .drawer {
+    top: 10px;
+    bottom: 10px;
+  }
+  .unit-frame .face {
+    width: 62px !important;
+    height: 62px !important;
+  }
+}

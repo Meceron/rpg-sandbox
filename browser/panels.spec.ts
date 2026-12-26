@@ -3,58 +3,33 @@ import { ADVENTURE, DEMO_DM, command, dmMode, env, login, openAdventure, party }
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
-test('a box of the adventure screen folds to its title, and stays folded after a reload', async ({ page }) => {
+test('a player’s console: a button opens its panel over the map, what is empty has no button, the log can be pulled up', async ({ page }) => {
   await login(page, 'Jaina_P', env().demoPassword);
   await openAdventure(page, ADVENTURE);
-  const box = page.locator('.panel', { has: page.getByRole('heading', { name: 'Napló & kockák' }) });
-  await expect(box.locator('.log')).toBeVisible();
-  await box.getByRole('heading', { name: 'Napló & kockák' }).click();
-  await expect(box.locator('.log')).toBeHidden();
-  await expect(box.getByRole('heading', { name: 'Napló & kockák' })).toBeVisible();
+  const drawer = page.locator('.drawer');
+  const card = page.getByRole('region', { name: 'Parancsok' });
+  await expect(drawer).toBeHidden();
+  await command(page, 'Varázslat');
+  await expect(drawer.locator('.spell-panel')).toBeVisible();
+  await command(page, 'Pihenő');
+  await expect(drawer.locator('.spell-panel')).toBeHidden();
+  await expect(drawer.locator('.rest-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  // a monster's panel and, out of a fight, the turn's have nothing in them
+  await expect(card.getByRole('button', { name: 'Szörny', exact: true })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Kör', exact: true })).toHaveCount(0);
 
-  await page.reload();
-  await expect(page.locator('svg.map')).toBeVisible();
-  await expect(box.locator('.log')).toBeHidden();
-  await box.getByRole('heading', { name: 'Napló & kockák' }).click();
-  await expect(box.locator('.log')).toBeVisible();
-});
+  const log = page.locator('.pl-log .log');
+  const low = (await log.boundingBox())!.height;
+  await page.getByRole('button', { name: 'Magas napló' }).click();
+  await expect.poll(async () => (await log.boundingBox())!.height).toBeGreaterThan(low * 2);
+  await page.getByRole('button', { name: 'Magas napló' }).click();
+  await expect.poll(async () => (await log.boundingBox())!.height).toBe(low);
 
-test('a box can be dragged to the other side and stays there after a reload', async ({ page }) => {
-  await login(page, 'Jaina_P', env().demoPassword);
-  await openAdventure(page, ADVENTURE);
-  const left = page.locator('aside.partybar');
-  const title = page.getByRole('heading', { name: 'Kezdeményezés' });
-  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toHaveCount(0);
-  // the left column is there only while a box is dragged, or when it holds one
-  const data = await page.evaluateHandle(() => new DataTransfer());
-  await title.dispatchEvent('dragstart', { dataTransfer: data });
-  await expect(left).toBeVisible();
-  await left.dispatchEvent('dragover', { dataTransfer: data });
-  await left.dispatchEvent('drop', { dataTransfer: data });
-  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
-  await expect(left.locator('.fold-head').first()).toHaveText('Kezdeményezés');
-
-  await page.reload();
-  await expect(page.locator('svg.map')).toBeVisible();
-  await expect(left.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
-});
-
-test('a box can be dropped into the strip under the map, which stays there after a reload', async ({ page }) => {
-  await login(page, 'Jaina_P', env().demoPassword);
-  await openAdventure(page, ADVENTURE);
-  const strip = page.locator('aside.footbar');
-  // the strip is there only while a box is dragged, or when it holds one
-  await expect(strip).toHaveCount(0);
-  const data = await page.evaluateHandle(() => new DataTransfer());
-  await page.getByRole('heading', { name: 'Kezdeményezés' }).dispatchEvent('dragstart', { dataTransfer: data });
-  await expect(strip).toBeVisible();
-  await strip.dispatchEvent('dragover', { dataTransfer: data });
-  await strip.dispatchEvent('drop', { dataTransfer: data });
-  await expect(strip.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
-
-  await page.reload();
-  await expect(page.locator('svg.map')).toBeVisible();
-  await expect(strip.getByRole('heading', { name: 'Kezdeményezés' })).toBeVisible();
+  // her own sheet, at once
+  await command(page, 'Karakter');
+  await expect(page.locator('.modal').getByLabel('Név', { exact: true })).toHaveValue('Lyra Napfény');
 });
 
 test('the DM’s console: a mode puts its commands on the card, a command opens its panel over the map, Escape puts things down in order', async ({ page }) => {
@@ -67,6 +42,7 @@ test('the DM’s console: a mode puts its commands on the card, a command opens 
   await expect(card.getByRole('button', { name: 'Támadás', exact: true })).toBeDisabled();
   await command(page, 'Napló');
   await expect(drawer.getByRole('heading', { name: 'Napló & kockák' })).toBeVisible();
+  await expect.poll(() => drawer.locator('.log').evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThan(2); // at its newest line
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 
@@ -134,7 +110,7 @@ test('zooming moves the ready drawing of the ground and draws none of its cells 
   expect(await page.evaluate(() => (window as unknown as { redrawn: number }).redrawn)).toBe(0);
 });
 
-test('opening the table and a new line of the log leave the player’s column where it was; the home page shows the adventure’s name', async ({ page }) => {
+test('the player’s log stands at its newest line when the table opens; the home page shows the adventure’s name', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   const name = page.locator('li.init-row', { hasText: ADVENTURE }).locator('b');
   expect((await name.boundingBox())!.width).toBeGreaterThan(100);
@@ -142,7 +118,6 @@ test('opening the table and a new line of the log leave the player’s column wh
   await login(page, 'Jaina_P', env().demoPassword);
   await openAdventure(page, ADVENTURE);
   await expect(page.locator('.log-line').first()).toBeAttached();
-  expect(await page.locator('.sidebar').evaluate((e) => e.scrollTop)).toBe(0);
   const log = page.locator('.log');
   expect(await log.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThan(2);
 });

@@ -25,8 +25,10 @@ test('a fight on the table: the DM starts it, the mage casts Magic Missile in he
     // the player: her hero is selected by itself, the turn is hers
     await login(jaina, 'Jaina_P', env().demoPassword);
     await openAdventure(jaina, ADVENTURE);
-    const endTurn = jaina.locator('.initiative-bar').getByRole('button', { name: '⏭ Kör befejezése' });
+    const endTurn = jaina.getByRole('region', { name: 'Parancsok' }).getByRole('button', { name: 'Kör vége' });
     await expect(endTurn).toBeVisible();
+    await expect(jaina.locator('.turn-line')).toContainText('Te jössz!');
+    await command(jaina, 'Varázslat');
     const spells = jaina.locator('section.spell-panel'); // the panel of the selected hero: Lyra's spells
 
     // Magic Missile on a creature in range: one target, a slot is spent, the log tells the table
@@ -45,7 +47,7 @@ test('a fight on the table: the DM starts it, the mage casts Magic Missile in he
     // the turn passes on: her button goes, the bar marks someone else, and the DM sees the same
     await endTurn.click();
     await expect(endTurn).toHaveCount(0);
-    await expect(jaina.locator('.initiative-bar .init-chip.turn')).not.toContainText('Lyra Napfény');
+    await expect(jaina.locator('.turn-order .turn-face.turn')).not.toContainText('Lyra Napfény');
     await expect(order.locator('.init-row.turn')).not.toContainText('Lyra Napfény');
   } finally {
     await tell(page, () => [{ type: 'endCombat' }]);
@@ -59,7 +61,8 @@ test('HP, max HP and AC on the token panel: the DM types them over, a player onl
     await login(jaina, 'Jaina_P', env().demoPassword);
     await openAdventure(jaina, ADVENTURE);
     await mapToken(jaina, 'Lyra Napfény').locator('circle').first().click({ force: true });
-    const own = jaina.locator('section.panel', { has: jaina.locator('h3', { hasText: 'Lyra Napfény' }) }).first();
+    await command(jaina, 'Állapot');
+    const own = jaina.locator('.drawer section.panel:visible', { has: jaina.locator('h3', { hasText: 'Lyra Napfény' }) }).first();
     const hpRow = own.locator('.hp-row');
     await expect(hpRow).toBeVisible();
     await expect(hpRow.locator('input'), 'no field to type into').toHaveCount(0);

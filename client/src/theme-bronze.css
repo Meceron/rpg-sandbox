@@ -62,7 +62,7 @@
 }
 
 /* frames */
-[data-theme='bronze'] :is(.panel, .modal, .drawer, .top-menu-list, .minimap, .stage-alerts) {
+[data-theme='bronze'] :is(.panel, .modal, .drawer, .top-menu-list, .minimap, .stage-alerts, .unit-plate) {
   border: 3px solid var(--frame-line);
   border-image: var(--frame-edge);
   background: var(--frame-bg);
@@ -71,7 +71,7 @@
     inset 0 0 26px rgba(0, 0, 0, 0.65),
     0 6px 18px rgba(0, 0, 0, 0.55);
 }
-[data-theme='bronze'] :is(.drawer, .stage-alerts, .command-card) .panel {
+[data-theme='bronze'] :is(.drawer, .stage-alerts, .command-card, .pl-log) .panel {
   border: 0;
   background: none;
   box-shadow: none;
@@ -82,7 +82,7 @@
   border-width: 0 0 3px;
   border-image: var(--frame-edge);
 }
-[data-theme='bronze'] .dm-console {
+[data-theme='bronze'] :is(.dm-console, .pl-console) {
   border: solid var(--frame-line);
   border-width: 3px 0 0;
   border-image: var(--frame-edge);

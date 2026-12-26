@@ -374,6 +374,9 @@
 .minimap .hex {
   stroke: none;
 }
+.minimap-fog {
+  fill: #04050a;
+}
 .minimap .has-bg .hex {
   fill-opacity: 0.35;
 }
