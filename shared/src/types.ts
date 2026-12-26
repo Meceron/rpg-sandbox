@@ -16,6 +16,7 @@ import type { FeatureView, HitDiceView } from './features';
 import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 import type { CoverMark } from './cover';
+import type { ThinKind, ThinWall } from './walls';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -589,6 +590,8 @@ export interface BattleState {
   locks?: Record<string, DoorLock>;
   /** Treasure on the map. */
   chests?: Chest[];
+  /** Thin walls and doors between the cells. Never changed in place: an edit makes a new list. */
+  walls?: ThinWall[];
   /** Beds, tables, anvils ... standing on the map. */
   furniture?: Furniture[];
 }
@@ -861,7 +864,20 @@ export type ClientMsg =
   | { type: 'openLock'; q: number; r: number; method: 'key' | 'pick' | 'force'; tokenId?: string }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
-  | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number; frame?: PictureFrame | null }
+  | {
+      type: 'setBattleBackground';
+      mapId: string | null;
+      cols?: number;
+      rows?: number;
+      feetPerHex?: number;
+      opacity?: number;
+      frame?: PictureFrame | null;
+      walls?: ThinWall[];
+    }
+  /** DM: put up thin walls (between the cells), and take some away. */
+  | { type: 'editWalls'; add?: (Omit<ThinWall, 'id'> & { kind: ThinKind })[]; remove?: string[] }
+  /** Open or close a thin door: the DM any, a player one their hero stands at. `lock` (DM only): lock or unlock it. */
+  | { type: 'toggleThinDoor'; id: string; lock?: boolean }
   /** DM: replace all terrain from text rows (see TERRAIN_CHARS) - the compact form for whole-map terrain. */
   | { type: 'setTerrainRows'; rows: string[] }
   /** DM: move every player token next to a point of the background picture (fractions of its width / height). */

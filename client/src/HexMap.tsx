@@ -58,7 +58,9 @@ import {
   catalogImageUrl,
   facingAngle,
   speedOf,
+  type ClientMsg,
 } from '@rpg/shared';
+import { ThinWalls } from './ThinWalls';
 
 const SIZE = 32;
 const NOTHING: Timeline = { bursts: [], pulses: [], strikes: [], moves: new Map(), hits: [] };
@@ -99,6 +101,8 @@ interface Props {
   /** The adventure's code: the DM's own furniture pictures are asked for under it. */
   roomCode?: string;
   onPaint: (cells: { q: number; r: number; terrain: Terrain }[]) => void;
+  /** The thin walls send their own messages (a door opens, the DM draws a wall). */
+  send?: (m: ClientMsg) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
   /** What just happened on the map, to animate. */
@@ -238,6 +242,7 @@ export function HexMap({
   furnishing,
   roomCode,
   onPaint,
+  send,
   imageUrl,
   fx,
 }: Props) {
@@ -613,17 +618,17 @@ export function HexMap({
     const slow = new Set(
       (battle.zones ?? []).filter((z) => z.difficult && !z.spares?.includes(selected.id)).flatMap((z) => z.cells.map((c) => hexKey(c.q, c.r))),
     );
-    const ground = groundCost({ terrain, furniture: battle.furniture });
+    const ground = groundCost({ terrain, furniture: battle.furniture, walls: battle.walls });
     return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
       inBounds: (q, r) => inBounds(cols, rows, q, r),
-      cost: (q, r) => {
-        const c = ground(q, r);
+      cost: (q, r, from) => {
+        const c = ground(q, r, from);
         if (c === null) return null;
         const occ = tokens.find((t) => t.q === q && t.r === r && t.id !== selected.id);
         return occ && occ.kind !== selected.kind ? null : zoneStepCost(c, slow.has(hexKey(q, r)));
       },
     });
-  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones, battle.furniture]);
+  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones, battle.furniture, battle.walls]);
 
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;
@@ -651,8 +656,8 @@ export function HexMap({
   const [casterQ, casterR, atQ, atR] = [aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r];
   const aimCells = useMemo(() => {
     if (!aimArea || casterQ === undefined || casterR === undefined || atQ === undefined || atR === undefined) return null;
-    return areaCells(aimArea, { q: casterQ, r: casterR }, { q: atQ, r: atR }, feet, areaBounds(terrain, cols, rows));
-  }, [aimArea, casterQ, casterR, atQ, atR, feet, cols, rows, terrain]);
+    return areaCells(aimArea, { q: casterQ, r: casterR }, { q: atQ, r: atR }, feet, areaBounds(terrain, cols, rows, battle.walls));
+  }, [aimArea, casterQ, casterR, atQ, atR, feet, cols, rows, terrain, battle.walls]);
   const aimKeys = useMemo(() => new Set((aimCells ?? []).map((h) => hexKey(h.q, h.r))), [aimCells]);
 
   const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
@@ -907,6 +912,7 @@ export function HexMap({
               ))}
             </g>
           )}
+          {send && <ThinWalls battle={battle} isDm={isDm} size={SIZE} send={send} />}
         </g>
       </svg>
 

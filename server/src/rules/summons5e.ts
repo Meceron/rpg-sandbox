@@ -4,6 +4,7 @@ import {
   distance,
   inBounds,
   groundCost,
+  sightBlocked,
   heroFeats,
   pactFamiliarForms,
   pactFixesFamiliar,
@@ -38,7 +39,7 @@ function freeNear(room: Room, at: { q: number; r: number }): { q: number; r: num
     for (let q = at.q - d; q <= at.q + d; q++)
       for (let r = at.r - d; r <= at.r + d; r++) {
         if (distance(at, { q, r }) !== d || !inBounds(b.cols, b.rows, q, r) || taken.has(hexKey(q, r))) continue;
-        if (ground(q, r) === null) continue;
+        if (ground(q, r) === null || sightBlocked(b.walls, at, { q, r })) continue;
         return { q, r };
       }
   return null;

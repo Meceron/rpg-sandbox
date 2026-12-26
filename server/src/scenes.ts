@@ -18,6 +18,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     atlas: !!bg.atlas,
     opacity: bg.opacity,
     frame: bg.frame,
+    walls: b.walls,
     cols: b.cols,
     rows: b.rows,
     feetPerHex: feetPerHex(room),
@@ -57,6 +58,8 @@ export function applySceneBattle(room: Room, s: SceneBattle): void {
   b.rows = s.rows;
   b.feetPerHex = s.feetPerHex;
   b.terrain = parseTerrainRows(s.terrain, s.cols, s.rows);
+  if (s.walls) b.walls = structuredClone(s.walls);
+  else delete b.walls;
   if (s.locks) b.locks = structuredClone(s.locks);
   else delete b.locks;
   if (s.chests) b.chests = structuredClone(s.chests);

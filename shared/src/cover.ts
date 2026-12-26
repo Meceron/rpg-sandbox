@@ -2,6 +2,7 @@
 // cover (+2 AC and Dexterity saves), a wall or a closed door that blocks one side of the line three-quarters cover (+5), a wall on both
 // sides total cover (no target). On the hex grid two lines are drawn between the two centres, one nudged to each side of the cells' edges:
 // a line along an edge touches the cells on both sides of it, so a wall corner covers only one of them.
+import { sightBlocked, type ThinWall } from './walls';
 import { distance, hexRound, type Hex } from './hex';
 
 /** The cover the DM marks on a token by hand (a low wall, a tree, an arrow slit ...). */
@@ -14,6 +15,8 @@ export const COVER_BONUS: Record<CoverMark, number> = { half: 2, three: 5, total
 export interface CoverMap {
   /** Blocks the line (a wall, a closed door). */
   solid: (q: number, r: number) => boolean;
+  /** Thin walls between the cells: one across the way is total cover (they give no partial one). */
+  walls?: ThinWall[];
   /** A creature stands here (neither end of the line). */
   creature: (q: number, r: number) => boolean;
 }
@@ -31,6 +34,7 @@ function between(a: Hex, b: Hex, side: number): Hex[] {
 
 /** The cover of `to` against something at `from`, read from the map: null when nothing is in the way. */
 export function coverBetween(from: Hex, to: Hex, map: CoverMap): CoverMark | null {
+  if (sightBlocked(map.walls, from, to)) return 'total';
   const lines = [between(from, to, 1), between(from, to, -1)];
   const walled = lines.map((cells) => cells.some((c) => map.solid(c.q, c.r)));
   if (walled[0] && walled[1]) return 'total';

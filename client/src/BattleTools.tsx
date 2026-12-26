@@ -3,6 +3,7 @@ import { getImageKey } from './imageKey';
 import { VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
+import { importUvtt } from './uvttImport';
 import { gridOnPicture, type HexGridFound, type PictureFrame } from '@rpg/shared';
 
 type Send = (m: ClientMsg) => void;
@@ -29,7 +30,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
 const GRID_LOOK = 2400;
 
 /** The hex grid drawn on the picture, in pixels of the picture as it was looked at (null: there is none to be seen). */
-async function drawnGrid(img: HTMLImageElement): Promise<{ found: HexGridFound; width: number; height: number } | null> {
+export async function drawnGrid(img: HTMLImageElement): Promise<{ found: HexGridFound; width: number; height: number } | null> {
   const k = Math.min(1, GRID_LOOK / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(img.naturalWidth * k);
@@ -107,10 +108,46 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   const [gridNote, setGridNote] = useState('');
   const [prevRows, setPrevRows] = useState<string[] | null>(null); // the terrain before the last detection, for the undo
 
+  const vtt = (
+    <>
+      <label
+        className={`primary-btn small-btn vtt-import ${busy ? 'disabled' : ''}`}
+        title="Universal VTT fájl (.dd2vtt, .uvtt), pl. a Dungeon Alchemistből: a kép, a rács, a falak és az ajtók egyszerre kerülnek a pályára"
+      >
+        {busy ? '⏳ Dolgozom a képen…' : '📥 Térkép VTT-fájlból'}
+        <input
+          type="file"
+          accept=".dd2vtt,.uvtt,.df2vtt"
+          hidden
+          disabled={busy}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            if ((bg || view.battle.terrainRows.some((r) => r)) && !confirm('A harci pálya terepe és háttere lecserélődik a fájlból jövőre. Folytatod?')) return;
+            setBusy(true);
+            setError('');
+            setGridNote('');
+            try {
+              setGridNote(await importUvtt(send, session, file, bg?.opacity ?? 1));
+            } catch (err) {
+              setError((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </label>
+      {gridNote && <p className="muted small grid-note">{gridNote}</p>}
+    </>
+  );
+
   if (!maps.length)
     return (
       <div className="bg-tools">
         <h4>Háttérkép</h4>
+        {vtt}
+        {error && <p className="error small">{error}</p>}
         <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
       </div>
     );
@@ -133,6 +170,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   return (
     <div className="bg-tools">
       <h4>Háttérkép</h4>
+      {vtt}
       <label>
         Térkép
         <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
@@ -173,7 +211,6 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
           </button>
         )}
       </div>
-      {gridNote && <p className="muted small grid-note">{gridNote}</p>}
       {bg && (
         <label className="inline">
           Kép erőssége

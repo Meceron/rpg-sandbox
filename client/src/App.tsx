@@ -371,6 +371,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
                   : null
               }
               onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
+              send={send}
               onPaint={(cells) => send({ type: 'paint', cells })}
               imageUrl={battleImageUrl(session, view.battle)}
             />

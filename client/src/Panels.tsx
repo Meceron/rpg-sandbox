@@ -1,3 +1,5 @@
+import { ThinWallTools } from './ThinWalls';
+import { setWallTool } from './wallTool';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BRUSH_SHAPES,
@@ -454,11 +456,19 @@ export function TerrainTools({
           ✋ Kijelölés
         </button>
         {(Object.keys(TERRAINS) as Terrain[]).map((t) => (
-          <button key={t} className={`chip ${brush === t ? 'on' : ''}`} onClick={() => setBrush(t)}>
+          <button
+            key={t}
+            className={`chip ${brush === t ? 'on' : ''}`}
+            onClick={() => {
+              setWallTool(null);
+              setBrush(t);
+            }}
+          >
             <span className="swatch" style={{ background: TERRAINS[t].color }} /> {TERRAINS[t].label}
           </button>
         ))}
       </div>
+      <ThinWallTools onStart={() => setBrush(null)} />
       {brush !== null && (
         <>
           <div className="chips">

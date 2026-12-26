@@ -11,6 +11,9 @@ import {
   pushableSize,
   pushCells,
   pushAway,
+  sightBlocked,
+  stepBlocked,
+  type Hex,
   inBounds,
   terrainAt,
   TERRAINS,
@@ -56,7 +59,7 @@ function zoneCells(room: Room, z: Zone): Set<string> | null {
   if (!caster) return null;
   const at = { q: caster.q, r: caster.r };
   const b = room.battle;
-  return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows)).map((h) => hexKey(h.q, h.r)));
+  return new Set(areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows, b.walls)).map((h) => hexKey(h.q, h.r)));
 }
 const zoneAffects = (z: Zone, t: Token): boolean => !t.dead && !isAway(t) && !z.exclude.includes(t.id) && (t.id !== z.casterId || z.area.origin === 'point');
 /**
@@ -190,8 +193,11 @@ export function repel(room: Room, caster: Token, t: Token, boost: { pushFt: numb
   const n = pushCells(boost.pushFt, ft);
   if (n < 1) return say(`${T} nem mozdul (egy mező ${ft} láb).`);
   const things = furnitureEffects(b.furniture);
+  let last: Hex = { q: t.q, r: t.r };
   const res = pushAway({ q: caster.q, r: caster.r }, { q: t.q, r: t.r }, n, (q, r) => {
     if (!inBounds(b.cols, b.rows, q, r)) return 'edge';
+    if (sightBlocked(b.walls, last, { q, r }) || stepBlocked(b.walls, last, { q, r })) return 'wall';
+    last = { q, r };
     const terrain = terrainAt(b.terrain, q, r);
     if (TERRAINS[terrain].cost === null || terrain === 'door') return 'wall';
     if (things.get(hexKey(q, r)) === 'block') return 'thing';

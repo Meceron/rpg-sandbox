@@ -4,6 +4,7 @@ import type { EquipmentKind } from './character';
 import { sanitizeCoins, type Coins } from './money';
 import { CHEST_LIMITS, type Chest } from './chests';
 import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture';
+import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
@@ -63,6 +64,8 @@ export interface SceneBattle {
   feetPerHex: number;
   /** Where the picture lies under the grid; absent = stretched over it. */
   frame?: PictureFrame;
+  /** Thin walls and doors between the cells. */
+  walls?: ThinWall[];
   /** Terrain as text rows (see TERRAIN_CHARS). */
   terrain: string[];
   tokens: SceneToken[];
@@ -226,6 +229,10 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     ...((): { frame?: PictureFrame } => {
       const frame = cleanFrame(b.frame);
       return frame ? { frame } : {};
+    })(),
+    ...((): { walls?: ThinWall[] } => {
+      const walls = cleanWalls(b.walls);
+      return walls.length ? { walls } : {};
     })(),
     ...((): { locks?: Record<string, DoorLock> } => {
       const locks = sanitizeLocks(b.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
