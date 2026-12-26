@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
-import { CellLayer, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
+import { CellLayer, type Block, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
@@ -152,6 +152,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
+const NO_CELLS: Block[] = [];
 export function HexMap({
   battle,
   rulesetId,
@@ -343,13 +344,6 @@ export function HexMap({
     };
   }, [cells, box]);
   const groundBlocks = useMemo(() => sortCells(cells, (c) => terrain[c.key] ?? 'floor', 'seg', SIZE), [cells, terrain]);
-  useLayoutEffect(() => {
-    if (!inks) return;
-    const at = { x: pic.minX * SIZE, y: pic.minY * SIZE, w: pic.width * SIZE, h: pic.height * SIZE };
-    layers.current!.ground.set(groundBlocks, inks, url ? { url, at, opacity } : null);
-    show(!zoom.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the picture's place follows from the cells
-  }, [groundBlocks, inks, url, opacity]);
   // Keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does.
   const fogKey = battle.fog ? battle.fog.rows.join('\n') : null;
   const fogBlocks = useMemo(() => {
@@ -365,12 +359,21 @@ export function HexMap({
       SIZE + 1,
     );
   }, [fogKey, cells]);
+  // the DM's fog is a light tint: it is drawn in one with the ground, a layer less for the browser to lay over the others in every frame
+  const veil = isDm ? fogBlocks : NO_CELLS;
   useLayoutEffect(() => {
     if (!inks) return;
-    layers.current!.fog.set(fogBlocks, inks);
+    const at = { x: pic.minX * SIZE, y: pic.minY * SIZE, w: pic.width * SIZE, h: pic.height * SIZE };
+    layers.current!.ground.set(groundBlocks, inks, url ? { url, at, opacity } : null, veil);
+    show(!zoom.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the picture's place follows from the cells
+  }, [groundBlocks, inks, url, opacity, veil]);
+  useLayoutEffect(() => {
+    if (!inks) return;
+    layers.current!.fog.set(isDm ? NO_CELLS : fogBlocks, inks);
     show(!zoom.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads refs
-  }, [fogBlocks, inks]);
+  }, [fogBlocks, inks, isDm]);
 
   useEffect(() => {
     const svg = svgRef.current;

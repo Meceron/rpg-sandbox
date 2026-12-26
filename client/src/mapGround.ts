@@ -121,6 +121,7 @@ export class CellLayer {
   private blocks: Block[] = [];
   private inks: Inks = {};
   private under: Under | null = null;
+  private veil: Block[] = [];
   private ready: Sheet | null = null;
   private near: Sheet | null = null;
 
@@ -140,10 +141,12 @@ export class CellLayer {
     this.holder.replaceChildren();
   }
 
-  set(blocks: Block[], inks: Inks, under: Under | null = null): void {
+  /** `veil`: cells drawn over the others, in the same drawing. */
+  set(blocks: Block[], inks: Inks, under: Under | null = null, veil: Block[] = []): void {
     this.blocks = blocks;
     this.inks = inks;
     this.under = under;
+    this.veil = veil;
     if (this.ready) this.fill(this.ready);
     if (this.near) this.fill(this.near);
   }
@@ -161,6 +164,8 @@ export class CellLayer {
     s.svg.setAttribute('viewBox', `${at.x} ${at.y} ${at.w} ${at.h}`);
     s.svg.style.width = `${(at.w * scale) / dpr}px`;
     s.svg.style.height = `${(at.h * scale) / dpr}px`;
+    // inside the map the drawing has no holes: told so, the browser does not draw what is under it at all
+    s.svg.style.background = this.solid && covers(this.under?.at ?? this.box, at) ? (this.inks.bottom?.fill ?? '') : '';
     this.fill(s);
   }
 
@@ -190,7 +195,7 @@ export class CellLayer {
     const seen = this.blocks.filter((b) => touches(b, at));
     // The fog is one outline: where two would meet, their soft edges let a thin line of the ground through.
     const joined = solid ? null : joinBlocks(seen);
-    const ids = new Set(['under', ...(joined?.keys() ?? seen.map((b) => b.id))]);
+    const ids = new Set(['under', 'veil', ...(joined?.keys() ?? seen.map((b) => b.id))]);
     for (const [id, { g }] of drawn)
       if (!ids.has(id)) {
         g.remove();
@@ -202,6 +207,10 @@ export class CellLayer {
         ...(solid && !under ? [...b.parts.values()].map((d) => this.stroke('bottom', d)) : []),
         ...[...b.parts].map(([ink, d]) => this.stroke(ink, d)),
       ]);
+    const veil = joinBlocks(this.veil.filter((b) => touches(b, at)));
+    put('veil', look + JSON.stringify([...veil]), () => [...veil].map(([ink, d]) => this.stroke(ink, d)));
+    const top = drawn.get('veil')!.g;
+    if (svg.lastChild !== top) svg.append(top); // over the blocks that came later
   }
 
   /** Show what the window shows at a view; `still`: the map stands there, else it is on its way. */
