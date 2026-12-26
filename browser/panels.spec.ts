@@ -109,6 +109,31 @@ test('the minimap moves the big map, and its frame follows the zoom', async ({ p
   expect(Math.abs(mid!.y + mid!.height / 2 - (mini.y + 100))).toBeLessThan(3);
 });
 
+test('zooming moves the ready drawing of the ground and draws none of its cells again; standing still close by gives a sharp one', async ({ page }) => {
+  await login(page, DEMO_DM, env().demoPassword);
+  await openAdventure(page, ADVENTURE);
+  const sheets = page.locator('.map-cells').first().locator('svg');
+  await expect(sheets).toHaveCount(1);
+  // every change of a drawing (a node or its outline) on the first sheet is counted; its place (style) may change
+  await sheets.first().evaluate((svg) => {
+    const w = window as unknown as { redrawn: number };
+    w.redrawn = 0;
+    new MutationObserver((list) => (w.redrawn += list.filter((m) => m.target !== svg || m.attributeName !== 'style').length)).observe(svg, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
+  });
+  const place = await sheets.first().getAttribute('style');
+  await page.locator('svg.map').hover();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100);
+  await expect(sheets).toHaveCount(2);
+  expect(await sheets.first().getAttribute('style')).not.toBe(place);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 100);
+  await expect(sheets).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { redrawn: number }).redrawn)).toBe(0);
+});
+
 test('opening the table and a new line of the log leave the player’s column where it was; the home page shows the adventure’s name', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   const name = page.locator('li.init-row', { hasText: ADVENTURE }).locator('b');

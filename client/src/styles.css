@@ -552,14 +552,31 @@ label.inline {
   cursor: grab;
   user-select: none;
 }
-/* while the map moves: the svg slides and grows as a picture (see HexMap) */
-.map.sliding {
-  will-change: transform;
-  transform-origin: 0 0;
+/* the ground, what lies on it, the fog and the creatures: four drawings on one another (see HexMap) */
+.map-cells,
+.map-under {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
-/* what is drawn beyond its edges can come in */
-.map.panning {
-  overflow: visible;
+.map-cells {
+  overflow: hidden;
+}
+.map-cells svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.map-bottom {
+  fill: var(--map-2);
+}
+svg.map {
+  position: relative;
 }
 .map.painting {
   cursor: crosshair;
@@ -685,12 +702,12 @@ svg.map.anim .claw.fresh path {
   }
 }
 /* areas that stay: they appear, breathe and fade away */
-svg.map.anim .zone-group {
+.map-under.anim .zone-group {
   animation:
     zone-in 0.7s ease-in both,
     zone-breathe 2.8s ease-in-out 0.7s infinite;
 }
-svg.map.anim .zone-group.leaving {
+.map-under.anim .zone-group.leaving {
   animation: zone-out 0.6s ease-out both;
 }
 @keyframes zone-in {

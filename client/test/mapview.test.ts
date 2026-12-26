@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { centredOn, glide, offerMover, publishView, shiftBetween, showOnMap, visibleRect, watchView, zoomedAt, type MapRect } from '../src/mapView';
+import { centredOn, glide, offerMover, publishView, showOnMap, visibleRect, watchView, zoomedAt, type MapRect } from '../src/mapView';
 
 const box = { x: -10, y: -20, w: 200, h: 100 };
 
@@ -54,20 +54,6 @@ test('a zoom keeps the point under the pointer in place, all the way of the glid
   expect(v).toBe(to);
   expect(frames).toBeGreaterThan(8); // it is seen as a movement
   expect(frames).toBeLessThan(40); // and does not lag behind the wheel
-});
-
-test('the drawn picture, moved and scaled, shows a point where the new view has it', () => {
-  const drawn = { tx: 5, ty: 7, k: 1.5 };
-  const now = { tx: -20, ty: 3, k: 2 };
-  const pixel = (v: typeof drawn, x: number, y: number) => {
-    const r = visibleRect(v, box, 400, 300)!;
-    return [((x - r.x) / r.w) * 400, ((y - r.y) / r.h) * 300];
-  };
-  const s = shiftBetween(drawn, now, box, 400, 300);
-  const [x, y] = pixel(drawn, 30, 40);
-  const want = pixel(now, 30, 40);
-  expect(x * s.k + s.x).toBeCloseTo(want[0]);
-  expect(y * s.k + s.y).toBeCloseTo(want[1]);
 });
 
 test('notches of the wheel one after the other are one even movement: the speed never jumps', () => {

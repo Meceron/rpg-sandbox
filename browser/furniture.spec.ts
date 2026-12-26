@@ -15,7 +15,7 @@ test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and 
   await openAdventure(page, ADVENTURE);
   await dmMode(page, 'Berendezés');
   const box = page.locator('section.furniture-tools');
-  const pieces = page.locator('svg.map g.furniture:not([opacity="0.6"])');
+  const pieces = page.locator('g.furniture:not([opacity="0.6"])');
   await expect(pieces).toHaveCount(0);
 
   // two different pieces, one of them twice
@@ -78,7 +78,7 @@ test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and 
   const player = await otherPerson(browser);
   await login(player, 'Jaina_P', env().demoPassword);
   await openAdventure(player, ADVENTURE);
-  await expect(player.locator('svg.map g.furniture')).toHaveCount(4);
+  await expect(player.locator('g.furniture')).toHaveCount(4);
   await expect(player.locator('section.furniture-tools')).toHaveCount(0);
   await player.context().close();
 

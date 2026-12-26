@@ -59,14 +59,6 @@ export function glide(v: Pan, to: Pan, ms: number, speed: number): { view: Pan; 
   };
 }
 
-/** How the picture drawn at one view has to be moved (in pixels, from its top left corner) and scaled to show another. */
-export function shiftBetween(drawn: Pan, now: Pan, box: MapRect, width: number, height: number): { x: number; y: number; k: number } {
-  const a = visibleRect(drawn, box, width, height);
-  const b = visibleRect(now, box, width, height);
-  if (!a || !b) return { x: 0, y: 0, k: 1 };
-  return { x: ((a.x - b.x) / b.w) * width, y: ((a.y - b.y) / b.h) * height, k: now.k / drawn.k };
-}
-
 let rect: MapRect | null = null;
 let mover: ((x: number, y: number) => void) | null = null;
 const listeners = new Set<(r: MapRect | null) => void>();
