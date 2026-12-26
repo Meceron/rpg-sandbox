@@ -1,20 +1,9 @@
 import { useState } from 'react';
 import { getImageKey } from './imageKey';
-import {
-  VISION_ARCS,
-  atlasImageUrl,
-  detectTerrain,
-  fitGrid,
-  gridOnPicture,
-  mapImageUrl,
-  type BattleView,
-  type ClientMsg,
-  type HexGridFound,
-  type PictureFrame,
-  type RoomView,
-} from '@rpg/shared';
+import { VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
+import { gridOnPicture, type HexGridFound, type PictureFrame } from '@rpg/shared';
 
 type Send = (m: ClientMsg) => void;
 
