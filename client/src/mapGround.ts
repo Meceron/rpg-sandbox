@@ -243,12 +243,11 @@ export class CellLayer {
       const zoom = fine / dpr;
       s.svg.style.transform = `translate(${(s.at.x - seen.x) * zoom}px, ${(s.at.y - seen.y) * zoom}px) scale(${fine / s.scale})`;
     }
-    if (!this.solid) {
-      // One of the two is seen, the other is only as good as hidden: a really hidden one the browser would throw away, and draw again.
-      const near = !!this.near && covers(this.near.at, seen);
-      this.ready.svg.style.opacity = near ? '0.001' : '';
-      if (this.near) this.near.svg.style.opacity = near ? '' : '0.001';
-    }
+    // Under a sharp sheet that covers the window the ready one need not be drawn. It stays there, see-through (`will-change: opacity`
+    // in the style sheet): a hidden one the browser would throw away, and draw again at the next movement.
+    const near = !!this.near && covers(this.near.at, seen);
+    this.ready.svg.style.opacity = near ? '0' : '';
+    if (this.near && !this.solid) this.near.svg.style.opacity = near ? '' : '0'; // two veils on one another would be darker
   }
 
   private needsNear(seen: MapRect, fine: number, still: boolean): boolean {

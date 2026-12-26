@@ -570,7 +570,7 @@ label.inline {
   left: 0;
   max-width: none;
   transform-origin: 0 0;
-  will-change: transform;
+  will-change: transform, opacity;
 }
 .map-bottom {
   fill: var(--map-2);
