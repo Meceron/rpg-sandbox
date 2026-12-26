@@ -1,4 +1,5 @@
-import { refuse, showPanel, takeRequest, useActionRequest, type ActionRequest } from './actionRequest';
+import { refuse, takeRequest, useActionRequest, type ActionRequest } from './actionRequest';
+import { showPanel } from '../../showPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   spellReachFeet,

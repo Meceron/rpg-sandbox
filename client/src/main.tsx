@@ -4,7 +4,13 @@ import { registerModules } from '@rpg/shared';
 import './rules/all'; // the user interfaces of the rule systems register themselves
 import { App } from './App';
 import { api } from './api';
+import '@fontsource/metamorphous';
+import '@fontsource/alegreya-sans/400.css';
+import '@fontsource/alegreya-sans/500.css';
+import '@fontsource/alegreya-sans/700.css';
 import './styles.css';
+import './dm.css';
+import './theme-bronze.css';
 import './theme-wow.css';
 import './theme-warcraft.css';
 import { applyTheme, getTheme } from './theme';

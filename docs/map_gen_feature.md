@@ -11,7 +11,7 @@ A világszerkesztőben egy harci térképhez **kész, játszható pályát** leh
 
 ## A kalandon belül is
 
-A DM a játék közben három külön dobozban dolgozik: **Terep festése** (típusok: padló, nehéz terep, víz, fal, ajtók), a **Pálya és háttér** (oszlopok × sorok, a generátor ezt használja; alatta a **Háttér generálása**: biom, stílus, seed, díszek) és az **Új token**.
+A DM a játék közben a parancspanelen dolgozik: a **Terep** fülön festi a terepet (típusok: padló, nehéz terep, víz, fal, ajtók), ugyanitt a **Pálya, háttér** gomb nyitja a méretet és a generátort (oszlopok × sorok, a generátor ezt használja; alatta a **Háttér generálása**: biom, stílus, seed, díszek), az **Új token** pedig a **Lények** fülön van.
 
 - **Rajzolás, majd háttér:** fess a típusokkal, állítsd be a méretet, aztán a **🖼 Háttér a festett terepből** a rács mostani terepéből (a kézi javításokkal, ajtókkal együtt) rajzol háttérképet. A terep nem változik. A kalandnak **egyetlen generált térképe van, „Generált háttér" néven**: minden rajzolás ennek a képét cseréli (újratöltés után is), így a térképek listája nem telik meg. Terep nélkül a gomb le van tiltva.
 - **🎲 Új terep + háttér:** a biom beállításaiból (az „Új terep generálásának beállításai” csúszkák) új terepet és képet generál, kijelöli a csapat **belépési pontját** is. A festett terepet lecseréli, ezért rákérdez, ha van mit felülírni.

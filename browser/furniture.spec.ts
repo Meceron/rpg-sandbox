@@ -1,6 +1,6 @@
 // The furniture of the battle map: put down, dragged, turned, a picture of the DM's own, and what a player sees of it.
 import { expect, test, type Page } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, openAdventure, otherPerson } from './helpers';
+import { ADVENTURE, DEMO_DM, dmMode, env, login, openAdventure, otherPerson } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -13,8 +13,9 @@ async function mapPoint(page: Page, fx: number, fy: number): Promise<{ x: number
 test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and a player sees it', async ({ page, browser }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
+  await dmMode(page, 'Berendezés');
   const box = page.locator('section.furniture-tools');
-  const pieces = page.locator('svg.map g.furniture:not([opacity="0.6"])');
+  const pieces = page.locator('g.furniture:not([opacity="0.6"])');
   await expect(pieces).toHaveCount(0);
 
   // two different pieces, one of them twice
@@ -44,7 +45,7 @@ test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and 
   await expect(anvil).not.toHaveAttribute('transform', before!);
 
   // it is selected: turn it, then let it block
-  const edit = box.getByRole('group', { name: 'A kijelölt tárgy' });
+  const edit = page.getByRole('group', { name: 'A kijelölt tárgy' });
   await expect(edit).toContainText('Üllő');
   await page.keyboard.press('r');
   await expect(anvil).toHaveAttribute('transform', /rotate\(30\)/);
@@ -77,7 +78,7 @@ test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and 
   const player = await otherPerson(browser);
   await login(player, 'Jaina_P', env().demoPassword);
   await openAdventure(player, ADVENTURE);
-  await expect(player.locator('svg.map g.furniture')).toHaveCount(4);
+  await expect(player.locator('g.furniture')).toHaveCount(4);
   await expect(player.locator('section.furniture-tools')).toHaveCount(0);
   await player.context().close();
 

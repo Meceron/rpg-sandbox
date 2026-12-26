@@ -1,21 +1,27 @@
-export type ThemeId = 'classic' | 'wow' | 'warcraft';
+export type ThemeId = 'bronze' | 'classic' | 'wow' | 'warcraft';
 
-export const THEMES: { id: ThemeId; name: string; icon: string }[] = [
-  { id: 'classic', name: 'Klasszikus', icon: '🌑' },
-  { id: 'wow', name: 'WoW fantasy', icon: '⚔️' },
-  { id: 'warcraft', name: 'Warcraft portál', icon: '🌿' },
+export const THEMES: { id: ThemeId; name: string }[] = [
+  { id: 'bronze', name: 'Bronz' },
+  { id: 'classic', name: 'Klasszikus' },
+  { id: 'wow', name: 'WoW fantasy' },
+  { id: 'warcraft', name: 'Warcraft portál' },
 ];
 
-const KEY = 'rpg:theme';
+// Up to 2026 the choice was kept under OLD_KEY, and 'classic' was saved there for everybody at the first visit, chosen or not: only the
+// other two are taken over from it, so the rest see the new look.
+const OLD_KEY = 'rpg:theme';
+const KEY = 'rpg:look';
 
 const isTheme = (v: unknown): v is ThemeId => THEMES.some((t) => t.id === v);
 
 export function getTheme(): ThemeId {
   try {
     const saved = localStorage.getItem(KEY);
-    return isTheme(saved) ? saved : 'classic';
+    if (isTheme(saved)) return saved;
+    const old = localStorage.getItem(OLD_KEY);
+    return isTheme(old) && old !== 'classic' ? old : 'bronze';
   } catch {
-    return 'classic';
+    return 'bronze';
   }
 }
 

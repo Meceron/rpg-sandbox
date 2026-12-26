@@ -125,4 +125,4 @@ function PoolPanel({ view, send, token, targeting }: RulesPanelProps) {
   );
 }
 
-registerRulesUi({ engine: 'dicepool', sidebar: [PoolPanel], tokenExtras: [] });
+registerRulesUi({ engine: 'dicepool', sidebar: [PoolPanel], commands: [{ name: 'Kockák', icon: 'd20', plate: 'steel' }], tokenExtras: [] });

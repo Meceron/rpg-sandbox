@@ -187,7 +187,7 @@ label.inline {
 .landing {
   max-width: 900px;
   margin: 0 auto;
-  padding: 40px 20px;
+  padding: 24px 20px 40px;
 }
 .cards {
   display: grid;
@@ -206,19 +206,103 @@ label.inline {
   display: flex;
   flex-direction: column;
 }
-.topbar {
+/* the one line at the top of every screen: buttons, title, place or account; every control is equally high */
+.top-bar {
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 6px 14px;
+  background: var(--frame-bg, var(--bg2));
+  border-bottom: 3px solid var(--frame-line, var(--line));
+  position: relative;
+  z-index: 15;
+  flex: none;
+}
+.top-bar.has-left {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
+/* (the :root: a look's own size and spacing for the big titles would not fit in the line) */
+:root .top-bar h1 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+.top-side,
+.top-bar .location-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg2);
-  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  white-space: nowrap;
 }
-.topbar .players {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
+.top-side.end {
   justify-content: flex-end;
+}
+.top-bar .location-bar {
+  padding: 0;
+  background: none;
+  border: 0;
+  flex-wrap: nowrap;
+}
+.top-bar .location-bar select {
+  width: 116px;
+}
+.top-side > button,
+.top-menu > button,
+.top-menu-list > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.top-side button:not(.btn-link, .top-menu-list *),
+.top-side select {
+  height: 34px;
+  box-sizing: border-box;
+  padding-block: 0;
+}
+@media (max-width: 1320px) {
+  /* only the place itself, without the maps above it */
+  .top-bar .location-bar .crumb:has(~ .crumb),
+  .top-bar .location-bar .crumb > .muted {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .top-bar .location-bar > .muted {
+    display: none;
+  }
+  .top-bar .location-bar .crumb {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.top-menu {
+  position: relative;
+}
+.top-menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 270px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg2);
+  border: 2px solid var(--gold);
+  box-shadow: 0 10px 30px #000c;
+}
+.top-menu-list .chip.code {
+  justify-content: center;
+}
+.top-menu-list .players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .layout {
   flex: 1;
@@ -329,13 +413,6 @@ label.inline {
 .btn-mini {
   padding: 1px 8px;
 }
-.swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  border: 1px solid #fff4;
-  display: inline-block;
-}
 .dot {
   width: 10px;
   height: 10px;
@@ -415,6 +492,16 @@ label.inline {
 .init-row.dim {
   opacity: 0.6;
 }
+/* an adventure on the home page: the name over what is known of it, both as wide as the row allows */
+.room-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.room-title b {
+  overflow-wrap: anywhere;
+}
 .init-val {
   width: 46px;
   text-align: center;
@@ -465,9 +552,31 @@ label.inline {
   cursor: grab;
   user-select: none;
 }
-/* panning a map that is drawn whole: the svg slides as a picture (see HexMap) */
-.map.panning {
-  will-change: transform;
+/* the ground, what lies on it, the fog and the creatures: four drawings on one another (see HexMap) */
+.map-cells,
+.map-under {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.map-cells {
+  overflow: hidden;
+}
+.map-cells svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+.map-bottom {
+  fill: var(--map-2);
+}
+svg.map {
+  position: relative;
 }
 .map.painting {
   cursor: crosshair;
@@ -593,12 +702,12 @@ svg.map.anim .claw.fresh path {
   }
 }
 /* areas that stay: they appear, breathe and fade away */
-svg.map.anim .zone-group {
+.map-under.anim .zone-group {
   animation:
     zone-in 0.7s ease-in both,
     zone-breathe 2.8s ease-in-out 0.7s infinite;
 }
-svg.map.anim .zone-group.leaving {
+.map-under.anim .zone-group.leaving {
   animation: zone-out 0.6s ease-out both;
 }
 @keyframes zone-in {
@@ -1338,37 +1447,12 @@ label.skill {
   font-size: 13px;
   color: var(--muted);
 }
-.theme-picker select {
-  padding: 3px 6px;
-}
-.topbar {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-.topbar button,
-.topbar .chip {
-  white-space: nowrap;
-}
-.topbar strong {
-  max-width: 240px;
-}
 .home-head {
   flex-wrap: wrap;
 }
 .home-head .chip,
 .home-head button {
   white-space: nowrap;
-}
-.topbar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.topbar-right .players {
-  flex-wrap: wrap;
 }
 .theme-picker select {
   max-width: 150px;
@@ -1436,14 +1520,6 @@ svg.map.has-bg .hex.t-difficult {
   background: var(--bg2);
   border-right: 1px solid var(--line);
 }
-.party-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .party-card {
   border: 1px solid transparent;
   border-radius: 6px;
@@ -1467,32 +1543,8 @@ svg.map.has-bg .hex.t-difficult {
 .party-card.down {
   opacity: 0.65;
 }
-.party-card.off {
-  cursor: default;
-  opacity: 0.85;
-}
-.party-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.party-stats {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-}
 .party-conds {
   color: var(--gold);
-}
-.hpbar {
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-}
-.hpbar span {
-  display: block;
-  height: 100%;
 }
 .status-dot {
   display: inline-block;

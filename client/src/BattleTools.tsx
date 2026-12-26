@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getImageKey } from './imageKey';
-import { VISION_ARCS, atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
 import { NumInput } from './Panels';
 
@@ -177,98 +177,5 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
       )}
       {error && <p className="error small">{error}</p>}
     </div>
-  );
-}
-
-/** DM panel: fog of war (on by default for a map with a picture) - what the party can see and has discovered. */
-export function FogTools({ view, send }: { view: RoomView; send: Send }) {
-  const fog = view.battle.fog;
-  const [feet, setFeet] = useState(fog?.visionFt ?? 60);
-  if (!view.battle.background && !fog) return null; // fog belongs to maps with a picture (it can still be switched on via the grid)
-  return (
-    <section className="panel fog-tools">
-      <h3>Köd (belátás)</h3>
-      <label className="inline">
-        <input type="checkbox" checked={!!fog} onChange={(e) => send({ type: 'setFog', enabled: e.target.checked })} /> A játékosok csak azt látják, amit a
-        kalandozóik látnak
-      </label>
-      {fog && (
-        <>
-          <div className="row">
-            <label className="inline">
-              Látótáv{' '}
-              <NumInput
-                width={58}
-                value={feet}
-                min={5}
-                max={300}
-                onCommit={(n) => {
-                  const v = Math.min(300, Math.max(5, n));
-                  setFeet(v);
-                  send({ type: 'setFog', visionFt: v });
-                }}
-              />{' '}
-              láb
-            </label>
-            <label
-              className="inline"
-              title="360°: mindenki körbelát. 180° / 120°: a kalandozó csak abba a kúpba lát, amerre néz (a tokenjén nyíl mutatja, és a tokenjét el lehet fordítani)."
-            >
-              Látószög{' '}
-              <select value={fog.arc} onChange={(e) => send({ type: 'setFog', arc: Number(e.target.value) })}>
-                {VISION_ARCS.map((a) => (
-                  <option key={a} value={a}>
-                    {a === 360 ? '360° (körbelát)' : `${a}°`}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="muted small">
-            A falak eltakarják a kilátást, a falakat és a még nem látott részeket a játékosok nem látják. A térképen nálad halvány sötétítés mutatja, mit nem
-            ismernek még.
-          </p>
-          <div className="btn-row">
-            <button title="A járható mezők mind felfedezettek lesznek" onClick={() => send({ type: 'setFog', reveal: 'all' })}>
-              Mindent felfed
-            </button>
-            <button
-              title="A játékosok elfelejtik, amit eddig felfedeztek"
-              onClick={() => confirm('Törlöd a felfedezett részeket? A játékosok újra a sötétből indulnak.') && send({ type: 'setFog', reveal: 'none' })}
-            >
-              Felderítés törlése
-            </button>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-/** DM panel: the entry point of the battle map. Mark a cell on the map (it shows for everybody), put the party next to it, or remove it. */
-export function EntranceTools({ view, send, picking, setPicking }: { view: RoomView; send: Send; picking: boolean; setPicking: (on: boolean) => void }) {
-  const e = view.battle.entrance;
-  return (
-    <section className="panel">
-      <h3>Belépési pont</h3>
-      <p className="muted small">
-        {picking
-          ? 'Kattints egy mezőre a térképen: oda lép be a csapat.'
-          : e
-            ? 'A csapat ide lép be (📍 a térképen). Új hős is mellette jelenik meg.'
-            : 'Még nincs kijelölve: új hős a pálya bal oldalán jelenik meg.'}
-      </p>
-      <div className="btn-row">
-        <button className={picking ? 'primary' : ''} onClick={() => setPicking(!picking)} title="Kijelölés a térképen">
-          📍 {picking ? 'Mégse' : e ? 'Áthelyezés' : 'Kijelölés'}
-        </button>
-        {e && (
-          <button onClick={() => send({ type: 'gatherAtEntrance' })} title="Minden hős a belépési pont mellé kerül">
-            👥 Csapat ide
-          </button>
-        )}
-        {e && <button onClick={() => send({ type: 'setEntrance', cell: null })}>✕ Törlés</button>}
-      </div>
-    </section>
   );
 }

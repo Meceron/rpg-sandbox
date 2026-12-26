@@ -70,7 +70,7 @@ Három dolog kell a mappában, mind a `modules/rules-<név>/` alatt:
    - `hpChanged`, `viewToken`, `attackOptions`: kézi HP-állítás, a token nézet rendszer-mezői, támadási lista.
 
    A motor a szerver indulásakor töltődik be; az `id`-nak egyeznie kell a manifest `engine` mezőjével.
-3. **`ui/index.tsx`** (opcionális): a kliens panelei. `registerRulesUi({ engine, sidebar, tokenExtras, CharacterSheet, CharacterWizard })`. A kliens a `modules/*/ui/index.tsx` fájlokat a helyük alapján tölti be, a klienst nem kell módosítani. Ha nincs `CharacterSheet`, az alap lap lép be (név, jegyzet, portré és a rendszer adata JSON-ban).
+3. **`ui/index.tsx`** (opcionális): a kliens panelei. `registerRulesUi({ engine, sidebar, commands, tokenAlerts, tokenExtras, CharacterSheet, CharacterWizard })`. A `commands` a `sidebar` paneljeinek neve és ikonja a DM parancspaneljén (ugyanabban a sorrendben; ami hiányzik, sorszámozott gombot kap), a `tokenAlerts` azok a blokkok, amik válaszra várnak (pl. halálmentő), és a DM-nél a térkép fölött jelennek meg. A kliens a `modules/*/ui/index.tsx` fájlokat a helyük alapján tölti be, a klienst nem kell módosítani. Ha nincs `CharacterSheet`, az alap lap lép be (név, jegyzet, portré és a rendszer adata JSON-ban).
 
 Tippek:
 

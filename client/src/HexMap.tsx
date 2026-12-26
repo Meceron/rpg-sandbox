@@ -1,5 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
+import { centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
+import { CellLayer, type Block, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
@@ -105,20 +107,10 @@ interface Props {
   fx?: FxBatch;
 }
 
-interface Cell {
+interface Cell extends GroundCell {
   q: number;
   r: number;
-  /** The grid position (offset coordinates): where the cell's character is in the terrain and fog rows. */
-  col: number;
-  row: number;
-  key: string;
-  x: number;
-  y: number;
   points: string;
-  /** The hex as a path piece, for drawing a whole terrain type (or fog) as ONE element instead of thousands. */
-  seg: string;
-  /** Slightly oversized, so no hairline of the picture shows between two covered cells. */
-  fseg: string;
 }
 
 const pathOf = (points: string) => `M${points.split(' ').join('L')}Z`;
@@ -129,49 +121,6 @@ interface View {
   k: number;
 }
 const transformOf = (v: View) => `translate(${v.tx} ${v.ty}) scale(${v.k})`;
-
-/** The part of the map that is drawn (map units), or null: all of it. */
-interface MapWindow {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-/** The drawn window snaps to blocks this big (8 hexes), so a pan rebuilds the drawing only when it crosses a block edge. */
-const WINDOW_BLOCK = SIZE * 8;
-
-/**
- * The window of the map that has to be drawn: what the screen shows, plus a block of margin, snapped to blocks. Zoomed in on a big
- * map the screen shows a few dozen of its thousands of cells, and drawing (rasterising) all of them on every frame is what made
- * panning stutter; null when most of the map is on screen anyway.
- */
-function windowOf(svg: SVGSVGElement, g: SVGGElement, box: { x: number; y: number; w: number; h: number }): MapWindow | null {
-  const m = g.getScreenCTM();
-  if (!m) return null;
-  const rect = svg.getBoundingClientRect();
-  if (!rect.width || !rect.height) return null;
-  const inv = m.inverse();
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const [x, y] of [
-    [rect.left, rect.top],
-    [rect.right, rect.top],
-    [rect.left, rect.bottom],
-    [rect.right, rect.bottom],
-  ]) {
-    const p = new DOMPoint(x, y).matrixTransform(inv);
-    xs.push(p.x);
-    ys.push(p.y);
-  }
-  const x0 = Math.floor((Math.min(...xs) - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const y0 = Math.floor((Math.min(...ys) - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const x1 = Math.ceil((Math.max(...xs) + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const y1 = Math.ceil((Math.max(...ys) + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  // most of the map shows: no window (no rebuilding while panning around a map that is barely zoomed)
-  if ((x1 - x0) * (y1 - y0) >= box.w * box.h * 0.6) return null;
-  return { x0, y0, x1, y1 };
-}
-const sameWindow = (a: MapWindow | null, b: MapWindow | null) => a === b || (!!a && !!b && a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1);
 
 function useCells(cols: number, rows: number) {
   return useMemo(() => {
@@ -196,19 +145,6 @@ function useCells(cols: number, rows: number) {
   }, [cols, rows]);
 }
 
-/** The terrain: one path per terrain type (a 150 x 150 grid is 4 elements, not 22 500). Clicks are resolved from the pointer position. */
-const Grid = memo(function Grid({ cells, terrain }: { cells: Cell[]; terrain: Record<string, Terrain> }) {
-  const parts = Object.fromEntries((Object.keys(TERRAINS) as Terrain[]).map((k) => [k, [] as string[]])) as Record<Terrain, string[]>;
-  for (const c of cells) parts[terrain[c.key] ?? 'floor'].push(c.seg);
-  return (
-    <g pointerEvents="none">
-      {(Object.keys(parts) as Terrain[]).map((t) =>
-        parts[t].length ? <path key={t} d={parts[t].join('')} fill={TERRAINS[t].color} className={`hex t-${t}`} /> : null,
-      )}
-    </g>
-  );
-});
-
 function hoverPoints(h: Hex): string {
   const { x, y } = hexToPixel(h.q, h.r, SIZE);
   return hexCorners(x, y, SIZE - 1);
@@ -216,6 +152,7 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
+const NO_CELLS: Block[] = [];
 export function HexMap({
   battle,
   rulesetId,
@@ -335,64 +272,140 @@ export function HexMap({
   const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
-  // The view (pan and zoom). The ref is the truth: a pan moves the map's transform directly, frame by frame, without a render of
-  // this (big) component for every pointer move; the state follows when the pan ends, and a zoom or a reset sets both.
-  const [view, setViewState] = useState<View>({ tx: 0, ty: 0, k: 1 });
-  const viewRef = useRef<View>(view);
-  const setView = (next: View | ((v: View) => View)) => {
-    const v = typeof next === 'function' ? next(viewRef.current) : next;
-    viewRef.current = v;
-    setViewState(v);
-  };
-  // only the cells on screen (and a margin) are drawn: see windowOf
-  const [win, setWin] = useState<MapWindow | null>(null);
-  const updateWindow = () => {
+  // The view (pan and zoom) is not a state: a movement changes it in every frame, and no frame of it renders this (big) component.
+  // The ground and the fog are painted at it, and the two drawings over them get it as their transform.
+  const viewRef = useRef<View>({ tx: 0, ty: 0, k: 1 });
+  const underRef = useRef<SVGGElement>(null);
+  const groundRef = useRef<HTMLDivElement>(null);
+  const fogRef = useRef<HTMLDivElement>(null);
+  const layers = useRef<{ ground: CellLayer; fog: CellLayer } | null>(null);
+  /** The view a wheel zoom is on its way to, the time of its last frame and its speed then. */
+  const zoom = useRef<{ to: View; last: number; speed: number } | null>(null);
+  const frame = useRef(0);
+  /** What the screen shows of the map now. */
+  const seenNow = (): MapRect | null => {
     const svg = svgRef.current;
-    const g = gRef.current;
-    if (!svg || !g) return;
-    const next = windowOf(svg, g, box);
-    setWin((prev) => (sameWindow(prev, next) ? prev : next));
+    return svg && visibleRect(viewRef.current, box, svg.clientWidth, svg.clientHeight);
   };
-  useLayoutEffect(updateWindow, [view, box]);
+  /** Show the map at the view, and tell the minimap. */
+  const show = (still = false) => {
+    const transform = transformOf(viewRef.current);
+    gRef.current?.setAttribute('transform', transform);
+    underRef.current?.setAttribute('transform', transform);
+    layers.current?.ground.paint(viewRef.current, still);
+    layers.current?.fog.paint(viewRef.current, still);
+    publishView(seenNow());
+  };
+  const stopMoving = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    zoom.current = null;
+  };
+  const setView = (v: View) => {
+    stopMoving();
+    viewRef.current = v;
+    show(true);
+  };
+
+  // the colours come from the look's style sheets: read when the look changes, or a picture comes under the map
+  const [inks, setInks] = useState<Inks | null>(null);
+  useLayoutEffect(() => {
+    const read = () => svgRef.current && setInks(readInks(svgRef.current));
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => watch.disconnect();
+  }, [imageUrl, isDm]);
+  // the picture comes under the map when it can be drawn at once (until then the old one stays)
+  const [picture, setPicture] = useState<string | null>(null);
+  useEffect(() => {
+    if (!imageUrl) return;
+    let gone = false;
+    const image = new Image();
+    image.src = imageUrl;
+    image.decode().then(
+      () => !gone && setPicture(imageUrl),
+      () => undefined, // no picture: the grid alone
+    );
+    return () => {
+      gone = true;
+    };
+  }, [imageUrl]);
+  const url = imageUrl ? picture : null;
+  const opacity = battle.background?.opacity ?? 1;
+
+  useLayoutEffect(() => {
+    const ground = new CellLayer(groundRef.current!, box, cells.length, true);
+    const fog = new CellLayer(fogRef.current!, box, cells.length, false);
+    layers.current = { ground, fog };
+    return () => {
+      ground.destroy();
+      fog.destroy();
+    };
+  }, [cells, box]);
+  const groundBlocks = useMemo(() => sortCells(cells, (c) => terrain[c.key] ?? 'floor', 'seg', SIZE), [cells, terrain]);
+  // Keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does.
+  const fogKey = battle.fog ? battle.fog.rows.join('\n') : null;
+  const fogBlocks = useMemo(() => {
+    if (fogKey === null) return [];
+    const rowsText = fogKey.split('\n');
+    return sortCells(
+      cells,
+      (c) => {
+        const state = rowsText[c.row]?.[c.col] ?? '0';
+        return state === '2' ? null : state === '1' ? 'fog-seen' : 'fog-hidden';
+      },
+      'fseg',
+      SIZE + 1,
+    );
+  }, [fogKey, cells]);
+  // the DM's fog is a light tint: it is drawn in one with the ground, a layer less for the browser to lay over the others in every frame
+  const veil = isDm ? fogBlocks : NO_CELLS;
+  useLayoutEffect(() => {
+    if (!inks) return;
+    const at = { x: pic.minX * SIZE, y: pic.minY * SIZE, w: pic.width * SIZE, h: pic.height * SIZE };
+    layers.current!.ground.set(groundBlocks, inks, url ? { url, at, opacity } : null, veil);
+    show(!zoom.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the picture's place follows from the cells
+  }, [groundBlocks, inks, url, opacity, veil]);
+  useLayoutEffect(() => {
+    if (!inks) return;
+    layers.current!.fog.set(isDm ? NO_CELLS : fogBlocks, inks);
+    show(!zoom.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads refs
+  }, [fogBlocks, inks, isDm]);
+
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => updateWindow());
+    const ro = new ResizeObserver(() => show(!zoom.current));
     ro.observe(svg);
     return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one observer for the life of the map; updateWindow reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads refs and the size of the map
   }, [box]);
-  const visible = useMemo(() => (win ? cells.filter((c) => c.x >= win.x0 && c.x <= win.x1 && c.y >= win.y0 && c.y <= win.y1) : cells), [cells, win]);
-  // A pan's frame: the newest pointer position is drawn once per animation frame. When the whole map is drawn (no window), the
-  // drawing itself is not touched: the svg element slides as a picture (a CSS transform, which the browser moves without painting
-  // the thousands of cells again), and the view takes the new place when the pan ends.
-  const panFrame = useRef(0);
-  const panShift = useRef<{ dx: number; dy: number } | null>(null);
-  useEffect(() => () => cancelAnimationFrame(panFrame.current), []);
-  const panTo = (v: View, dx: number, dy: number) => {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setView reads refs and the size of the map
+  useEffect(() => offerMover((x, y) => setView(centredOn(viewRef.current, box, x, y))), [box]);
+  useEffect(() => stopMoving, []);
+  // A pan's frame: the newest pointer position is shown once per animation frame.
+  const panTo = (v: View) => {
     viewRef.current = v;
-    if (panShift.current) panShift.current = { dx, dy };
-    if (panFrame.current) return;
-    panFrame.current = requestAnimationFrame(() => {
-      panFrame.current = 0;
-      const shift = panShift.current;
-      if (shift && svgRef.current) svgRef.current.style.transform = `translate(${shift.dx}px, ${shift.dy}px)`;
-      else {
-        gRef.current?.setAttribute('transform', transformOf(viewRef.current));
-        updateWindow();
-      }
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      show();
     });
   };
-  const endPan = () => {
-    cancelAnimationFrame(panFrame.current);
-    panFrame.current = 0;
-    if (panShift.current && svgRef.current) {
-      svgRef.current.style.transform = '';
-      svgRef.current.classList.remove('panning');
-    }
-    panShift.current = null;
-    gRef.current?.setAttribute('transform', transformOf(viewRef.current));
-    setView(viewRef.current); // the pan ends: the state catches up with the map
+  // A zoom's frame: a wheel gives only a few steps a second, so the map glides from one to the next.
+  const zoomFrame = (now: number) => {
+    const z = zoom.current;
+    if (!z) return;
+    const { view, speed } = glide(viewRef.current, z.to, now - z.last, z.speed);
+    if (view === z.to) return setView(view);
+    z.last = now;
+    z.speed = speed;
+    viewRef.current = view;
+    show();
+    frame.current = requestAnimationFrame(zoomFrame);
   };
   const [hover, setHover] = useState<Hex | null>(null);
   const [pending, setPending] = useState<Map<string, Terrain>>(new Map());
@@ -425,23 +438,31 @@ export function HexMap({
     if (!svg) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const m = svg.getScreenCTM();
-      if (!m) return;
-      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-      setView((v) => {
-        const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
-        const k = Math.min(maxZoom, Math.max(0.35, v.k * (e.deltaY < 0 ? step : 1 / step)));
-        return { k, tx: p.x - ((p.x - v.tx) * k) / v.k, ty: p.y - ((p.y - v.ty) * k) / v.k };
-      });
+      if (drag.current?.moved && drag.current.mode === 'pan') return; // one movement at a time
+      const at = pointFromEvent(e);
+      if (!at) return;
+      const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
+      // a notch of a wheel is one step, the fine movements of a touchpad are parts of one
+      const notches = Math.max(-1, Math.min(1, (e.deltaMode ? e.deltaY * 33 : e.deltaY) / 100));
+      const from = zoom.current?.to ?? viewRef.current;
+      const k = Math.min(maxZoom, Math.max(0.35, from.k * step ** -notches));
+      const to = zoomedAt(viewRef.current, k, at.x, at.y);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setView(to);
+      const running = zoom.current;
+      zoom.current = { to, last: running?.last ?? performance.now(), speed: running?.speed ?? 0 };
+      if (!running) frame.current = requestAnimationFrame(zoomFrame);
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
-  }, [maxZoom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs and the size of the map
+  }, [maxZoom, box]);
 
   /** The pointer's place in map units. */
   const pointFromEvent = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
-    const m = gRef.current?.getScreenCTM();
-    return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
+    const holder = svgRef.current?.parentElement?.getBoundingClientRect();
+    const seen = seenNow();
+    if (!holder?.width || !seen) return null;
+    return { x: seen.x + ((e.clientX - holder.left) / holder.width) * seen.w, y: seen.y + ((e.clientY - holder.top) / holder.height) * seen.h };
   };
   const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
     const p = pointFromEvent(e);
@@ -493,6 +514,7 @@ export function HexMap({
 
   const onPointerDown = (e: React.PointerEvent) => {
     svgRef.current?.setPointerCapture(e.pointerId);
+    if (zoom.current) stopMoving(); // a press takes hold of the map where it is
     const painting = paintBrush !== null && e.button === 0;
     drag.current = { x: e.clientX, y: e.clientY, tx: viewRef.current.tx, ty: viewRef.current.ty, moved: false, mode: painting ? 'paint' : 'pan' };
     if (arranging && !aim && !furnishing!.place && e.button === 0) {
@@ -541,17 +563,12 @@ export function HexMap({
       return;
     }
     setHover(null);
-    if (!win && svgRef.current) {
-      panShift.current = { dx: 0, dy: 0 };
-      svgRef.current.classList.add('panning');
-    }
     panMove(d, e);
   };
   const panMove = (d: NonNullable<typeof drag.current>, e: { clientX: number; clientY: number }) => {
-    const scale = svgRef.current?.getScreenCTM()?.a ?? 1;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    panTo({ ...viewRef.current, tx: d.tx + dx / scale, ty: d.ty + dy / scale }, dx, dy);
+    const seen = seenNow();
+    const scale = seen ? svgRef.current!.clientWidth / (seen.w * viewRef.current.k) : 1;
+    panTo({ ...viewRef.current, tx: d.tx + (e.clientX - d.x) / scale, ty: d.ty + (e.clientY - d.y) / scale });
   };
 
   /** A point-origin template can only be put within the spell's range. */
@@ -563,7 +580,7 @@ export function HexMap({
     drag.current = null;
     if (!d) return;
     if (d.mode === 'pan' && d.moved) {
-      endPan();
+      setView(viewRef.current);
     }
     if (d.mode === 'paint') {
       anchor.current = null;
@@ -628,22 +645,6 @@ export function HexMap({
   // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
   const showFacing = !!battle.fog && battle.fog.arc < 360;
 
-  // Fog of war: one path for the cells never seen, one for the cells seen before but out of sight now (only the cells in the drawn window).
-  // keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does
-  const fogKey = battle.fog ? battle.fog.rows.join('\n') : null;
-  const fog = useMemo(() => {
-    if (fogKey === null) return null;
-    const rowsText = fogKey ? fogKey.split('\n') : [];
-    const hidden: string[] = [];
-    const remembered: string[] = [];
-    visible.forEach((c) => {
-      const state = rowsText[c.row]?.[c.col] ?? '0';
-      if (state === '2') return;
-      (state === '1' ? remembered : hidden).push(c.fseg);
-    });
-    return { hidden: hidden.join(''), remembered: remembered.join('') };
-  }, [fogKey, visible]);
-
   // the template of an area spell: the cells it covers at the locked cell (or under the pointer)
   const aimAt = aim ? (aim.locked ?? hover) : null;
   const aimOut = !!(aim && aimAt && !aimInRange(aimAt));
@@ -665,67 +666,12 @@ export function HexMap({
 
   return (
     <div className="map-wrap">
-      <svg
-        ref={svgRef}
-        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${arranging ? `furnishing ${furnishing!.place ? 'placing' : ''}` : ''} ${animate ? 'anim' : ''}`}
-        viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          if (drag.current?.mode === 'pan' && drag.current.moved) endPan();
-          drag.current = null;
-          setCarried(null);
-        }}
-        onPointerLeave={() => setHover(null)}
-        onDoubleClick={(e) => {
-          const h = !aim && !paintBrush && !onPickCell && !arranging ? hexFromEvent(e) : null;
-          const tok = h && atCell(tokens, h);
-          if (tok && onOpen) {
-            onSelect(tok.id);
-            onOpen(tok.id);
-          }
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (aim?.locked) return lockAim(null); // a right click takes the template back
-          // a long touch ends with a lifted finger: that is no click any more
-          if (drag.current?.mode === 'pan') {
-            if (drag.current.moved) endPan();
-            drag.current = null;
-          }
-          const h = hexFromEvent(e);
-          if (!h) return;
-          const tok = !aim && !paintBrush && !onPickCell && atCell(tokens, h);
-          if (tok && onTarget) return onTarget(tok.id);
-          if (!isDoor(terrainAt(terrain, h.q, h.r))) return;
-          const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];
-          if (onDoorMenu && ((isDm && e.altKey) || (!isDm && lockedWithLock))) onDoorMenu(h.q, h.r);
-          else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);
-        }}
-      >
-        {/* while a whole map slides (see panTo) the svg moves, not this: it keeps the view the pan started from */}
-        <g ref={gRef} transform={transformOf(panShift.current ? view : viewRef.current)}>
-          {imageUrl && (
-            <image
-              href={imageUrl}
-              x={pic.minX * SIZE}
-              y={pic.minY * SIZE}
-              width={pic.width * SIZE}
-              height={pic.height * SIZE}
-              preserveAspectRatio="none"
-              opacity={battle.background?.opacity ?? 1}
-              pointerEvents="none"
-            />
-          )}
-          <Grid cells={visible} terrain={terrain} />
-
+      <div ref={groundRef} className="map-cells" />
+      {/* what lies on the ground, under the fog */}
+      <svg className={`map-under ${animate ? 'anim' : ''}`} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}>
+        <g ref={underRef} transform={transformOf(viewRef.current)}>
           {paintPreview &&
-            visible
-              .filter((c) => paintPreview.has(c.key))
-              .map((c) => (
-                <polygon key={c.key} points={c.points} fill={TERRAINS[paintPreview.get(c.key)!].color} className={`hex preview t-${paintPreview.get(c.key)}`} />
-              ))}
+            [...paintPreview].map(([key, t]) => <polygon key={key} points={points.get(key)} fill={TERRAINS[t].color} className={`hex preview t-${t}`} />)}
 
           {battle.furniture.length > 0 && (
             <g pointerEvents="none">
@@ -754,9 +700,9 @@ export function HexMap({
           )}
 
           {reach &&
-            visible
-              .filter((c) => reach.has(c.key) && !occupied.has(c.key))
-              .map((c) => <polygon key={c.key} points={c.points} className="hex reach" pointerEvents="none" />)}
+            [...reach.keys()]
+              .filter((key) => !occupied.has(key))
+              .map((key) => <polygon key={key} points={points.get(key)} className="hex reach" pointerEvents="none" />)}
 
           <g pointerEvents="none" className="zones">
             {(battle.zones ?? []).map((z) => (
@@ -791,11 +737,9 @@ export function HexMap({
 
           {aim && aimCells && !aimOut && (
             <g pointerEvents="none" className={`area-template ${aim.locked ? 'locked' : ''}`}>
-              {visible
-                .filter((c) => aimKeys.has(c.key))
-                .map((c) => (
-                  <polygon key={c.key} points={c.points} className="hex area" />
-                ))}
+              {aimCells.map((c) => (
+                <polygon key={hexKey(c.q, c.r)} points={points.get(hexKey(c.q, c.r))} className="hex area" />
+              ))}
               {aim.area.origin === 'point' && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-aim" />}
             </g>
           )}
@@ -816,14 +760,60 @@ export function HexMap({
               </text>
             </g>
           )}
-
-          {fog && (
-            <g className={`fog ${isDm ? 'fog-dm' : ''}`} pointerEvents="none">
-              <path d={fog.remembered} className="fog-seen" />
-              <path d={fog.hidden} className="fog-hidden" />
-            </g>
-          )}
-
+        </g>
+      </svg>
+      <div ref={fogRef} className="map-cells" />
+      <svg
+        ref={svgRef}
+        className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${arranging ? `furnishing ${furnishing!.place ? 'placing' : ''}` : ''} ${animate ? 'anim' : ''}`}
+        viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          if (drag.current?.mode === 'pan' && drag.current.moved) setView(viewRef.current);
+          drag.current = null;
+          setCarried(null);
+        }}
+        onPointerLeave={() => setHover(null)}
+        onDoubleClick={(e) => {
+          const h = !aim && !paintBrush && !onPickCell && !arranging ? hexFromEvent(e) : null;
+          const tok = h && atCell(tokens, h);
+          if (tok && onOpen) {
+            onSelect(tok.id);
+            onOpen(tok.id);
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (aim?.locked) return lockAim(null); // a right click takes the template back
+          // a long touch ends with a lifted finger: that is no click any more
+          if (drag.current?.mode === 'pan') {
+            if (drag.current.moved) setView(viewRef.current);
+            drag.current = null;
+          }
+          const h = hexFromEvent(e);
+          if (!h) return;
+          const tok = !aim && !paintBrush && !onPickCell && atCell(tokens, h);
+          if (tok && onTarget) return onTarget(tok.id);
+          if (!isDoor(terrainAt(terrain, h.q, h.r))) return;
+          const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];
+          if (onDoorMenu && ((isDm && e.altKey) || (!isDm && lockedWithLock))) onDoorMenu(h.q, h.r);
+          else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);
+        }}
+      >
+        <defs>
+          {/* what the ground and the fog take their colours from: the style sheets speak of these */}
+          {terrainInks.map((t) => (
+            <path key={t} data-ink={t} fill={TERRAINS[t].color} className={`hex t-${t}`} />
+          ))}
+          <path data-ink="bottom" className="map-bottom" />
+          <g className={`fog ${isDm ? 'fog-dm' : ''}`}>
+            <path data-ink="fog-seen" className="fog-seen" />
+            <path data-ink="fog-hidden" className="fog-hidden" />
+          </g>
+        </defs>
+        <g ref={gRef} transform={transformOf(viewRef.current)}>
           {battle.chests.map((c) => {
             const p = hexToPixel(c.q, c.r, SIZE);
             return (
@@ -912,7 +902,7 @@ export function HexMap({
 
       <div className="map-hud">
         {combat.active && <span className="chip">{combat.round}. kör</span>}
-        {fog && (
+        {battle.fog && (
           <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">
             🌫 köd
           </span>
