@@ -86,6 +86,12 @@ export function sortCells(cells: GroundCell[], inkOf: (c: GroundCell) => string 
     parts: new Map([...b.parts].map(([k, v]) => [k, v.join('')])),
   }));
 }
+/** The blocks as one outline per ink. */
+export function joinBlocks(blocks: Block[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const b of blocks) for (const [ink, d] of b.parts) out.set(ink, (out.get(ink) ?? '') + d);
+  return out;
+}
 const touches = (a: MapRect, b: MapRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** The picture under the cells. */
@@ -182,12 +188,15 @@ export class CellLayer {
       return [...(solid ? [this.stroke('bottom', `M${x} ${y}h${w}v${h}h${-w}z`)] : []), image];
     });
     const seen = this.blocks.filter((b) => touches(b, at));
-    const ids = new Set(['under', ...seen.map((b) => b.id)]);
+    // The fog is one outline: where two would meet, their soft edges let a thin line of the ground through.
+    const joined = solid ? null : joinBlocks(seen);
+    const ids = new Set(['under', ...(joined?.keys() ?? seen.map((b) => b.id))]);
     for (const [id, { g }] of drawn)
       if (!ids.has(id)) {
         g.remove();
         drawn.delete(id);
       }
+    if (joined) return joined.forEach((d, ink) => put(ink, look + d, () => [this.stroke(ink, d)]));
     for (const b of seen)
       put(b.id, `${look}${solid && !under}${[...b.parts].flat().join()}`, () => [
         ...(solid && !under ? [...b.parts.values()].map((d) => this.stroke('bottom', d)) : []),
