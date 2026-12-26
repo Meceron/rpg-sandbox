@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent } from 'react';
-import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, hexKey, type BattleView, type Terrain } from '@rpg/shared';
+import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, pictureBox, hexKey, type BattleView, type GridBox, type Terrain } from '@rpg/shared';
 import { showOnMap, watchView, type MapRect } from './mapView';
 
 /** The same units as the big map's (the corner radius of a hex). */
@@ -7,14 +7,18 @@ const SIZE = 32;
 /** The frame of what the big map shows is drawn this often while it moves. */
 const FRAME_MS = 120;
 
-/** The ground: one path per terrain type, drawn again only when the terrain changes. */
+/** The ground: one path per terrain type, drawn again only when the terrain changes; the box is the picture's place (numbers, so that memo sees no change). */
 const Ground = memo(function Ground({
   terrainKey,
   cols,
   rows,
   viewBox,
   imageUrl,
-}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null }) {
+  minX,
+  minY,
+  width,
+  height,
+}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null } & GridBox) {
   const parts = useMemo(() => {
     const terrain = parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows);
     const out = {} as Record<Terrain, string>;
@@ -28,12 +32,9 @@ const Ground = memo(function Ground({
       }
     return out;
   }, [terrainKey, cols, rows]);
-  const box = gridBox(cols, rows);
   return (
     <svg className={`minimap-ground ${imageUrl ? 'has-bg' : ''}`} viewBox={viewBox} aria-hidden>
-      {imageUrl && (
-        <image href={imageUrl} x={box.minX * SIZE} y={box.minY * SIZE} width={box.width * SIZE} height={box.height * SIZE} preserveAspectRatio="none" />
-      )}
+      {imageUrl && <image href={imageUrl} x={minX * SIZE} y={minY * SIZE} width={width * SIZE} height={height * SIZE} preserveAspectRatio="none" />}
       {(Object.keys(parts) as Terrain[]).map((t) => (
         <path key={t} d={parts[t]} fill={TERRAINS[t].color} className={`hex t-${t}`} />
       ))}
@@ -93,7 +94,14 @@ export function Minimap({ battle, imageUrl, selectedId }: { battle: BattleView; 
   const dot = Math.max(box.width, box.height) * SIZE * 0.022; // the same on the screen whatever the size of the map
   return (
     <div className="minimap" title="Kattints vagy húzd: oda ugrik a térkép">
-      <Ground terrainKey={battle.terrainRows.join('\n')} cols={cols} rows={rows} viewBox={viewBox} imageUrl={imageUrl} />
+      <Ground
+        terrainKey={battle.terrainRows.join('\n')}
+        cols={cols}
+        rows={rows}
+        viewBox={viewBox}
+        imageUrl={imageUrl}
+        {...pictureBox(cols, rows, battle.background?.frame)}
+      />
       <svg
         ref={svg}
         className="minimap-marks"

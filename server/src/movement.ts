@@ -1,4 +1,4 @@
-import { type Token, inBounds, groundCost, terrainAt, zoneStepCost, hexKey, facingToward, distance, reachable, findPath } from '@rpg/shared';
+import { type Token, inBounds, groundCost, terrainAt, zoneStepCost, hexKey, facingToward, distance, reachable, findPath, wallsOnStep } from '@rpg/shared';
 import { fxMove } from './fx';
 import { type Room, openCells, sightFrom, UserError } from './room-core';
 import { engineFor, tokenAt, discover, nearestFree, DM_WALK_LIMIT } from './rooms';
@@ -15,7 +15,7 @@ export function walkOptions(room: Room, t: Token) {
   return {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
     cost: (q: number, r: number, from?: { q: number; r: number }) => {
-      const c = ground(q, r);
+      const c = ground(q, r, from);
       if (c === null) return null;
       const occ = tokenAt(room, q, r, t.id);
       if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
@@ -31,6 +31,8 @@ export function walkAlong(room: Room, t: Token, path: { q: number; r: number }[]
   const from = { q: t.q, r: t.r };
   const to = path[path.length - 1];
   for (const c of path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
+  const opened = new Set(path.flatMap((c, i) => wallsOnStep(b.walls, path[i - 1] ?? from, c).filter((w) => w.kind === 'door')));
+  if (opened.size) b.walls = b.walls!.map((w) => (opened.has(w) ? { ...w, kind: 'opendoor' } : w));
 
   // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
   let prev = from;

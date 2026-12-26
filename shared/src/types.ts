@@ -5,7 +5,7 @@ import type { Coins } from './money';
 import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
-import { hexKey, inBounds, offsetToAxial } from './hex';
+import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
 import type { Ability, Character } from './character';
 import type { Adventure, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -16,6 +16,7 @@ import type { FeatureView, HitDiceView } from './features';
 import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 import type { CoverMark } from './cover';
+import type { ThinKind, ThinWall } from './walls';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -570,7 +571,12 @@ export interface BattleState {
   /** Feet one hex stands for on THIS map; absent = the ruleset's hex size. Maps with a printed scale set it (e.g. 10). */
   feetPerHex?: number;
   /** A map image drawn under the grid, so the party can walk the real map. */
-  background?: { mapId: string; opacity: number; /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean } | null;
+  background?: {
+    mapId: string;
+    opacity: number;
+    /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
+    /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
+  } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
   combat: Combat;
@@ -584,6 +590,8 @@ export interface BattleState {
   locks?: Record<string, DoorLock>;
   /** Treasure on the map. */
   chests?: Chest[];
+  /** Thin walls and doors between the cells. Never changed in place: an edit makes a new list. */
+  walls?: ThinWall[];
   /** Beds, tables, anvils ... standing on the map. */
   furniture?: Furniture[];
 }
@@ -856,7 +864,20 @@ export type ClientMsg =
   | { type: 'openLock'; q: number; r: number; method: 'key' | 'pick' | 'force'; tokenId?: string }
   | { type: 'resizeGrid'; cols: number; rows: number }
   /** DM: draw a map image under the grid (null removes it); optionally resize the grid to fit and set the map's scale. */
-  | { type: 'setBattleBackground'; mapId: string | null; cols?: number; rows?: number; feetPerHex?: number; opacity?: number }
+  | {
+      type: 'setBattleBackground';
+      mapId: string | null;
+      cols?: number;
+      rows?: number;
+      feetPerHex?: number;
+      opacity?: number;
+      frame?: PictureFrame | null;
+      walls?: ThinWall[];
+    }
+  /** DM: put up thin walls (between the cells), and take some away. */
+  | { type: 'editWalls'; add?: (Omit<ThinWall, 'id'> & { kind: ThinKind })[]; remove?: string[] }
+  /** Open or close a thin door: the DM any, a player one their hero stands at. `lock` (DM only): lock or unlock it. */
+  | { type: 'toggleThinDoor'; id: string; lock?: boolean }
   /** DM: replace all terrain from text rows (see TERRAIN_CHARS) - the compact form for whole-map terrain. */
   | { type: 'setTerrainRows'; rows: string[] }
   /** DM: move every player token next to a point of the background picture (fractions of its width / height). */

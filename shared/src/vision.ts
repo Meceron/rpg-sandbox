@@ -1,4 +1,5 @@
 // Line of sight and "fog of war" (discovery) on the hex grid: what the party's tokens can see, and what they have seen.
+import { hidingAround, sightBlocked, type ThinWall } from './walls';
 import { type Hex, distance, hexKey, hexRound, hexToPixel, offsetToAxial } from './hex';
 
 export const FOG_LIMITS = { minFt: 5, maxFt: 300, defaultFt: 60 };
@@ -63,6 +64,8 @@ export interface SightOptions {
   inBounds: (q: number, r: number) => boolean;
   /** Blocks the view (a wall): the blocking hex itself can be seen, nothing behind it. */
   opaque: (q: number, r: number) => boolean;
+  /** Thin walls between the cells. */
+  walls?: ThinWall[];
 }
 
 /**
@@ -71,11 +74,13 @@ export interface SightOptions {
  */
 export function visibleFrom(origin: Hex, radius: number, opts: SightOptions, look?: { facing: number; arc: number }): Set<string> {
   const seen = new Set<string>([hexKey(origin.q, origin.r)]);
+  const thin = hidingAround(opts.walls, origin, radius);
   for (let dq = -radius; dq <= radius; dq++) {
     for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
       const target = { q: origin.q + dq, r: origin.r + dr };
       if (!opts.inBounds(target.q, target.r)) continue;
       if (look && !inArc(origin, target, look.facing, look.arc)) continue;
+      if (sightBlocked(thin, origin, target)) continue;
       const line = hexLine(origin, target);
       let clear = true;
       for (let i = 1; i < line.length - 1; i++) {

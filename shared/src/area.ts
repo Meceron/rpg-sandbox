@@ -1,4 +1,5 @@
 // Areas of effect on the hex grid: which cells a sphere / cone / line / cube / cylinder / emanation covers.
+import { sightBlocked, type ThinWall } from './walls';
 import type { SpellArea } from './spell';
 import type { Hex } from './hex';
 import { distance, hexToPixel, inBounds } from './hex';
@@ -12,11 +13,13 @@ export interface AreaBounds {
   opaque?: (q: number, r: number) => boolean;
   /** A cell nobody can stand in (a wall): it is never covered. */
   solid?: (q: number, r: number) => boolean;
+  /** Thin walls between the cells: nothing spreads through them. */
+  walls?: ThinWall[];
 }
 
 /** The bounds of a battle map with its walls: a template stops at walls and closed doors (see AreaBounds). */
-export function areaBounds(terrain: Record<string, Terrain>, cols: number, rows: number): AreaBounds {
-  return { cols, rows, opaque: (q, r) => blocksSight(terrainAt(terrain, q, r)), solid: (q, r) => terrainAt(terrain, q, r) === 'wall' };
+export function areaBounds(terrain: Record<string, Terrain>, cols: number, rows: number, walls?: ThinWall[]): AreaBounds {
+  return { cols, rows, opaque: (q, r) => blocksSight(terrainAt(terrain, q, r)), solid: (q, r) => terrainAt(terrain, q, r) === 'wall', walls };
 }
 
 /** Every hex within `radius` steps of the centre (the centre included). */
@@ -85,6 +88,7 @@ export function areaCells(area: SpellArea, caster: Hex, aim: Hex, feetPerHex: nu
     cells = cells.filter((h) => {
       if (solid?.(h.q, h.r)) return false;
       if (!opaque || (h.q === origin.q && h.r === origin.r)) return true;
+      if (sightBlocked(bounds.walls, origin, h)) return false;
       const line = hexLine(origin, h);
       for (let i = 1; i < line.length - 1; i++) if (opaque(line[i].q, line[i].r)) return false;
       return true;

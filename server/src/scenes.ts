@@ -17,6 +17,8 @@ export function snapshotBattle(room: Room): SceneBattle {
     mapId: bg.mapId,
     atlas: !!bg.atlas,
     opacity: bg.opacity,
+    frame: bg.frame,
+    walls: b.walls,
     cols: b.cols,
     rows: b.rows,
     feetPerHex: feetPerHex(room),
@@ -56,6 +58,8 @@ export function applySceneBattle(room: Room, s: SceneBattle): void {
   b.rows = s.rows;
   b.feetPerHex = s.feetPerHex;
   b.terrain = parseTerrainRows(s.terrain, s.cols, s.rows);
+  if (s.walls) b.walls = structuredClone(s.walls);
+  else delete b.walls;
   if (s.locks) b.locks = structuredClone(s.locks);
   else delete b.locks;
   if (s.chests) b.chests = structuredClone(s.chests);
@@ -63,7 +67,7 @@ export function applySceneBattle(room: Room, s: SceneBattle): void {
   const furniture = (s.furniture ?? []).filter((f) => !f.image || room.furnitureImages?.some((i) => i.file === f.image));
   if (furniture.length) b.furniture = structuredClone(furniture);
   else delete b.furniture;
-  b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}) };
+  b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}), ...(s.frame ? { frame: s.frame } : {}) };
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
   b.tokens = b.tokens.filter((t) => t.kind === 'pc');
   b.combat = { active: false, round: 0, turnTokenId: null };

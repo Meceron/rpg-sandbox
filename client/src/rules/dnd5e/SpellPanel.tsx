@@ -284,7 +284,12 @@ export function SpellPanel({
   const feetPer = view.battle.feetPerHex ?? 5;
   const inTemplate = useMemo(() => {
     if (!token || !area || !locked) return [];
-    const bounds = areaBounds(parseTerrainRows(view.battle.terrainRows, view.battle.cols, view.battle.rows), view.battle.cols, view.battle.rows);
+    const bounds = areaBounds(
+      parseTerrainRows(view.battle.terrainRows, view.battle.cols, view.battle.rows),
+      view.battle.cols,
+      view.battle.rows,
+      view.battle.walls,
+    );
     const covered = new Set(areaCells(area, { q: token.q, r: token.r }, locked, feetPer, bounds).map((h) => `${h.q},${h.r}`));
     return view.battle.tokens.filter(
       (x) => !x.dead && covered.has(`${x.q},${x.r}`) && (x.id !== token.id || area.origin === 'point') && !(own?.foes && x.kind === token.kind),
