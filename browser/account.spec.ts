@@ -9,7 +9,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
   const second = 'Ui-passw0rd-two';
 
   await register(page, name, first);
-  await expect(page.getByRole('button', { name: `👤 ${name}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: name })).toBeVisible();
 
   // an adventure: creating it opens it (the DM's own table)
   await page.getByPlaceholder('Pl. Elwynn erdő').fill('Első kaland');
@@ -20,7 +20,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
   await expect(page.locator('li.init-row', { hasText: 'Első kaland' })).toBeVisible();
 
   // the account window: an e-mail address (kept after a reload), a refused one
-  await page.getByRole('button', { name: `👤 ${name}` }).click();
+  await page.getByRole('button', { name: name }).click();
   const email = page.getByLabel('E-mail cím');
   await email.fill('nem-cim');
   await page.getByRole('button', { name: 'Mentés' }).click();
@@ -29,7 +29,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
   await page.getByRole('button', { name: 'Mentés' }).click();
   await expect(page.getByText('Elmentve.')).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: `👤 ${name}` }).click();
+  await page.getByRole('button', { name: name }).click();
   await expect(page.getByLabel('E-mail cím')).toHaveValue('ui@pelda.hu');
 
   // the password: a wrong old one is refused with its message (and nobody is signed out), the right one changes it
@@ -54,7 +54,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
 
   // deleting the account: refused while the adventure exists, then allowed
   page.on('dialog', (d) => void d.accept());
-  await page.getByRole('button', { name: `👤 ${name}` }).click();
+  await page.getByRole('button', { name: name }).click();
   await page.getByRole('button', { name: 'Fiók törlése…' }).click();
   await page.getByLabel('Jelszavad').fill(second);
   await page.getByLabel(/Írd be a felhasználóneved/).fill(name);
@@ -63,7 +63,7 @@ test('a new player: registers, starts an adventure, saves an e-mail, changes the
   await page.getByRole('button', { name: '✕' }).click();
   await page.locator('li.init-row', { hasText: 'Első kaland' }).getByRole('button', { name: '🗑' }).click();
   await expect(page.locator('li.init-row', { hasText: 'Első kaland' })).toHaveCount(0);
-  await page.getByRole('button', { name: `👤 ${name}` }).click();
+  await page.getByRole('button', { name: name }).click();
   await page.getByRole('button', { name: 'Fiók törlése…' }).click();
   await page.getByLabel('Jelszavad').fill(second);
   await page.getByLabel(/Írd be a felhasználóneved/).fill(name);

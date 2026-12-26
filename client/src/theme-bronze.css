@@ -62,7 +62,7 @@
 }
 
 /* frames */
-[data-theme='bronze'] :is(.panel, .modal, .drawer, .dm-menu-list, .minimap, .stage-alerts) {
+[data-theme='bronze'] :is(.panel, .modal, .drawer, .top-menu-list, .minimap, .stage-alerts) {
   border: 3px solid var(--frame-line);
   border-image: var(--frame-edge);
   background: var(--frame-bg);
@@ -76,7 +76,7 @@
   background: none;
   box-shadow: none;
 }
-[data-theme='bronze'] :is(.topbar, .dm-top) {
+[data-theme='bronze'] .top-bar {
   background: var(--frame-bg);
   border: solid var(--frame-line);
   border-width: 0 0 3px;

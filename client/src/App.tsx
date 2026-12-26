@@ -13,7 +13,7 @@ import { showPanel } from './showPanel';
 import { AdventureModal, JournalPanel } from './Adventure';
 import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
-import { FreeMap, LocationBar } from './FreeMap';
+import { FreeMap } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
@@ -22,7 +22,7 @@ import { ShopModal } from './Shop';
 import { LootRollWindow } from './Chests';
 import type { Furnishing } from './Furniture';
 import { WorldMapModal } from './WorldMap';
-import { ThemePicker } from './ThemePicker';
+import { RoomBar } from './TopBar';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { rulesUiFor } from './rules';
@@ -111,7 +111,6 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [picking, setPicking] = useState(false); // the next click on a token picks the target
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [brushShape, setBrushShape] = useState<BrushShape>('free');
-  const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [sheetOf, setSheetOf] = useState<string | null>(null); // the character a double click opened
   const [rewardOpen, setRewardOpen] = useState(false);
@@ -202,13 +201,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
     if (f) setBrush(null);
   };
   const openWindow = (w: DmWindow) => {
+    if (w === 'world') setSeenFocus(view.world.focusMapId);
     if (w === 'sheets') {
       setSheetOf(null);
       setSheetsOpen(true);
     } else
       ({ world: setWorldOpen, rules: setRulesOpen, adventure: setAdventureOpen, bestiary: setBestiaryOpen, reward: setRewardOpen, shop: setShopOpen })[w](true);
   };
-  const link = `${location.origin}/#${view.code}`;
 
   const map = free ? (
     <FreeMap view={view} send={send} session={session} />
@@ -306,65 +305,16 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
         />
       ) : (
         <>
-          <header className="topbar">
-            <button onClick={onLeave} title="Vissza a főoldalra">
-              ⬡
-            </button>
-            <strong className="ellipsis">{view.name}</strong>
-            <span className="chip role">Játékos</span>
-            <span className="chip code" title="Szoba kód">
-              {view.code}
-            </span>
-            <button
-              onClick={() => {
-                navigator.clipboard?.writeText(link);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied ? '✔ Másolva' : '🔗 Meghívó link'}
-            </button>
-            <button className="primary" onClick={() => (setSheetOf(null), setSheetsOpen(true))}>
-              📜 Karakterlap
-            </button>
-            {view.world.maps.length > 0 && (
-              <button
-                className={view.world.focusMapId && view.world.focusMapId !== seenFocus ? 'primary' : ''}
-                onClick={() => {
-                  setWorldOpen(true);
-                  setSeenFocus(view.world.focusMapId);
-                }}
-                title="Világtérkép"
-              >
-                🗺 Térkép{view.world.focusMapId && view.world.focusMapId !== seenFocus ? ' ✨' : ''}
-              </button>
-            )}
-            <button onClick={() => setRulesOpen(true)} title="Keresés a szabályokban: állapotok, varázslatok, tárgyak, feat-ek …">
-              🔎 Szabályok
-            </button>
-            {view.shop && (
-              <button className="primary" onClick={() => setShopOpen(true)}>
-                🛒 Bolt{view.shop.open ? ' ●' : ''}
-              </button>
-            )}
-            <div className="topbar-right">
-              <span className="players">
-                {view.players.map((p) => (
-                  <span key={p.id} className={`chip ${p.online ? 'online' : 'offline'}`}>
-                    {p.name}
-                  </span>
-                ))}
-              </span>
-              {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
-              <ThemePicker />
-              <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
-                👤 {username}
-              </span>
-              <button onClick={onLogout} title={`Kilépés (${username})`}>
-                Kilépés
-              </button>
-            </div>
-          </header>
+          <RoomBar
+            view={view}
+            send={send}
+            username={username}
+            online={status === 'open'}
+            newMap={!!view.world.focusMapId && view.world.focusMapId !== seenFocus}
+            open={openWindow}
+            onLeave={onLeave}
+            onLogout={onLogout}
+          />
 
           <Dock
             onRef={setLayout}
@@ -383,7 +333,6 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
             ).map(([id, node]) => ({ id, side: 'right' as const, node }))}
           >
             <div className="center-col">
-              <LocationBar view={view} send={send} />
               {Alerts && <Alerts view={view} send={send} onAct={answer} />}
               {!free && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
               {map}

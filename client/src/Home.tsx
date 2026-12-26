@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { chooseWorld, getRuleset, modules, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { CharacterLibraryModal } from './CharacterLibrary';
+import { Icon } from './icons';
 import { ThemePicker } from './ThemePicker';
+import { TopBar } from './TopBar';
 import { WorldEditorModal } from './WorldEditor';
 import { AccountModal } from './AccountModal';
 import { BuildFooter } from './BuildFooter';
@@ -214,221 +216,226 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
   );
 
   return (
-    <div className="landing">
-      <div className="home-head">
-        <h1>⬡ Hexa RPG</h1>
-        <span className="grow" />
-        {roles.includes('admin') && (
-          <button onClick={() => location.assign('/admin/users')} title="Felhasználók létrehozása és törlése, szerepek, jelszó-visszaállítás, mentés">
-            👥 Felhasználók
-          </button>
-        )}
-        {roles.includes('worldEditor') && (
-          <button className="primary" onClick={() => setEditorOpen(true)} title="Globális térképek, tárgyak és bestiary szerkesztése">
-            🌍 Világszerkesztő
-          </button>
-        )}
-        <ThemePicker />
-        <button className="chip user" title="Ezzel a fiókkal vagy bejelentkezve: a fiókod adatai (e-mail cím)" onClick={() => setAccountOpen(true)}>
-          👤 {auth.user.username}
-        </button>
-        <button onClick={logout}>Kilépés</button>
-      </div>
-      {error && <p className="error">{error}</p>}
+    <>
+      <TopBar
+        title={<h1>⬡ Hexa RPG</h1>}
+        right={
+          <>
+            {roles.includes('admin') && (
+              <button onClick={() => location.assign('/admin/users')} title="Felhasználók létrehozása és törlése, szerepek, jelszó-visszaállítás, mentés">
+                <Icon name="key" /> Felhasználók
+              </button>
+            )}
+            {roles.includes('worldEditor') && (
+              <button onClick={() => setEditorOpen(true)} title="Globális térképek, tárgyak és bestiary szerkesztése">
+                <Icon name="map" /> Világszerkesztő
+              </button>
+            )}
+            <ThemePicker />
+            <button title="Ezzel a fiókkal vagy bejelentkezve: a fiókod adatai (e-mail cím)" onClick={() => setAccountOpen(true)}>
+              <Icon name="play" /> {auth.user.username}
+            </button>
+            <button onClick={logout}>Kilépés</button>
+          </>
+        }
+      />
+      <div className="landing">
+        {error && <p className="error">{error}</p>}
 
-      <div className="cards">
-        <section className="panel">
-          <h2>Kalandjaim (DM)</h2>
-          {rooms === null ? (
-            <p className="muted">Betöltés…</p>
-          ) : !mine.length ? (
-            <p className="muted small">Még nem vezetsz kalandot.</p>
-          ) : (
-            <ul className="list">{mine.map(roomRow)}</ul>
-          )}
-          <h4>Új kaland</h4>
-          <label>
-            Neve
+        <div className="cards">
+          <section className="panel">
+            <h2>Kalandjaim (DM)</h2>
+            {rooms === null ? (
+              <p className="muted">Betöltés…</p>
+            ) : !mine.length ? (
+              <p className="muted small">Még nem vezetsz kalandot.</p>
+            ) : (
+              <ul className="list">{mine.map(roomRow)}</ul>
+            )}
+            <h4>Új kaland</h4>
+            <label>
+              Neve
+              <input
+                value={advName}
+                onChange={(e) => setAdvName(e.target.value)}
+                placeholder="Pl. Elwynn erdő"
+                onKeyDown={(e) => e.key === 'Enter' && createAdventure()}
+              />
+            </label>
+            <label>
+              Világ
+              <select value={advWorld} onChange={(e) => setAdvWorld(e.target.value)}>
+                {modules.list('world').map((w) => (
+                  <option key={w.id} value={w.id} title={w.description}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {composed ? (
+              <p className="muted small">A világ saját könyvekből áll, szabálykönyvet nem kell választani.</p>
+            ) : (
+              <>
+                <label>
+                  Szabálykönyv
+                  <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
+                    {rulesets
+                      .filter((r) => fitting.includes(r.id))
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
+              </>
+            )}
+            <button className="primary" disabled={busy} onClick={createAdventure}>
+              Kaland létrehozása
+            </button>
+            <h4>Kaland betöltése fájlból</h4>
+            <p className="muted small">Egy kivitt kaland (.zip) új kalandként töltődik be, te leszel a DM-je. A játékosok és a pálya nem jönnek át.</p>
             <input
-              value={advName}
-              onChange={(e) => setAdvName(e.target.value)}
-              placeholder="Pl. Elwynn erdő"
-              onKeyDown={(e) => e.key === 'Enter' && createAdventure()}
+              type="file"
+              accept=".zip,application/zip"
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void importFile(f);
+              }}
             />
-          </label>
-          <label>
-            Világ
-            <select value={advWorld} onChange={(e) => setAdvWorld(e.target.value)}>
-              {modules.list('world').map((w) => (
-                <option key={w.id} value={w.id} title={w.description}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {composed ? (
-            <p className="muted small">A világ saját könyvekből áll, szabálykönyvet nem kell választani.</p>
+            {imported && (
+              <div className="invite-card">
+                <b>✅ Betöltve: {imported.name}</b>
+                {imported.notes.map((n, i) => (
+                  <span key={i} className="muted small">
+                    ⚠ {n}
+                  </span>
+                ))}
+                <button className="primary" onClick={() => onOpenRoom(imported.code)}>
+                  Megnyitás
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <h2>Játszott kalandok</h2>
+            {rooms === null ? (
+              <p className="muted">Betöltés…</p>
+            ) : !joined.length ? (
+              <p className="muted small">Még nem csatlakoztál más kalandjához.</p>
+            ) : (
+              <ul className="list">{joined.map(roomRow)}</ul>
+            )}
+            <h4>Csatlakozás meghívó kulccsal</h4>
+            <label>
+              A DM-től kapott kulcs
+              <input
+                value={inviteCode}
+                onChange={(e) => {
+                  setInviteCode(e.target.value.toUpperCase());
+                  setInvite(null);
+                }}
+                placeholder="ABC123"
+                maxLength={8}
+                onKeyDown={(e) => e.key === 'Enter' && lookup()}
+              />
+            </label>
+            {!invite ? (
+              <button disabled={busy || !inviteCode.trim()} onClick={lookup}>
+                Keresés
+              </button>
+            ) : (
+              <div className="invite-card">
+                <b>{invite.name}</b>
+                <span className="muted small">
+                  DM: {invite.owner ?? 'vendég'} · {rulesetName(invite.rulesetId)}
+                </span>
+                <button className="primary" onClick={() => onOpenRoom(invite.code)}>
+                  Csatlakozás
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <section className="panel">
+          <div className="home-head">
+            <h2>Karaktereim</h2>
+            <span className="grow" />
+            <button className="primary" onClick={() => setLibraryOpen(true)}>
+              📜 Karakterek kezelése
+            </button>
+          </div>
+          {characters === null ? (
+            <p className="muted">Betöltés…</p>
+          ) : !characters.length ? (
+            <p className="muted small">
+              Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.
+            </p>
           ) : (
-            <>
-              <label>
-                Szabálykönyv
-                <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
-                  {rulesets
-                    .filter((r) => fitting.includes(r.id))
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
-            </>
+            <ul className="list">
+              {characters.map((c) => (
+                <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
+                  <b className="grow ellipsis">{c.name}</b>
+                  <span className="muted small">
+                    {c.level}. szint · {bookOf(c)}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
-          <button className="primary" disabled={busy} onClick={createAdventure}>
-            Kaland létrehozása
-          </button>
-          <h4>Kaland betöltése fájlból</h4>
-          <p className="muted small">Egy kivitt kaland (.zip) új kalandként töltődik be, te leszel a DM-je. A játékosok és a pálya nem jönnek át.</p>
-          <input
-            type="file"
-            accept=".zip,application/zip"
-            disabled={busy}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void importFile(f);
+        </section>
+
+        {legacy.length > 0 && (
+          <section className="panel">
+            <h3>Régi (vendég) szobáid átvétele</h3>
+            <p className="muted small">Ezeket a böngésződben még megvan a titkos DM kulcs. Átvétel után a kaland a fiókodhoz tartozik.</p>
+            <ul className="list">
+              {legacy.map((l) => (
+                <li key={l.code} className="init-row">
+                  <span className="chip code">{l.code}</span>
+                  <span className="grow" />
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      run(async () => {
+                        await api.claim(l.code, l.dmToken).catch((e: Error) => {
+                          // somebody (maybe you, on another device) already took it: just forget the stale key
+                          if (!/már van gazdája|Nincs ilyen/.test(e.message)) throw e;
+                        });
+                        forgetLegacy(l.code);
+                        setLegacy(legacyDmRooms());
+                        refresh();
+                      })
+                    }
+                  >
+                    Átvétel
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} onDeleted={onLoggedOut} />}
+        {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
+        {libraryOpen && (
+          <CharacterLibraryModal
+            characters={characters ?? []}
+            rulesets={rulesets}
+            onChanged={refresh}
+            onClose={() => {
+              setLibraryOpen(false);
+              refresh();
             }}
           />
-          {imported && (
-            <div className="invite-card">
-              <b>✅ Betöltve: {imported.name}</b>
-              {imported.notes.map((n, i) => (
-                <span key={i} className="muted small">
-                  ⚠ {n}
-                </span>
-              ))}
-              <button className="primary" onClick={() => onOpenRoom(imported.code)}>
-                Megnyitás
-              </button>
-            </div>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Játszott kalandok</h2>
-          {rooms === null ? (
-            <p className="muted">Betöltés…</p>
-          ) : !joined.length ? (
-            <p className="muted small">Még nem csatlakoztál más kalandjához.</p>
-          ) : (
-            <ul className="list">{joined.map(roomRow)}</ul>
-          )}
-          <h4>Csatlakozás meghívó kulccsal</h4>
-          <label>
-            A DM-től kapott kulcs
-            <input
-              value={inviteCode}
-              onChange={(e) => {
-                setInviteCode(e.target.value.toUpperCase());
-                setInvite(null);
-              }}
-              placeholder="ABC123"
-              maxLength={8}
-              onKeyDown={(e) => e.key === 'Enter' && lookup()}
-            />
-          </label>
-          {!invite ? (
-            <button disabled={busy || !inviteCode.trim()} onClick={lookup}>
-              Keresés
-            </button>
-          ) : (
-            <div className="invite-card">
-              <b>{invite.name}</b>
-              <span className="muted small">
-                DM: {invite.owner ?? 'vendég'} · {rulesetName(invite.rulesetId)}
-              </span>
-              <button className="primary" onClick={() => onOpenRoom(invite.code)}>
-                Csatlakozás
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
-
-      <section className="panel">
-        <div className="home-head">
-          <h2>Karaktereim</h2>
-          <span className="grow" />
-          <button className="primary" onClick={() => setLibraryOpen(true)}>
-            📜 Karakterek kezelése
-          </button>
-        </div>
-        {characters === null ? (
-          <p className="muted">Betöltés…</p>
-        ) : !characters.length ? (
-          <p className="muted small">
-            Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.
-          </p>
-        ) : (
-          <ul className="list">
-            {characters.map((c) => (
-              <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
-                <b className="grow ellipsis">{c.name}</b>
-                <span className="muted small">
-                  {c.level}. szint · {bookOf(c)}
-                </span>
-              </li>
-            ))}
-          </ul>
         )}
-      </section>
-
-      {legacy.length > 0 && (
-        <section className="panel">
-          <h3>Régi (vendég) szobáid átvétele</h3>
-          <p className="muted small">Ezeket a böngésződben még megvan a titkos DM kulcs. Átvétel után a kaland a fiókodhoz tartozik.</p>
-          <ul className="list">
-            {legacy.map((l) => (
-              <li key={l.code} className="init-row">
-                <span className="chip code">{l.code}</span>
-                <span className="grow" />
-                <button
-                  className="primary"
-                  onClick={() =>
-                    run(async () => {
-                      await api.claim(l.code, l.dmToken).catch((e: Error) => {
-                        // somebody (maybe you, on another device) already took it: just forget the stale key
-                        if (!/már van gazdája|Nincs ilyen/.test(e.message)) throw e;
-                      });
-                      forgetLegacy(l.code);
-                      setLegacy(legacyDmRooms());
-                      refresh();
-                    })
-                  }
-                >
-                  Átvétel
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} onDeleted={onLoggedOut} />}
-      {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
-      {libraryOpen && (
-        <CharacterLibraryModal
-          characters={characters ?? []}
-          rulesets={rulesets}
-          onChanged={refresh}
-          onClose={() => {
-            setLibraryOpen(false);
-            refresh();
-          }}
-        />
-      )}
-      <BuildFooter />
-    </div>
+        <BuildFooter />
+      </div>
+    </>
   );
 }

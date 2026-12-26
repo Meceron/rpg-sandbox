@@ -1,40 +1,4 @@
 /* The DM's screen (DmRoom.tsx): the map, what stands over it, and the console. Colours come from the theme's variables. */
-.dm-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  background: var(--frame-bg, var(--bg2));
-  border-bottom: 3px solid var(--frame-line, var(--line));
-  position: relative;
-  z-index: 15;
-}
-.dm-top > button,
-.dm-menu > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  white-space: nowrap;
-}
-.dm-top h1 {
-  margin: 0;
-  font-size: 17px;
-  min-width: 120px;
-  flex: 0 1 auto;
-}
-.dm-top .location-bar {
-  margin-left: auto;
-  padding: 0;
-  background: none;
-  border: 0;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  min-width: 0;
-}
-.dm-top .location-bar select {
-  width: 116px;
-}
 .icon {
   fill: none;
   stroke: currentColor;
@@ -43,31 +7,6 @@
   stroke-linecap: round;
   flex: none;
 }
-.dm-menu {
-  position: relative;
-}
-.dm-menu-list {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  width: 270px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  background: var(--bg2);
-  border: 2px solid var(--gold);
-  box-shadow: 0 10px 30px #000c;
-}
-.dm-menu-list .chip.code {
-  justify-content: center;
-}
-.dm-menu-list .players {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 /* the map and what stands over it: the holders let the clicks through to the map */
 .dm-stage {
   flex: 1;
@@ -737,10 +676,6 @@
   }
 }
 @media (max-width: 1100px) {
-  .dm-top .location-bar .crumb,
-  .dm-top .location-bar .muted {
-    display: none;
-  }
   .command {
     font-size: 11px;
   }

@@ -1,10 +1,10 @@
 export type ThemeId = 'bronze' | 'classic' | 'wow' | 'warcraft';
 
-export const THEMES: { id: ThemeId; name: string; icon: string }[] = [
-  { id: 'bronze', name: 'Bronz', icon: '🛡️' },
-  { id: 'classic', name: 'Klasszikus', icon: '🌑' },
-  { id: 'wow', name: 'WoW fantasy', icon: '⚔️' },
-  { id: 'warcraft', name: 'Warcraft portál', icon: '🌿' },
+export const THEMES: { id: ThemeId; name: string }[] = [
+  { id: 'bronze', name: 'Bronz' },
+  { id: 'classic', name: 'Klasszikus' },
+  { id: 'wow', name: 'WoW fantasy' },
+  { id: 'warcraft', name: 'Warcraft portál' },
 ];
 
 // Up to 2026 the choice was kept under OLD_KEY, and 'classic' was saved there for everybody at the first visit, chosen or not: only the

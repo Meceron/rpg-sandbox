@@ -187,7 +187,7 @@ label.inline {
 .landing {
   max-width: 900px;
   margin: 0 auto;
-  padding: 40px 20px;
+  padding: 24px 20px 40px;
 }
 .cards {
   display: grid;
@@ -206,19 +206,103 @@ label.inline {
   display: flex;
   flex-direction: column;
 }
-.topbar {
+/* the one line at the top of every screen: buttons, title, place or account; every control is equally high */
+.top-bar {
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 6px 14px;
+  background: var(--frame-bg, var(--bg2));
+  border-bottom: 3px solid var(--frame-line, var(--line));
+  position: relative;
+  z-index: 15;
+  flex: none;
+}
+.top-bar.has-left {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
+/* (the :root: a look's own size and spacing for the big titles would not fit in the line) */
+:root .top-bar h1 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+.top-side,
+.top-bar .location-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg2);
-  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  white-space: nowrap;
 }
-.topbar .players {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
+.top-side.end {
   justify-content: flex-end;
+}
+.top-bar .location-bar {
+  padding: 0;
+  background: none;
+  border: 0;
+  flex-wrap: nowrap;
+}
+.top-bar .location-bar select {
+  width: 116px;
+}
+.top-side > button,
+.top-menu > button,
+.top-menu-list > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.top-side button:not(.btn-link, .top-menu-list *),
+.top-side select {
+  height: 34px;
+  box-sizing: border-box;
+  padding-block: 0;
+}
+@media (max-width: 1320px) {
+  /* only the place itself, without the maps above it */
+  .top-bar .location-bar .crumb:has(~ .crumb),
+  .top-bar .location-bar .crumb > .muted {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .top-bar .location-bar > .muted {
+    display: none;
+  }
+  .top-bar .location-bar .crumb {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.top-menu {
+  position: relative;
+}
+.top-menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 270px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg2);
+  border: 2px solid var(--gold);
+  box-shadow: 0 10px 30px #000c;
+}
+.top-menu-list .chip.code {
+  justify-content: center;
+}
+.top-menu-list .players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .layout {
   flex: 1;
@@ -1341,37 +1425,12 @@ label.skill {
   font-size: 13px;
   color: var(--muted);
 }
-.theme-picker select {
-  padding: 3px 6px;
-}
-.topbar {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-.topbar button,
-.topbar .chip {
-  white-space: nowrap;
-}
-.topbar strong {
-  max-width: 240px;
-}
 .home-head {
   flex-wrap: wrap;
 }
 .home-head .chip,
 .home-head button {
   white-space: nowrap;
-}
-.topbar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.topbar-right .players {
-  flex-wrap: wrap;
 }
 .theme-picker select {
   max-width: 150px;

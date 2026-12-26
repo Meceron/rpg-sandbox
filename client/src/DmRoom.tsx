@@ -23,7 +23,6 @@ import { JournalPanel } from './Adventure';
 import { BattleBackgroundTools, battleImageUrl } from './BattleTools';
 import { ChestTools } from './Chests';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
-import { LocationBar } from './FreeMap';
 import { FurnitureEdit, FurnitureTools, furnitureName, type Furnishing } from './Furniture';
 import { Icon, IconPlate, type IconName, type Plate } from './icons';
 import { BattleMapGenerator } from './MapGenerator';
@@ -32,7 +31,7 @@ import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPan
 import { HpBar, PartyFrames, TokenFace } from './Party';
 import { rulesUiFor, type Targeting } from './rules';
 import { SHOW_TOOL } from './showPanel';
-import { ThemePicker } from './ThemePicker';
+import { RoomBar } from './TopBar';
 
 type Send = (m: ClientMsg) => void;
 export type DmWindow = 'sheets' | 'world' | 'rules' | 'adventure' | 'bestiary' | 'reward' | 'shop';
@@ -153,57 +152,6 @@ function Tool({ open, onEmpty, onShow, children }: { open: boolean; onEmpty: (em
   return (
     <div ref={box} className="tool" hidden={!open}>
       {children}
-    </div>
-  );
-}
-
-/** What does not belong on the map all the time: the way out, the invitation, who is here, the look, the account. */
-function Menu({ view, username, onLeave, onLogout }: Pick<DmRoomProps, 'view' | 'username' | 'onLeave' | 'onLogout'>) {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: Event) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('pointerdown', away);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('pointerdown', away);
-      window.removeEventListener('keydown', key);
-    };
-  }, [open]);
-  return (
-    <div className="dm-menu" ref={box}>
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="menu" /> Menü
-      </button>
-      {open && (
-        <div className="dm-menu-list">
-          <button onClick={onLeave}>Vissza a főoldalra</button>
-          <button
-            onClick={() => {
-              navigator.clipboard?.writeText(`${location.origin}/#${view.code}`);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-          >
-            {copied ? '✔ Másolva' : '🔗 Meghívó link'}
-          </button>
-          <span className="chip code" title="Szoba kód">
-            {view.code}
-          </span>
-          <span className="players">
-            {view.players.map((p) => (
-              <span key={p.id} className={`chip ${p.online ? 'online' : 'offline'}`}>
-                {p.name}
-              </span>
-            ))}
-          </span>
-          <ThemePicker />
-          <button onClick={onLogout}>Kilépés ({username})</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -591,23 +539,7 @@ export function DmRoom(p: DmRoomProps) {
 
   return (
     <>
-      <header className="dm-top">
-        <Menu view={view} username={p.username} onLeave={p.onLeave} onLogout={p.onLogout} />
-        <button onClick={() => p.open('sheets')}>
-          <Icon name="scroll" /> Karakterlapok
-        </button>
-        <button onClick={() => p.open('world')}>
-          <Icon name="map" /> Világtérkép
-        </button>
-        <button onClick={() => p.open('rules')} title="Keresés a szabályokban: állapotok, varázslatok, tárgyak, feat-ek …">
-          <Icon name="find" /> Szabályok
-        </button>
-        {!p.online && <span className="chip warn">újracsatlakozás…</span>}
-        <LocationBar view={view} send={send} />
-        <h1 className="ellipsis" title={view.name}>
-          {view.name}
-        </h1>
-      </header>
+      <RoomBar view={view} send={send} username={p.username} online={p.online} open={p.open} onLeave={p.onLeave} onLogout={p.onLogout} />
 
       <main className="dm-stage">
         {p.map}
