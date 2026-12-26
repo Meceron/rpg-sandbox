@@ -449,6 +449,10 @@
     top: 10px;
     bottom: 10px;
   }
+  /* the turn order gives it place: who is on turn stays in sight */
+  .pl-stage:has(> .drawer:not([hidden])) .stage-top {
+    right: 398px;
+  }
   .unit-frame .face {
     width: 62px !important;
     height: 62px !important;

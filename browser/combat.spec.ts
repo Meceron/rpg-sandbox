@@ -44,6 +44,17 @@ test('a fight on the table: the DM starts it, the mage casts Magic Missile in he
     await expect(jaina.locator('.log-line', { hasText: /Lyra Napfény.*Magic Missile/ }).first()).toBeVisible({ timeout: 30_000 });
     await expect(firstLevel).not.toHaveAttribute('aria-label', before);
 
+    // in a small window the open panel leaves the one on turn in sight
+    const size = jaina.viewportSize()!;
+    await jaina.setViewportSize({ width: 1024, height: 768 });
+    const right = async (sel: string) => {
+      const b = (await jaina.locator(sel).boundingBox())!;
+      return b.x + b.width;
+    };
+    await expect.poll(async () => (await jaina.locator('.drawer').boundingBox())!.x - (await right('.turn-order .turn-face.turn'))).toBeGreaterThanOrEqual(0);
+    expect(await right('.turn-order')).toBeLessThanOrEqual((await jaina.locator('.drawer').boundingBox())!.x);
+    await jaina.setViewportSize(size);
+
     // the turn passes on: her button goes, the bar marks someone else, and the DM sees the same
     await endTurn.click();
     await expect(endTurn).toHaveCount(0);

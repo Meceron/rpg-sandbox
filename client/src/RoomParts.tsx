@@ -132,8 +132,15 @@ export function TurnOrder({ view, selectedId, onSelect }: { view: RoomView; sele
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = row.current;
-    const now = el?.querySelector<HTMLElement>('.turn');
-    if (el && now) el.scrollLeft = now.offsetLeft - (el.clientWidth - now.offsetWidth) / 2;
+    if (!el) return;
+    const center = () => {
+      const now = el.querySelector<HTMLElement>('.turn');
+      if (now) el.scrollLeft = now.offsetLeft - (el.clientWidth - now.offsetWidth) / 2;
+    };
+    center();
+    const watch = new ResizeObserver(center); // also when a panel takes some of its place
+    watch.observe(el);
+    return () => watch.disconnect();
   }, [combat.turnTokenId, combat.active]);
   if (!combat.active) return null;
   return (
