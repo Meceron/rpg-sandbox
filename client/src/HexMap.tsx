@@ -330,7 +330,8 @@ export function HexMap({
   const zoom = useRef<{ to: View; last: number } | null>(null);
   const frame = useRef(0);
   // only the cells on screen (and a margin) are drawn: see windowOf
-  const [win, setWin] = useState<MapWindow | null>(null);
+  const [win, setWinState] = useState<MapWindow | null>(null);
+  const winRef = useRef(win); // the newest, for the frames of a movement
   /** What the screen shows of the map at a view (the svg fills its holder, and only the holder keeps its place while the svg slides). */
   const seenAt = (v: View): MapRect | null => {
     const svg = svgRef.current;
@@ -340,20 +341,23 @@ export function HexMap({
     const seen = seenAt(v);
     if (!seen) return;
     const next = windowOf(seen, box);
-    setWin((prev) => (sameWindow(prev, next) ? prev : next));
+    if (sameWindow(winRef.current, next)) return;
+    winRef.current = next;
+    setWinState(next);
   };
-  /** Draw the map where the view is now (sharp, and with the cells it needs). */
-  const draw = () => {
-    drawn.current = viewRef.current;
+  /** Draw the map at a view, sharp, with the cells it needs. */
+  const draw = (v = viewRef.current) => {
+    drawn.current = v;
     if (svgRef.current) svgRef.current.style.transform = '';
-    gRef.current?.setAttribute('transform', transformOf(drawn.current));
-    updateWindow();
+    gRef.current?.setAttribute('transform', transformOf(v));
+    updateWindow(v);
   };
   /** Show the view by moving the picture of the map that is already drawn. */
   const slide = () => {
     const svg = svgRef.current;
     if (!svg) return;
     svg.classList.add('sliding');
+    svg.classList.toggle('panning', !zoom.current);
     const { x, y, k } = shiftBetween(drawn.current, viewRef.current, box, svg.clientWidth, svg.clientHeight);
     svg.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
   };
@@ -364,7 +368,7 @@ export function HexMap({
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     zoom.current = null;
-    svgRef.current?.classList.remove('sliding');
+    svgRef.current?.classList.remove('sliding', 'panning');
     draw();
     reportView();
     setViewState(viewRef.current);
@@ -402,7 +406,7 @@ export function HexMap({
     if (frame.current) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
-      if (win) draw();
+      if (winRef.current) draw();
       else slide();
       reportView();
     });
@@ -415,9 +419,9 @@ export function HexMap({
     z.last = now;
     viewRef.current = next;
     if (next === z.to) return settle();
-    const grown = next.k / drawn.current.k;
-    if (grown > 2 || grown < 0.5) draw(); // too far from what was drawn: the picture would be coarse
-    slide();
+    if (next.k > drawn.current.k * 2 && z.to.k > next.k)
+      draw(); // too far from what was drawn: the picture would be coarse
+    else slide();
     reportView();
     frame.current = requestAnimationFrame(zoomFrame);
   };
@@ -462,9 +466,13 @@ export function HexMap({
       const k = Math.min(maxZoom, Math.max(0.35, from.k * step ** -notches));
       const to = zoomedAt(viewRef.current, k, at.x, at.y);
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setView(to);
-      if (k < viewRef.current.k) updateWindow(to); // the cells that will come in are drawn before they are seen
       const running = zoom.current;
       zoom.current = { to, last: running?.last ?? performance.now() };
+      // going out, the map is drawn at once as it will be in the end, and shown bigger until it gets there: nothing is missing at the edges
+      if (k < viewRef.current.k) {
+        draw(to);
+        slide();
+      }
       if (!running) frame.current = requestAnimationFrame(zoomFrame);
     };
     svg.addEventListener('wheel', onWheel, { passive: false });

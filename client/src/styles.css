@@ -552,10 +552,13 @@ label.inline {
   cursor: grab;
   user-select: none;
 }
-/* while the map moves: the svg slides and grows as a picture (see HexMap); what is drawn beyond its edges can come in */
+/* while the map moves: the svg slides and grows as a picture (see HexMap) */
 .map.sliding {
   will-change: transform;
   transform-origin: 0 0;
+}
+/* what is drawn beyond its edges can come in */
+.map.panning {
   overflow: visible;
 }
 .map.painting {
