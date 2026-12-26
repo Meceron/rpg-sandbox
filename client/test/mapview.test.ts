@@ -40,9 +40,12 @@ test('a zoom keeps the point under the pointer in place, all the way of the glid
   const place = (v: typeof from) => [v.tx + 30 * v.k, v.ty + 40 * v.k];
   expect(place(to)).toEqual(place(from));
   let v = from;
+  let speed = 0;
   let frames = 0;
   while (v !== to && frames < 200) {
-    const next = glide(v, to, 16);
+    const step = glide(v, to, 16, speed);
+    const next = step.view;
+    speed = step.speed;
     expect(next.k).toBeGreaterThan(v.k);
     place(next).forEach((c, i) => expect(c).toBeCloseTo(place(from)[i]));
     v = next;
@@ -65,4 +68,22 @@ test('the drawn picture, moved and scaled, shows a point where the new view has 
   const want = pixel(now, 30, 40);
   expect(x * s.k + s.x).toBeCloseTo(want[0]);
   expect(y * s.k + s.y).toBeCloseTo(want[1]);
+});
+
+test('notches of the wheel one after the other are one even movement: the speed never jumps', () => {
+  let v = { tx: 0, ty: 0, k: 1 };
+  let to = v;
+  let speed = 0;
+  const steps: number[] = [];
+  for (let f = 0; f < 60; f++) {
+    if (f % 6 === 0 && f < 36) to = zoomedAt(v, to.k * 1.12, 30, 40); // ten notches a second
+    const next = glide(v, to, 16, speed);
+    steps.push(Math.log(next.view.k / v.k));
+    v = next.view;
+    speed = next.speed;
+  }
+  expect(v.k).toBeCloseTo(1.12 ** 6);
+  const running = steps.slice(12, 36);
+  expect(Math.max(...running)).toBeLessThan(Math.min(...running) * 2);
+  expect(Math.max(...steps.map((s, i) => Math.abs(s - (steps[i - 1] ?? 0))))).toBeLessThan(0.013);
 });

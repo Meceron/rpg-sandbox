@@ -36,14 +36,27 @@ export const centredOn = (v: Pan, box: MapRect, x: number, y: number): Pan => ({
 /** Zoom `k` with the point (x, y) of the map staying where it is on the screen. */
 export const zoomedAt = (v: Pan, k: number, x: number, y: number): Pan => ({ k, tx: v.tx + x * (v.k - k), ty: v.ty + y * (v.k - k) });
 
-/** The next view, `ms` later, on the way to another one: fast at first, slowing down; at the end it is `to` itself. */
-export function glide(v: Pan, to: Pan, ms: number): Pan {
-  const far = Math.log(to.k / v.k);
-  if (Math.abs(far) < 0.004) return to;
-  const k = v.k * Math.exp(far * (1 - Math.exp(-Math.max(0, ms) / 65)));
+/** How hard the glide is pulled to its goal (1/ms): most of the way is done in a fifth of a second. */
+const PULL = 0.02;
+/**
+ * The next view, `ms` later, on the way to another one; at the end it is `to` itself. The zoom moves like a damped spring: it keeps its
+ * `speed` (change of ln k per ms) when the next notch of the wheel moves the goal further, so many notches are one even movement.
+ */
+export function glide(v: Pan, to: Pan, ms: number, speed: number): { view: Pan; speed: number } {
+  const far = Math.log(v.k / to.k);
+  if (Math.abs(far) < 0.003) return { view: to, speed: 0 };
+  const from = speed * far < 0 ? speed : 0; // a turn back starts from rest
+  const t = Math.max(0, ms);
+  const push = from + PULL * far;
+  const left = (far + push * t) * Math.exp(-PULL * t);
+  if (left * far <= 0) return { view: to, speed: 0 };
+  const k = to.k * Math.exp(left);
   // the same point stays in place all the way
   const part = (k - v.k) / (to.k - v.k);
-  return { k, tx: v.tx + (to.tx - v.tx) * part, ty: v.ty + (to.ty - v.ty) * part };
+  return {
+    view: { k, tx: v.tx + (to.tx - v.tx) * part, ty: v.ty + (to.ty - v.ty) * part },
+    speed: (from - PULL * push * t) * Math.exp(-PULL * t),
+  };
 }
 
 /** How the picture drawn at one view has to be moved (in pixels, from its top left corner) and scaled to show another. */

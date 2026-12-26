@@ -326,8 +326,8 @@ export function HexMap({
   const [view, setViewState] = useState<View>({ tx: 0, ty: 0, k: 1 });
   const viewRef = useRef<View>(view);
   const drawn = useRef<View>(view);
-  /** The view a wheel zoom is on its way to, and the last frame of it. */
-  const zoom = useRef<{ to: View; last: number } | null>(null);
+  /** The view a wheel zoom is on its way to, the time of its last frame and its speed then. */
+  const zoom = useRef<{ to: View; last: number; speed: number } | null>(null);
   const frame = useRef(0);
   // only the cells on screen (and a margin) are drawn: see windowOf
   const [win, setWinState] = useState<MapWindow | null>(null);
@@ -415,11 +415,12 @@ export function HexMap({
   const zoomFrame = (now: number) => {
     const z = zoom.current;
     if (!z) return;
-    const next = glide(viewRef.current, z.to, now - z.last);
+    const { view: next, speed } = glide(viewRef.current, z.to, now - z.last, z.speed);
     z.last = now;
+    z.speed = speed;
     viewRef.current = next;
     if (next === z.to) return settle();
-    if (next.k > drawn.current.k * 2 && z.to.k > next.k)
+    if (next.k > drawn.current.k * 1.6 && z.to.k > next.k)
       draw(); // too far from what was drawn: the picture would be coarse
     else slide();
     reportView();
@@ -467,7 +468,7 @@ export function HexMap({
       const to = zoomedAt(viewRef.current, k, at.x, at.y);
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setView(to);
       const running = zoom.current;
-      zoom.current = { to, last: running?.last ?? performance.now() };
+      zoom.current = { to, last: running?.last ?? performance.now(), speed: running?.speed ?? 0 };
       // going out, the map is drawn at once as it will be in the end, and shown bigger until it gets there: nothing is missing at the edges
       if (k < viewRef.current.k) {
         draw(to);
