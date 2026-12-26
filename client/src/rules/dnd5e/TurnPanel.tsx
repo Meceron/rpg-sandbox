@@ -6,6 +6,46 @@ type Send = (m: ClientMsg) => void;
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
 
+/** How far the token may still go this turn, and how far in all (feet). */
+function movementOf(view: RoomView, token: TokenView): { leftFt: number; speedFt: number } {
+  const speedFt = speedOf(token) * (1 + (token.dashes ?? 0));
+  return { speedFt, leftFt: Math.max(0, speedFt - token.movementUsed * (view.battle.feetPerHex ?? 5)) };
+}
+
+/** A player's line over the action bar: whose bar it is, and in a fight whose turn it is and what is left of the hero's own. */
+export function TurnLine({ view, token }: { view: RoomView; token: TokenView }) {
+  const { combat, tokens } = view.battle;
+  const own = combat.active && combat.turnTokenId === token.id;
+  const now = tokens.find((t) => t.id === combat.turnTokenId);
+  const { leftFt, speedFt } = movementOf(view, token);
+  const orb = (label: string, used: boolean | undefined, cls: string) => (
+    <span className={`orb ${cls} ${used ? 'used' : ''}`} title={`${label}: ${used ? 'elhasználva' : 'még megvan'}`}>
+      {label}
+    </span>
+  );
+  return (
+    <div className="turn-line">
+      <span className="action-owner ellipsis" title={`${token.name} akciói`}>
+        {token.name}
+      </span>
+      {combat.active && (
+        <>
+          <b className={`ellipsis ${own ? 'own-turn' : ''}`}>{own ? 'Te jössz!' : now ? `${now.name} van soron` : 'Más van soron'}</b>
+          {orb('Akció', token.actionUsed, 'eco-action')}
+          {orb('Bónusz akció', token.bonusUsed, 'eco-bonus')}
+          {orb('Reakció', token.reactionUsed, 'eco-reaction')}
+          <span className="turn-move">
+            Mozgás{' '}
+            <b>
+              {leftFt} / {speedFt} láb
+            </b>
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The turn's economy of the selected token in combat: action, bonus action, reaction, movement, and the actions of the turn. */
 export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; token: TokenView | null }) {
   const [help, setHelp] = useState('');
@@ -14,10 +54,8 @@ export function TurnPanel({ view, send, token }: { view: RoomView; send: Send; t
   const isDm = view.you.role === 'dm';
   if (!token || !combat.active || token.dead || !(isDm || token.ownerId === view.you.playerId)) return null;
 
-  const feet = view.battle.feetPerHex ?? 5;
   const ownTurn = combat.turnTokenId === token.id;
-  const speedFt = speedOf(token) * (1 + (token.dashes ?? 0));
-  const leftFt = Math.max(0, speedFt - token.movementUsed * feet);
+  const { leftFt, speedFt } = movementOf(view, token);
   const stuck = !isDm && token.conditions.some((c) => CANNOT_ACT.includes(c));
   const allies = view.battle.tokens.filter((t) => t.id !== token.id && t.kind === token.kind && !t.dead);
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import {
   castableSpells,
+  describeEffects,
   isSmiteSpell,
   monsterAbilitySpells,
   monsterBlockSpells,
@@ -14,13 +15,16 @@ import {
 } from '@rpg/shared';
 import { useImageKey } from '../../imageKey';
 import { useMonster } from '../../monsterStore';
-import { useCatalog, useSpells } from '../../Spells';
+import { useTableKey } from '../../RoomParts';
+import { castingShort, useCatalog, useSpells } from '../../Spells';
 import type { RulesPanelProps } from '..';
 import { dismissNotice, refuse, requestAction, useNotice } from './actionRequest';
 import { showPanel } from '../../showPanel';
 import { arrangeBar, BAR_SIZE, clampBarSize, moveSlot, readBarSize, readLayout, writeBarSize, writeLayout, type BarLayout } from './barLayout';
 import { featureBlock, type FeatureState } from './featureBlock';
 import { attackIcon, featureIcon, slotPicture, spellIcon, TURN_ICONS } from './icons';
+import { partText, sign } from './AttackPanel';
+import { TurnLine } from './TurnPanel';
 import { useAttackOptions } from './useAttackOptions';
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
@@ -91,11 +95,25 @@ interface Slot {
   sign: string;
   badge?: string;
   dim?: boolean;
+  tip: Omit<Tip, 'name'>;
   run: () => void;
 }
 
+/** What a player reads of the action under the pointer, in the corner of the map. */
+interface Tip {
+  name: string;
+  range?: string;
+  /** What it takes of the turn. */
+  cost?: string;
+  effect: string[];
+  note?: string;
+}
+const COST = { action: 'Akció', bonus: 'Bónusz akció', free: 'Szabad', none: undefined } as const;
+/** The keys of the first ten actions. */
+const HOTKEYS = '1234567890';
+
 /** The actions of the selected creature under the map: one click does it, on the target marked on the map. */
-export function ActionBar({ view, send, session, token, targeting, lead }: RulesPanelProps) {
+export function ActionBar({ view, send, session, token, targeting }: RulesPanelProps) {
   const isDm = view.you.role === 'dm';
   const allowed = !!token && !token.dead && (isDm || token.ownerId === view.you.playerId);
   const who = token ? (token.characterId ?? token.monsterId ?? token.id) : '';
@@ -125,6 +143,8 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
     if (save) writeBarSize(n);
   };
   const notice = useNotice();
+  const [tip, setTip] = useState<Tip | null>(null);
+  useEffect(() => setTip(null), [who]);
   const imageKey = useImageKey();
   useEffect(() => {
     if (!notice) return;
@@ -149,6 +169,13 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
     };
   }, [bar]);
 
+  // the number keys press the first ten actions of a player's bar
+  useTableKey((e) => {
+    if (isDm || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    const at = HOTKEYS.indexOf(e.key);
+    if (at >= 0) bar?.querySelectorAll<HTMLElement>('.action-slot[data-action]')[at]?.click();
+  });
+
   // the bar always stands under the map (the map does not jump when the selection changes): empty when there is nothing of the viewer's to show
   const frame = (label: string, body: ReactNode) => (
     <div className="action-bar" ref={setBar} aria-label={label} style={{ '--action-h': `${size}px` } as CSSProperties}>
@@ -160,7 +187,6 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
     return frame(
       'Akciósáv',
       <div className="action-slots">
-        {lead}
         <span className="muted small action-empty">{isDm ? 'Jelölj ki egy lényt az akcióihoz.' : 'Nincs karaktered a pályán.'}</span>
       </div>,
     );
@@ -211,6 +237,12 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
         icon: attackIcon(o.name),
         sign: o.range ? '🏹' : '⚔',
         badge: o.steps ? `×${o.steps.length}` : undefined,
+        tip: {
+          range: [o.reach !== null ? `${o.reach} láb` : '', o.range ? o.range.join('/') + ' láb' : ''].filter(Boolean).join(', '),
+          cost: COST.action,
+          effect: [`${sign(w.bonus)} a találatra`, w.damage.map(partText).join(' + ')],
+          note: [o.steps ? `${o.steps.length} támadás egy akcióból.` : '', w.spells.length ? `Rajta: ${w.spells.join(', ')}.` : ''].join(' ').trim(),
+        },
         run: () => {
           if (!marked) return noTarget(o.name);
           if (marked.id === token.id) return refuse(`${o.name}: magadat nem támadhatod, jelölj más célpontot.`);
@@ -227,6 +259,14 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
       iconRef: s.icon,
       sign: '✨',
       badge: s.level ? String(s.level) : undefined,
+      tip: {
+        range: s.range,
+        cost: castingShort(s.castingText),
+        effect: describeEffects(s, sheet?.level).slice(0, 4),
+        note: [s.level ? `${s.level}. szintű varázslat.` : 'Trükk, nem fogyaszt varázshelyet.', s.concentration ? 'Koncentrációt igényel.' : '']
+          .join(' ')
+          .trim(),
+      },
       run: () => requestAction({ tokenId: token.id, kind: 'spell', id: s.id }),
     })),
     // the hero's aimed abilities (a breath, a teleport): run by the spell panel
@@ -239,6 +279,7 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
         icon: featureIcon(a.feature),
         sign: '⭐',
         badge: f?.left === null || f?.left === undefined ? undefined : String(f.left),
+        tip: { cost: f && COST[f.cost], effect: [a.text] },
         run: () => requestAction({ tokenId: token.id, kind: 'spell', id: a.id }),
       };
     }),
@@ -252,6 +293,7 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
         sign: '⭐',
         badge: f.max === null ? undefined : String(f.left ?? 0),
         dim: !f.key.startsWith('wild-shape') && !!featureBlock(f, state),
+        tip: { cost: COST[f.cost], effect: [f.summary], note: f.max === null ? undefined : `Még ${f.left ?? 0} / ${f.max} használat.` },
         run: () => feature(f),
       })),
     ...(combat.active
@@ -261,6 +303,7 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
           title: `${name}: ${title} (akció)`,
           icon: TURN_ICONS[kind],
           sign: '⏱',
+          tip: { cost: COST.action, effect: [title] },
           dim: isDm ? state.ownTurn && state.actionUsed : !state.ownTurn || state.actionUsed || state.stuck,
           run: () => {
             if (kind === 'help' && !marked) return noTarget(name);
@@ -302,18 +345,39 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
           {notice.text}
         </p>
       )}
+      {!isDm && <TurnLine view={view} token={token} />}
+      {!isDm && tip && (
+        <div className="action-tip" role="tooltip">
+          <header>
+            <b>{tip.name}</b>
+            {tip.range && <span>{tip.range}</span>}
+          </header>
+          {tip.cost && <span>{tip.cost}</span>}
+          {tip.effect.filter(Boolean).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {tip.note && <p className="tip-note">{tip.note}</p>}
+          <p className="tip-how">Húzással átrendezhető, jobb klikkel elrejthető.</p>
+        </div>
+      )}
       <div className="action-slots" onDragOver={over} onDrop={(e) => drop(e, null)}>
-        {lead}
-        {/* whose actions these are: a player selecting someone else's creature still sees their own hero's bar */}
-        <span className="action-owner" title={`${token.name} akciói`}>
-          {token.name}
-        </span>
-        {shown.map((s) => (
+        {/* whose actions these are (a player's bar says it in its own line, the DM's card above the bar) */}
+        {isDm && (
+          <span className="action-owner" title={`${token.name} akciói`}>
+            {token.name}
+          </span>
+        )}
+        {shown.map((s, i) => (
           <button
             key={s.key}
-            className={`action-slot ${s.dim ? 'dim' : ''}`}
-            title={`${s.title}\nHúzással átrendezhető, jobb klikkel elrejthető.`}
+            data-action={s.key}
+            className={`action-slot ${s.dim ? 'dim' : ''} ${i && s.key.startsWith('t:') && !shown[i - 1].key.startsWith('t:') ? 'turn-start' : ''}`}
+            title={isDm ? `${s.title}\nHúzással átrendezhető, jobb klikkel elrejthető.` : undefined}
             aria-label={s.name}
+            onPointerEnter={() => setTip({ name: s.name, ...s.tip })}
+            onPointerLeave={() => setTip(null)}
+            onFocus={() => setTip({ name: s.name, ...s.tip })}
+            onBlur={() => setTip(null)}
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData(DRAG, s.key);
@@ -337,6 +401,11 @@ export function ActionBar({ view, send, session, token, targeting, lead }: Rules
                 onLoad={(e) => (e.currentTarget.style.display = '')}
               />
               {s.badge && <span className="action-badge">{s.badge}</span>}
+              {!isDm && i < HOTKEYS.length && (
+                <span className="action-key" aria-hidden>
+                  {HOTKEYS[i]}
+                </span>
+              )}
             </span>
             <span className="action-name">{s.name}</span>
           </button>

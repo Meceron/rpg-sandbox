@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, env, login, openAdventure, tell } from './helpers';
+import { ADVENTURE, command, env, login, openAdventure, tell } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -28,12 +28,15 @@ test('a druid takes a beast shape from the feature list and turns back', async (
   const mine = page.locator('g.token', { hasText: 'BO' });
   await mine.locator('circle.body').click({ force: true });
 
+  await command(page, 'Képesség');
   const feature = page.locator('.feature-panel details', { hasText: 'Wild Shape' });
   await feature.locator('summary').click();
   await feature.getByLabel('Melyik alakot veszed fel?').selectOption({ label: 'Dire Rat · CR 1/4 · 11 HP · VÉ 13 · 30 ft.' });
   await feature.getByRole('button', { name: /Átalakulás/ }).click();
   await expect(feature.getByText('Alakban:')).toContainText('Dire Rat');
+  await command(page, 'Állapot');
   await expect(page.getByText('Statblokk')).toBeVisible();
+  await command(page, 'Képesség');
   await expect(feature.getByRole('button', { name: /Vége/ })).toHaveCount(0); // the form is left with its own button
   await expect(page.getByText('Wild Shape: Dire Rat').first()).toBeVisible();
 

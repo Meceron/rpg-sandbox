@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
 import { centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
-import { CellLayer, type Block, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
+import { CellLayer, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
@@ -152,7 +152,6 @@ function hoverPoints(h: Hex): string {
 
 const initials = (name: string) => Array.from(name.trim()).slice(0, 2).join('').toUpperCase();
 
-const NO_CELLS: Block[] = [];
 export function HexMap({
   battle,
   rulesetId,
@@ -277,8 +276,7 @@ export function HexMap({
   const viewRef = useRef<View>({ tx: 0, ty: 0, k: 1 });
   const underRef = useRef<SVGGElement>(null);
   const groundRef = useRef<HTMLDivElement>(null);
-  const fogRef = useRef<HTMLDivElement>(null);
-  const layers = useRef<{ ground: CellLayer; fog: CellLayer } | null>(null);
+  const layer = useRef<CellLayer | null>(null);
   /** The view a wheel zoom is on its way to, the time of its last frame and its speed then. */
   const zoom = useRef<{ to: View; last: number; speed: number } | null>(null);
   const frame = useRef(0);
@@ -292,8 +290,7 @@ export function HexMap({
     const transform = transformOf(viewRef.current);
     gRef.current?.setAttribute('transform', transform);
     underRef.current?.setAttribute('transform', transform);
-    layers.current?.ground.paint(viewRef.current, still);
-    layers.current?.fog.paint(viewRef.current, still);
+    layer.current?.paint(viewRef.current, still);
     publishView(seenNow());
   };
   const stopMoving = () => {
@@ -335,13 +332,9 @@ export function HexMap({
   const opacity = battle.background?.opacity ?? 1;
 
   useLayoutEffect(() => {
-    const ground = new CellLayer(groundRef.current!, box, cells.length, true);
-    const fog = new CellLayer(fogRef.current!, box, cells.length, false);
-    layers.current = { ground, fog };
-    return () => {
-      ground.destroy();
-      fog.destroy();
-    };
+    const ground = new CellLayer(groundRef.current!, box, cells.length);
+    layer.current = ground;
+    return () => ground.destroy();
   }, [cells, box]);
   const groundBlocks = useMemo(() => sortCells(cells, (c) => terrain[c.key] ?? 'floor', 'seg', SIZE), [cells, terrain]);
   // Keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does.
@@ -359,21 +352,23 @@ export function HexMap({
       SIZE + 1,
     );
   }, [fogKey, cells]);
-  // the DM's fog is a light tint: it is drawn in one with the ground, a layer less for the browser to lay over the others in every frame
-  const veil = isDm ? fogBlocks : NO_CELLS;
+  // What the player does not know is hidden by the fog, and that is drawn in one with the ground: so what lies on the ground (over it) is
+  // left out there, else it would show on the black.
+  const [unknown, remembered] = useMemo(() => {
+    if (isDm || fogKey === null) return [null, null];
+    const rowsText = fogKey.split('\n');
+    const now = (state: string) => new Set(cells.filter((c) => (rowsText[c.row]?.[c.col] ?? '0') === state).map((c) => c.key));
+    return [now('0'), now('1')];
+  }, [isDm, fogKey, cells]);
+  const known = (c: { q: number; r: number }) => !unknown?.has(hexKey(c.q, c.r));
+  const knownPart = (z: ZoneView): ZoneView => (unknown ? { ...z, cells: z.cells.filter(known) } : z);
   useLayoutEffect(() => {
     if (!inks) return;
     const at = { x: pic.minX * SIZE, y: pic.minY * SIZE, w: pic.width * SIZE, h: pic.height * SIZE };
-    layers.current!.ground.set(groundBlocks, inks, url ? { url, at, opacity } : null, veil);
+    layer.current!.set(groundBlocks, inks, url ? { url, at, opacity } : null, fogBlocks);
     show(!zoom.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the picture's place follows from the cells
-  }, [groundBlocks, inks, url, opacity, veil]);
-  useLayoutEffect(() => {
-    if (!inks) return;
-    layers.current!.fog.set(isDm ? NO_CELLS : fogBlocks, inks);
-    show(!zoom.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads refs
-  }, [fogBlocks, inks, isDm]);
+  }, [groundBlocks, inks, url, opacity, fogBlocks]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -667,7 +662,7 @@ export function HexMap({
   return (
     <div className="map-wrap">
       <div ref={groundRef} className="map-cells" />
-      {/* what lies on the ground, under the fog */}
+      {/* what lies on the ground */}
       <svg className={`map-under ${animate ? 'anim' : ''}`} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}>
         <g ref={underRef} transform={transformOf(viewRef.current)}>
           {paintPreview &&
@@ -677,7 +672,7 @@ export function HexMap({
             <g pointerEvents="none">
               {battle.furniture.map((f) => {
                 const at = carried?.id === f.id ? carried : f;
-                return (
+                const piece = (
                   <FurniturePiece
                     key={f.id}
                     kind={f.kind}
@@ -690,6 +685,14 @@ export function HexMap({
                     selected={arranging && furnishing!.selectedId === f.id}
                   />
                 );
+                // where nobody looks now it is as dim as the ground there
+                return remembered?.has(hexKey(f.q, f.r)) ? (
+                  <g key={f.id} opacity={0.45}>
+                    {piece}
+                  </g>
+                ) : (
+                  piece
+                );
               })}
             </g>
           )}
@@ -701,14 +704,14 @@ export function HexMap({
 
           {reach &&
             [...reach.keys()]
-              .filter((key) => !occupied.has(key))
+              .filter((key) => !occupied.has(key) && !unknown?.has(key))
               .map((key) => <polygon key={key} points={points.get(key)} className="hex reach" pointerEvents="none" />)}
 
           <g pointerEvents="none" className="zones">
             {(battle.zones ?? []).map((z) => (
               <ZoneShape
                 key={z.id}
-                zone={z}
+                zone={knownPart(z)}
                 points={points}
                 size={SIZE}
                 motion={live && z.follows && timeline.moves.has(z.follows) ? { n: live.n, ...timeline.moves.get(z.follows)! } : undefined}
@@ -720,7 +723,7 @@ export function HexMap({
                 .map((o) => (
                   <ZoneShape
                     key={`gone-${o.id}`}
-                    zone={o}
+                    zone={knownPart(o)}
                     points={points}
                     size={SIZE}
                     onGone={() => setOldZones((list) => list.filter((x) => x.id !== o.id))}
@@ -737,17 +740,17 @@ export function HexMap({
 
           {aim && aimCells && !aimOut && (
             <g pointerEvents="none" className={`area-template ${aim.locked ? 'locked' : ''}`}>
-              {aimCells.map((c) => (
+              {aimCells.filter(known).map((c) => (
                 <polygon key={hexKey(c.q, c.r)} points={points.get(hexKey(c.q, c.r))} className="hex area" />
               ))}
-              {aim.area.origin === 'point' && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-aim" />}
+              {aim.area.origin === 'point' && aimAt && known(aimAt) && <polygon points={hoverPoints(aimAt)} className="hex area-aim" />}
             </g>
           )}
           {aim && aimOut && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-out" pointerEvents="none" />}
 
-          {hover && !aim && <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />}
+          {hover && !aim && known(hover) && <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />}
 
-          {battle.entrance && (
+          {battle.entrance && known(battle.entrance) && (
             <g pointerEvents="none" className="entrance-mark">
               <polygon points={hoverPoints(battle.entrance)} className="hex entrance" />
               <text
@@ -762,7 +765,6 @@ export function HexMap({
           )}
         </g>
       </svg>
-      <div ref={fogRef} className="map-cells" />
       <svg
         ref={svgRef}
         className={`map ${paintBrush ? 'painting' : ''} ${onPickCell || pickingTarget ? 'picking' : ''} ${imageUrl ? 'has-bg' : ''} ${aim ? 'aiming' : ''} ${arranging ? `furnishing ${furnishing!.place ? 'placing' : ''}` : ''} ${animate ? 'anim' : ''}`}

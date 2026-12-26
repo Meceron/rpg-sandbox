@@ -1,7 +1,7 @@
 // The user interface of a rule system. The room screen is the same for every system (map, party, log, dice); what is
 // specific to the rules (attack, turn actions, spells, death saves ...) comes from the UI registered for the system's engine.
 // A rules module adds its UI by calling registerRulesUi(...) from a file imported in rules/all.ts.
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType } from 'react';
 import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type SpellDef, type TokenView } from '@rpg/shared';
 import type { Session } from '../api';
 import type { IconName, Plate } from '../icons';
@@ -17,15 +17,13 @@ export interface Targeting {
   setPicking: (on: boolean) => void;
 }
 
-/** What a panel in the sidebar gets: the room view, the way to send a message, the selected token. */
+/** What a panel of the drawer gets: the room view, the way to send a message, the selected token. */
 export interface RulesPanelProps {
   view: RoomView;
   send: Send;
   session: Session;
   token: TokenView | null;
   targeting: Targeting;
-  /** The action bar only: what stands first in it (the dice button, when there is no left column for it). */
-  lead?: ReactNode;
 }
 
 /** What an extra block inside the token panel gets (death saves, a wound track ...). */
