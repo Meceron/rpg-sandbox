@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
-import { centredOn, offerMover, publishView, visibleRect } from './mapView';
+import { centredOn, glide, offerMover, publishView, shiftBetween, visibleRect, zoomedAt, type MapRect } from './mapView';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
 import {
@@ -146,28 +146,11 @@ const WINDOW_BLOCK = SIZE * 8;
  * map the screen shows a few dozen of its thousands of cells, and drawing (rasterising) all of them on every frame is what made
  * panning stutter; null when most of the map is on screen anyway.
  */
-function windowOf(svg: SVGSVGElement, g: SVGGElement, box: { x: number; y: number; w: number; h: number }): MapWindow | null {
-  const m = g.getScreenCTM();
-  if (!m) return null;
-  const rect = svg.getBoundingClientRect();
-  if (!rect.width || !rect.height) return null;
-  const inv = m.inverse();
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const [x, y] of [
-    [rect.left, rect.top],
-    [rect.right, rect.top],
-    [rect.left, rect.bottom],
-    [rect.right, rect.bottom],
-  ]) {
-    const p = new DOMPoint(x, y).matrixTransform(inv);
-    xs.push(p.x);
-    ys.push(p.y);
-  }
-  const x0 = Math.floor((Math.min(...xs) - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const y0 = Math.floor((Math.min(...ys) - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const x1 = Math.ceil((Math.max(...xs) + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
-  const y1 = Math.ceil((Math.max(...ys) + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
+function windowOf(seen: MapRect, box: MapRect): MapWindow | null {
+  const x0 = Math.floor((seen.x - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
+  const y0 = Math.floor((seen.y - WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
+  const x1 = Math.ceil((seen.x + seen.w + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
+  const y1 = Math.ceil((seen.y + seen.h + WINDOW_BLOCK) / WINDOW_BLOCK) * WINDOW_BLOCK;
   // most of the map shows: no window (no rebuilding while panning around a map that is barely zoomed)
   if ((x1 - x0) * (y1 - y0) >= box.w * box.h * 0.6) return null;
   return { x0, y0, x1, y1 };
@@ -336,74 +319,107 @@ export function HexMap({
   const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
-  // The view (pan and zoom). The ref is the truth: a pan moves the map's transform directly, frame by frame, without a render of
-  // this (big) component for every pointer move; the state follows when the pan ends, and a zoom or a reset sets both.
+  // The view (pan and zoom). viewRef is the truth: what the screen shows now. A pan and a zoom change it frame by frame without a
+  // render of this (big) component; the state follows when the movement ends. `drawn` is the view the map is really drawn at (the
+  // transform of the g): while it moves, the svg slides and grows as a picture (a CSS transform, which the browser moves without
+  // painting the thousands of cells again), and it is drawn anew, sharp, at the end.
   const [view, setViewState] = useState<View>({ tx: 0, ty: 0, k: 1 });
   const viewRef = useRef<View>(view);
-  const setView = (next: View | ((v: View) => View)) => {
-    const v = typeof next === 'function' ? next(viewRef.current) : next;
-    viewRef.current = v;
-    setViewState(v);
-  };
+  const drawn = useRef<View>(view);
+  /** The view a wheel zoom is on its way to, and the last frame of it. */
+  const zoom = useRef<{ to: View; last: number } | null>(null);
+  const frame = useRef(0);
   // only the cells on screen (and a margin) are drawn: see windowOf
   const [win, setWin] = useState<MapWindow | null>(null);
-  /** Tell the minimap what is on the screen (nothing here is drawn again for it). */
-  const reportView = () => {
+  /** What the screen shows of the map at a view (the svg fills its holder, and only the holder keeps its place while the svg slides). */
+  const seenAt = (v: View): MapRect | null => {
     const svg = svgRef.current;
-    if (svg) publishView(visibleRect(viewRef.current, box, svg.clientWidth, svg.clientHeight));
+    return svg && visibleRect(v, box, svg.clientWidth, svg.clientHeight);
   };
-  const updateWindow = () => {
-    const svg = svgRef.current;
-    const g = gRef.current;
-    if (!svg || !g) return;
-    reportView();
-    const next = windowOf(svg, g, box);
+  const updateWindow = (v = viewRef.current) => {
+    const seen = seenAt(v);
+    if (!seen) return;
+    const next = windowOf(seen, box);
     setWin((prev) => (sameWindow(prev, next) ? prev : next));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs; what it depends on is the view and the size of the map
-  useLayoutEffect(updateWindow, [view, box]);
+  /** Draw the map where the view is now (sharp, and with the cells it needs). */
+  const draw = () => {
+    drawn.current = viewRef.current;
+    if (svgRef.current) svgRef.current.style.transform = '';
+    gRef.current?.setAttribute('transform', transformOf(drawn.current));
+    updateWindow();
+  };
+  /** Show the view by moving the picture of the map that is already drawn. */
+  const slide = () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    svg.classList.add('sliding');
+    const { x, y, k } = shiftBetween(drawn.current, viewRef.current, box, svg.clientWidth, svg.clientHeight);
+    svg.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  };
+  /** Tell the minimap what is on the screen (nothing here is drawn again for it). */
+  const reportView = () => publishView(seenAt(viewRef.current));
+  /** The movement ends where the map is now: it is drawn there, and the state catches up. */
+  const settle = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    zoom.current = null;
+    svgRef.current?.classList.remove('sliding');
+    draw();
+    reportView();
+    setViewState(viewRef.current);
+  };
+  const setView = (v: View) => {
+    viewRef.current = v;
+    settle();
+  };
+  useLayoutEffect(() => {
+    if (zoom.current) return settle(); // (another map came while this one was moving)
+    updateWindow();
+    reportView();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs; what it depends on is the size of the map
+  }, [box]);
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => updateWindow());
+    const ro = new ResizeObserver(() => {
+      if (zoom.current) return settle();
+      updateWindow();
+      reportView();
+    });
     ro.observe(svg);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one observer for the life of the map; updateWindow reads refs
   }, [box]);
-  useEffect(() => offerMover((x, y) => setView((v) => centredOn(v, box, x, y))), [box]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setView reads refs and the size of the map
+  useEffect(() => offerMover((x, y) => setView(centredOn(viewRef.current, box, x, y))), [box]);
   const visible = useMemo(() => (win ? cells.filter((c) => c.x >= win.x0 && c.x <= win.x1 && c.y >= win.y0 && c.y <= win.y1) : cells), [cells, win]);
-  // A pan's frame: the newest pointer position is drawn once per animation frame. When the whole map is drawn (no window), the
-  // drawing itself is not touched: the svg element slides as a picture (a CSS transform, which the browser moves without painting
-  // the thousands of cells again), and the view takes the new place when the pan ends.
-  const panFrame = useRef(0);
-  const panShift = useRef<{ dx: number; dy: number } | null>(null);
-  useEffect(() => () => cancelAnimationFrame(panFrame.current), []);
-  const panTo = (v: View, dx: number, dy: number) => {
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // A pan's frame: the newest pointer position is shown once per animation frame. When only a part of the map is drawn (a window),
+  // that small part is drawn again in every frame, so the cells that come in are there.
+  const panTo = (v: View) => {
     viewRef.current = v;
-    if (panShift.current) panShift.current = { dx, dy };
-    if (panFrame.current) return;
-    panFrame.current = requestAnimationFrame(() => {
-      panFrame.current = 0;
-      const shift = panShift.current;
-      if (shift && svgRef.current) {
-        svgRef.current.style.transform = `translate(${shift.dx}px, ${shift.dy}px)`;
-        reportView();
-      } else {
-        gRef.current?.setAttribute('transform', transformOf(viewRef.current));
-        updateWindow();
-      }
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      if (win) draw();
+      else slide();
+      reportView();
     });
   };
-  const endPan = () => {
-    cancelAnimationFrame(panFrame.current);
-    panFrame.current = 0;
-    if (panShift.current && svgRef.current) {
-      svgRef.current.style.transform = '';
-      svgRef.current.classList.remove('panning');
-    }
-    panShift.current = null;
-    gRef.current?.setAttribute('transform', transformOf(viewRef.current));
-    setView(viewRef.current); // the pan ends: the state catches up with the map
+  // A zoom's frame: a wheel gives only a few steps a second, so the map glides from one to the next.
+  const zoomFrame = (now: number) => {
+    const z = zoom.current;
+    if (!z) return;
+    const next = glide(viewRef.current, z.to, now - z.last);
+    z.last = now;
+    viewRef.current = next;
+    if (next === z.to) return settle();
+    const grown = next.k / drawn.current.k;
+    if (grown > 2 || grown < 0.5) draw(); // too far from what was drawn: the picture would be coarse
+    slide();
+    reportView();
+    frame.current = requestAnimationFrame(zoomFrame);
   };
   const [hover, setHover] = useState<Hex | null>(null);
   const [pending, setPending] = useState<Map<string, Terrain>>(new Map());
@@ -436,23 +452,32 @@ export function HexMap({
     if (!svg) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const m = svg.getScreenCTM();
-      if (!m) return;
-      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-      setView((v) => {
-        const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
-        const k = Math.min(maxZoom, Math.max(0.35, v.k * (e.deltaY < 0 ? step : 1 / step)));
-        return { k, tx: p.x - ((p.x - v.tx) * k) / v.k, ty: p.y - ((p.y - v.ty) * k) / v.k };
-      });
+      if (drag.current?.moved && drag.current.mode === 'pan') return; // one movement at a time
+      const at = pointFromEvent(e);
+      if (!at) return;
+      const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
+      // a notch of a wheel is one step, the fine movements of a touchpad are parts of one
+      const notches = Math.max(-1, Math.min(1, (e.deltaMode ? e.deltaY * 33 : e.deltaY) / 100));
+      const from = zoom.current?.to ?? viewRef.current;
+      const k = Math.min(maxZoom, Math.max(0.35, from.k * step ** -notches));
+      const to = zoomedAt(viewRef.current, k, at.x, at.y);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setView(to);
+      if (k < viewRef.current.k) updateWindow(to); // the cells that will come in are drawn before they are seen
+      const running = zoom.current;
+      zoom.current = { to, last: running?.last ?? performance.now() };
+      if (!running) frame.current = requestAnimationFrame(zoomFrame);
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
-  }, [maxZoom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs and the size of the map
+  }, [maxZoom, box]);
 
   /** The pointer's place in map units. */
   const pointFromEvent = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
-    const m = gRef.current?.getScreenCTM();
-    return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
+    const holder = svgRef.current?.parentElement?.getBoundingClientRect();
+    const seen = seenAt(viewRef.current);
+    if (!holder?.width || !seen) return null;
+    return { x: seen.x + ((e.clientX - holder.left) / holder.width) * seen.w, y: seen.y + ((e.clientY - holder.top) / holder.height) * seen.h };
   };
   const hexFromEvent = (e: { clientX: number; clientY: number }): Hex | null => {
     const p = pointFromEvent(e);
@@ -504,6 +529,7 @@ export function HexMap({
 
   const onPointerDown = (e: React.PointerEvent) => {
     svgRef.current?.setPointerCapture(e.pointerId);
+    if (zoom.current) settle(); // a press takes hold of the map where it is
     const painting = paintBrush !== null && e.button === 0;
     drag.current = { x: e.clientX, y: e.clientY, tx: viewRef.current.tx, ty: viewRef.current.ty, moved: false, mode: painting ? 'paint' : 'pan' };
     if (arranging && !aim && !furnishing!.place && e.button === 0) {
@@ -552,17 +578,12 @@ export function HexMap({
       return;
     }
     setHover(null);
-    if (!win && svgRef.current) {
-      panShift.current = { dx: 0, dy: 0 };
-      svgRef.current.classList.add('panning');
-    }
     panMove(d, e);
   };
   const panMove = (d: NonNullable<typeof drag.current>, e: { clientX: number; clientY: number }) => {
-    const scale = svgRef.current?.getScreenCTM()?.a ?? 1;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    panTo({ ...viewRef.current, tx: d.tx + dx / scale, ty: d.ty + dy / scale }, dx, dy);
+    const seen = seenAt(viewRef.current);
+    const scale = seen ? svgRef.current!.clientWidth / (seen.w * viewRef.current.k) : 1;
+    panTo({ ...viewRef.current, tx: d.tx + (e.clientX - d.x) / scale, ty: d.ty + (e.clientY - d.y) / scale });
   };
 
   /** A point-origin template can only be put within the spell's range. */
@@ -574,7 +595,7 @@ export function HexMap({
     drag.current = null;
     if (!d) return;
     if (d.mode === 'pan' && d.moved) {
-      endPan();
+      settle();
     }
     if (d.mode === 'paint') {
       anchor.current = null;
@@ -684,7 +705,7 @@ export function HexMap({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
-          if (drag.current?.mode === 'pan' && drag.current.moved) endPan();
+          if (drag.current?.mode === 'pan' && drag.current.moved) settle();
           drag.current = null;
           setCarried(null);
         }}
@@ -702,7 +723,7 @@ export function HexMap({
           if (aim?.locked) return lockAim(null); // a right click takes the template back
           // a long touch ends with a lifted finger: that is no click any more
           if (drag.current?.mode === 'pan') {
-            if (drag.current.moved) endPan();
+            if (drag.current.moved) settle();
             drag.current = null;
           }
           const h = hexFromEvent(e);
@@ -715,8 +736,8 @@ export function HexMap({
           else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);
         }}
       >
-        {/* while a whole map slides (see panTo) the svg moves, not this: it keeps the view the pan started from */}
-        <g ref={gRef} transform={transformOf(panShift.current ? view : viewRef.current)}>
+        {/* while the map slides the svg moves, not this (see drawn) */}
+        <g ref={gRef} transform={transformOf(drawn.current)}>
           {imageUrl && (
             <image
               href={imageUrl}

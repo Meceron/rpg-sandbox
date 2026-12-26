@@ -552,9 +552,11 @@ label.inline {
   cursor: grab;
   user-select: none;
 }
-/* panning a map that is drawn whole: the svg slides as a picture (see HexMap) */
-.map.panning {
+/* while the map moves: the svg slides and grows as a picture (see HexMap); what is drawn beyond its edges can come in */
+.map.sliding {
   will-change: transform;
+  transform-origin: 0 0;
+  overflow: visible;
 }
 .map.painting {
   cursor: crosshair;

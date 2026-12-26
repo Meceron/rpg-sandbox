@@ -33,6 +33,27 @@ export const centredOn = (v: Pan, box: MapRect, x: number, y: number): Pan => ({
   ty: box.y + box.h / 2 - y * v.k,
 });
 
+/** Zoom `k` with the point (x, y) of the map staying where it is on the screen. */
+export const zoomedAt = (v: Pan, k: number, x: number, y: number): Pan => ({ k, tx: v.tx + x * (v.k - k), ty: v.ty + y * (v.k - k) });
+
+/** The next view, `ms` later, on the way to another one: fast at first, slowing down; at the end it is `to` itself. */
+export function glide(v: Pan, to: Pan, ms: number): Pan {
+  const far = Math.log(to.k / v.k);
+  if (Math.abs(far) < 0.004) return to;
+  const k = v.k * Math.exp(far * (1 - Math.exp(-Math.max(0, ms) / 65)));
+  // the same point stays in place all the way
+  const part = (k - v.k) / (to.k - v.k);
+  return { k, tx: v.tx + (to.tx - v.tx) * part, ty: v.ty + (to.ty - v.ty) * part };
+}
+
+/** How the picture drawn at one view has to be moved (in pixels, from its top left corner) and scaled to show another. */
+export function shiftBetween(drawn: Pan, now: Pan, box: MapRect, width: number, height: number): { x: number; y: number; k: number } {
+  const a = visibleRect(drawn, box, width, height);
+  const b = visibleRect(now, box, width, height);
+  if (!a || !b) return { x: 0, y: 0, k: 1 };
+  return { x: ((a.x - b.x) / b.w) * width, y: ((a.y - b.y) / b.h) * height, k: now.k / drawn.k };
+}
+
 let rect: MapRect | null = null;
 let mover: ((x: number, y: number) => void) | null = null;
 const listeners = new Set<(r: MapRect | null) => void>();

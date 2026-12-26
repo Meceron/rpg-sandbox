@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { centredOn, offerMover, publishView, showOnMap, visibleRect, watchView, type MapRect } from '../src/mapView';
+import { centredOn, glide, offerMover, publishView, shiftBetween, showOnMap, visibleRect, watchView, zoomedAt, type MapRect } from '../src/mapView';
 
 const box = { x: -10, y: -20, w: 200, h: 100 };
 
@@ -32,4 +32,37 @@ test('the minimap hears the view at once and after changes, moves the map, and h
   expect(at).toEqual([1, 2]);
   expect(seen).toEqual([box, null]);
   stop();
+});
+
+test('a zoom keeps the point under the pointer in place, all the way of the glide, and ends exactly at its goal', () => {
+  const from = { tx: 5, ty: 7, k: 1.5 };
+  const to = zoomedAt(from, 3, 30, 40);
+  const place = (v: typeof from) => [v.tx + 30 * v.k, v.ty + 40 * v.k];
+  expect(place(to)).toEqual(place(from));
+  let v = from;
+  let frames = 0;
+  while (v !== to && frames < 200) {
+    const next = glide(v, to, 16);
+    expect(next.k).toBeGreaterThan(v.k);
+    place(next).forEach((c, i) => expect(c).toBeCloseTo(place(from)[i]));
+    v = next;
+    frames++;
+  }
+  expect(v).toBe(to);
+  expect(frames).toBeGreaterThan(8); // it is seen as a movement
+  expect(frames).toBeLessThan(40); // and does not lag behind the wheel
+});
+
+test('the drawn picture, moved and scaled, shows a point where the new view has it', () => {
+  const drawn = { tx: 5, ty: 7, k: 1.5 };
+  const now = { tx: -20, ty: 3, k: 2 };
+  const pixel = (v: typeof drawn, x: number, y: number) => {
+    const r = visibleRect(v, box, 400, 300)!;
+    return [((x - r.x) / r.w) * 400, ((y - r.y) / r.h) * 300];
+  };
+  const s = shiftBetween(drawn, now, box, 400, 300);
+  const [x, y] = pixel(drawn, 30, 40);
+  const want = pixel(now, 30, 40);
+  expect(x * s.k + s.x).toBeCloseTo(want[0]);
+  expect(y * s.k + s.y).toBeCloseTo(want[1]);
 });
