@@ -1,21 +1,5 @@
-import { ThinWallTools } from './ThinWalls';
-import { setWallTool } from './wallTool';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  BRUSH_SHAPES,
-  type BrushShape,
-  type ClientMsg,
-  type MonsterDef,
-  type RoomView,
-  type Terrain,
-  type TokenView,
-  TERRAINS,
-  getRuleset,
-  initiativeOrder,
-  turnedFacing,
-  speedOf,
-  acOf,
-} from '@rpg/shared';
+import { type ClientMsg, type MonsterDef, type RoomView, type TokenView, getRuleset, initiativeOrder, turnedFacing, speedOf, acOf } from '@rpg/shared';
 
 import { api } from './api';
 import { StatBlock } from './Bestiary';
@@ -55,12 +39,15 @@ export function NumInput({
   min,
   max,
   width = 56,
+  label,
 }: {
   value: number;
   onCommit: (n: number) => void;
   min?: number;
   max?: number;
   width?: number;
+  /** Its name, where no <label> stands around it. */
+  label?: string;
 }) {
   const [text, setText] = useState(String(value));
   useEffect(() => {
@@ -74,6 +61,7 @@ export function NumInput({
   return (
     <input
       className="num"
+      aria-label={label}
       style={{ width }}
       type="number"
       value={text}
@@ -216,7 +204,20 @@ function FollowSelect({ view, send, token }: { view: RoomView; send: Send; token
   );
 }
 
-export function TokenPanel({ view, send, token, monsters }: { view: RoomView; send: Send; token: TokenView | null; monsters?: MonsterDef[] | null }) {
+/** The selected creature. In the sidebar it is one panel; the DM's console opens it in two: its data, and its states (`part`). */
+export function TokenPanel({
+  view,
+  send,
+  token,
+  monsters,
+  part,
+}: {
+  view: RoomView;
+  send: Send;
+  token: TokenView | null;
+  monsters?: MonsterDef[] | null;
+  part?: 'data' | 'states';
+}) {
   const ruleset = getRuleset(view.rulesetId);
   const isDm = view.you.role === 'dm';
   const [condTurns, setCondTurns] = useState(''); // how many of the token's own turns a new condition lasts (empty = until removed)
@@ -247,6 +248,47 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
   const players = view.players;
   const used = Math.min(token.movementUsed, 999) * ruleset.hexFeet;
 
+  const ui = rulesUiFor(view.rulesetId);
+  const blocks = [...(ui.tokenAlerts ?? []), ...ui.tokenExtras];
+  const extras = hpKnown && blocks.map((Extra, i) => <Extra key={i} view={view} send={send} token={token} canRoll={isDm || isOwner} />);
+  const conditions = (
+    <>
+      <div className="chips">
+        {ruleset.conditions.map((c) => {
+          const on = token.conditions.includes(c.id);
+          if (!isDm && !on) return null;
+          return (
+            <button
+              key={c.id}
+              className={`chip cond-chip ${on ? 'on' : ''}`}
+              disabled={!isDm}
+              onClick={() => toggleCondition(c.id, on)}
+              title={on && token.conditionTurns?.[c.id] ? `Még ${token.conditionTurns[c.id]} saját kör` : undefined}
+            >
+              {c.icon} {c.name}
+              {on && token.conditionTurns?.[c.id] ? ` (${token.conditionTurns[c.id]})` : ''}
+            </button>
+          );
+        })}
+      </div>
+      {isDm && (
+        <label className="inline small">
+          ⏳ Új állapot ennyi saját körig tart:
+          <NumInput width={50} value={Number(condTurns) || 0} min={0} max={99} onCommit={(n) => setCondTurns(n > 0 ? String(n) : '')} />
+          <span className="muted">(0 = amíg le nem veszed)</span>
+        </label>
+      )}
+    </>
+  );
+
+  if (part === 'states')
+    return (
+      <section className="panel states-panel">
+        <h3>{token.name}: állapotok</h3>
+        {conditions}
+        {extras}
+      </section>
+    );
   return (
     <section className="panel">
       <h3>
@@ -288,7 +330,7 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         <p className="muted">{token.down ? 'Földön van.' : token.bloodied ? 'Sebesült.' : 'Egészségesnek tűnik.'}</p>
       )}
 
-      {hpKnown && rulesUiFor(view.rulesetId).tokenExtras.map((Extra, i) => <Extra key={i} view={view} send={send} token={token} canRoll={isDm || isOwner} />)}
+      {!part && extras}
 
       {/* a summon (Mage Hand, Find Steed ...): its owner moves it in the caster's turn and can dismiss it */}
       {token.summon && (
@@ -338,31 +380,7 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
         </div>
       )}
 
-      <div className="chips">
-        {ruleset.conditions.map((c) => {
-          const on = token.conditions.includes(c.id);
-          if (!isDm && !on) return null;
-          return (
-            <button
-              key={c.id}
-              className={`chip cond-chip ${on ? 'on' : ''}`}
-              disabled={!isDm}
-              onClick={() => toggleCondition(c.id, on)}
-              title={on && token.conditionTurns?.[c.id] ? `Még ${token.conditionTurns[c.id]} saját kör` : undefined}
-            >
-              {c.icon} {c.name}
-              {on && token.conditionTurns?.[c.id] ? ` (${token.conditionTurns[c.id]})` : ''}
-            </button>
-          );
-        })}
-      </div>
-      {isDm && (
-        <label className="inline small">
-          ⏳ Új állapot ennyi saját körig tart:
-          <NumInput width={50} value={Number(condTurns) || 0} min={0} max={99} onCommit={(n) => setCondTurns(n > 0 ? String(n) : '')} />
-          <span className="muted">(0 = amíg le nem veszed)</span>
-        </label>
-      )}
+      {!part && conditions}
 
       {/* the stat block of a creature the player summoned (Find Familiar, Conjure Animals ...): only the summon's owner sees it; the bestiary stays the DM's */}
       {!isDm && isOwner && token.summon && <SummonStatBlock code={view.code} tokenId={token.id} />}
@@ -433,66 +451,6 @@ export function TokenPanel({ view, send, token, monsters }: { view: RoomView; se
 }
 
 // ---------- DM tools ----------
-
-/** DM panel: paint the terrain types on the battle grid. */
-export function TerrainTools({
-  send,
-  brush,
-  setBrush,
-  brushShape,
-  setBrushShape,
-}: {
-  send: Send;
-  brush: Terrain | null;
-  setBrush: (b: Terrain | null) => void;
-  brushShape: BrushShape;
-  setBrushShape: (s: BrushShape) => void;
-}) {
-  return (
-    <section className="panel">
-      <h3>Terep festése</h3>
-      <div className="chips">
-        <button className={`chip ${brush === null ? 'on' : ''}`} onClick={() => setBrush(null)}>
-          ✋ Kijelölés
-        </button>
-        {(Object.keys(TERRAINS) as Terrain[]).map((t) => (
-          <button
-            key={t}
-            className={`chip ${brush === t ? 'on' : ''}`}
-            onClick={() => {
-              setWallTool(null);
-              setBrush(t);
-            }}
-          >
-            <span className="swatch" style={{ background: TERRAINS[t].color }} /> {TERRAINS[t].label}
-          </button>
-        ))}
-      </div>
-      <ThinWallTools onStart={() => setBrush(null)} />
-      {brush !== null && (
-        <>
-          <div className="chips">
-            {(Object.keys(BRUSH_SHAPES) as BrushShape[]).map((s) => (
-              <button key={s} className={`chip ${brushShape === s ? 'on' : ''}`} title={BRUSH_SHAPES[s].hint} onClick={() => setBrushShape(s)}>
-                {BRUSH_SHAPES[s].label}
-              </button>
-            ))}
-          </div>
-          <p className="muted small">{BRUSH_SHAPES[brushShape].hint}</p>
-        </>
-      )}
-      <p className="muted small">
-        Ajtó: jobb klikk az ajtó mezőn kinyitja vagy becsukja (a DM bárhol, a játékos a közelében). A zárt ajtó eltakarja a kilátást, de átlépéskor kinyílik. A
-        reteszelt ajtón nem lehet átmenni és a játékos nem nyithatja: a DM Shift + jobb klikkel zárja és oldja a reteszt (sima jobb klikk is kinyitja). **Alt +
-        jobb klikk** egy ajtón a zár-ablakot nyitja: nehézséget és kulcsot állíthatsz; a játékos a zárral ellátott ajtón a jobb klikkel kapja ugyanezt (kulcs,
-        feltörés, betörés).
-      </p>
-      <div className="btn-row">
-        <button onClick={() => confirm('Minden terepet töröl a pályáról. Biztos?') && send({ type: 'clearTerrain' })}>Terep törlése</button>
-      </div>
-    </section>
-  );
-}
 
 /** DM panel: the size of the battle grid and, under it, the background picture picker and the generator (both use the grid's size). */
 export function GridTools({ view, send, background, generator }: { view: RoomView; send: Send; background?: ReactNode; generator?: ReactNode }) {
@@ -601,21 +559,21 @@ const QUICK = [
 
 export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
   const [expr, setExpr] = useState('');
-  const end = useRef<HTMLDivElement>(null);
+  // the log follows its newest line; only its own box scrolls (scrollIntoView would drag the whole column down to the log)
+  const lines = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
+    if (lines.current) lines.current.scrollTop = lines.current.scrollHeight;
   }, [view.log.length]);
   const roll = (e: string) => e.trim() && send({ type: 'roll', expr: e });
   return (
     <section className="panel log-panel">
       <h3>Napló &amp; kockák</h3>
-      <div className="log">
+      <div className="log" ref={lines}>
         {view.log.map((l, i) => (
           <div key={i} className={`log-line ${l.dmOnly ? 'dm-only' : ''}`}>
             <span className="muted small">{new Date(l.t).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' })}</span> {l.text}
           </div>
         ))}
-        <div ref={end} />
       </div>
       <div className="chips">
         {QUICK.map(([e, label]) => (

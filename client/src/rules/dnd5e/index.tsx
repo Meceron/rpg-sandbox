@@ -60,7 +60,16 @@ const Effects = ({ view, token }: TokenExtraProps) => <EffectList view={view} to
 registerRulesUi({
   engine: '5e',
   sidebar: [Attack, Turn, Monster, Features, Rests, Spells],
-  tokenExtras: [Dying, Concentration, Exhaustion, Tactics, Effects, Mark],
+  commands: [
+    { name: 'Támadás', icon: 'sword', plate: 'steel' },
+    { name: 'Kör', icon: 'hourglass', plate: 'gold' },
+    { name: 'Szörny', icon: 'claw', plate: 'blood' },
+    { name: 'Képesség', icon: 'star', plate: 'gold' },
+    { name: 'Pihenő', icon: 'moon', plate: 'frost' },
+    { name: 'Varázslat', icon: 'bolt', plate: 'arcane' },
+  ],
+  tokenAlerts: [Dying, Concentration],
+  tokenExtras: [Exhaustion, Tactics, Effects, Mark],
   TokenEffects: EffectList,
   Alerts: OpportunityAlerts,
   Bar: ActionBar,

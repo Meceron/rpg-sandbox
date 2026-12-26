@@ -7,22 +7,22 @@ import { loadMonsters } from './monsterStore';
 import { Home } from './Home';
 import { UsersPage } from './UsersPage';
 import { HexMap } from './HexMap';
-import { GridTools, InitiativeBar, InitiativePanel, LogPanel, NewTokenTools, TerrainTools, TokenPanel } from './Panels';
+import { DmRoom, type DmWindow } from './DmRoom';
+import { InitiativeBar, InitiativePanel, LogPanel, TokenPanel } from './Panels';
+import { showPanel } from './showPanel';
 import { AdventureModal, JournalPanel } from './Adventure';
-import { BattleMapGenerator } from './MapGenerator';
-import { BattleBackgroundTools, EntranceTools, FogTools, battleImageUrl } from './BattleTools';
-import { PartyPanel } from './Party';
+import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
-import { FreeMap, LocationBar } from './FreeMap';
+import { FreeMap } from './FreeMap';
 import { BestiaryModal } from './Bestiary';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
 import { ShopModal } from './Shop';
-import { ChestTools, LootRollWindow } from './Chests';
-import { FurnitureTools, type Furnishing } from './Furniture';
+import { LootRollWindow } from './Chests';
+import type { Furnishing } from './Furniture';
 import { WorldMapModal } from './WorldMap';
-import { ThemePicker } from './ThemePicker';
+import { RoomBar } from './TopBar';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { rulesUiFor } from './rules';
@@ -111,15 +111,13 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const [picking, setPicking] = useState(false); // the next click on a token picks the target
   const [brush, setBrush] = useState<Terrain | null>(null);
   const [brushShape, setBrushShape] = useState<BrushShape>('free');
-  const [copied, setCopied] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [sheetOf, setSheetOf] = useState<string | null>(null); // the character a double click opened
   const [rewardOpen, setRewardOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [pickingChest, setPickingChest] = useState(false); // the next click on the map puts a chest there
-  const [pickingEntrance, setPickingEntrance] = useState(false); // the DM is marking the entry point on the map
+  const [placing, setPlacing] = useState<'chest' | 'entrance' | null>(null); // the DM's next click on the map puts this there
   const [furnishing, setFurnishing] = useState<Furnishing | null>(null); // the DM is arranging the furniture
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(false);
@@ -182,14 +180,16 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
   const canTarget = !!targetKey(selectedId);
   const Alerts = rulesUiFor(view.rulesetId).Alerts;
   const Bar = rulesUiFor(view.rulesetId).Bar;
-  const showBar = !!Bar && view.atlas.location?.kind !== 'free';
-  // the bar shows a player's own creatures only (the selected one if it is theirs, else their hero); the DM's follows the selection
-  const barToken = isDm || selected?.ownerId === view.you.playerId ? selected : ownHero;
+  const free = view.atlas.location?.kind === 'free';
+  const showBar = !!Bar && !free;
+  // the bar shows a player's own creatures only (the selected one if it is theirs, else their hero)
+  const barToken = selected?.ownerId === view.you.playerId ? selected : ownHero;
+  const targeting = { id: targetId, setId: setTargetId, picking, setPicking };
   const diceInBar = showBar && !hasLeft;
   const answer = (tokenId: string, target: string) => {
     setSelectedId(tokenId);
     setTargets((t) => ({ ...t, [targetKey(tokenId)]: target }));
-    window.setTimeout(() => document.querySelector('.attack-panel')?.scrollIntoView({ block: 'nearest' }), 100);
+    window.setTimeout(() => showPanel('.attack-panel'), 100);
   };
   // the left button does one thing at a time: painting or arranging
   const startBrush = (b: Terrain | null) => {
@@ -200,200 +200,163 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
     setFurnishing(f);
     if (f) setBrush(null);
   };
-  const link = `${location.origin}/#${view.code}`;
+  const openWindow = (w: DmWindow) => {
+    if (w === 'world') setSeenFocus(view.world.focusMapId);
+    if (w === 'sheets') {
+      setSheetOf(null);
+      setSheetsOpen(true);
+    } else
+      ({ world: setWorldOpen, rules: setRulesOpen, adventure: setAdventureOpen, bestiary: setBestiaryOpen, reward: setRewardOpen, shop: setShopOpen })[w](true);
+  };
+
+  const map = free ? (
+    <FreeMap view={view} send={send} session={session} />
+  ) : (
+    <HexMap
+      battle={view.battle}
+      rulesetId={view.rulesetId}
+      isDm={isDm}
+      playerId={view.you.playerId}
+      selectedId={selectedId}
+      targetId={targetId}
+      onTarget={(id) => {
+        if (!canTarget) return;
+        setTargetId(id === targetId ? null : id);
+        setPicking(false);
+      }}
+      onPickTarget={(how) => setPicking((p) => how === 'toggle' && canTarget && !p)}
+      pickingTarget={picking}
+      imageKey={imageKey}
+      fx={fx}
+      onSelect={(id) => {
+        if (picking && id) {
+          setTargetId(id);
+          setPicking(false);
+        } else setSelectedId(id);
+      }}
+      onOpen={(id) => {
+        const characterId = view.battle.tokens.find((t) => t.id === id)?.characterId;
+        if (!characterId || !view.characters.some((c) => c.id === characterId)) return;
+        setSheetOf(characterId);
+        setSheetsOpen(true);
+      }}
+      onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
+      paintBrush={isDm ? brush : null}
+      brushShape={brushShape}
+      onDoorMenu={(q, r) => setDoorCell({ q, r })}
+      onPickCell={
+        placing === 'chest'
+          ? (q, r) => {
+              send({ type: 'saveChest', chest: { q, r, name: 'Láda' } });
+              setPlacing(null);
+            }
+          : placing === 'entrance'
+            ? (q, r) => {
+                send({ type: 'setEntrance', cell: { q, r } });
+                setPlacing(null);
+              }
+            : null
+      }
+      roomCode={view.code}
+      furnishing={
+        isDm && furnishing
+          ? {
+              ...furnishing,
+              onPlace: (q, r) => send({ type: 'saveFurniture', item: { ...furnishing.place, q, r } }),
+              onSelect: (id) => setFurnishing({ place: null, selectedId: id }),
+              onMove: (id, q, r) => send({ type: 'saveFurniture', item: { id, q, r } }),
+            }
+          : null
+      }
+      onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
+      send={send}
+      onPaint={(cells) => send({ type: 'paint', cells })}
+      imageUrl={battleImageUrl(session, view.battle)}
+    />
+  );
 
   return (
     <div className="room">
-      <header className="topbar">
-        <button onClick={onLeave} title="Vissza a főoldalra">
-          ⬡
-        </button>
-        <strong className="ellipsis">{view.name}</strong>
-        <span className="chip role">{isDm ? 'DM' : 'Játékos'}</span>
-        <span className="chip code" title="Szoba kód">
-          {view.code}
-        </span>
-        <button
-          onClick={() => {
-            navigator.clipboard?.writeText(link);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? '✔ Másolva' : '🔗 Meghívó link'}
-        </button>
-        <button className="primary" onClick={() => (setSheetOf(null), setSheetsOpen(true))}>
-          📜 Karakterlap
-        </button>
-        {(isDm || view.world.maps.length > 0) && (
-          <button
-            className={view.world.focusMapId && view.world.focusMapId !== seenFocus ? 'primary' : ''}
-            onClick={() => {
-              setWorldOpen(true);
-              setSeenFocus(view.world.focusMapId);
-            }}
-            title="Világtérkép"
-          >
-            🗺 Térkép{view.world.focusMapId && view.world.focusMapId !== seenFocus ? ' ✨' : ''}
-          </button>
-        )}
-        {isDm && <button onClick={() => setAdventureOpen(true)}>📖 Kaland</button>}
-        {isDm && <button onClick={() => setBestiaryOpen(true)}>👹 Bestiary</button>}
-        <button onClick={() => setRulesOpen(true)} title="Keresés a szabályokban: állapotok, varázslatok, tárgyak, feat-ek …">
-          🔎 Szabályok
-        </button>
-        {isDm && <button onClick={() => setRewardOpen(true)}>🏆 Jutalom</button>}
-        {(isDm || view.shop) && (
-          <button className={!isDm && view.shop ? 'primary' : ''} onClick={() => setShopOpen(true)}>
-            🛒 Bolt{view.shop?.open ? (view.shop.sales.length && isDm ? ` (${view.shop.sales.length})` : ' ●') : ''}
-          </button>
-        )}
-        <div className="topbar-right">
-          <span className="players">
-            {view.players.map((p) => (
-              <span key={p.id} className={`chip ${p.online ? 'online' : 'offline'}`}>
-                {p.name}
-              </span>
-            ))}
-          </span>
-          {status !== 'open' && <span className="chip warn">újracsatlakozás…</span>}
-          <ThemePicker />
-          <span className="chip user" title="Ezzel a fiókkal vagy bejelentkezve">
-            👤 {username}
-          </span>
-          <button onClick={onLogout} title={`Kilépés (${username})`}>
-            Kilépés
-          </button>
-        </div>
-      </header>
+      {isDm ? (
+        <DmRoom
+          view={view}
+          send={send}
+          session={session}
+          username={username}
+          online={status === 'open'}
+          map={map}
+          free={free}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          targeting={targeting}
+          onAct={answer}
+          monsters={monsters}
+          items={items}
+          brush={brush}
+          setBrush={startBrush}
+          brushShape={brushShape}
+          setBrushShape={setBrushShape}
+          furnishing={furnishing}
+          setFurnishing={startFurnishing}
+          placing={placing}
+          setPlacing={setPlacing}
+          open={openWindow}
+          onLeave={onLeave}
+          onLogout={onLogout}
+        />
+      ) : (
+        <>
+          <RoomBar
+            view={view}
+            send={send}
+            username={username}
+            online={status === 'open'}
+            newMap={!!view.world.focusMapId && view.world.focusMapId !== seenFocus}
+            open={openWindow}
+            onLeave={onLeave}
+            onLogout={onLogout}
+          />
 
-      <Dock
-        onRef={setLayout}
-        onLeft={setHasLeft}
-        items={[
-          ...(isDm
-            ? [{ id: 'party', side: 'left' as const, node: <PartyPanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} /> }]
-            : []),
-          ...(
-            [
-              ['initiative', <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />],
-              ['token', <TokenPanel view={view} send={send} token={selected} monsters={monsters} />],
-              ...rulesUiFor(view.rulesetId).sidebar.map((Panel, i): [string, ReactNode] => [
-                `rules-${i}`,
-                <Panel view={view} send={send} session={session} token={selected} targeting={{ id: targetId, setId: setTargetId, picking, setPicking }} />,
-              ]),
-              ['dmtools', isDm && <TerrainTools send={send} brush={brush} setBrush={startBrush} brushShape={brushShape} setBrushShape={setBrushShape} />],
+          <Dock
+            onRef={setLayout}
+            onLeft={setHasLeft}
+            items={(
               [
-                'grid',
-                isDm && (
-                  <GridTools
-                    view={view}
-                    send={send}
-                    background={<BattleBackgroundTools view={view} send={send} session={session} />}
-                    generator={<BattleMapGenerator view={view} send={send} session={session} />}
-                  />
-                ),
-              ],
-              ['newtoken', isDm && <NewTokenTools send={send} />],
-              ['entrance', isDm && <EntranceTools view={view} send={send} picking={pickingEntrance} setPicking={setPickingEntrance} />],
-              ['fog', isDm && <FogTools view={view} send={send} />],
-              ['chests', isDm && <ChestTools view={view} send={send} items={items} picking={pickingChest} setPicking={setPickingChest} />],
-              ['furniture', isDm && <FurnitureTools view={view} send={send} session={session} state={furnishing} setState={startFurnishing} />],
-              ['journal', <JournalPanel view={view} send={send} />],
-              ['log', <LogPanel view={view} send={send} />],
-            ] as [string, ReactNode][]
-          )
-            .filter(([, node]) => node)
-            .map(([id, node]) => ({ id, side: 'right' as const, node })),
-        ]}
-      >
-        <div className="center-col">
-          <LocationBar view={view} send={send} />
-          {Alerts && <Alerts view={view} send={send} onAct={answer} />}
-          {!isDm && view.atlas.location?.kind !== 'free' && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
-          {view.atlas.location?.kind === 'free' ? (
-            <FreeMap view={view} send={send} session={session} />
-          ) : (
-            <HexMap
-              battle={view.battle}
-              rulesetId={view.rulesetId}
-              isDm={isDm}
-              playerId={view.you.playerId}
-              selectedId={selectedId}
-              targetId={targetId}
-              onTarget={(id) => {
-                if (!canTarget) return;
-                setTargetId(id === targetId ? null : id);
-                setPicking(false);
-              }}
-              onPickTarget={(how) => setPicking((p) => how === 'toggle' && canTarget && !p)}
-              pickingTarget={picking}
-              imageKey={imageKey}
-              fx={fx}
-              onSelect={(id) => {
-                if (picking && id) {
-                  setTargetId(id);
-                  setPicking(false);
-                } else setSelectedId(id);
-              }}
-              onOpen={(id) => {
-                const characterId = view.battle.tokens.find((t) => t.id === id)?.characterId;
-                if (!characterId || !view.characters.some((c) => c.id === characterId)) return;
-                setSheetOf(characterId);
-                setSheetsOpen(true);
-              }}
-              onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
-              paintBrush={isDm ? brush : null}
-              brushShape={brushShape}
-              onDoorMenu={(q, r) => setDoorCell({ q, r })}
-              onPickCell={
-                pickingChest
-                  ? (q, r) => {
-                      send({ type: 'saveChest', chest: { q, r, name: 'Láda' } });
-                      setPickingChest(false);
-                    }
-                  : pickingEntrance
-                    ? (q, r) => {
-                        send({ type: 'setEntrance', cell: { q, r } });
-                        setPickingEntrance(false);
-                      }
-                    : null
-              }
-              roomCode={view.code}
-              furnishing={
-                isDm && furnishing
-                  ? {
-                      ...furnishing,
-                      onPlace: (q, r) => send({ type: 'saveFurniture', item: { ...furnishing.place, q, r } }),
-                      onSelect: (id) => setFurnishing({ place: null, selectedId: id }),
-                      onMove: (id, q, r) => send({ type: 'saveFurniture', item: { id, q, r } }),
-                    }
-                  : null
-              }
-              onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
-              send={send}
-              onPaint={(cells) => send({ type: 'paint', cells })}
-              imageUrl={battleImageUrl(session, view.battle)}
-            />
-          )}
-          {showBar && Bar && (
-            <Bar
-              view={view}
-              send={send}
-              session={session}
-              token={barToken}
-              targeting={{ id: targetId, setId: setTargetId, picking, setPicking }}
-              lead={
-                diceInBar && (
-                  <button className={`dice-toggle ${dice.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
-                    🎲
-                  </button>
-                )
-              }
-            />
-          )}
-        </div>
-      </Dock>
+                ['initiative', <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />],
+                ['token', <TokenPanel view={view} send={send} token={selected} />],
+                ...rulesUiFor(view.rulesetId).sidebar.map((Panel, i): [string, ReactNode] => [
+                  `rules-${i}`,
+                  <Panel view={view} send={send} session={session} token={selected} targeting={targeting} />,
+                ]),
+                ['journal', <JournalPanel view={view} send={send} />],
+                ['log', <LogPanel view={view} send={send} />],
+              ] as [string, ReactNode][]
+            ).map(([id, node]) => ({ id, side: 'right' as const, node }))}
+          >
+            <div className="center-col">
+              {Alerts && <Alerts view={view} send={send} onAct={answer} />}
+              {!free && <InitiativeBar view={view} send={send} selectedId={selectedId} onSelect={setSelectedId} />}
+              {map}
+              {showBar && Bar && (
+                <Bar
+                  view={view}
+                  send={send}
+                  session={session}
+                  token={barToken}
+                  targeting={targeting}
+                  lead={
+                    diceInBar && (
+                      <button className={`dice-toggle ${dice.open ? 'primary' : ''}`} onClick={toggleDiceWindow} title="Kockák (3D dobás)">
+                        🎲
+                      </button>
+                    )
+                  }
+                />
+              )}
+            </div>
+          </Dock>
+        </>
+      )}
 
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
       {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
@@ -415,7 +378,7 @@ function RoomScreen({ session, username, onLeave, onLogout }: { session: Session
       )}
       {shopOpen && (isDm || view.shop) && <ShopModal view={view} items={items} send={send} onClose={() => setShopOpen(false)} />}
       {!isDm && <LootRollWindow rolls={view.lootRolls} send={send} />}
-      <DiceTray view={view} send={send} session={session} selectedHeroId={selected?.characterId ?? undefined} docked={!diceInBar} />
+      <DiceTray view={view} send={send} session={session} selectedHeroId={selected?.characterId ?? undefined} docked={!isDm && !diceInBar} />
       <DiceToasts view={view} />
       {error && <div className="toast">{error}</div>}
     </div>

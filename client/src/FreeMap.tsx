@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useImageKey } from './imageKey';
 import { PIN_KINDS, atlasImageUrl, type ClientMsg, type RoomView } from '@rpg/shared';
 import type { Session } from './api';
+import { Icon } from './icons';
 
 type Send = (m: ClientMsg) => void;
 
@@ -13,7 +14,7 @@ export function LocationBar({ view, send }: { view: RoomView; send: Send }) {
   const parent = location?.parentId ?? null;
   return (
     <div className="location-bar">
-      <span className="muted small">📍</span>
+      <Icon name="pin" />
       {path.length === 0 && <span className="muted small">nincs hely kijelölve</span>}
       {path.map((m, i) => (
         <span key={m.id} className="crumb">

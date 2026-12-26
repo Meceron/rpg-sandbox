@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type AdminUsers } from './api';
 import { BuildFooter } from './BuildFooter';
+import { Icon } from './icons';
+import { TopBar } from './TopBar';
 
 const ROLE_LABEL: Record<string, string> = {
   worldEditor: '🌍 Világszerkesztő',
@@ -98,105 +100,110 @@ export function UsersPage({ me, onBack }: { me: string; onBack: () => void }) {
   const users = (data?.users ?? []).filter((u) => `${u.username} ${u.email}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <div className="landing users-page">
-      <div className="home-head">
-        <h1>👥 Felhasználók</h1>
-        <span className="grow" />
-        <button onClick={onBack}>← Vissza a főoldalra</button>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {secret && <Secret {...secret} onHide={() => setSecret(null)} />}
-
-      <CreateUser
-        roles={data?.roles ?? []}
-        busy={busy}
-        onCreate={(body) =>
-          run(async () => {
-            const r = await api.adminCreateUser(body);
-            setSecret(r.created.password ? { who: r.created.username, password: r.created.password, why: 'jelszava' } : null);
-            return r;
-          })
+    <>
+      <TopBar
+        title={<h1>Felhasználók</h1>}
+        right={
+          <button onClick={onBack}>
+            <Icon name="door" /> Vissza a főoldalra
+          </button>
         }
       />
+      <div className="landing users-page">
+        {error && <p className="error">{error}</p>}
+        {secret && <Secret {...secret} onHide={() => setSecret(null)} />}
 
-      <section className="panel">
-        <h2>Fiókok{data ? ` (${data.users.length})` : ''}</h2>
-        <p className="muted small">
-          {(data?.roles ?? Object.keys(ROLE_LABEL)).map((r) => `${ROLE_LABEL[r] ?? r}: ${ROLE_HINT[r] ?? ''}`).join('  ·  ')} Az admin egyben világszerkesztő
-          is. A szerepek azonnal érvényesek, a felhasználónak újra be kell töltenie az oldalt.
-        </p>
-        <div className="btn-row">
-          <input placeholder="Keresés névre vagy e-mailre…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <button
-            disabled={backing}
-            onClick={() => void backup()}
-            title="Az adatbázis (fiókok, karakterek, kalandok, atlaszok, szerepek, karakterképek) egy fájlban; a térképképek nincsenek benne"
-          >
-            💾 {backing ? 'Készül…' : 'Adatbázis-mentés letöltése'}
-          </button>
-        </div>
-        <p className="muted small">A mentést tartsd a szerveren kívül. Visszaállítás: a szerver leállítva a fájlt az adatmappa hexa.db helyére másolod.</p>
-        {!data && !error && <p className="muted">Betöltés…</p>}
-        <table className="users-table">
-          <thead>
-            <tr>
-              <th>Név</th>
-              <th>E-mail</th>
-              <th>Kalandok</th>
-              <th>Karakterek</th>
-              {(data?.roles ?? []).map((r) => (
-                <th key={r}>{ROLE_LABEL[r] ?? r}</th>
-              ))}
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  {u.username}
-                  {u.username.toLowerCase() === me.toLowerCase() ? ' (te)' : ''}
-                </td>
-                <td className="muted small">{u.email || '–'}</td>
-                <td className="muted small">{u.adventures || '–'}</td>
-                <td className="muted small">{u.characters || '–'}</td>
+        <CreateUser
+          roles={data?.roles ?? []}
+          busy={busy}
+          onCreate={(body) =>
+            run(async () => {
+              const r = await api.adminCreateUser(body);
+              setSecret(r.created.password ? { who: r.created.username, password: r.created.password, why: 'jelszava' } : null);
+              return r;
+            })
+          }
+        />
+
+        <section className="panel">
+          <h2>Fiókok{data ? ` (${data.users.length})` : ''}</h2>
+          <p className="muted small">
+            {(data?.roles ?? Object.keys(ROLE_LABEL)).map((r) => `${ROLE_LABEL[r] ?? r}: ${ROLE_HINT[r] ?? ''}`).join('  ·  ')} Az admin egyben világszerkesztő
+            is. A szerepek azonnal érvényesek, a felhasználónak újra be kell töltenie az oldalt.
+          </p>
+          <div className="btn-row">
+            <input placeholder="Keresés névre vagy e-mailre…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <button
+              disabled={backing}
+              onClick={() => void backup()}
+              title="Az adatbázis (fiókok, karakterek, kalandok, atlaszok, szerepek, karakterképek) egy fájlban; a térképképek nincsenek benne"
+            >
+              💾 {backing ? 'Készül…' : 'Adatbázis-mentés letöltése'}
+            </button>
+          </div>
+          <p className="muted small">A mentést tartsd a szerveren kívül. Visszaállítás: a szerver leállítva a fájlt az adatmappa hexa.db helyére másolod.</p>
+          {!data && !error && <p className="muted">Betöltés…</p>}
+          <table className="users-table">
+            <thead>
+              <tr>
+                <th>Név</th>
+                <th>E-mail</th>
+                <th>Kalandok</th>
+                <th>Karakterek</th>
                 {(data?.roles ?? []).map((r) => (
-                  <td key={r}>
-                    <input
-                      type="checkbox"
-                      checked={u.roles.includes(r)}
-                      disabled={busy}
-                      onChange={(e) => void toggle(u.username, r, e.target.checked)}
-                      title={ROLE_HINT[r]}
-                      aria-label={`${u.username}: ${ROLE_LABEL[r] ?? r}`}
-                    />
-                  </td>
+                  <th key={r}>{ROLE_LABEL[r] ?? r}</th>
                 ))}
-                <td className="user-actions">
-                  {u.username.toLowerCase() !== me.toLowerCase() && (
-                    <>
-                      <button
-                        className="btn-mini"
-                        disabled={busy}
-                        title="Új jelszót generál (egyszer látod), és kilépteti"
-                        onClick={() => resetPassword(u.username)}
-                      >
-                        🔑
-                      </button>
-                      <button className="btn-mini danger" disabled={busy} title="A fiók végleges törlése" onClick={() => remove(u.username, u.adventures)}>
-                        🗑
-                      </button>
-                    </>
-                  )}
-                </td>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {data && !users.length && <p className="muted">Nincs találat.</p>}
-      </section>
-      <BuildFooter />
-    </div>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    {u.username}
+                    {u.username.toLowerCase() === me.toLowerCase() ? ' (te)' : ''}
+                  </td>
+                  <td className="muted small">{u.email || '–'}</td>
+                  <td className="muted small">{u.adventures || '–'}</td>
+                  <td className="muted small">{u.characters || '–'}</td>
+                  {(data?.roles ?? []).map((r) => (
+                    <td key={r}>
+                      <input
+                        type="checkbox"
+                        checked={u.roles.includes(r)}
+                        disabled={busy}
+                        onChange={(e) => void toggle(u.username, r, e.target.checked)}
+                        title={ROLE_HINT[r]}
+                        aria-label={`${u.username}: ${ROLE_LABEL[r] ?? r}`}
+                      />
+                    </td>
+                  ))}
+                  <td className="user-actions">
+                    {u.username.toLowerCase() !== me.toLowerCase() && (
+                      <>
+                        <button
+                          className="btn-mini"
+                          disabled={busy}
+                          title="Új jelszót generál (egyszer látod), és kilépteti"
+                          onClick={() => resetPassword(u.username)}
+                        >
+                          🔑
+                        </button>
+                        <button className="btn-mini danger" disabled={busy} title="A fiók végleges törlése" onClick={() => remove(u.username, u.adventures)}>
+                          🗑
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {data && !users.length && <p className="muted">Nincs találat.</p>}
+        </section>
+        <BuildFooter />
+      </div>
+    </>
   );
 }
 

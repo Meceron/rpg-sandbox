@@ -1,6 +1,6 @@
 // Landscapes and buildings placed with the map generator: on a map of the world editor, and on the grid of an adventure.
 import { expect, test, type Page } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, openAdventure } from './helpers';
+import { ADVENTURE, DEMO_DM, command, dmMode, env, login, openAdventure } from './helpers';
 import { ADMIN, ADMIN_PASSWORD } from './global-setup';
 
 test.use({ baseURL: process.env.HEXA_BASE });
@@ -54,7 +54,11 @@ test('an adventure: a house placed on the painted terrain changes only its own s
   await openAdventure(page, ADVENTURE);
   page.on('dialog', (d) => void d.accept());
   const gen = page.locator('.map-generator.boxed');
-  await gen.scrollIntoViewIfNeeded();
+  const openTool = async () => {
+    await dmMode(page, 'Terep');
+    await command(page, 'Pálya, háttér');
+  };
+  await openTool();
   await gen.getByText('🏘 Területek és épületek').click();
   await placeAt(page, /Ház/, 0.5, 0.5);
   await expect(page.locator('.area-list li')).toHaveCount(1);
@@ -64,6 +68,7 @@ test('an adventure: a house placed on the painted terrain changes only its own s
   await page.screenshot({ path: test.info().outputPath('adventure.png') });
   // remembered in this browser until it is taken off
   await page.reload();
+  await openTool();
   await expect(gen.getByText('🏘 Területek és épületek (1)')).toBeVisible();
   await gen.getByText('🏘 Területek és épületek (1)').click();
   await gen.getByRole('button', { name: 'Ház levétele' }).click();

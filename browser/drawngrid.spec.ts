@@ -1,6 +1,6 @@
 // A map picture with a hex grid drawn on it: the game's grid goes exactly on the drawn one, and stays there after a reload.
 import { expect, test } from '@playwright/test';
-import { DEMO_DM, env, login } from './helpers';
+import { DEMO_DM, command, dmMode, env, login } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -44,13 +44,15 @@ test('the battle grid follows the hex grid drawn on an uploaded map', async ({ p
   }, png);
   await page.goto(`/#${code}`);
   await page.reload();
-  const tools = page.locator('.bg-tools');
+  await dmMode(page, 'Terep');
+  await command(page, 'Pálya, háttér');
+  const tools = page.locator('.bg-tools:visible');
   await tools.getByRole('button', { name: /Pálya erről a térképről/ }).click();
   await expect(tools.locator('.grid-note')).toContainText('követi: 15 × 16 mező', { timeout: 30_000 });
   // the picture's place under the grid came back from the server: one hex of the game is 60 pixels of the picture
   const wide = () =>
     page
-      .locator('svg.map image')
+      .locator('image[href*="/maps/"]')
       .first()
       .evaluate((el) => Number(el.getAttribute('width')) / Number(el.getAttribute('height')));
   await expect.poll(wide).toBeCloseTo(900 / 780, 3);

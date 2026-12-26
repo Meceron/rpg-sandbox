@@ -1,6 +1,6 @@
 // A Universal VTT file on the battle map: picture, grid, walls and doors in one step; then the DM opens the door and edits the walls.
 import { expect, test } from '@playwright/test';
-import { DEMO_DM, env, login } from './helpers';
+import { DEMO_DM, command, dmMode, env, login } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -49,7 +49,9 @@ test('a .dd2vtt file brings its walls and doors; the door opens, a wall is drawn
     image,
   };
   page.on('dialog', (d) => void d.accept());
-  const tools = page.locator('.bg-tools');
+  await dmMode(page, 'Terep');
+  await command(page, 'Pálya, háttér');
+  const tools = page.locator('.bg-tools:visible');
   await tools.locator('.vtt-import input').setInputFiles({ name: 'Fogadó.dd2vtt', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   await expect(tools.locator('.grid-note')).toContainText('2 faldarab, 1 ajtó', { timeout: 30_000 });
   await expect(page.locator('line.thin.wall')).toHaveCount(2);
@@ -70,7 +72,8 @@ test('a .dd2vtt file brings its walls and doors; the door opens, a wall is drawn
   await expect(page.locator('line.thin.lockeddoor')).toHaveCount(1);
 
   // draw a wall, then rub it out
-  const walls = page.locator('.thin-tools');
+  await command(page, 'Vékony falak');
+  const walls = page.locator('.thin-tools:visible');
   await walls.getByRole('button', { name: 'Fal', exact: true }).click();
   await page.mouse.move(at.x + 60, at.y - 40);
   await page.mouse.down();

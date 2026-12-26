@@ -128,8 +128,8 @@ export function ThinWallTools({ onStart }: { onStart: () => void }) {
     setWallTool(t);
   };
   return (
-    <div className="thin-tools">
-      <h4>Vékony falak</h4>
+    <section className="panel thin-tools">
+      <h3>Vékony falak</h3>
       <div className="chips">
         <button className={`chip ${tool === null ? 'on' : ''}`} onClick={() => pick(null)}>
           ✋ Nincs
@@ -148,6 +148,6 @@ export function ThinWallTools({ onStart }: { onStart: () => void }) {
           ? 'Kattints egy falra vagy ajtóra a térképen, és eltűnik.'
           : 'A mezők közé kerülnek, így nem foglalnak helyet: húzz egy vonalat a térképen. A végük a közeli falhoz igazodik. Ajtó: jobb klikk nyitja és csukja, Shift + jobb klikk reteszeli.'}
       </p>
-    </div>
+    </section>
   );
 }

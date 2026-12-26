@@ -6,9 +6,9 @@ test.use({ baseURL: process.env.HEXA_BASE });
 
 test('the admin manages the users on their own page: creates an account, gives a role, resets a password, deletes an account', async ({ page, browser }) => {
   await login(page, ADMIN, ADMIN_PASSWORD);
-  await page.getByRole('button', { name: '👥 Felhasználók' }).click();
+  await page.getByRole('button', { name: 'Felhasználók' }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
-  await expect(page.getByRole('heading', { name: '👥 Felhasználók' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Felhasználók' })).toBeVisible();
   const row = (name: string) => page.locator('tr', { hasText: name });
   await expect(row('Jaina_P')).toBeVisible();
   await expect(row(ADMIN)).toContainText('(te)');
@@ -31,7 +31,7 @@ test('the admin manages the users on their own page: creates an account, gives a
   try {
     await login(guest, name, generated);
     await expect(guest.getByRole('button', { name: /Világszerkesztő/ })).toBeVisible();
-    await expect(guest.getByRole('button', { name: '👥 Felhasználók' }), 'a world editor is no admin').toHaveCount(0);
+    await expect(guest.getByRole('button', { name: 'Felhasználók' }), 'a world editor is no admin').toHaveCount(0);
   } finally {
     await guest.context().close();
   }
@@ -87,7 +87,7 @@ test('the page is for admins: a player has no button to it and is told so when g
   browser,
 }) => {
   await login(page, 'Thrall_P', env().demoPassword);
-  await expect(page.getByRole('button', { name: '👥 Felhasználók' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Felhasználók' })).toHaveCount(0);
   await page.goto('/admin/users');
   await expect(page.getByText('Ehhez admin jog kell.')).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(0); // no list
