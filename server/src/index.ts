@@ -156,16 +156,17 @@ const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600), un
 const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
 const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
 // the DM's own furniture pictures: a few uploads a minute; a map full of them loads at once for a whole table behind one address
-const pictureLimit = (perMinute: number) =>
+const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, várj egy percet.') =>
   rateLimit({
     windowMs: 60_000,
     limit: perMinute,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: 'Túl sok kép egyszerre, várj egy percet.' },
+    message: { error },
   });
-const furnitureUploadLimit = pictureLimit(30);
-const furnitureImageLimit = pictureLimit(600);
+const furnitureUploadLimit = perMinuteLimit(30);
+const furnitureImageLimit = perMinuteLimit(600);
+const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
 const MAX_ROOMS_PER_USER = 25;
 app.use('/api', apiLimit);
@@ -424,7 +425,7 @@ app.get('/api/characters', (req, res) => {
 });
 
 // the names that belong to them on the home page: race and class
-app.get('/api/characters/names', (req, res) => {
+app.get('/api/characters/names', heroNamesLimit, (req, res) => {
   const user = requireUser(req, res);
   if (user) res.json(characterBook.byOwner(user.id).map(heroNames));
 });
