@@ -4,6 +4,7 @@ import type { EquipmentKind } from './character';
 import { sanitizeCoins, type Coins } from './money';
 import { CHEST_LIMITS, type Chest } from './chests';
 import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture';
+import { cleanAmbient, type Ambient } from './light';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
@@ -77,6 +78,8 @@ export interface SceneBattle {
   chests?: Chest[];
   /** The furniture of the map. */
   furniture?: Furniture[];
+  /** The light without lamps; absent = day. */
+  ambient?: Ambient;
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -252,6 +255,7 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
         .filter((f): f is Furniture => !!f);
       return furniture.length ? { furniture } : {};
     })(),
+    ...(cleanAmbient(b.ambient) ? { ambient: cleanAmbient(b.ambient) } : {}),
   };
 }
 
