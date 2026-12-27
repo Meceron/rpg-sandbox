@@ -1,7 +1,8 @@
 // A Universal VTT file (Dungeon Alchemist, Dungeondraft ...) onto the battle map: its picture, its grid, its walls and doors.
-import { gridOnPicture, jpegSize, readUvtt, uvttWalls, type ClientMsg, type HexGridFound, type SmallPicture } from '@rpg/shared';
+import { gridOnPicture, readUvtt, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
 import { uploadRoomMap, type Session } from './api';
 import { drawnGrid, loadImage } from './BattleTools';
+import { jpegSize, type SmallPicture } from '@rpg/shared';
 
 /** The server takes 8 MB and 50 megapixels; a picture bigger than this is only slower on the table. */
 const LONG_SIDE = 7000;
