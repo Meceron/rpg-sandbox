@@ -1,13 +1,41 @@
 // A Universal VTT file (Dungeon Alchemist, Dungeondraft ...) onto the battle map: its picture, its grid, its walls and doors.
-import { gridOnPicture, readUvtt, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
+import { gridOnPicture, jpegSize, readUvtt, uvttWalls, type ClientMsg, type HexGridFound, type SmallPicture } from '@rpg/shared';
 import { uploadRoomMap, type Session } from './api';
 import { drawnGrid, loadImage } from './BattleTools';
 
 /** The server takes 8 MB and 50 megapixels; a picture bigger than this is only slower on the table. */
 const LONG_SIDE = 7000;
 const MAX_BYTES = 7.5 * 1024 * 1024;
+/** Above this many pixels the browser is not asked to open the picture: Chrome refuses one of 536 million, others give up sooner. */
+const MAX_PIXELS = 200e6;
+
+const CANNOT_OPEN = 'A fájlban lévő képet a böngésző nem tudja megnyitni: sérült vagy túl nagy. Mentsd el kisebb felbontással (elég 100 képpont mezőnként).';
 
 const typeOf = (b: Uint8Array): string => (b[0] === 0x89 ? 'image/png' : b[0] === 0xff ? 'image/jpeg' : 'image/webp');
+
+/** A picture the browser can open: a JPEG of hundreds of megapixels (a big map saved in high resolution) is made smaller first. */
+async function openable(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const size = jpegSize(bytes);
+  if (!size?.readable || size.width * size.height <= MAX_PIXELS) return bytes;
+  const eighths = ([1, 2] as const).find((n) => (Math.max(size.width, size.height) * n) / 8 >= LONG_SIDE) ?? 4;
+  const worker = new Worker(new URL('./jpegWorker.ts', import.meta.url), { type: 'module' });
+  try {
+    const small = await new Promise<SmallPicture>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<SmallPicture>) => resolve(e.data);
+      worker.onerror = () => reject(new Error(CANNOT_OPEN));
+      worker.postMessage({ bytes, eighths });
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = small.width;
+    canvas.height = small.height;
+    canvas.getContext('2d')!.putImageData(new ImageData(small.data, small.width, small.height), 0, 0);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.95));
+    if (!blob) throw new Error(CANNOT_OPEN);
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    worker.terminate();
+  }
+}
 
 /** The picture as a file the server takes: as it is when it fits, else smaller. */
 async function pictureFile(bytes: Uint8Array<ArrayBuffer>, img: HTMLImageElement, name: string): Promise<File> {
@@ -32,13 +60,18 @@ export async function importUvtt(send: (m: ClientMsg) => void, session: Session,
   const map = readUvtt(await file.text());
   let bytes: Uint8Array<ArrayBuffer>;
   try {
-    bytes = Uint8Array.from(atob(map.image.replace(/^data:[^,]*,/, '')), (c) => c.charCodeAt(0));
+    const text = atob(map.image.replace(/^data:[^,]*,/, ''));
+    bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
   } catch {
     throw new Error('A fájlban lévő kép sérült.');
   }
+  bytes = await openable(bytes);
   const url = URL.createObjectURL(new Blob([bytes], { type: typeOf(bytes) }));
   try {
-    const img = await loadImage(url);
+    const img = await loadImage(url).catch(() => {
+      throw new Error(CANNOT_OPEN);
+    });
     const [w, h] = [img.naturalWidth, img.naturalHeight];
     // a square of the file is as wide as a hex; where the hexes lie is seen on the picture, when it has a hex grid
     const size = w / map.width;
