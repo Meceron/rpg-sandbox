@@ -28,7 +28,7 @@ const Disc = ({ r, fill, x = 0, y = 0 }: { r: number; fill: string; x?: number; 
 /** Grain or joints: thin lines inside a shape. */
 const Lines = ({ d, color = DARK, w = 1.4 }: { d: string; color?: string; w?: number }) => <path d={d} fill="none" stroke={color} strokeWidth={w} />;
 const Fire = ({ x = 0, y = 0, s = 1 }: { x?: number; y?: number; s?: number }) => (
-  <g transform={`translate(${x} ${y}) scale(${s})`} stroke="none">
+  <g className="flame" transform={`translate(${x} ${y}) scale(${s})`} stroke="none">
     <path d="M0 -17 L5 -8 L15 -10 L11 0 L17 9 L6 9 L0 17 L-6 9 L-17 9 L-11 0 L-15 -10 L-5 -8 Z" fill="#d9481c" />
     <path d="M0 -10 L4 -4 L9 -4 L6 2 L7 7 L0 9 L-7 7 L-6 2 L-9 -4 L-4 -4 Z" fill="#f59a23" />
     <circle r={4} fill="#ffe28a" />
@@ -293,6 +293,42 @@ const DRAWINGS: Record<string, ReactNode> = {
       <Lines d="M-6 -17 V41 M6 -17 V41" color={WOOD} />
       <circle cx={-6} cy={28} r={8} fill="#c9ad7a" strokeWidth={1.2} />
       <rect x={-1} y={-13} width={15} height={14} fill={WOOD} strokeWidth={1.2} />
+    </>
+  ),
+  torch: (
+    <>
+      <path d="M0 -6 V44" stroke={LINE} strokeWidth={13} strokeLinecap="round" />
+      <path d="M0 -6 V44" stroke={WOOD} strokeWidth={9} strokeLinecap="round" />
+      <rect x={-10} y={-14} width={20} height={14} rx={3} fill={IRON} />
+      <Fire y={-22} s={1.5} />
+    </>
+  ),
+  lantern: (
+    <>
+      <Disc r={40} fill={IRON} />
+      <circle r={31} fill="#2a211b" strokeWidth={1.2} />
+      <g className="flame" stroke="none">
+        <circle r={30} fill="#f0a63a" />
+        <circle r={19} fill="#ffd774" />
+        <circle r={9} fill="#fff4cf" />
+      </g>
+      <path d="M-40 0 H40 M0 -40 V40" stroke={IRON} strokeWidth={5} />
+      <circle r={7} fill={STEEL} />
+    </>
+  ),
+  candle: (
+    <>
+      <Disc r={34} fill="#a9843c" />
+      <circle r={25} fill="#d8b45e" strokeWidth={1.2} />
+      <circle r={14} fill="#f4ecd6" strokeWidth={1.2} />
+      <Fire s={0.8} />
+    </>
+  ),
+  glow: (
+    <>
+      <circle r={40} fill="#ffd766" opacity={0.25} strokeDasharray="7 6" />
+      <circle r={15} fill="#ffd766" />
+      <path className="flame" d={spokes(8, 21, 33)} stroke="#ffd766" strokeWidth={6} strokeLinecap="round" />
     </>
   ),
 };

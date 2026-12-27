@@ -2,6 +2,10 @@ import { randomBytes, randomInt } from 'node:crypto';
 import {
   PIN_KINDS,
   THIN_LIMITS,
+  FURNITURE_LIMITS,
+  cleanAmbient,
+  sanitizeFurniture,
+  type Furniture,
   atThinWall,
   cleanFrame,
   cleanWalls,
@@ -468,6 +472,7 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     if (cfg.locks) b.locks = structuredClone(cfg.locks);
     else delete b.locks;
     delete b.furniture;
+    delete b.ambient;
     delete b.walls;
     delete b.chests; // the treasure of the old place stays there
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
@@ -814,6 +819,16 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1), ...(frame ? { frame } : {}) };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
+      if (msg.lights !== undefined || !same) {
+        // the unseen lights belong to the picture
+        const rest = (b.furniture ?? []).filter((f) => f.kind !== 'glow');
+        const lights = (Array.isArray(msg.lights) ? msg.lights : [])
+          .map((l) => sanitizeFurniture({ ...l, kind: 'glow', id: undefined }, () => randomBytes(4).toString('hex')))
+          .filter((l): l is Furniture => !!l && inBounds(b.cols, b.rows, l.q, l.r))
+          .slice(0, Math.max(0, FURNITURE_LIMITS.items - rest.length));
+        if (rest.length + lights.length) b.furniture = [...rest, ...lights];
+        else delete b.furniture;
+      }
       return;
     }
 
@@ -846,6 +861,17 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
           }
         f.explored = cellsToRows(all, b.cols, b.rows);
       }
+      return;
+    }
+
+    case 'setAmbient': {
+      ensureDm(actor);
+      const ambient = cleanAmbient(msg.ambient);
+      if (ambient) b.ambient = ambient;
+      else delete b.ambient;
+      // what is not lit is hidden by the fog: without it the dark would only be a colour
+      if (ambient === 'dark' && b.fog) b.fog.enabled = true;
+      discover(room, heroCells(room));
       return;
     }
 

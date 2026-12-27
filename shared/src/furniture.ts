@@ -8,7 +8,7 @@ import { TERRAINS, terrainAt, type Terrain } from './types';
 export type FurnitureEffect = 'free' | 'difficult' | 'block';
 export const FURNITURE_EFFECTS: Record<FurnitureEffect, string> = { free: 'Szabad az út', difficult: 'Nehéz terep', block: 'Elállja az utat' };
 
-export const FURNITURE_LIMITS = { items: 300, images: 40, imageBytes: 1024 * 1024, minSize: 0.5, maxSize: 3 } as const;
+export const FURNITURE_LIMITS = { items: 300, images: 40, imageBytes: 1024 * 1024, minSize: 0.5, maxSize: 3, light: 300 } as const;
 
 /** A picture the DM uploaded for this adventure, usable for any number of things. */
 export interface FurnitureImage {
@@ -28,19 +28,25 @@ export interface Furniture {
   /** 1 = about one cell. Only the look: the effect is that of the one cell it stands on. */
   size: number;
   effect: FurnitureEffect;
+  /** How far it shines, in feet, when that is not what its kind does (0 = it gives no light at all). */
+  light?: number;
+  /** Put out: it gives no light until it is lit again. */
+  out?: boolean;
 }
 
 export interface FurnitureDef {
   id: string;
   name: string;
-  group: 'Lakás' | 'Műhely' | 'Egyéb';
+  group: 'Lakás' | 'Műhely' | 'Egyéb' | 'Fények';
   /** What a new one does and how big it is; the DM may change both on the map. */
   effect: FurnitureEffect;
   size: number;
+  /** A thing that shines: how far, in feet (the inner half is bright light). */
+  light?: number;
 }
 
-const list = (group: FurnitureDef['group'], entries: [string, string, FurnitureEffect, number][]): FurnitureDef[] =>
-  entries.map(([id, name, effect, size]) => ({ id, name, group, effect, size }));
+const list = (group: FurnitureDef['group'], entries: [string, string, FurnitureEffect, number, number?][]): FurnitureDef[] =>
+  entries.map(([id, name, effect, size, light]) => ({ id, name, group, effect, size, ...(light ? { light } : {}) }));
 
 export const FURNITURE: FurnitureDef[] = [
   ...list('Lakás', [
@@ -51,13 +57,13 @@ export const FURNITURE: FurnitureDef[] = [
     ['rug', 'Szőnyeg', 'free', 2.5],
     ['shelf', 'Könyvespolc', 'block', 1.5],
     ['wardrobe', 'Szekrény', 'block', 1.25],
-    ['hearth', 'Tűzhely', 'block', 1.5],
+    ['hearth', 'Tűzhely', 'block', 1.5, 40],
   ]),
   ...list('Műhely', [
     ['workbench', 'Szerszámos asztal', 'difficult', 1.75],
     ['anvil', 'Üllő', 'difficult', 1],
     ['grindstone', 'Köszörűkő', 'difficult', 1],
-    ['forge', 'Kohó', 'block', 1.5],
+    ['forge', 'Kohó', 'block', 1.5, 40],
     ['weaponrack', 'Fegyverállvány', 'block', 1.5],
   ]),
   ...list('Egyéb', [
@@ -65,15 +71,24 @@ export const FURNITURE: FurnitureDef[] = [
     ['crate', 'Láda', 'difficult', 0.75],
     ['sacks', 'Zsákok', 'difficult', 1],
     ['cauldron', 'Üst', 'difficult', 0.75],
-    ['campfire', 'Tábortűz', 'difficult', 1],
     ['altar', 'Oltár', 'difficult', 1.5],
     ['throne', 'Trón', 'difficult', 1],
     ['statue', 'Szobor', 'block', 1],
     ['well', 'Kút', 'block', 1.25],
     ['cart', 'Szekér', 'block', 2.25],
   ]),
+  ...list('Fények', [
+    ['campfire', 'Tábortűz', 'difficult', 1, 40],
+    ['torch', 'Fáklya', 'free', 0.75, 40],
+    ['lantern', 'Lámpás', 'free', 0.5, 60],
+    ['candle', 'Gyertya', 'free', 0.5, 10],
+    ['glow', 'Láthatatlan fény', 'free', 0.5, 30],
+  ]),
 ];
 export const furnitureById = (id: string): FurnitureDef | undefined => FURNITURE.find((f) => f.id === id);
+
+/** How far a piece shines now, in feet (0 = not at all). */
+export const furnitureLight = (f: Pick<Furniture, 'kind' | 'light' | 'out'>): number => (f.out ? 0 : (f.light ?? furnitureById(f.kind)?.light ?? 0));
 
 const IMAGE_NAME = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/;
 
@@ -85,6 +100,7 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
   const image = f.kind === 'custom' && typeof f.image === 'string' && IMAGE_NAME.test(f.image) ? f.image : null;
   if (!known && !image) return null;
   const rot = typeof f.rot === 'number' && Number.isFinite(f.rot) ? (((Math.round(f.rot / 30) * 30) % 360) + 360) % 360 : 0;
+  const light = typeof f.light === 'number' && Number.isFinite(f.light) ? Math.round(Math.min(FURNITURE_LIMITS.light, Math.max(0, f.light))) : undefined;
   const size = typeof f.size === 'number' && Number.isFinite(f.size) ? f.size : (known?.size ?? 1);
   return {
     id: typeof f.id === 'string' && /^[\w-]{1,24}$/.test(f.id) ? f.id : makeId(),
@@ -95,6 +111,8 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
     rot,
     size: Math.round(Math.min(FURNITURE_LIMITS.maxSize, Math.max(FURNITURE_LIMITS.minSize, size)) * 4) / 4,
     effect: typeof f.effect === 'string' && Object.hasOwn(FURNITURE_EFFECTS, f.effect) ? (f.effect as FurnitureEffect) : (known?.effect ?? 'difficult'),
+    ...(light !== undefined && light !== (known?.light ?? 0) ? { light } : {}),
+    ...(f.out === true ? { out: true } : {}),
   };
 }
 

@@ -26,6 +26,10 @@ import {
   cleanArc,
   type VisionArc,
   type Character,
+  type LitMap,
+  furnitureLight,
+  inTheDark,
+  lampLight,
 } from '@rpg/shared';
 import { type CharacterBook, MemoryBook } from './characters';
 
@@ -155,8 +159,26 @@ export function sightFrom(room: Room, origins: Viewpoint[]): Set<string> {
   };
   const seen = new Set<string>();
   for (const o of origins) for (const k of visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined)) seen.add(k);
-  return seen;
+  return b.ambient === 'dark' ? inTheDark(seen, origins, lampsOf(room)) : seen;
 }
+
+const lamps = new WeakMap<Room, { of: string; walls: unknown; lit: Map<string, number> }>();
+/** The cells the lamps of the battle map light up. Asked for every client at every message: worked out again only when something that matters changed. */
+export function lampsOf(room: Room): Map<string, number> {
+  const b = room.battle;
+  const map = litMap(room);
+  const shining = (b.furniture ?? []).filter(furnitureLight).map((f) => [f.q, f.r, furnitureLight(f)]);
+  if (!shining.length) return new Map();
+  let opaque = '';
+  for (const k in b.terrain) if (blocksSight(b.terrain[k])) opaque += `${k};`;
+  const of = `${map.cols}x${map.rows}/${map.feetPerHex}|${shining.join(';')}|${opaque}`;
+  const known = lamps.get(room);
+  if (known?.of === of && known.walls === b.walls) return known.lit;
+  const lit = lampLight(map);
+  lamps.set(room, { of, walls: b.walls, lit });
+  return lit;
+}
+export const litMap = (room: Room): LitMap => ({ ...room.battle, feetPerHex: feetPerHex(room) });
 
 /** Walls are never "seen": the unreachable rock stays dark, only the open cells of a view are discovered. */
 export function openCells(room: Room, cells: Set<string>): Set<string> {

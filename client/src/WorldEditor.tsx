@@ -641,6 +641,7 @@ function BattleEditor({
     background: { mapId: map.id, opacity: 1 },
     backgroundImage: map.image,
     fog: null,
+    light: null,
     zones: [],
     chests: [],
     furniture: [],

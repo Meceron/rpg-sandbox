@@ -27,6 +27,7 @@ import {
 import { Bursting, Flying, type Placed, Pulsing, Rising, type Shot, ZoneShape } from './MapFxLayer';
 import {
   type BattleView,
+  AMBIENTS,
   type Furniture,
   furnitureImageUrl,
   groundCost,
@@ -357,6 +358,23 @@ export function HexMap({
       SIZE + 1,
     );
   }, [fogKey, cells]);
+  // The dark lies in that same drawing. A player's remembered cells have the fog's veil already.
+  const lightKey = battle.light ? battle.light.join('\n') : null;
+  const darkBlocks = useMemo(() => {
+    if (lightKey === null) return [];
+    const lightText = lightKey.split('\n');
+    const seen = isDm || fogKey === null ? null : fogKey.split('\n');
+    return sortCells(
+      cells,
+      (c) => {
+        const light = lightText[c.row]?.[c.col] ?? '0';
+        return light >= '4' || (seen && seen[c.row]?.[c.col] !== '2') ? null : `dark-${light}`;
+      },
+      'fseg',
+      SIZE + 1,
+    );
+  }, [lightKey, fogKey, isDm, cells]);
+  const veil = useMemo(() => [...darkBlocks, ...fogBlocks], [darkBlocks, fogBlocks]);
   // What the player does not know is hidden by the fog, and that is drawn in one with the ground: so what lies on the ground (over it) is
   // left out there, else it would show on the black.
   const [unknown, remembered] = useMemo(() => {
@@ -370,10 +388,10 @@ export function HexMap({
   useLayoutEffect(() => {
     if (!inks) return;
     const at = { x: pic.minX * SIZE, y: pic.minY * SIZE, w: pic.width * SIZE, h: pic.height * SIZE };
-    layer.current!.set(groundBlocks, inks, url ? { url, at, opacity } : null, fogBlocks);
+    layer.current!.set(groundBlocks, inks, url ? { url, at, opacity } : null, veil);
     show(!zoom.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `pic` is a new object each time, its numbers are what count
-  }, [groundBlocks, inks, url, opacity, fogBlocks, pic.minX, pic.minY, pic.width, pic.height]);
+  }, [groundBlocks, inks, url, opacity, veil, pic.minX, pic.minY, pic.width, pic.height]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -676,6 +694,7 @@ export function HexMap({
           {battle.furniture.length > 0 && (
             <g pointerEvents="none">
               {battle.furniture.map((f) => {
+                if (f.kind === 'glow' && !arranging) return null; // the DM's mark of an unseen light: only while arranging
                 const at = carried?.id === f.id ? carried : f;
                 const piece = (
                   <FurniturePiece
@@ -686,6 +705,7 @@ export function HexMap({
                     r={at.r}
                     rot={f.rot}
                     size={f.size}
+                    out={f.out}
                     cell={SIZE}
                     selected={arranging && furnishing!.selectedId === f.id}
                   />
@@ -816,6 +836,9 @@ export function HexMap({
           ))}
           <path data-ink="bottom" className="map-bottom" />
           <g className={`fog ${isDm ? 'fog-dm' : ''}`}>
+            {[0, 1, 2, 3].map((n) => (
+              <path key={n} data-ink={`dark-${n}`} className={`dark-${n}`} />
+            ))}
             <path data-ink="fog-seen" className="fog-seen" />
             <path data-ink="fog-hidden" className="fog-hidden" />
           </g>
@@ -913,6 +936,11 @@ export function HexMap({
         {battle.fog && (
           <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">
             🌫 köd
+          </span>
+        )}
+        {battle.ambient && (
+          <span className="chip" title="A tüzek és lámpák világítanak. Sötétben a játékosok csak azt látják, ami meg van világítva.">
+            🌙 {AMBIENTS[battle.ambient].toLowerCase()}
           </span>
         )}
         {dist !== null && (

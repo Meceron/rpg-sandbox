@@ -1,7 +1,8 @@
 // The furniture of the battle map: the DM's messages, and the pictures of their own the DM uploads for it.
 import { randomBytes } from 'node:crypto';
 import { FURNITURE_LIMITS, inBounds, sanitizeFurniture, type ClientMsg, type FurnitureImage } from '@rpg/shared';
-import { type Actor, type Room, UserError } from './room-core';
+import { type Actor, type Room, UserError, heroCells } from './room-core';
+import { discover } from './rooms';
 
 const newId = () => randomBytes(4).toString('hex');
 
@@ -29,6 +30,7 @@ export function furnitureMessage(room: Room, actor: Actor, msg: ClientMsg): bool
       if (old >= 0) list[old] = item;
       else if (list.length >= FURNITURE_LIMITS.items) throw new UserError('Nincs hely több tárgynak.');
       else list.push(item);
+      if (b.ambient) discover(room, heroCells(room)); // a lamp was lit or moved
       return true;
     }
     case 'removeFurniture':
