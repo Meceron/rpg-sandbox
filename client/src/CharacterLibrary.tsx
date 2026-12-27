@@ -7,25 +7,33 @@ import { sheetFor, wizardFor } from './rules';
 export function CharacterLibraryModal({
   characters,
   rulesets,
+  startId,
+  startNew,
   onChanged,
   onClose,
 }: {
   characters: Character[];
   rulesets: { id: string; name: string; description: string }[];
+  /** The character it opens on (else the first one). */
+  startId?: string;
+  /** It opens on the creation wizard. */
+  startNew?: boolean;
   onChanged: () => void;
-  onClose: () => void;
+  /** `id`: the character that was open last. */
+  onClose: (id: string | null) => void;
 }) {
+  const first = characters.find((c) => c.id === startId) ?? characters[0] ?? null;
   const [list, setList] = useState<Character[]>(characters);
-  const [selected, setSelected] = useState<string | null>(characters[0]?.id ?? null);
-  const [draft, setDraft] = useState<Character | null>(characters[0] ? structuredClone(characters[0]) : null);
-  const base = useRef<Character | null>(characters[0] ?? null); // what the draft's edits started from
+  const [selected, setSelected] = useState<string | null>(first?.id ?? null);
+  const [draft, setDraft] = useState<Character | null>(first ? structuredClone(first) : null);
+  const base = useRef<Character | null>(first); // what the draft's edits started from
   const [dirty, setDirty] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const [creating, setCreating] = useState(false); // the creation wizard is open
+  const [creating, setCreating] = useState(!!startNew); // the creation wizard is open
   const [stepsSlot, setStepsSlot] = useState<HTMLElement | null>(null); // where the wizard shows its steps: the top of the dialog
   const [wantedRuleset, setWantedRuleset] = useState(''); // of the character being created, when its world has no books of its own
   const [wantedWorld, setWantedWorld] = useState(''); // the world of the character being created: '' = the default choice
@@ -107,11 +115,11 @@ export function CharacterLibraryModal({
   };
 
   return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose()}>
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose(selected)}>
       <div className="modal">
         <div className="modal-head">
           <h2>📜 Karaktereim</h2>
-          <button onClick={() => (!dirty || confirm('Mentetlen módosításaid vannak. Bezárod?')) && onClose()}>✕ Bezár</button>
+          <button onClick={() => (!dirty || confirm('Mentetlen módosításaid vannak. Bezárod?')) && onClose(selected)}>✕ Bezár</button>
         </div>
         <div className="modal-body">
           <nav className="char-list">

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, command, dmMode, env, login, openAdventure, party } from './helpers';
+import { ADVENTURE, DEMO_DM, adventureRow, command, dmMode, env, login, openAdventure, party } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -112,7 +112,7 @@ test('zooming moves the ready drawing of the ground and draws none of its cells 
 
 test('the player’s log stands at its newest line when the table opens; the home page shows the adventure’s name', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
-  const name = page.locator('li.init-row', { hasText: ADVENTURE }).locator('b');
+  const name = adventureRow(page, ADVENTURE).locator('b');
   expect((await name.boundingBox())!.width).toBeGreaterThan(100);
   await page.evaluate(() => localStorage.clear());
   await login(page, 'Jaina_P', env().demoPassword);

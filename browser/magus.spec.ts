@@ -17,6 +17,7 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
   try {
     // the DM's table
     await register(page, uniqueName('Meselo'), 'Meselo-passw0rd-1');
+    await page.getByRole('button', { name: 'Új kaland' }).click();
     await page.getByLabel('Neve').fill('Erioni éjszaka');
     await page.getByLabel('Világ').selectOption({ label: 'Üres homokozó' });
     await page.getByLabel('Szabálykönyv').selectOption({ label: SYSTEM });
@@ -26,8 +27,7 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
 
     // the player's hero: the sheet is drawn from the system, the counted values follow what is typed
     await register(player, uniqueName('Ravel'), 'Ravel-passw0rd-1');
-    await player.getByRole('button', { name: /Karakterek kezelése/ }).click();
-    await player.getByRole('button', { name: '+ Új karakter' }).click();
+    await player.getByRole('button', { name: 'Új karakter' }).click();
     const modal = player.locator('.modal');
     await modal.getByLabel('Világ').selectOption({ label: 'Üres homokozó' });
     await modal.getByLabel('Szabálykönyv').selectOption({ label: SYSTEM });
@@ -43,6 +43,8 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
     await expect(modal.locator('.char-item')).toContainText('Fejvadász · Szint: 1');
     if (process.env.SHOT) await player.screenshot({ path: `${process.env.SHOT}/sheet.png` });
     await modal.getByRole('button', { name: '✕ Bezár' }).click();
+    await expect(player.locator('.hero-row', { hasText: 'Ravel' })).toContainText('Fejvadász · Szint: 1');
+    if (process.env.SHOT) await player.screenshot({ path: `${process.env.SHOT}/home.png` });
 
     // joins the table and steps on the map
     await player.goto(`/#${code}`);

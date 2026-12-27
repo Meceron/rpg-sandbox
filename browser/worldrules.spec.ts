@@ -34,11 +34,7 @@ test('the world editor puts a world together from books; the character form then
   await page.getByRole('button', { name: 'Bezár ✕' }).click();
 
   // a new character: the world is chosen with the rulebook
-  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
-  await page
-    .getByRole('button', { name: /Új karakter/ })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'Új karakter' }).click();
   await page.locator('.char-editor').getByLabel('Szabálykönyv').selectOption('dnd5e');
   await expect(page.locator('.char-editor').getByLabel('Világ')).toBeVisible();
 });

@@ -1,42 +1,46 @@
-import { useCallback, useEffect, useState } from 'react';
-import { chooseWorld, getRuleset, modules, systemLine, type Character } from '@rpg/shared';
+// The home page, a character select: the adventures at the left, the heroes at the right, and between them the one who sets out.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getRuleset, modules, portraitUrl, systemLine, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
-import { CharacterLibraryModal } from './CharacterLibrary';
-import { Icon } from './icons';
-import { ThemePicker } from './ThemePicker';
-import { TopBar } from './TopBar';
-import { WorldEditorModal } from './WorldEditor';
 import { AccountModal } from './AccountModal';
 import { BuildFooter } from './BuildFooter';
+import { CharacterLibraryModal } from './CharacterLibrary';
+import { AccountMenu, NewAdventureDialog, type RulesetInfo } from './HomeDialogs';
+import { CampFire, Figure, HomeScene } from './HomeScene';
+import { keepChoice, lookOf, pickHero, pickRoom, type HomeChoice } from './homeChoice';
+import { Icon } from './icons';
+import { useImageKey } from './imageKey';
+import { Avatar } from './Portrait';
+import { ThemePicker } from './ThemePicker';
+import { WorldEditorModal } from './WorldEditor';
 
-interface RulesetInfo {
-  id: string;
-  name: string;
-  description: string;
-}
+/** The adventure opened last: it stands on the page when one comes back. */
+const LAST = 'rpg:last-room';
+const lastRoom = (): string | null => {
+  try {
+    return localStorage.getItem(LAST);
+  } catch {
+    return null;
+  }
+};
 
-/** The logged-in user's home: their adventures, the ones they joined, an invite-key box and their character library. */
 export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpenRoom: (code: string) => void; onLoggedOut: () => void }) {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [characters, setCharacters] = useState<Character[] | null>(null);
+  const [names, setNames] = useState<Record<string, { race: string; className: string }>>({});
   const [rulesets, setRulesets] = useState<RulesetInfo[]>([]);
+  const [picked, setPicked] = useState<HomeChoice>({ room: null, hero: null });
   const [error, setError] = useState('');
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [library, setLibrary] = useState<{ id?: string; create?: boolean } | null>(null);
+  const [dialog, setDialog] = useState<'adventure' | 'editor' | 'account' | null>(null);
   const [roles, setRoles] = useState<string[]>(auth.user.roles ?? []);
-
-  // new adventure form
-  const [advName, setAdvName] = useState('');
-  const [wantedRuleset, setAdvRuleset] = useState(''); // used when the world has no books of its own
-  const [wantedWorld, setAdvWorld] = useState(''); // '' = the default choice
-  const { world: advWorld, ruleset: advRuleset, composed, rulesets: fitting } = chooseWorld(wantedWorld, wantedRuleset);
-  // invite box
   const [inviteCode, setInviteCode] = useState('');
-  const [invite, setInvite] = useState<{ code: string; name: string; rulesetId: string; owner: string | null } | null>(null);
   const [legacy, setLegacy] = useState(legacyDmRooms());
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [imported, setImported] = useState<{ code: string; name: string; notes: string[] } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const imageKey = useImageKey();
 
   const handle = useCallback(
     (e: unknown) => {
@@ -51,6 +55,10 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const refresh = useCallback(() => {
     api.myRooms().then(setRooms).catch(handle);
     api.myCharacters().then(setCharacters).catch(handle);
+    api
+      .heroNames()
+      .then((l) => setNames(Object.fromEntries(l.map((n) => [n.id, n]))))
+      .catch(() => undefined);
   }, [handle]);
 
   // roles can be granted after the login: ask the server who we are now
@@ -84,18 +92,20 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     }
   };
 
-  const createAdventure = () =>
-    run(async () => {
-      const r = await api.createRoom(advName, advRuleset, advWorld || undefined);
-      onOpenRoom(r.code);
-    });
+  const open = (code: string) => {
+    try {
+      localStorage.setItem(LAST, code);
+    } catch {
+      /* only the next first choice is lost */
+    }
+    onOpenRoom(code);
+  };
 
-  const lookup = () =>
-    run(async () => {
-      const code = inviteCode.trim().toUpperCase();
-      if (!code) throw new Error('Add meg a meghívó kulcsot.');
-      setInvite(await api.roomInfo(code));
-    });
+  const createAdventure = (name: string, rulesetId: string, worldId: string) =>
+    run(async () => open((await api.createRoom(name, rulesetId, worldId || undefined)).code));
+
+  /** The key is looked up first, so a mistyped one is told here. */
+  const join = () => run(async () => open((await api.roomInfo(inviteCode.trim())).code));
 
   const logout = async () => {
     await api.logout().catch(() => undefined);
@@ -103,15 +113,14 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     onLoggedOut();
   };
 
-  const mine = (rooms ?? []).filter((r) => r.role === 'dm');
-  const joined = (rooms ?? []).filter((r) => r.role === 'player');
   const rulesetName = (id: string) => rulesets.find((r) => r.id === id)?.name ?? getRuleset(id).name;
   // the world the character was made in (when it has one of its own), then the full name of its rulebook
   const bookOf = (c: Character) => {
     const world = c.worldId && c.worldId !== 'sandbox' ? modules.get('world', c.worldId)?.name : '';
-    return (world ? world + ' · ' : '') + rulesetName(c.rulesetId);
+    return (world ? world + ', ' : '') + rulesetName(c.rulesetId);
   };
-  const copyLink = (code: string) => navigator.clipboard?.writeText(`${location.origin}/#${code}`);
+  const aboutHero = (c: Character) =>
+    systemLine(c) ?? [[names[c.id]?.race, names[c.id]?.className].filter(Boolean).join(' '), `${c.level}. szint`].filter(Boolean).join(', ');
 
   const removeRoom = async (r: RoomSummary) => {
     const who = r.players ? `\n${r.players} játékos is csatlakozott hozzá; nekik is eltűnik.` : '';
@@ -148,7 +157,9 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
     setError('');
     setImported(null);
     try {
-      setImported(await api.importRoom(file));
+      const got = await api.importRoom(file);
+      setImported(got);
+      setPicked({ room: got.code, hero: null });
       refresh();
     } catch (e) {
       handle(e);
@@ -157,246 +168,188 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
     }
   };
 
-  const roomRow = (r: RoomSummary) => (
-    <li key={r.code} className="init-row room-row" onClick={() => onOpenRoom(r.code)}>
-      {/* the name has a line of its own: beside the other parts of the row it shrank to nothing */}
-      <span className="room-title">
-        <b>{r.name}</b>
-        <span className="muted small">
-          {rulesetName(r.rulesetId)} · {r.role === 'dm' ? `${r.players} játékos` : `DM: ${r.owner}`}
+  const list = rooms ?? [];
+  const heroes = characters ?? [];
+  const loaded = rooms !== null && characters !== null;
+  // (the lists change under the choice: something is deleted, made or loaded)
+  const choice = loaded
+    ? keepChoice(
+        picked,
+        list,
+        heroes.map((c) => c.id),
+        lastRoom(),
+      )
+    : picked;
+  const room = list.find((r) => r.code === choice.room) ?? null;
+  const hero = heroes.find((c) => c.id === choice.hero) ?? null;
+  const whereIs = (c: Character) => {
+    const at = list.find((r) => r.heroes.includes(c.id));
+    return at ? (at.place ?? at.name) : 'Nincs kalandban';
+  };
+
+  const roomRow = (r: RoomSummary) => {
+    const on = room?.code === r.code;
+    return (
+      <li key={r.code} className={`home-row room-row ${on ? 'on' : ''}`}>
+        <button
+          className="home-pick"
+          aria-pressed={on}
+          onClick={() =>
+            setPicked(
+              pickRoom(
+                r,
+                heroes.map((c) => c.id),
+              ),
+            )
+          }
+          onDoubleClick={() => open(r.code)}
+        >
+          <b>{r.name}</b>
+          <span>{rulesetName(r.rulesetId)}</span>
+          <span>{r.role === 'dm' ? `Te vagy a DM, ${r.players} játékossal` : `DM: ${r.owner}, ${r.players} játékos`}</span>
+        </button>
+        {on && (
+          <div className="home-row-tools">
+            {r.role === 'dm' ? (
+              <>
+                <button
+                  title="A meghívó link másolása; a játékosok a kulccsal is csatlakozhatnak"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(`${location.origin}/#${r.code}`);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  }}
+                >
+                  <Icon name="link" size={18} /> {copied ? 'Másolva' : `Meghívó: ${r.code}`}
+                </button>
+                <button
+                  title="Kaland kivitele fájlba (.zip): a jelenetek, térképek, képek, pinek és az útinapló; a játékosok és a pálya nem"
+                  onClick={() => api.exportRoom(r.code).catch(handle)}
+                >
+                  <Icon name="save" size={18} /> Mentés
+                </button>
+                <button className="danger" title="Kaland törlése (végleges)" aria-label="Kaland törlése" onClick={() => void removeRoom(r)}>
+                  <Icon name="trash" size={18} />
+                </button>
+              </>
+            ) : (
+              <button onClick={() => void leave(r)}>
+                <Icon name="door" size={18} /> Kilépek a kalandból
+              </button>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const heroRow = (c: Character) => (
+    <li key={c.id} className={`home-row hero-row ${hero?.id === c.id ? 'on' : ''}`}>
+      <button
+        className="home-pick"
+        aria-pressed={hero?.id === c.id}
+        title={bookOf(c)}
+        onClick={() => setPicked(pickHero(c.id, list, choice))}
+        onDoubleClick={() => setLibrary({ id: c.id })}
+      >
+        <Avatar file={c.portrait} name={c.name} size={52} />
+        <span className="hero-text">
+          <b>{c.name}</b>
+          <span>{aboutHero(c)}</span>
+          <span>{whereIs(c)}</span>
         </span>
-      </span>
-      <span className="chip code">{r.code}</span>
-      {r.role === 'dm' && (
-        <button
-          title="Meghívó link másolása"
-          onClick={(e) => {
-            e.stopPropagation();
-            copyLink(r.code);
-          }}
-        >
-          🔗
-        </button>
-      )}
-      {r.role === 'dm' && (
-        <button
-          title="Kaland kivitele fájlba (.zip): a jelenetek, térképek, képek, pinek és az útinapló; a játékosok és a pálya nem"
-          onClick={(e) => {
-            e.stopPropagation();
-            api.exportRoom(r.code).catch(handle);
-          }}
-        >
-          ⬇
-        </button>
-      )}
-      {r.role === 'player' && (
-        <button
-          title="Kilépés a kalandból"
-          onClick={(e) => {
-            e.stopPropagation();
-            void leave(r);
-          }}
-        >
-          🚪
-        </button>
-      )}
-      {r.role === 'dm' && (
-        <button
-          className="danger"
-          title="Kaland törlése (végleges)"
-          onClick={(e) => {
-            e.stopPropagation();
-            void removeRoom(r);
-          }}
-        >
-          🗑
-        </button>
-      )}
+      </button>
     </li>
   );
 
+  // who stands at the fire, and what is said of them
+  const look = hero
+    ? lookOf(names[hero.id]?.className || systemLine(hero) || '')
+    : room?.role === 'dm'
+      ? { kind: 'teller' as const, color: '#7a2a1c' }
+      : lookOf('');
+  const title = hero?.name ?? room?.name ?? `Üdv, ${auth.user.username}!`;
+  const lines = hero
+    ? [
+        aboutHero(hero),
+        room ? [room.name, room.place].filter(Boolean).join(', ') : 'Nincs kalandban: csatlakozz egyhez a DM kulcsával, vagy válassz egyet balról.',
+      ]
+    : room
+      ? room.role === 'dm'
+        ? ['Te vagy a DM', room.place ?? '']
+        : ['Még nincs karaktered ebben a kalandban: bent hozhatod be.']
+      : ['Készíts egy karaktert, és csatlakozz a DM-től kapott kulccsal, vagy indíts saját kalandot.'];
+
   return (
-    <>
-      <TopBar
-        title={<h1>⬡ Hexa RPG</h1>}
-        right={
-          <>
-            {roles.includes('admin') && (
-              <button onClick={() => location.assign('/admin/users')} title="Felhasználók létrehozása és törlése, szerepek, jelszó-visszaállítás, mentés">
-                <Icon name="key" /> Felhasználók
-              </button>
-            )}
-            {roles.includes('worldEditor') && (
-              <button onClick={() => setEditorOpen(true)} title="Globális térképek, tárgyak és bestiary szerkesztése">
-                <Icon name="map" /> Világszerkesztő
-              </button>
-            )}
-            <ThemePicker />
-            <button title="Ezzel a fiókkal vagy bejelentkezve: a fiókod adatai (e-mail cím)" onClick={() => setAccountOpen(true)}>
-              <Icon name="play" /> {auth.user.username}
-            </button>
-            <button onClick={logout}>Kilépés</button>
-          </>
-        }
-      />
-      <div className="landing">
-        {error && <p className="error">{error}</p>}
-
-        <div className="cards">
-          <section className="panel">
-            <h2>Kalandjaim (DM)</h2>
-            {rooms === null ? (
-              <p className="muted">Betöltés…</p>
-            ) : !mine.length ? (
-              <p className="muted small">Még nem vezetsz kalandot.</p>
-            ) : (
-              <ul className="list">{mine.map(roomRow)}</ul>
-            )}
-            <h4>Új kaland</h4>
-            <label>
-              Neve
-              <input
-                value={advName}
-                onChange={(e) => setAdvName(e.target.value)}
-                placeholder="Pl. Elwynn erdő"
-                onKeyDown={(e) => e.key === 'Enter' && createAdventure()}
-              />
-            </label>
-            <label>
-              Világ
-              <select value={advWorld} onChange={(e) => setAdvWorld(e.target.value)}>
-                {modules.list('world').map((w) => (
-                  <option key={w.id} value={w.id} title={w.description}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {composed ? (
-              <p className="muted small">A világ saját könyvekből áll, szabálykönyvet nem kell választani.</p>
-            ) : (
-              <>
-                <label>
-                  Szabálykönyv
-                  <select value={advRuleset} onChange={(e) => setAdvRuleset(e.target.value)}>
-                    {rulesets
-                      .filter((r) => fitting.includes(r.id))
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <p className="muted small">{rulesets.find((r) => r.id === advRuleset)?.description}</p>
-              </>
-            )}
-            <button className="primary" disabled={busy} onClick={createAdventure}>
-              Kaland létrehozása
-            </button>
-            <h4>Kaland betöltése fájlból</h4>
-            <p className="muted small">Egy kivitt kaland (.zip) új kalandként töltődik be, te leszel a DM-je. A játékosok és a pálya nem jönnek át.</p>
-            <input
-              type="file"
-              accept=".zip,application/zip"
-              disabled={busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f) void importFile(f);
-              }}
-            />
-            {imported && (
-              <div className="invite-card">
-                <b>✅ Betöltve: {imported.name}</b>
-                {imported.notes.map((n, i) => (
-                  <span key={i} className="muted small">
-                    ⚠ {n}
-                  </span>
-                ))}
-                <button className="primary" onClick={() => onOpenRoom(imported.code)}>
-                  Megnyitás
-                </button>
-              </div>
-            )}
-          </section>
-
-          <section className="panel">
-            <h2>Játszott kalandok</h2>
-            {rooms === null ? (
-              <p className="muted">Betöltés…</p>
-            ) : !joined.length ? (
-              <p className="muted small">Még nem csatlakoztál más kalandjához.</p>
-            ) : (
-              <ul className="list">{joined.map(roomRow)}</ul>
-            )}
-            <h4>Csatlakozás meghívó kulccsal</h4>
-            <label>
-              A DM-től kapott kulcs
-              <input
-                value={inviteCode}
-                onChange={(e) => {
-                  setInviteCode(e.target.value.toUpperCase());
-                  setInvite(null);
-                }}
-                placeholder="ABC123"
-                maxLength={8}
-                onKeyDown={(e) => e.key === 'Enter' && lookup()}
-              />
-            </label>
-            {!invite ? (
-              <button disabled={busy || !inviteCode.trim()} onClick={lookup}>
-                Keresés
-              </button>
-            ) : (
-              <div className="invite-card">
-                <b>{invite.name}</b>
-                <span className="muted small">
-                  DM: {invite.owner ?? 'vendég'} · {rulesetName(invite.rulesetId)}
-                </span>
-                <button className="primary" onClick={() => onOpenRoom(invite.code)}>
-                  Csatlakozás
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
-
-        <section className="panel">
-          <div className="home-head">
-            <h2>Karaktereim</h2>
-            <span className="grow" />
-            <button className="primary" onClick={() => setLibraryOpen(true)}>
-              📜 Karakterek kezelése
-            </button>
-          </div>
-          {characters === null ? (
+    <div className="home">
+      <HomeScene />
+      <div className="home-side">
+        <h1>Hexa RPG</h1>
+        <section className="panel home-frame">
+          <h2>Kalandok</h2>
+          {rooms === null ? (
             <p className="muted">Betöltés…</p>
-          ) : !characters.length ? (
-            <p className="muted small">
-              Még nincs karaktered. A „Karakterek kezelése” gombbal hozhatsz létre egyet, amellyel bármelyik (azonos szabálykönyvű) kalandhoz csatlakozhatsz.
-            </p>
+          ) : !list.length ? (
+            <p className="muted">Még nincs kalandod.</p>
           ) : (
-            <ul className="list">
-              {characters.map((c) => (
-                <li key={c.id} className="init-row" onClick={() => setLibraryOpen(true)}>
-                  <b className="grow ellipsis">{c.name}</b>
-                  <span className="muted small">
-                    {systemLine(c) ?? `${c.level}. szint`} · {bookOf(c)}
-                  </span>
-                </li>
+            <ul className="home-list">{list.map(roomRow)}</ul>
+          )}
+          <button onClick={() => setDialog('adventure')}>
+            <Icon name="plus" size={18} /> Új kaland
+          </button>
+          <button
+            disabled={busy}
+            title="Egy kivitt kaland (.zip) új kalandként töltődik be, te leszel a DM-je. A játékosok és a pálya nem jönnek át."
+            onClick={() => file.current?.click()}
+          >
+            Kaland betöltése fájlból
+          </button>
+          <input
+            ref={file}
+            type="file"
+            hidden
+            accept=".zip,application/zip"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void importFile(f);
+            }}
+          />
+          {imported && (
+            <div className="invite-card" role="status">
+              <b>Betöltve: {imported.name}</b>
+              {imported.notes.map((n, i) => (
+                <span key={i} className="muted small">
+                  ⚠ {n}
+                </span>
               ))}
-            </ul>
+            </div>
           )}
         </section>
 
+        <form
+          className="panel home-frame"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void join();
+          }}
+        >
+          <label>
+            A DM-től kapott kulcs
+            <span className="home-key">
+              <input value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="pl. QB595EWB" maxLength={8} />
+              <button disabled={busy || !inviteCode.trim()}>Csatlakozom</button>
+            </span>
+          </label>
+        </form>
+
         {legacy.length > 0 && (
-          <section className="panel">
-            <h3>Régi (vendég) szobáid átvétele</h3>
+          <section className="panel home-frame">
+            <h2>Régi (vendég) szobáid átvétele</h2>
             <p className="muted small">Ezeket a böngésződben még megvan a titkos DM kulcs. Átvétel után a kaland a fiókodhoz tartozik.</p>
-            <ul className="list">
+            <ul className="home-list">
               {legacy.map((l) => (
-                <li key={l.code} className="init-row">
+                <li key={l.code} className="home-legacy">
                   <span className="chip code">{l.code}</span>
                   <span className="grow" />
                   <button
@@ -420,22 +373,97 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
             </ul>
           </section>
         )}
+        {roles.includes('worldEditor') && (
+          <button className="home-editor" onClick={() => setDialog('editor')} title="Globális térképek, tárgyak és bestiary szerkesztése">
+            <Icon name="map" size={18} /> Világszerkesztő
+          </button>
+        )}
+      </div>
 
-        {accountOpen && <AccountModal username={auth.user.username} onClose={() => setAccountOpen(false)} onDeleted={onLoggedOut} />}
-        {editorOpen && <WorldEditorModal onClose={() => setEditorOpen(false)} onLoggedOut={onLoggedOut} />}
-        {libraryOpen && (
-          <CharacterLibraryModal
-            characters={characters ?? []}
-            rulesets={rulesets}
-            onChanged={refresh}
-            onClose={() => {
-              setLibraryOpen(false);
-              refresh();
-            }}
-          />
+      <main className="home-stage" aria-label="Kiválasztva">
+        {error && (
+          <p className="error home-error" role="alert">
+            {error}
+          </p>
+        )}
+        {loaded && (
+          <>
+            <div className="home-camp">
+              {hero?.portrait ? (
+                <img className="home-portrait" src={portraitUrl(hero.portrait, imageKey)} alt="" draggable={false} />
+              ) : (
+                <Figure kind={look.kind} color={look.color} />
+              )}
+              <CampFire />
+            </div>
+            <div className="home-who">
+              <h2>{title}</h2>
+              {lines.filter(Boolean).map((l) => (
+                <p key={l}>{l}</p>
+              ))}
+            </div>
+            {room && (
+              <button className="primary home-enter" onClick={() => open(room.code)}>
+                Belépés a kalandba
+              </button>
+            )}
+          </>
         )}
         <BuildFooter />
-      </div>
-    </>
+      </main>
+
+      <section className="panel home-frame home-heroes">
+        <h2>Karaktereim</h2>
+        {characters === null ? (
+          <p className="muted">Betöltés…</p>
+        ) : !heroes.length ? (
+          <p className="muted">Még nincs karaktered. Készíts egyet, és vele bármelyik azonos szabálykönyvű kalandhoz csatlakozhatsz.</p>
+        ) : (
+          <ul className="home-list">{heroes.map(heroRow)}</ul>
+        )}
+        <div className="home-buttons">
+          <button onClick={() => setLibrary({ create: true })}>
+            <Icon name="plus" size={18} /> Új karakter
+          </button>
+          <button disabled={!heroes.length} onClick={() => setLibrary({ id: hero?.id })}>
+            <Icon name="scroll" size={18} /> Karakterlap
+          </button>
+          <AccountMenu username={auth.user.username}>
+            <button onClick={() => setDialog('account')}>
+              <Icon name="play" /> Fiók adatai
+            </button>
+            {roles.includes('admin') && (
+              <button onClick={() => location.assign('/admin/users')} title="Felhasználók létrehozása és törlése, szerepek, jelszó-visszaállítás, mentés">
+                <Icon name="key" /> Felhasználók
+              </button>
+            )}
+            <ThemePicker />
+            <button onClick={logout}>
+              <Icon name="door" /> Kilépés
+            </button>
+          </AccountMenu>
+        </div>
+      </section>
+
+      {dialog === 'adventure' && (
+        <NewAdventureDialog rulesets={rulesets} busy={busy} error={error} onCreate={(...a) => void createAdventure(...a)} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'account' && <AccountModal username={auth.user.username} onClose={() => setDialog(null)} onDeleted={onLoggedOut} />}
+      {dialog === 'editor' && <WorldEditorModal onClose={() => setDialog(null)} onLoggedOut={onLoggedOut} />}
+      {library && (
+        <CharacterLibraryModal
+          characters={heroes}
+          rulesets={rulesets}
+          startId={library.id}
+          startNew={library.create}
+          onChanged={refresh}
+          onClose={(id) => {
+            setLibrary(null);
+            if (id) setPicked(pickHero(id, list, choice));
+            refresh();
+          }}
+        />
+      )}
+    </div>
   );
 }

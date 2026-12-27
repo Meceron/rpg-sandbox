@@ -11,6 +11,7 @@ import '@fontsource/alegreya-sans/700.css';
 import './styles.css';
 import './dm.css';
 import './player.css';
+import './home.css';
 import './theme-bronze.css';
 import './theme-wow.css';
 import './theme-warcraft.css';

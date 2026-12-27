@@ -166,8 +166,7 @@
   content: ' ›';
   color: #8a7a3a;
 }
-[data-theme='warcraft'] .landing > h1::after,
-[data-theme='warcraft'] .home-head h1::after {
+[data-theme='warcraft'] .landing > h1::after {
   content: '';
   display: block;
   height: 3px;

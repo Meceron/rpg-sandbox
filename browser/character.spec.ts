@@ -14,8 +14,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   page,
 }) => {
   await register(page, uniqueName('Hos'), 'Hos-passw0rd-1');
-  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
-  await page.getByRole('button', { name: '+ Új karakter' }).click();
+  await page.getByRole('button', { name: 'Új karakter' }).click();
   // the rule book first (the character belongs to it for good): the D&D 5e one of the test server
   await page.locator('.modal').getByLabel('Szabálykönyv').selectOption({ label: 'D&D 5e – World of Warcraft' });
 
@@ -107,7 +106,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
 
   // the finished hero: its sheet says 18 too, with the armor and the shield worn
   await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
-  await expect(page.getByRole('button', { name: /Páncélos Pál/ })).toBeVisible();
+  await expect(page.locator('.modal').getByRole('button', { name: /Páncélos Pál/ })).toBeVisible();
   await expect(stat(page, 'AC')).toHaveText('18');
 
   // the languages of the world: Common is given, two more are picked (the select goes away), a picked one can be taken back
@@ -126,8 +125,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
 
 test('a new mage picks a cantrip and a spell in the wizard: the picker marks them, and the finished sheet has them', async ({ page }) => {
   await register(page, uniqueName('Mago'), 'Mago-passw0rd-1');
-  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
-  await page.getByRole('button', { name: '+ Új karakter' }).click();
+  await page.getByRole('button', { name: 'Új karakter' }).click();
   await page.locator('.modal').getByLabel('Szabálykönyv').selectOption({ label: 'D&D 5e – World of Warcraft' });
   const next = () => page.getByRole('button', { name: 'Tovább →' }).click();
 
@@ -166,7 +164,7 @@ test('a new mage picks a cantrip and a spell in the wizard: the picker marks the
   await next();
 
   await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
-  await expect(page.getByRole('button', { name: /Varázsló Vera/ })).toBeVisible();
+  await expect(page.locator('.modal').getByRole('button', { name: /Varázsló Vera/ })).toBeVisible();
   await expect(page.locator('.char-editor')).toContainText('Fire Bolt');
   await expect(page.locator('.char-editor')).toContainText('Magic Missile');
 });

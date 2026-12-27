@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, command, dmMode, env, login, clickToken, mapToken, openAdventure, otherPerson, party } from './helpers';
+import { ADVENTURE, DEMO_DM, adventureRow, command, dmMode, env, login, clickToken, mapToken, openAdventure, otherPerson, party } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -62,7 +62,7 @@ test('a player sees the same table without the DM’s tools, and only their own 
   const thrall = await otherPerson(browser);
   try {
     await login(jaina, 'Jaina_P', env().demoPassword);
-    await expect(jaina.locator('li.init-row', { hasText: ADVENTURE })).toBeVisible();
+    await expect(adventureRow(jaina, ADVENTURE)).toBeVisible();
     await openAdventure(jaina, ADVENTURE);
     await expect(mapToken(jaina, 'Lyra Napfény')).toBeVisible();
     // her own hero has a frame of its own, the party list holds the others
