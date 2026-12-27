@@ -439,16 +439,6 @@ label.inline {
 .init-row.dim {
   opacity: 0.6;
 }
-/* an adventure on the home page: the name over what is known of it, both as wide as the row allows */
-.room-title {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.room-title b {
-  overflow-wrap: anywhere;
-}
 .init-val {
   width: 46px;
   text-align: center;
@@ -1258,16 +1248,6 @@ button.skill-expert.is {
   border-radius: 8px;
   padding: 8px 12px;
 }
-.home-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.home-head h1,
-.home-head h2 {
-  margin: 0;
-}
 .invite-card {
   display: flex;
   flex-direction: column;
@@ -1393,13 +1373,6 @@ label.skill {
   margin: 0;
   font-size: 13px;
   color: var(--muted);
-}
-.home-head {
-  flex-wrap: wrap;
-}
-.home-head .chip,
-.home-head button {
-  white-space: nowrap;
 }
 .theme-picker select {
   max-width: 150px;

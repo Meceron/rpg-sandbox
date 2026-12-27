@@ -75,6 +75,7 @@ import {
   wildFormList,
 } from './rooms';
 import { buildView } from './roomView';
+import { heroNames, roomSummary } from './homeView';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
@@ -152,19 +153,22 @@ const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600), un
   console.warn(`[limit] új fiók korlátozva: ${req.ip ?? '?'} (TRUST_PROXY=${process.env.TRUST_PROXY || 'nincs'}, óránként ${SIGNUP_BURST})`);
   return `Erről a hálózati címről túl sok új fiók készült az elmúlt órában (óránként legfeljebb ${SIGNUP_BURST}). Próbáld újra ${minutes(wait)} múlva, vagy kérd meg az admint, hogy hozza létre a fiókodat.`;
 });
-const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
+// room code lookups and joins: guessing a code must be slow (the browser tests enter an adventure more often than people do: a bigger LOOKUP_BURST)
+const LOOKUP_BURST = Math.max(1, Number(process.env.LOOKUP_BURST ?? 20) || 20);
+const lookupLimit = limit(new RateLimiter(LOOKUP_BURST, 20 / 60));
 const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
 // the DM's own furniture pictures: a few uploads a minute; a map full of them loads at once for a whole table behind one address
-const pictureLimit = (perMinute: number) =>
+const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, várj egy percet.') =>
   rateLimit({
     windowMs: 60_000,
     limit: perMinute,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: 'Túl sok kép egyszerre, várj egy percet.' },
+    message: { error },
   });
-const furnitureUploadLimit = pictureLimit(30);
-const furnitureImageLimit = pictureLimit(600);
+const furnitureUploadLimit = perMinuteLimit(30);
+const furnitureImageLimit = perMinuteLimit(600);
+const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
 const MAX_ROOMS_PER_USER = 25;
 app.use('/api', apiLimit);
@@ -422,6 +426,12 @@ app.get('/api/characters', (req, res) => {
   if (user) res.json(characterBook.byOwner(user.id));
 });
 
+// the names that belong to them on the home page: race and class
+app.get('/api/characters/names', heroNamesLimit, (req, res) => {
+  const user = requireUser(req, res);
+  if (user) res.json(characterBook.byOwner(user.id).map(heroNames));
+});
+
 app.post('/api/characters', (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
@@ -537,16 +547,7 @@ app.get('/api/me/rooms', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
   if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
   const mine = store.all().filter((r) => r.ownerUserId === user.id || r.players[user.id]);
-  res.json(
-    mine.map((r) => ({
-      code: r.code,
-      name: r.name,
-      rulesetId: r.rulesetId,
-      role: r.ownerUserId === user.id ? 'dm' : 'player',
-      owner: r.ownerUserId ? (accounts.getUser(r.ownerUserId)?.username ?? '?') : 'vendég',
-      players: Object.keys(r.players).length,
-    })),
-  );
+  res.json(mine.map((r) => roomSummary(r, user.id, r.ownerUserId ? (accounts.getUser(r.ownerUserId)?.username ?? '?') : 'vendég')));
 });
 
 // Delete an adventure for good: only its owner (the DM). The table, its maps and pictures go; the characters stay with their owners.

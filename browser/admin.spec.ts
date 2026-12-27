@@ -43,6 +43,7 @@ test('the admin installs a world and a rules zip from the browser', async ({ pag
 test('an installed zip world is offered when a new adventure is made, and a player without a role has no editor button', async ({ page }) => {
   await login(page, 'Thrall_P', env().demoPassword);
   await expect(page.getByRole('button', { name: /Világszerkesztő/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Új kaland' }).click();
   // the preset of the 5e rules offers the worlds of the installed zip next to the old ones
   const select = page.getByLabel('Világ');
   await expect(select).toBeVisible();

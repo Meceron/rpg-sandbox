@@ -150,6 +150,10 @@ export interface RoomSummary {
   role: 'dm' | 'player';
   owner: string;
   players: number;
+  /** The user's own characters in it. */
+  heroes: string[];
+  /** Where the party is on the atlas. */
+  place?: string;
 }
 
 /** What the world editor can change of the rules catalog, and the kinds an entry of which has a picture. */
@@ -200,6 +204,7 @@ export const api = {
 
   // the account's character library
   myCharacters: () => call<Character[]>('/api/characters'),
+  heroNames: () => call<{ id: string; race: string; className: string }[]>('/api/characters/names'),
   createCharacter: (rulesetId: string, character: Partial<Character>, worldId?: string) =>
     call<Character>('/api/characters', { body: { rulesetId, character, ...(worldId ? { worldId } : {}) } }),
   updateCharacter: (c: Character, base?: Character) =>

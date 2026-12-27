@@ -81,8 +81,7 @@
   font-size: 9px;
   vertical-align: 2px;
 }
-[data-theme='wow'] .landing > h1::after,
-[data-theme='wow'] .home-head h1::after {
+[data-theme='wow'] .landing > h1::after {
   content: '';
   display: block;
   height: 2px;

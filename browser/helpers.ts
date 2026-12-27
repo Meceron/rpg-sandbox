@@ -41,7 +41,7 @@ export async function login(page: Page, name: string, password: string): Promise
   await page.getByLabel('Felhasználónév').fill(name);
   await page.getByLabel('Jelszó', { exact: true }).fill(password);
   await page.locator('form').getByRole('button', { name: 'Belépés' }).click();
-  await expect(page.getByRole('heading', { name: 'Kalandjaim (DM)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kalandok' })).toBeVisible();
 }
 
 /** Make an account through the registration form and wait for the home page. */
@@ -52,12 +52,19 @@ export async function register(page: Page, name: string, password: string): Prom
   await page.getByLabel('Jelszó', { exact: true }).fill(password);
   await page.getByLabel('Jelszó újra').fill(password);
   await page.getByRole('button', { name: 'Fiók létrehozása' }).click();
-  await expect(page.getByRole('heading', { name: 'Kalandjaim (DM)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kalandok' })).toBeVisible();
 }
 
-/** Open an adventure of the home page by its name and wait for the map. */
+/** An adventure in the list of the home page. */
+export const adventureRow = (page: Page, name: string) => page.locator('.room-row', { hasText: name });
+
+/** Open the menu of the account on the home page. */
+export const accountMenu = (page: Page) => page.getByRole('button', { name: /fiókja$/ }).click();
+
+/** Pick an adventure on the home page by its name, enter it and wait for the map. */
 export async function openAdventure(page: Page, name: string): Promise<void> {
-  await page.locator('li.init-row', { hasText: name }).first().click();
+  await adventureRow(page, name).first().locator('.home-pick').click();
+  await page.getByRole('button', { name: 'Belépés a kalandba' }).click();
   await expect(page.locator('svg.map')).toBeVisible();
 }
 
