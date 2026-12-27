@@ -17,6 +17,7 @@ import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 import type { CoverMark } from './cover';
 import type { ThinKind, ThinWall } from './walls';
+import type { Ambient } from './light';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -594,6 +595,8 @@ export interface BattleState {
   walls?: ThinWall[];
   /** Beds, tables, anvils ... standing on the map. */
   furniture?: Furniture[];
+  /** The light there is without lamps; absent = day (see light.ts). */
+  ambient?: Ambient;
 }
 
 /** A lock on a door: how hard it is to pick, and the name of the key that opens it (an item of the hero's character), if there is one. */
@@ -695,8 +698,8 @@ export interface FogView {
   rows: string[];
 }
 
-/** Fog of war is on by default for a battle map that has a picture; the DM can switch it either way. */
-export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background'>): boolean => b.fog?.enabled ?? !!b.background;
+/** Fog of war is on by default for a battle map that has a picture or lies in the dark; the DM can switch it either way. */
+export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background' | 'ambient'>): boolean => b.fog?.enabled ?? (!!b.background || b.ambient === 'dark');
 
 export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests' | 'furniture'> {
   /** The furniture (a player: only where the heroes have been). */
@@ -714,6 +717,8 @@ export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrai
   backgroundImage: string | null;
   /** Null when the fog is off. The DM sees every cell anyway; the rows tell what the players see. */
   fog: FogView | null;
+  /** The light of the cells, a digit each (0 dark .. 4 bright, a missing one is 0); null by day. A player: only where the heroes have been. */
+  light: string[] | null;
 }
 
 /** One character per terrain type for the compact text form of a terrain map (one string per grid row). */
@@ -875,6 +880,8 @@ export type ClientMsg =
       opacity?: number;
       frame?: PictureFrame | null;
       walls?: ThinWall[];
+      /** The unseen lights that belong to the picture: they take the place of the ones there. */
+      lights?: Partial<Furniture>[];
     }
   /** DM: put up thin walls (between the cells), and take some away. */
   | { type: 'editWalls'; add?: (Omit<ThinWall, 'id'> & { kind: ThinKind })[]; remove?: string[] }
@@ -892,6 +899,8 @@ export type ClientMsg =
   | { type: 'moveMarker'; mapId: string; x: number; y: number }
   /** DM: fog of war - switch it, set the sight range, or reveal / forget the whole map. */
   | { type: 'setFog'; enabled?: boolean; visionFt?: number; arc?: number; reveal?: 'all' | 'none' }
+  /** DM: the light there is on the map without lamps (null = day). In the dark the players see only what is lit. */
+  | { type: 'setAmbient'; ambient: Ambient | null }
   /** Turn a token to look another way (its owner or the DM): a hex direction, see FACINGS. */
   | { type: 'faceToken'; id: string; facing: number }
   | { type: 'startCombat' }

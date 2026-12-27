@@ -32,6 +32,7 @@ export * from './money';
 export * from './history';
 export * from './chests';
 export * from './furniture';
+export * from './light';
 export * from './backgroundChoices';
 export * from './classGear';
 export * from './sheetMerge';

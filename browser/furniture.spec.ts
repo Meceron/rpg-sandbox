@@ -49,8 +49,8 @@ test('the DM furnishes the map; a piece follows the pointer, turns, blocks, and 
   await expect(edit).toContainText('Üllő');
   await page.keyboard.press('r');
   await expect(anvil).toHaveAttribute('transform', /rotate\(30\)/);
-  await edit.getByRole('combobox').selectOption('block');
-  await expect(edit.getByRole('combobox')).toHaveValue('block');
+  await edit.getByLabel('Hatása a mezőre').selectOption('block');
+  await expect(edit.getByLabel('Hatása a mezőre')).toHaveValue('block');
 
   // a picture of the DM's own
   await box.getByRole('button', { name: 'Saját', exact: true }).click();

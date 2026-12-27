@@ -25,6 +25,7 @@ import {
   cellsAlong,
   type Character,
   systemLine,
+  lightRows,
 } from '@rpg/shared';
 import {
   getCatalog,
@@ -38,6 +39,8 @@ import {
   heroCells,
   visionArc,
   feetPerHex,
+  litMap,
+  lampsOf,
 } from './room-core';
 import { atlasMapById, mapFileOf, atlasMaps, engineFor, atlasImageFile, worldOf, attachedIds } from './rooms';
 import { shopView } from './shop';
@@ -251,7 +254,8 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     ...battleRest,
     // a player knows the thin walls beside the cells their heroes have seen
     ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
-    furniture: (b.furniture ?? []).filter((f) => !hideFromPlayers || explored.has(hexKey(f.q, f.r))),
+    furniture: (b.furniture ?? []).filter((f) => dm || (f.kind !== 'glow' && (!hideFromPlayers || explored.has(hexKey(f.q, f.r))))),
+    light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? explored : undefined) : null,
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),

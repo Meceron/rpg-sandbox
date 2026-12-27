@@ -1450,6 +1450,23 @@ svg.map.has-bg .hex.t-difficult {
 .fog-dm .fog-seen {
   fill-opacity: 0.2;
 }
+/* the dark over what no lamp lights up: the less light, the darker (0..3, see light.ts) */
+.fog [class^='dark-'] {
+  fill: #05070f;
+  stroke: none;
+}
+.fog .dark-0 {
+  fill-opacity: 0.62;
+}
+.fog .dark-1 {
+  fill-opacity: 0.42;
+}
+.fog .dark-2 {
+  fill-opacity: 0.28;
+}
+.fog .dark-3 {
+  fill-opacity: 0.14;
+}
 .fog-tools .row {
   margin-bottom: 6px;
 }
@@ -2972,6 +2989,9 @@ details[open] > summary.feature-head::before {
   margin: 6px 0;
   padding-top: 6px;
   border-top: 1px solid var(--line);
+}
+.furniture.out .flame {
+  display: none;
 }
 .furniture-selected {
   fill: none;
