@@ -153,7 +153,9 @@ const signupLimit = limit(new RateLimiter(SIGNUP_BURST, SIGNUP_BURST / 3600), un
   console.warn(`[limit] új fiók korlátozva: ${req.ip ?? '?'} (TRUST_PROXY=${process.env.TRUST_PROXY || 'nincs'}, óránként ${SIGNUP_BURST})`);
   return `Erről a hálózati címről túl sok új fiók készült az elmúlt órában (óránként legfeljebb ${SIGNUP_BURST}). Próbáld újra ${minutes(wait)} múlva, vagy kérd meg az admint, hogy hozza létre a fiókodat.`;
 });
-const lookupLimit = limit(new RateLimiter(20, 20 / 60)); // room code lookups and joins: guessing a code must be slow
+// room code lookups and joins: guessing a code must be slow (the browser tests enter an adventure more often than people do: a bigger LOOKUP_BURST)
+const LOOKUP_BURST = Math.max(1, Number(process.env.LOOKUP_BURST ?? 20) || 20);
+const lookupLimit = limit(new RateLimiter(LOOKUP_BURST, 20 / 60));
 const roomLimiter = new RateLimiter(10, 10 / 3600); // new adventures per user
 // the DM's own furniture pictures: a few uploads a minute; a map full of them loads at once for a whole table behind one address
 const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, várj egy percet.') =>
