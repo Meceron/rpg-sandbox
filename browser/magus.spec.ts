@@ -96,6 +96,10 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
 
     // the fight: TÉ 34 + 100 against VÉ 90: 44 over, a hit; 10 of the sword less 2
     await highDice(player);
+    const own = player.getByRole('region', { name: 'Saját karakter' });
+    await expect(own).toContainText(/Ép \d+\/\d+/);
+    await expect(own).not.toContainText('AC');
+    await command(player, 'Harc');
     const fight = player.locator('section.sys-actions');
     await fight.getByLabel('Célpont').selectOption({ label: 'Ork' });
     const strike = fight.getByRole('button', { name: '⚔ Támadás' });

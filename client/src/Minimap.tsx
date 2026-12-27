@@ -7,6 +7,9 @@ const SIZE = 32;
 /** The frame of what the big map shows is drawn this often while it moves. */
 const FRAME_MS = 120;
 
+/** A cell: a box is enough at this size; a little too big, so no gaps show between them. */
+const boxAt = (p: { x: number; y: number }) => `M${Math.round(p.x - 28.5)} ${Math.round(p.y - 25)}h57v50h-57z`;
+
 /** The ground: one path per terrain type, drawn again only when the terrain changes; the box is the picture's place (numbers, so that memo sees no change). */
 const Ground = memo(function Ground({
   terrainKey,
@@ -14,11 +17,12 @@ const Ground = memo(function Ground({
   rows,
   viewBox,
   imageUrl,
+  fogKey,
   minX,
   minY,
   width,
   height,
-}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null } & GridBox) {
+}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null; fogKey: string | null } & GridBox) {
   const parts = useMemo(() => {
     const terrain = parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows);
     const out = {} as Record<Terrain, string>;
@@ -27,17 +31,32 @@ const Ground = memo(function Ground({
         const { q, r } = offsetToAxial(col, row);
         const p = hexToPixel(q, r, SIZE);
         const t = terrain[hexKey(q, r)] ?? 'floor';
-        // a box is enough at this size; a little too wide, so no gaps show between them
-        out[t] = `${out[t] ?? ''}M${Math.round(p.x - 28.5)} ${Math.round(p.y - 25)}h57v50h-57z`;
+        out[t] = (out[t] ?? '') + boxAt(p);
       }
     return out;
   }, [terrainKey, cols, rows]);
+  // what the player has not seen is as black here as on the big map, what they only remember is dim
+  const [hidden, remembered] = useMemo(() => {
+    const out = ['', ''];
+    const states = fogKey?.split('\n');
+    if (states)
+      for (let row = 0; row < rows; row++)
+        for (let col = 0; col < cols; col++) {
+          const state = Number(states[row]?.[col] ?? 0);
+          if (state > 1) continue;
+          const { q, r } = offsetToAxial(col, row);
+          out[state] += boxAt(hexToPixel(q, r, SIZE));
+        }
+    return out;
+  }, [fogKey, cols, rows]);
   return (
     <svg className={`minimap-ground ${imageUrl ? 'has-bg' : ''}`} viewBox={viewBox} aria-hidden>
       {imageUrl && <image href={imageUrl} x={minX * SIZE} y={minY * SIZE} width={width * SIZE} height={height * SIZE} preserveAspectRatio="none" />}
       {(Object.keys(parts) as Terrain[]).map((t) => (
         <path key={t} d={parts[t]} fill={TERRAINS[t].color} className={`hex t-${t}`} />
       ))}
+      {remembered && <path d={remembered} fillOpacity={0.55} className="minimap-fog" />}
+      {hidden && <path d={hidden} className="minimap-fog" />}
     </svg>
   );
 });
@@ -47,7 +66,18 @@ interface Size {
 }
 
 /** The whole battle map small, with the creatures on it and the frame of what the big map shows; a click or a drag moves the big map there. */
-export function Minimap({ battle, imageUrl, selectedId }: { battle: BattleView; imageUrl: string | null; selectedId: string | null }) {
+export function Minimap({
+  battle,
+  imageUrl,
+  selectedId,
+  fog,
+}: {
+  battle: BattleView;
+  imageUrl: string | null;
+  selectedId: string | null;
+  /** Hide what the viewer has not explored (the players' minimap; the DM's shows the whole map). */
+  fog?: boolean;
+}) {
   const { cols, rows, tokens } = battle;
   const svg = useRef<SVGSVGElement>(null);
   const frame = useRef<SVGRectElement>(null);
@@ -100,6 +130,7 @@ export function Minimap({ battle, imageUrl, selectedId }: { battle: BattleView; 
         rows={rows}
         viewBox={viewBox}
         imageUrl={imageUrl}
+        fogKey={fog && battle.fog ? battle.fog.rows.join('\n') : null}
         {...pictureBox(cols, rows, battle.background?.frame)}
       />
       <svg

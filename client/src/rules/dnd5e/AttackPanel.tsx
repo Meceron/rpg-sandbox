@@ -34,8 +34,8 @@ import { useCatalog, useSpells } from '../../Spells';
 type Send = (m: ClientMsg) => void;
 
 const CANNOT_ACT = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
-const sign = (n: number) => (n < 0 ? `${n}` : `+${n}`);
-const partText = (p: DamagePart) => `${p.dice}${p.flat ? (p.dice ? sign(p.flat) : `${p.flat}`) : ''}${p.type ? ` ${p.type}` : ''}`.trim();
+export const sign = (n: number) => (n < 0 ? `${n}` : `+${n}`);
+export const partText = (p: DamagePart) => `${p.dice}${p.flat ? (p.dice ? sign(p.flat) : `${p.flat}`) : ''}${p.type ? ` ${p.type}` : ''}`.trim();
 
 interface Props {
   view: RoomView;

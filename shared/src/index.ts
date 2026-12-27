@@ -54,6 +54,7 @@ export * from './race';
 export * from './featLimits';
 export * from './terrainDetect';
 export * from './gridDetect';
+export * from './jpegSmall';
 export * from './walls';
 export * from './vision';
 export * from './cover';

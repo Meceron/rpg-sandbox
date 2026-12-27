@@ -92,7 +92,9 @@ test('#36: one action a turn for the player and for the DM alike: two attacks of
     // #10: the enemy selected by the player: the bar stays their own hero's, and nothing of what the enemy can do is sent to them
     // (a player sees an enemy's initials on the map, not its name)
     await jaina.locator('g.token', { hasText: /^FO/ }).locator('circle.body').click({ force: true });
-    await expect(jaina.locator('section.panel h3', { hasText: 'Foreman' })).toBeVisible();
+    const looked = jaina.getByRole('region', { name: 'Kijelölt lény' });
+    await expect(looked.getByRole('heading', { name: /Foreman/ })).toBeVisible();
+    await expect(looked.locator('.hp-bar')).toHaveText('Talpon'); // how it is, not its numbers
     await expect(jaina.locator('.action-owner')).toHaveText(/Lyra|Mirel/);
     await expect(jaina.locator('.action-slot', { hasText: 'Greatclub' })).toHaveCount(0);
     await expect(jaina.locator('.monster-panel')).toHaveCount(0);

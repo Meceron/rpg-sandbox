@@ -8,7 +8,7 @@
 shared/   közös kód: hex matek, kocka, típusok, a modul-regiszter (modules.ts)
 modules/  a HexaRPG modulok: szabályrendszerek, világok, lexikonok, előbeállítások (lásd lent)
 server/   Express + ws; room-core.ts = a szoba magja (típusok, katalógus, segédek), rooms.ts = üzenetkezelés és jogosultságok (mellette roomView.ts = a kliensenkénti nézet, scenes.ts = mentett jelenetek, movement.ts = járás és követés), index.ts = indulás, fiók- és kaland-útvonalak, WebSocket (a többi útvonal a routes/ mappában: admin, csomagok, katalógus, atlasz; a közös dolgokat a ctx adja át), rules/ = a szabály-motorok (a 5e motor témánként: dnd5e.ts = támadás és a motor, spells5e, damage5e, zones5e, decisions5e, summons5e, economy5e, dying5e, rest5e, classfeatures5e, features5e, wildshape5e), db.ts = az SQLite adatbázis (séma, átvétel), store.ts / accounts.ts / characters.ts = a kalandok, fiókok és karakterek az adatbázisban
-client/   Vite + React; HexMap.tsx (SVG térkép), Panels.tsx (oldalsáv)
+client/   Vite + React; HexMap.tsx (SVG térkép), DmRoom.tsx és PlayerRoom.tsx (a két képernyő), Panels.tsx (panelek)
 ```
 
 ### Modulok (a HexaRPG keret)

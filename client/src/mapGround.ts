@@ -128,20 +128,18 @@ export class CellLayer {
   /**
    * @param holder the element that shows it, as big as the map's window
    * @param count how many cells the map has
-   * @param solid nothing may shine through it (the ground); else what is under the sharp sheet is hidden (the fog)
    */
   constructor(
     private readonly holder: HTMLElement,
     private readonly box: MapRect,
     private readonly count: number,
-    private readonly solid: boolean,
   ) {}
 
   destroy(): void {
     this.holder.replaceChildren();
   }
 
-  /** `veil`: cells drawn over the others, in the same drawing. */
+  /** `veil`: the fog, drawn over the cells in the same drawing: a layer of its own would be one more to lay over the window in every frame. */
   set(blocks: Block[], inks: Inks, under: Under | null = null, veil: Block[] = []): void {
     this.blocks = blocks;
     this.inks = inks;
@@ -165,7 +163,7 @@ export class CellLayer {
     s.svg.style.width = `${(at.w * scale) / dpr}px`;
     s.svg.style.height = `${(at.h * scale) / dpr}px`;
     // inside the map the drawing has no holes: told so, the browser does not draw what is under it at all
-    s.svg.style.background = this.solid && covers(this.under?.at ?? this.box, at) ? (this.inks.bottom?.fill ?? '') : '';
+    s.svg.style.background = covers(this.under?.at ?? this.box, at) ? (this.inks.bottom?.fill ?? '') : '';
     this.fill(s);
   }
 
@@ -184,29 +182,27 @@ export class CellLayer {
       drawn.set(id, { from, g });
     };
     const look = JSON.stringify(this.inks);
-    const { under, solid } = this;
+    const { under } = this;
     // (always there, so that the picture stays under the cells)
     put('under', JSON.stringify([under, this.inks.bottom]), () => {
       if (!under) return [];
       const { x, y, w, h } = under.at;
       const image = svgEl('image', { href: under.url, x, y, width: w, height: h, opacity: under.opacity, preserveAspectRatio: 'none' });
-      return [...(solid ? [this.stroke('bottom', `M${x} ${y}h${w}v${h}h${-w}z`)] : []), image];
+      return [this.stroke('bottom', `M${x} ${y}h${w}v${h}h${-w}z`), image];
     });
     const seen = this.blocks.filter((b) => touches(b, at));
-    // The fog is one outline: where two would meet, their soft edges let a thin line of the ground through.
-    const joined = solid ? null : joinBlocks(seen);
-    const ids = new Set(['under', 'veil', ...(joined?.keys() ?? seen.map((b) => b.id))]);
+    const ids = new Set(['under', 'veil', ...seen.map((b) => b.id)]);
     for (const [id, { g }] of drawn)
       if (!ids.has(id)) {
         g.remove();
         drawn.delete(id);
       }
-    if (joined) return joined.forEach((d, ink) => put(ink, look + d, () => [this.stroke(ink, d)]));
     for (const b of seen)
-      put(b.id, `${look}${solid && !under}${[...b.parts].flat().join()}`, () => [
-        ...(solid && !under ? [...b.parts.values()].map((d) => this.stroke('bottom', d)) : []),
+      put(b.id, `${look}${!under}${[...b.parts].flat().join()}`, () => [
+        ...(!under ? [...b.parts.values()].map((d) => this.stroke('bottom', d)) : []),
         ...[...b.parts].map(([ink, d]) => this.stroke(ink, d)),
       ]);
+    // One outline: where two would meet, their soft edges let a thin line of the ground through.
     const veil = joinBlocks(this.veil.filter((b) => touches(b, at)));
     put('veil', look + JSON.stringify([...veil]), () => [...veil].map(([ink, d]) => this.stroke(ink, d)));
     const top = drawn.get('veil')!.g;
@@ -245,9 +241,7 @@ export class CellLayer {
     }
     // Under a sharp sheet that covers the window the ready one need not be drawn. It stays there, see-through (`will-change: opacity`
     // in the style sheet): a hidden one the browser would throw away, and draw again at the next movement.
-    const near = !!this.near && covers(this.near.at, seen);
-    this.ready.svg.style.opacity = near ? '0' : '';
-    if (this.near && !this.solid) this.near.svg.style.opacity = near ? '' : '0'; // two veils on one another would be darker
+    this.ready.svg.style.opacity = this.near && covers(this.near.at, seen) ? '0' : '';
   }
 
   private needsNear(seen: MapRect, fine: number, still: boolean): boolean {
