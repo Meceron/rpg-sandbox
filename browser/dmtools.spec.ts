@@ -74,11 +74,7 @@ test('a new world gets its books, then a race of the editors: the character form
   }
   await page.getByRole('button', { name: 'Bezár ✕' }).click();
 
-  await page.getByRole('button', { name: /Karakterek kezelése/ }).click();
-  await page
-    .getByRole('button', { name: /Új karakter/ })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'Új karakter' }).click();
   const editor = page.locator('.char-editor');
   await editor.getByLabel('Világ').selectOption({ label: 'Böngésző-földek' });
   await editor.getByLabel('A karakter neve').fill('Ködlény');

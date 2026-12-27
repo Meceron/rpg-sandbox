@@ -75,6 +75,7 @@ import {
   wildFormList,
 } from './rooms';
 import { buildView } from './roomView';
+import { heroNames, roomSummary } from './homeView';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
 import { loadModuleEngines } from './modules';
@@ -422,6 +423,12 @@ app.get('/api/characters', (req, res) => {
   if (user) res.json(characterBook.byOwner(user.id));
 });
 
+// the names that belong to them on the home page: race and class
+app.get('/api/characters/names', (req, res) => {
+  const user = requireUser(req, res);
+  if (user) res.json(characterBook.byOwner(user.id).map(heroNames));
+});
+
 app.post('/api/characters', (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
@@ -537,16 +544,7 @@ app.get('/api/me/rooms', (req, res) => {
   const user = accounts.authenticate(bearerToken(req));
   if (!user) return res.status(401).json({ error: 'Nem vagy bejelentkezve.' });
   const mine = store.all().filter((r) => r.ownerUserId === user.id || r.players[user.id]);
-  res.json(
-    mine.map((r) => ({
-      code: r.code,
-      name: r.name,
-      rulesetId: r.rulesetId,
-      role: r.ownerUserId === user.id ? 'dm' : 'player',
-      owner: r.ownerUserId ? (accounts.getUser(r.ownerUserId)?.username ?? '?') : 'vendég',
-      players: Object.keys(r.players).length,
-    })),
-  );
+  res.json(mine.map((r) => roomSummary(r, user.id, r.ownerUserId ? (accounts.getUser(r.ownerUserId)?.username ?? '?') : 'vendég')));
 });
 
 // Delete an adventure for good: only its owner (the DM). The table, its maps and pictures go; the characters stay with their owners.
