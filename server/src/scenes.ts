@@ -26,6 +26,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     locks: b.locks,
     chests: b.chests,
     furniture: b.furniture,
+    ambient: b.ambient,
     tokens: b.tokens
       .filter((t) => t.kind === 'npc')
       .map((t) => ({
@@ -67,6 +68,8 @@ export function applySceneBattle(room: Room, s: SceneBattle): void {
   const furniture = (s.furniture ?? []).filter((f) => !f.image || room.furnitureImages?.some((i) => i.file === f.image));
   if (furniture.length) b.furniture = structuredClone(furniture);
   else delete b.furniture;
+  if (s.ambient) b.ambient = s.ambient;
+  else delete b.ambient;
   b.background = { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}), ...(s.frame ? { frame: s.frame } : {}) };
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
   b.tokens = b.tokens.filter((t) => t.kind === 'pc');

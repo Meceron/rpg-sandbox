@@ -100,6 +100,9 @@ export function sightBlocked(walls: readonly ThinWall[] | undefined, a: Hex, b: 
   return walls.some((w) => hides(w.kind) && crosses(from, to, w));
 }
 
+/** Does something that hides stand between two points (unit geometry)? */
+export const wallBetween = (walls: readonly ThinWall[], a: Point, b: Point): boolean => walls.some((w) => hides(w.kind) && crosses(a, b, w));
+
 /** The walls that hide something from a place, within a distance (in cells): what a look all around has to check. */
 export function hidingAround(walls: readonly ThinWall[] | undefined, at: Hex, cells: number): ThinWall[] {
   if (!walls) return [];
@@ -165,6 +168,8 @@ export interface UvttMap {
   image: string;
   /** In squares. */
   walls: { a: Point; b: Point; kind: ThinKind }[];
+  /** In squares; `range` = how far it shines. */
+  lights: { x: number; y: number; range: number }[];
 }
 
 const point = (v: unknown): Point | null => {
@@ -199,7 +204,13 @@ export function readUvtt(text: string): UvttMap {
     const [a, b] = (Array.isArray(p?.bounds) ? p.bounds : []).map(point);
     if (a && b) walls.push({ a, b, kind: p.closed ? 'door' : 'opendoor' });
   }
-  return { width: size.x, height: size.y, pixels, origin: point(res.map_origin) ?? { x: 0, y: 0 }, image: doc.image, walls };
+  const lights: UvttMap['lights'] = [];
+  for (const l of Array.isArray(doc.lights) ? (doc.lights as Record<string, unknown>[]) : []) {
+    const at = point(l?.position);
+    const range = Number(l?.range);
+    if (at && range > 0 && Number.isFinite(range) && !(Number(l.intensity ?? 1) <= 0)) lights.push({ ...at, range });
+  }
+  return { width: size.x, height: size.y, pixels, origin: point(res.map_origin) ?? { x: 0, y: 0 }, image: doc.image, walls, lights };
 }
 
 /** The walls of the file on the game's grid: those that stand between two cells of it (the rim of the map stops nobody). */
