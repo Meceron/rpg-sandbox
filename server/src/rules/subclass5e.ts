@@ -2,6 +2,7 @@
 // abilities aimed on the map that are neither a save nor damage (heroSpecial, from doCast).
 import {
   areaBounds,
+  sightBlocked,
   CAPSTONE,
   distance,
   hexLine,
@@ -557,14 +558,15 @@ export function heroSpecial(room: Room, actor: Actor, t: Token, hero: Hero, own:
   const far = distance(t, at) * ft;
   const range = spellReachFeet(own.range) ?? 0;
   if (far > range) throw new UserError(`Túl messze van (${far} láb, legfeljebb ${range}).`);
-  const bounds = areaBounds(b.terrain, b.cols, b.rows);
+  const bounds = areaBounds(b.terrain, b.cols, b.rows, b.walls);
   if (b.tokens.some((o) => o.id !== t.id && !o.dead && o.q === at.q && o.r === at.r)) throw new UserError('Ott már áll valaki.');
   if (!standable(room, t, at)) throw new UserError('Oda nem lehet: fal, ajtó, vagy a pályán kívül van.');
   if (
     strict &&
-    hexLine(t, at)
-      .slice(1, -1)
-      .some((h) => bounds.opaque?.(h.q, h.r))
+    (sightBlocked(b.walls, t, at) ||
+      hexLine(t, at)
+        .slice(1, -1)
+        .some((h) => bounds.opaque?.(h.q, h.r)))
   )
     throw new UserError('Oda nem látsz.');
   if (own.special === 'duplicate' && t.duplicate && distance(t.duplicate, at) * ft > 30) throw new UserError('Az illúzió egyszerre 30 lábat mozog.');

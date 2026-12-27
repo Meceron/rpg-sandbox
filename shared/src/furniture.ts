@@ -1,5 +1,6 @@
 // Furniture and other things standing on the battle map: a bed, a workbench, an anvil. The DM puts them down, moves, turns and
 // removes them at any time; they lie over the map picture and may slow or block whoever walks there. They never block the view.
+import { stepBlocked, type ThinWall } from './walls';
 import { hexKey } from './hex';
 import { TERRAINS, terrainAt, type Terrain } from './types';
 
@@ -97,7 +98,7 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
   };
 }
 
-type Ground = { terrain: Record<string, Terrain>; furniture?: Furniture[] };
+type Ground = { terrain: Record<string, Terrain>; furniture?: Furniture[]; walls?: ThinWall[] };
 
 /** What the furniture does, by cell ("q,r"); the strongest counts where several stand. */
 export function furnitureEffects(list: Furniture[] | undefined): Map<string, FurnitureEffect> {
@@ -109,10 +110,11 @@ export function furnitureEffects(list: Furniture[] | undefined): Map<string, Fur
   return out;
 }
 
-/** The price of stepping on a cell: the terrain's, more or none (null: no way) with furniture on it. */
-export function groundCost(b: Ground): (q: number, r: number) => number | null {
+/** The price of stepping on a cell: the terrain's, more or none (null: no way) with furniture on it, or a thin wall before it (seen only with `from`). */
+export function groundCost(b: Ground): (q: number, r: number, from?: { q: number; r: number }) => number | null {
   const effects = furnitureEffects(b.furniture);
-  return (q, r) => {
+  return (q, r, from) => {
+    if (from && stepBlocked(b.walls, from, { q, r })) return null;
     const cost = TERRAINS[terrainAt(b.terrain, q, r)].cost;
     const effect = effects.get(hexKey(q, r));
     if (cost === null || effect === 'block') return null;

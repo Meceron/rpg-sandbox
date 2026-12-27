@@ -659,6 +659,14 @@ test('picture battle map: only the DM sets it, it needs an image, and it fits th
 
   handleMessage(room, dm, { type: 'resizeGrid', cols: 9999, rows: 1 });
   assert.deepEqual([room.battle.cols, room.battle.rows], [150, 4], 'grid limits');
+  // a picture with its own place under the grid keeps it when only the look changes, and loses it with a new grid
+  const frame = { x: -0.88, y: -0.07, w: 34.6, h: 34.6 };
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, cols: 20, rows: 24, frame });
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.5 });
+  assert.deepEqual(room.battle.background, { mapId: map.id, opacity: 0.5, frame });
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, cols: 50, rows: 36 });
+  assert.equal(room.battle.background?.frame, undefined);
+
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
   assert.equal(room.battle.background, null);
   assert.equal(buildView(room, dm, new Set()).battle.backgroundImage, null);

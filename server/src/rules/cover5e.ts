@@ -30,7 +30,7 @@ export function coverOf(room: Room, from: Hex, tgt: Token, skip: string[] = [], 
   const mapped =
     from.q === at.q && from.r === at.r
       ? null
-      : coverBetween(from, at, { solid: (q, r) => blocksSight(terrainAt(b.terrain, q, r)), creature: (q, r) => bodies.has(hexKey(q, r)) });
+      : coverBetween(from, at, { solid: (q, r) => blocksSight(terrainAt(b.terrain, q, r)), walls: b.walls, creature: (q, r) => bodies.has(hexKey(q, r)) });
   const mark = strongerCover(mapped, tgt.cover);
   if (!mark || (ignore && mark !== 'total')) return NO_COVER;
   return { mark, bonus: COVER_BONUS[mark], label: COVER_NAMES[mark] };

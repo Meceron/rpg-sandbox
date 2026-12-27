@@ -3193,3 +3193,45 @@ details[open] > summary.feature-head::before {
 .map.furnishing.placing {
   cursor: copy;
 }
+
+/* thin walls: between the cells */
+.thin {
+  stroke: #c9b48a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+.thin.window {
+  stroke: #8fd3ff;
+  stroke-dasharray: 8 6;
+}
+.thin.door {
+  stroke: #e08a2e;
+  stroke-width: 7;
+}
+.thin.opendoor {
+  stroke: #6fd37a;
+  stroke-width: 5;
+  stroke-dasharray: 3 8;
+}
+.thin.lockeddoor {
+  stroke: #e0524d;
+  stroke-width: 7;
+}
+.thin.draft {
+  opacity: 0.6;
+}
+.thin-hit {
+  stroke: transparent;
+  stroke-width: 20;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.thin-hit.erase:hover {
+  stroke: rgb(224 82 77 / 60%);
+}
+.thin-board {
+  fill: transparent;
+  cursor: crosshair;
+}

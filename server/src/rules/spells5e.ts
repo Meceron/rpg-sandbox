@@ -487,7 +487,7 @@ export function doCast(room: Room, actor: Actor, msg: Extract<ClientMsg, { type:
       if (reachFt !== null && d > reachFt) throw new UserError(`A célpont túl messze van (${d} láb, a hatótáv ${reachFt}).`);
     } else if (!['sphere', 'emanation', 'cylinder'].includes(area.shape) && aim.q === from.q && aim.r === from.r)
       throw new UserError('Jelöld ki, merre irányítod (' + describeArea(area) + ').');
-    areaHexes = areaCells(area, from, aim, feet, areaBounds(b.terrain, b.cols, b.rows));
+    areaHexes = areaCells(area, from, aim, feet, areaBounds(b.terrain, b.cols, b.rows, b.walls));
     const covered = new Set(areaHexes.map((h) => hexKey(h.q, h.r)));
     const spared = new Set((msg.exclude ?? []).map(String));
     // everyone in the area is hit, hidden or not, seen or not; the dead are not
