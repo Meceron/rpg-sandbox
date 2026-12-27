@@ -4,6 +4,7 @@ import { api } from './api';
 import { MoneyTransfer } from './MoneyTransfer';
 import { sheetFor } from './rules';
 import { Avatar, PartyCards } from './Portrait';
+import { SheetHead } from './SheetHead';
 
 type Send = (m: ClientMsg) => void;
 
@@ -107,11 +108,8 @@ export function CharactersModal({
   const Sheet = sheetFor(draft?.rulesetId ?? view.rulesetId); // the sheet of the system the character was made for
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-head">
-          <h2>📜 Karakterek a kalandban</h2>
-          <button onClick={onClose}>✕ Bezár</button>
-        </div>
+      <div className="modal sheet-modal">
+        <SheetHead character={draft} catalog={catalog} title="Karakterek a kalandban" onClose={onClose} />
         <div className="modal-body">
           <nav className="char-list">
             {view.characters.map((c) => {
@@ -182,30 +180,34 @@ export function CharactersModal({
                     setDirty(true);
                   }}
                   onPortrait={isDm ? undefined : (f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
+                  purse={
+                    view.characters.some((c) => c.id === draft.id) && (
+                      <MoneyTransfer
+                        character={view.characters.find((c) => c.id === draft.id)!}
+                        others={view.party.map((m) => ({ id: m.characterId, name: m.name }))}
+                        isDm={isDm}
+                        send={send}
+                      />
+                    )
+                  }
+                  actions={
+                    <>
+                      <button className="primary" disabled={!dirty} onClick={save}>
+                        {dirty ? 'Mentés' : 'Mentve ✔'}
+                      </button>
+                      <button onClick={spawn}>{tokenOf(draft.id) ? '🎯 Token frissítése' : '🎯 Token a pályára'}</button>
+                      <button
+                        className="danger"
+                        onClick={() =>
+                          confirm(`Kiveszed a kalandból: ${draft.name}? (a karakter megmarad a fiókban, a tokenje lekerül a pályáról)`) &&
+                          (send({ type: 'detachCharacter', characterId: draft.id }), setSelected(null), setDraft(null))
+                        }
+                      >
+                        Kivétel a kalandból
+                      </button>
+                    </>
+                  }
                 />
-                {view.characters.some((c) => c.id === draft.id) && (
-                  <MoneyTransfer
-                    character={view.characters.find((c) => c.id === draft.id)!}
-                    others={view.party.map((m) => ({ id: m.characterId, name: m.name }))}
-                    isDm={isDm}
-                    send={send}
-                  />
-                )}
-                <div className="btn-row sticky">
-                  <button className="primary" disabled={!dirty} onClick={save}>
-                    {dirty ? 'Mentés' : 'Mentve ✔'}
-                  </button>
-                  <button onClick={spawn}>{tokenOf(draft.id) ? '🎯 Token frissítése' : '🎯 Token a pályára'}</button>
-                  <button
-                    className="danger"
-                    onClick={() =>
-                      confirm(`Kiveszed a kalandból: ${draft.name}? (a karakter megmarad a fiókban, a tokenje lekerül a pályáról)`) &&
-                      (send({ type: 'detachCharacter', characterId: draft.id }), setSelected(null), setDraft(null))
-                    }
-                  >
-                    Kivétel a kalandból
-                  </button>
-                </div>
               </>
             )}
           </div>

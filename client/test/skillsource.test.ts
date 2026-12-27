@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog, Character } from '@rpg/shared';
-import { skillSource } from '../src/rules/dnd5e/CharacterSheet';
+import { skillSource } from '../src/rules/dnd5e/SheetEdit';
 
 const catalog = {
   backgrounds: [{ id: 'sage', name: 'Sage', source: 'XPHB', abilities: [], skills: ['arcana', 'history'], text: '' }],
