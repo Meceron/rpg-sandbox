@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { chooseWorld, modules, systemLine, type Catalog, type Character, type ItemDef } from '@rpg/shared';
 import { api } from './api';
 import { sheetFor, wizardFor } from './rules';
+import { SheetHead } from './SheetHead';
 
 /** The account's character library: create, edit and delete the characters you can bring into adventures. */
 export function CharacterLibraryModal({
@@ -116,11 +117,14 @@ export function CharacterLibraryModal({
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose(selected)}>
-      <div className="modal">
-        <div className="modal-head">
-          <h2>📜 Karaktereim</h2>
-          <button onClick={() => (!dirty || confirm('Mentetlen módosításaid vannak. Bezárod?')) && onClose(selected)}>✕ Bezár</button>
-        </div>
+      <div className="modal sheet-modal">
+        <SheetHead
+          character={creating ? null : draft}
+          catalog={catalog}
+          title={creating ? 'Új karakter' : 'Karaktereim'}
+          book={draft && [rulesetName(draft.rulesetId), worldName(draft.worldId)].filter(Boolean).join(', ')}
+          onClose={() => (!dirty || confirm('Mentetlen módosításaid vannak. Bezárod?')) && onClose(selected)}
+        />
         <div className="modal-body">
           <nav className="char-list">
             <button className="primary" onClick={() => setCreating(true)}>
@@ -135,7 +139,9 @@ export function CharacterLibraryModal({
                 </span>
               </button>
             ))}
-            {!list.length && <p className="muted small">Még nincs karaktered.</p>}
+            <p className="muted small">
+              {list.length ? 'A karakter élő és közös: amit az egyik kalandban szerez, az a többiben is megvan neki.' : 'Még nincs karaktered.'}
+            </p>
           </nav>
 
           <div className="char-editor">
@@ -190,11 +196,6 @@ export function CharacterLibraryModal({
               <p className="muted">Betöltés…</p>
             ) : (
               <>
-                <p className="muted small">
-                  Szabálykönyv: <b>{rulesetName(draft.rulesetId)}</b>
-                  {draft.worldId && worldName(draft.worldId) ? ` · Világ: ${worldName(draft.worldId)}` : ''} · A karakter élő és közös: amit egy kalandban
-                  szerez, az mindenhol megvan neki.
-                </p>
                 <Sheet
                   onCommit={(p) => {
                     const next = { ...draft, ...p };
@@ -210,15 +211,17 @@ export function CharacterLibraryModal({
                     setDirty(true);
                   }}
                   onPortrait={(f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
+                  actions={
+                    <>
+                      <button className="primary" disabled={!dirty || busy} onClick={() => save()}>
+                        {dirty ? 'Mentés' : 'Mentve ✔'}
+                      </button>
+                      <button className="danger" disabled={busy} onClick={remove}>
+                        Törlés
+                      </button>
+                    </>
+                  }
                 />
-                <div className="btn-row sticky">
-                  <button className="primary" disabled={!dirty || busy} onClick={() => save()}>
-                    {dirty ? 'Mentés' : 'Mentve ✔'}
-                  </button>
-                  <button className="danger" disabled={busy} onClick={remove}>
-                    Törlés
-                  </button>
-                </div>
               </>
             )}
           </div>

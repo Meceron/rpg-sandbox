@@ -1,7 +1,7 @@
 // The user interface of a rule system. The room screen is the same for every system (map, party, log, dice); what is
 // specific to the rules (attack, turn actions, spells, death saves ...) comes from the UI registered for the system's engine.
 // A rules module adds its UI by calling registerRulesUi(...) from a file imported in rules/all.ts.
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type SpellDef, type TokenView } from '@rpg/shared';
 import type { Session } from '../api';
 import type { IconName, Plate } from '../icons';
@@ -51,6 +51,10 @@ export interface SheetProps {
   onPortrait?: (file: string | null) => void;
   /** The adventure the sheet is opened in (its map shows the hero's active effects); absent outside one. */
   view?: RoomView;
+  /** The buttons of the window it stands in (saving ...): the sheet puts them at its bottom. */
+  actions?: ReactNode;
+  /** What the window can do with the hero's money (handing it over in an adventure): the sheet puts it by the purse. */
+  purse?: ReactNode;
 }
 
 /** The character creation of a system: it makes the character (via the server) and reports it. The rule system is already chosen. */

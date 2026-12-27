@@ -110,6 +110,7 @@ test('a new hero made with Chain Mail and a Shield has the armor in its AC: the 
   await expect(stat(page, 'AC')).toHaveText('18');
 
   // the languages of the world: Common is given, two more are picked (the select goes away), a picked one can be taken back
+  await page.getByRole('button', { name: 'Szerkesztés', exact: true }).click();
   const langs = page.locator('.languages');
   await expect(langs.locator('.chip').first()).toHaveText('Common');
   const pick = langs.getByLabel('Nyelv felvétele');
@@ -165,6 +166,6 @@ test('a new mage picks a cantrip and a spell in the wizard: the picker marks the
 
   await page.getByRole('button', { name: '✔ Karakter létrehozása' }).click();
   await expect(page.locator('.modal').getByRole('button', { name: /Varázsló Vera/ })).toBeVisible();
-  await expect(page.locator('.char-editor')).toContainText('Fire Bolt');
-  await expect(page.locator('.char-editor')).toContainText('Magic Missile');
+  await page.getByRole('button', { name: 'Varázskönyv', exact: true }).click();
+  for (const name of ['Fire Bolt', 'Magic Missile']) await expect(page.locator('.char-editor').getByText(name, { exact: true })).toBeVisible();
 });
