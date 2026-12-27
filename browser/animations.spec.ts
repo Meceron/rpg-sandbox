@@ -41,7 +41,7 @@ test('a move is walked, a hit raises its number for everyone, and the ✨ button
     await expect.poll(() => running(jaina), { intervals: [30] }).toBeGreaterThan(0);
     await expect.poll(() => running(dm)).toBe(0);
 
-    await dm.locator('.hp-row + .btn-row button.dmg', { hasText: '-5' }).click();
+    await dm.getByRole('button', { name: 'Sebzés', exact: true }).click();
     // both pages at once: the number is gone again in a second and a half
     await Promise.all([dm, jaina].map((page) => expect(page.locator('text.fx-num.damage')).toHaveText('−5')));
     await expect(dm.locator('text.fx-num')).toHaveCount(0);
@@ -49,7 +49,7 @@ test('a move is walked, a hit raises its number for everyone, and the ✨ button
     await dm.locator('.anim-toggle').click();
     await expect(dm.locator('.anim-toggle')).toHaveAttribute('aria-pressed', 'false');
     await walkFar(dm);
-    await dm.locator('.hp-row + .btn-row button.heal', { hasText: '+5' }).click();
+    await dm.getByRole('button', { name: 'Gyógyítás', exact: true }).click();
     await expect(jaina.locator('text.fx-num.heal')).toHaveText('+5');
     await expect(dm.locator('text.fx-num')).toHaveCount(0);
     expect(await running(dm)).toBe(0);

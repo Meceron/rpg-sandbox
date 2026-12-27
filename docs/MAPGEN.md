@@ -19,6 +19,18 @@ Két biom nem szabadtér, hanem **tömör sziklából kifaragott** pálya (`gen.
 - **Tömör szikla** (`wall.kind: 'solid'`): a sziklafalat nem sprite-ok, hanem a talajréteg festi (repedések, rétegek), a falszéleken peremfény (a fény felé néző perem világos, a másik sötét), és a fal **vetett árnyékot** ad a mellette lévő padlóra. Mindkét stílusban működik. A „fák mérete" csúszka itt nem jelenik meg.
 - A csúszkák: **Kőzet** (a szikla aránya, a barlangban a padló is ebből számolódik), **Törmelék**, **Tó / Víz**. A belépő a legalsó nyílt mezőn áll.
 
+## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
+
+Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 40): egy másik táj foltja (bármelyik biom) vagy egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**). A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip? }`), minden más ebből következik:
+
+- `areaLayout`: mezőnként a kinézet, az épület-mezők, a bútorok és a hozott terep. A részletek (szobák, a folt széle) a terület **fajtájából és helyéből** jönnek, nem a térkép seedjéből, ezért egy más seeddel újrarajzolt kép is illik a rácson lévő terepre.
+- `stampAreas`: a területeket egy (generált vagy kézzel festett) terepre teszi. Minden épület körül egy mező szabad marad, és ami elzáródna, azt ösvény, gázló, végső esetben ajtó köti a fő területhez. A DM szándékosan elzárt, távoli zsebéhez nem nyúl.
+- `generateMap`: `generateTerrain` + területek + belépési pont (ha lehet, az épületeken kívül). Terület nélkül az eredmény bájtra azonos a `generateTerrain`-ével.
+- `renderMap` (`areas` opció): minden képpontnak saját kinézete van; a tájak egymásba mosódnak, az épületek **egyenes rácson** rajzolódnak (a páratlan sorok fél mezős eltolása nélkül), ezért a falaik egyenesek. A képi fal és a hexa-fal legfeljebb negyed mezőnyit tér el.
+- **Berendezés:** az útban lévő bútor (asztal, ágy, pult, stand) nehéz terep, a szőnyeg és a gyertya padló.
+
+Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben. A felület az `AreaPlacer.tsx`.
+
 ## Stílus: rajzfilmes és realisztikus
 
 A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
@@ -49,5 +61,5 @@ Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, p
 ## Korlátok
 
 - A generált kép tiszta, egységes, kissé „festett csempe" stílusú, nem a könyv kézzel festett térképe. Textúrával / sprite-lappal (CC0) a renderer bővíthető.
-- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső (padló, falak, bútor) még nincs.
+- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
 - A generátor a szerkesztőben fut (böngésző); a szerver csak a kész képet és terepet tárolja.

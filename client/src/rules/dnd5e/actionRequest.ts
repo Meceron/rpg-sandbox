@@ -54,11 +54,3 @@ export function useActionRequest(kind: ActionRequest['kind'], tokenId: string | 
 }
 
 export const useNotice = (): Notice | null => useSyncExternalStore(subscribe, getNotice, getNotice);
-
-/** Bring a panel of the sidebar into sight, opening it if it is folded. */
-export function showPanel(selector: string): void {
-  const panel = document.querySelector<HTMLElement>(selector);
-  if (!panel) return;
-  if (panel.hasAttribute('data-folded')) panel.querySelector<HTMLElement>('.fold-head')?.click();
-  window.setTimeout(() => panel.scrollIntoView({ block: 'nearest' }), 50);
-}

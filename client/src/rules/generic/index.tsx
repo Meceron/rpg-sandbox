@@ -361,6 +361,7 @@ function TokenSheet({ def, token, sheet, send }: { def: SystemDef; token: TokenV
 registerRulesUi({
   engine: GENERIC_ENGINE,
   sidebar: [ActionPanel],
+  commands: [{ name: 'Harc', icon: 'sword', plate: 'steel' }],
   tokenExtras: [Tracks],
   TokenEffects: TrackLine,
   CharacterSheet: SystemCharacterSheet,

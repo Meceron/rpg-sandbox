@@ -26,7 +26,13 @@ export const mapToken = (page: Page, hero: string) => page.locator('g.token', { 
 /** Click a hero's token: the map takes the click itself (the tokens do not receive pointer events), so the click goes to the middle of the token's disc. */
 export const clickToken = (page: Page, hero: string) => mapToken(page, hero).locator('circle').first().click({ force: true });
 
-/** Select a hero in the party list (the left column, the DM's). */
+/** Open one of the DM's command modes (the tabs of the console: Játék, Terep, Berendezés, Lények, Köd, Kincsek, Jelenetek). */
+export const dmMode = (page: Page, mode: string) => page.getByRole('group', { name: 'DM-módok' }).getByRole('button', { name: mode, exact: true }).click();
+
+/** Press a button of the DM's command card (it acts at once, or opens its panel in the drawer). */
+export const command = (page: Page, name: string) => page.getByRole('region', { name: 'Parancsok' }).getByRole('button', { name, exact: true }).click();
+
+/** Select a hero in the party frames (over the map at the left, the DM's). */
 export const party = (page: Page, hero: string) => page.locator('.party-card', { hasText: hero });
 
 /** Sign in through the form and wait for the home page. */

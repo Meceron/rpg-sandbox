@@ -47,6 +47,18 @@ export async function uploadRoomMap(session: Session, file: File, params: Record
   return body;
 }
 
+/** Upload a picture of the DM's own for the furniture of the battle map. */
+export async function uploadFurnitureImage(session: Session, picture: Blob, name: string): Promise<{ file: string; name: string }> {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(session.code)}/furniture?${new URLSearchParams({ name })}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.token}` },
+    body: picture,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `Hiba (${res.status})`);
+  return body;
+}
+
 const AUTH_KEY = 'rpg:auth';
 
 export const getAuth = (): AuthState | null => {

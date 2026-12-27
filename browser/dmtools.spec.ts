@@ -1,6 +1,6 @@
 // The DM's tools: how hard a fight is, the rules search at the table, races written in the world editor, a new world.
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, openAdventure } from './helpers';
+import { ADVENTURE, DEMO_DM, command, dmMode, env, login, openAdventure } from './helpers';
 import { ADMIN, ADMIN_PASSWORD } from './global-setup';
 
 test.use({ baseURL: process.env.HEXA_BASE });
@@ -8,7 +8,8 @@ test.use({ baseURL: process.env.HEXA_BASE });
 test('the difficulty of a fight: in the bestiary and at a scene, by either edition, without the heroes who are away', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
-  await page.getByRole('button', { name: '👹 Bestiary' }).click();
+  await dmMode(page, 'Lények');
+  await command(page, 'Bestiary');
   await page.locator('.char-list .char-item').first().click();
   const meter = page.locator('.encounter-meter');
   await expect(meter.locator('.difficulty')).toBeVisible();
@@ -22,7 +23,8 @@ test('the difficulty of a fight: in the bestiary and at a scene, by either editi
   await expect(meter).toContainText('nincs hős');
   await page.getByRole('button', { name: '✕ Bezár' }).click();
 
-  await page.getByRole('button', { name: '📖 Kaland' }).click();
+  await dmMode(page, 'Jelenetek');
+  await command(page, 'Kaland');
   await page
     .locator('.char-list .char-item', { hasText: /[1-9]\d* ellenfél/ })
     .first()
@@ -33,7 +35,7 @@ test('the difficulty of a fight: in the bestiary and at a scene, by either editi
 test('the rules search finds a condition by both of its names and opens it', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
-  await page.getByRole('button', { name: '🔎 Szabályok' }).click();
+  await page.getByRole('button', { name: 'Szabályok' }).click();
   const box = page.getByLabel('Keresés a szabályokban');
   await box.fill('kabult');
   await expect(page.locator('.rules-search .char-item').first()).toContainText('Kábult');

@@ -6,17 +6,21 @@ import {
   GEN_LIMITS,
   SQRT3,
   biomeById,
-  generateTerrain,
+  generateMap,
+  sanitizeAreas,
+  stampAreas,
   renderMap,
   fractionToCell,
   sanitizeGenSettings,
   type AtlasMapView,
   type BiomeDef,
   type ClientMsg,
+  type GenArea,
   type GeneratedTerrain,
   type RoomView,
 } from '@rpg/shared';
 import { api, uploadRoomMap, type Session } from './api';
+import { AreaPlacer } from './AreaPlacer';
 import { NumInput } from './Panels';
 
 const randomSeed = (): string => String(Math.floor(Math.random() * 1_000_000));
@@ -32,12 +36,32 @@ function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A kép nem menthető.'))), 'image/jpeg', quality));
 }
 
+/** The placed areas of an adventure, kept in this browser (they only matter while its background is being made). */
+const readAreas = (key: string): GenArea[] => {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(list) ? (list as GenArea[]) : []; // cleaned by sanitizeAreas before use
+  } catch {
+    return [];
+  }
+};
+const writeAreas = (key: string, list: GenArea[]): void => {
+  try {
+    if (list.length) localStorage.setItem(key, JSON.stringify(list));
+    else localStorage.removeItem(key);
+  } catch {
+    /* a full or blocked storage: the areas live as long as the panel */
+  }
+};
+
 /** What the panel hands to its buttons: the layout it made, its recipe, and the way to paint and run a drawing job. */
 export interface GenKit {
   layout: GeneratedTerrain;
   settings: MapGenSettings;
   biome: BiomeDef;
   busy: boolean;
+  /** The placed landscapes and buildings. */
+  areas: GenArea[];
   /** Paint `terrain` in the panel's biome / style / seed at the playing size and encode it as a JPEG file (under the upload limit). */
   paint: (terrain: string[], cols: number, rows: number) => Promise<{ file: File; size: string }>;
   /** Run a drawing job with the busy flag and a note; `job` returns the closing note. */
@@ -56,6 +80,8 @@ export function MapGenPanel({
   boxed,
   initial,
   size,
+  painted,
+  areaKey,
   run,
   children,
 }: {
@@ -67,6 +93,10 @@ export function MapGenPanel({
   initial: { saved: MapGenSettings | null; cols: number; rows: number; feet: number };
   /** The size is somebody else's (the adventure's grid, set in the DM tools): the panel has no size fields and follows it. */
   size?: { cols: number; rows: number };
+  /** The hand-painted terrain of the grid: the preview shows the areas on it instead of on a generated map. */
+  painted?: string[];
+  /** Remember the placed areas in this browser under this name (an adventure stores no recipe). */
+  areaKey?: string;
   /** Runs a job and shows its errors (the world editor's own runner); without it the panel shows errors itself. */
   run?: (fn: () => Promise<unknown>) => Promise<void>;
   children: (kit: GenKit) => ReactNode;
@@ -87,6 +117,14 @@ export function MapGenPanel({
   const [treeScale, setTreeScale] = useState(saved?.treeScale ?? 1); // size of the trees / rocks
   const [decorOn, setDecorOn] = useState(saved?.decorOn ?? true); // flowers, fallen trees, bones ...
   const [decorDensity, setDecorDensity] = useState(saved?.decorDensity ?? 1);
+  const grid = size ?? { cols, rows }; // an adventure's grid may be bigger than a generated map
+  const [rawAreas, setRawAreas] = useState<GenArea[]>(() => saved?.areas ?? (areaKey ? readAreas(areaKey) : []));
+  const areas = useMemo(() => sanitizeAreas(rawAreas, grid.cols, grid.rows), [rawAreas, grid.cols, grid.rows]);
+  const setAreas = (list: GenArea[]) => {
+    setRawAreas(list);
+    if (areaKey) writeAreas(areaKey, list);
+  };
+  const [areasOpen, setAreasOpen] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -96,22 +134,29 @@ export function MapGenPanel({
   const shares = { wall: wall ?? biome.gen.wall, difficult: difficult ?? biome.gen.difficult, water: water ?? biome.gen.water };
   const { wall: wallShare, difficult: difficultShare, water: waterShare } = shares;
   const layout = useMemo(
-    () => generateTerrain({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare }),
-    [biome, cols, rows, seed, wallShare, difficultShare, waterShare],
+    () => generateMap({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare, areas }),
+    [biome, cols, rows, seed, wallShare, difficultShare, waterShare, areas],
   );
+  const showPreview = !boxed || areasOpen;
+  const paintedText = painted?.join('\n'); // the table's state arrives anew with every message: only a real change draws again
+  const shown = useMemo(() => {
+    if (paintedText === undefined) return layout;
+    return { cols: grid.cols, rows: grid.rows, terrain: stampAreas(paintedText.split('\n'), grid.cols, grid.rows, areas, biome) };
+  }, [paintedText, layout, grid.cols, grid.rows, areas, biome]);
 
   // the preview: the very same renderer at a small hex size (debounced while a slider moves)
   useEffect(() => {
+    if (!showPreview) return;
     const t = setTimeout(() => {
       const el = canvas.current;
       if (!el) return;
-      const img = renderMap(layout.terrain, layout.cols, layout.rows, { biome, seed, hexPx: 7, treeScale, decor, style });
+      const img = renderMap(shown.terrain, shown.cols, shown.rows, { biome, seed, hexPx: 7, treeScale, decor, style, areas });
       el.width = img.width;
       el.height = img.height;
       el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
     }, 120);
     return () => clearTimeout(t);
-  }, [layout, biome, seed, treeScale, decor, style]);
+  }, [showPreview, shown, biome, seed, treeScale, decor, style, areas]);
 
   /** The recipe as the panel holds it now (stored with the map). */
   const settings: MapGenSettings = {
@@ -127,11 +172,12 @@ export function MapGenPanel({
     treeScale,
     decorOn,
     decorDensity,
+    ...(areas.length ? { areas } : {}),
   };
 
   const paint: GenKit['paint'] = async (terrain, c, r) => {
     await new Promise((res) => setTimeout(res, 30)); // let the "drawing" note appear before the heavy work
-    const img = renderMap(terrain, c, r, { biome, seed, hexPx: playHexPx(c, r), treeScale, decor, style });
+    const img = renderMap(terrain, c, r, { biome, seed, hexPx: playHexPx(c, r), treeScale, decor, style, areas });
     const el = document.createElement('canvas');
     el.width = img.width;
     el.height = img.height;
@@ -182,6 +228,12 @@ export function MapGenPanel({
     </details>
   ) : (
     shareRow
+  );
+
+  const placer = (
+    <AreaPlacer cols={shown.cols} rows={shown.rows} areas={areas} onChange={setAreas}>
+      <canvas ref={canvas} className="gen-preview" />
+    </AreaPlacer>
   );
 
   const body = (
@@ -248,12 +300,18 @@ export function MapGenPanel({
         </label>
         {decorOn && slider('Díszek sűrűsége', decorDensity, setDecorDensity, 25, 200)}
       </div>
+      {boxed && (
+        <details onToggle={(e) => setAreasOpen(e.currentTarget.open)}>
+          <summary>🏘 Területek és épületek{areas.length ? ` (${areas.length})` : ''}</summary>
+          {placer}
+        </details>
+      )}
       <div className="btn-row">
-        {children({ layout, settings, biome, busy, paint, work, setNote })}
+        {children({ layout, settings, biome, busy, areas, paint, work, setNote })}
         {note && <span className="muted small">{note}</span>}
       </div>
       {error && <p className="error small">{error}</p>}
-      {!boxed && <canvas ref={canvas} className="gen-preview" />}
+      {!boxed && placer}
     </>
   );
 
@@ -371,7 +429,7 @@ const GENERATED_NAME = 'Generált háttér';
  * maps does not fill up.
  */
 function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
-  const { layout, settings, busy, paint, work } = kit;
+  const { layout, settings, biome, areas, busy, paint, work } = kit;
   const b = view.battle;
   // the adventure keeps ONE generated map, found by its name, and every drawing replaces its picture (nothing piles up in the list)
   const mine = view.world.maps.find((x) => x.name === GENERATED_NAME) ?? null;
@@ -391,6 +449,18 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       const { file, size } = await paint(b.terrainRows, b.cols, b.rows);
       await setPicture(file);
       return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
+    });
+  };
+
+  // the placed areas onto the terrain of the grid, and the picture of the two together; the rest of the terrain stays
+  const place = () => {
+    if (!confirm('A kijelölt területek felülírják alattuk a festett terepet, és a háttér újrarajzolódik. Folytatod?')) return;
+    work(async () => {
+      const terrain = stampAreas(b.terrainRows, b.cols, b.rows, areas, biome);
+      const { file, size } = await paint(terrain, b.cols, b.rows);
+      await setPicture(file);
+      send({ type: 'setTerrainRows', rows: terrain });
+      return `A területek a pályán vannak: ${areas.length} darab, ${size}.`;
     });
   };
 
@@ -416,6 +486,15 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       >
         🖼 Háttér a festett terepből
       </button>
+      {areas.length > 0 && painted && (
+        <button
+          disabled={busy}
+          title="A kijelölt területek és épületek (falakkal, ajtókkal) a rács mostani terepére kerülnek, a többi mező nem változik; a háttér újrarajzolódik"
+          onClick={place}
+        >
+          🏘 Területek a festett terepre + háttér
+        </button>
+      )}
       <button
         disabled={busy}
         title="Új terep jön létre a biom beállításaiból, rajta a háttérrel és a csapat belépési pontjával; a festett terep lecserélődik"
@@ -441,6 +520,8 @@ export function BattleMapGenerator({ view, send, session }: { view: RoomView; se
       hint="biom, stílus, seed → háttérkép a festett terepből (vagy új terep és kép egyben)"
       boxed
       size={{ cols: b.cols, rows: b.rows }}
+      painted={b.terrainRows.some((line) => /[^.]/.test(line)) ? b.terrainRows : undefined}
+      areaKey={`rpg:genareas:${session.code}`}
       initial={{ saved: null, cols: b.cols, rows: b.rows, feet: b.feetPerHex ?? 5 }}
     >
       {(kit) => <BattleButtons kit={kit} view={view} send={send} session={session} />}

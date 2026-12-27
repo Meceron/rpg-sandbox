@@ -1,6 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   PIN_KINDS,
+  THIN_LIMITS,
+  atThinWall,
+  cleanFrame,
+  cleanWalls,
+  isThinDoor,
+  stepBlocked,
   fractionToCell,
   neighbors,
   parseTerrainRows,
@@ -18,6 +24,8 @@ import {
   type Token,
   type TokenPatch,
   TERRAINS,
+  furnitureEffects,
+  groundCost,
   addCoins,
   coinText,
   coinValue,
@@ -89,6 +97,7 @@ export * from './room-core';
 import { collectFx, fxMove, type MapFx } from './fx';
 import { openLock, setDoorLock, tidyLocks } from './locks';
 import { chestMessage, giveItem } from './chests';
+import { furnitureMessage } from './furniture';
 import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 import { snapshotBattle, applySceneBattle } from './scenes';
@@ -347,6 +356,7 @@ function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
   }
   if (b.entrance && !inBounds(b.cols, b.rows, b.entrance.q, b.entrance.r)) delete b.entrance;
   if (b.chests) b.chests = b.chests.filter((c) => inBounds(b.cols, b.rows, c.q, c.r));
+  if (b.furniture) b.furniture = b.furniture.filter((f) => inBounds(b.cols, b.rows, f.q, f.r));
   for (const t of b.tokens) {
     if (!inBounds(b.cols, b.rows, t.q, t.r)) {
       const spot = freeSpot(room);
@@ -360,17 +370,30 @@ function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
 
 /** The `count` closest free, non-wall cells around (q, r) (breadth-first over the grid); `ignore` = tokens that are about to move. */
 export function nearestFree(room: Room, q: number, r: number, count: number, ignore: Set<string> = new Set()): { q: number; r: number }[] {
-  const { cols, rows, terrain } = room.battle;
+  const { cols, rows, terrain, furniture, walls } = room.battle;
+  const things = furnitureEffects(furniture);
   const taken = new Set(room.battle.tokens.filter((t) => !ignore.has(t.id)).map((t) => hexKey(t.q, t.r)));
   const seen = new Set<string>([hexKey(q, r)]);
   const queue = [{ q, r }];
+  const beyond: { q: number; r: number }[] = []; // behind a thin wall: only when this side is full
   const out: { q: number; r: number }[] = [];
-  for (let i = 0; i < queue.length && out.length < count; i++) {
+  for (let i = 0; out.length < count; i++) {
+    if (i === queue.length) {
+      const next = beyond.splice(0).filter((h) => !seen.has(hexKey(h.q, h.r)));
+      if (!next.length) break;
+      seen.add(hexKey(next[0].q, next[0].r));
+      queue.push(next[0]);
+      beyond.push(...next.slice(1));
+    }
     const h = queue[i];
-    if (terrainAt(terrain, h.q, h.r) !== 'wall' && !taken.has(hexKey(h.q, h.r))) out.push(h);
+    if (terrainAt(terrain, h.q, h.r) !== 'wall' && things.get(hexKey(h.q, h.r)) !== 'block' && !taken.has(hexKey(h.q, h.r))) out.push(h);
     for (const n of neighbors(h)) {
       const k = hexKey(n.q, n.r);
       if (!seen.has(k) && inBounds(cols, rows, n.q, n.r)) {
+        if (stepBlocked(walls, h, n)) {
+          beyond.push(n);
+          continue;
+        }
         seen.add(k);
         queue.push(n);
       }
@@ -380,14 +403,15 @@ export function nearestFree(room: Room, q: number, r: number, count: number, ign
 }
 
 export function freeSpot(room: Room): { q: number; r: number } | null {
-  const { cols, rows, terrain } = room.battle;
+  const { cols, rows, terrain, furniture } = room.battle;
+  const things = furnitureEffects(furniture);
   // Search outward from the left-middle so heroes line up on one side.
   for (let col = 0; col < cols; col++) {
     for (let k = 0; k < rows; k++) {
       const row = Math.floor(rows / 2) + (k % 2 ? -Math.ceil(k / 2) : Math.ceil(k / 2));
       if (row < 0 || row >= rows) continue;
       const { q, r } = offsetToAxial(col, row);
-      if (terrainAt(terrain, q, r) === 'wall') continue;
+      if (terrainAt(terrain, q, r) === 'wall' || things.get(hexKey(q, r)) === 'block') continue;
       if (tokenAt(room, q, r)) continue;
       return { q, r };
     }
@@ -399,7 +423,7 @@ export function freeSpot(room: Room): { q: number; r: number } | null {
 
 /** Put every hero next to a point of the battle picture (fractions of its width / height). */
 function gatherHeroes(room: Room, fx: number, fy: number): void {
-  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy));
+  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy, room.battle.background?.frame));
 }
 
 /** Put every hero on the free cells nearest to `at`. */
@@ -444,6 +468,8 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
     if (cfg.locks) b.locks = structuredClone(cfg.locks);
     else delete b.locks;
+    delete b.furniture;
+    delete b.walls;
     delete b.chests; // the treasure of the old place stays there
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
     b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
@@ -574,6 +600,7 @@ export const DM_WALK_LIMIT = 40;
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<string>): void {
   const b = room.battle;
   if (chestMessage(room, actor, msg)) return;
+  if (furnitureMessage(room, actor, msg)) return;
   if (shopMessage(room, actor, msg)) return;
   // the messages of the room's rule system (attack, cast, ...) and its open "rule" channel
   const engine = engineFor(room);
@@ -597,7 +624,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         // the DM goes where they like: it is shown as a walk when there is a way there on foot, else as a jump
         const way = findPath(from, { q: msg.q, r: msg.r }, DM_WALK_LIMIT, {
           inBounds: (q, r) => inBounds(b.cols, b.rows, q, r),
-          cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
+          cost: groundCost(b),
         });
         if (way) fxMove(t, 'walk', [from, ...way.path]);
         engineFor(room).afterMove(room, t, from);
@@ -609,6 +636,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (blocked) throw new UserError(blocked);
       if (terrainAt(b.terrain, msg.q, msg.r) === 'wall') throw new UserError('Falba nem léphetsz.');
       if (terrainAt(b.terrain, msg.q, msg.r) === 'lockeddoor') throw new UserError('Az ajtó zárva van.');
+      if (furnitureEffects(b.furniture).get(hexKey(msg.q, msg.r)) === 'block') throw new UserError('Ott egy tárgy állja el az utat.');
       if (b.combat.active && b.combat.turnTokenId !== t.id && b.combat.turnTokenId !== t.summon?.by) throw new UserError('Nem a te köröd.');
       // Players walk: the target must be connected to the token by passable cells (walls and enemies block, difficult
       // terrain and water cost double). In combat the turn's remaining movement is the budget; otherwise it is unlimited.
@@ -728,6 +756,34 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       return;
     }
 
+    case 'editWalls': {
+      ensureDm(actor);
+      const gone = new Set(Array.isArray(msg.remove) ? msg.remove : []);
+      const kept = (b.walls ?? []).filter((w) => !gone.has(w.id));
+      const add = Array.isArray(msg.add) ? msg.add.map((w) => ({ ...w, id: undefined })) : [];
+      if (kept.length + add.length > THIN_LIMITS.walls) throw new UserError(`Legfeljebb ${THIN_LIMITS.walls} vékony fal lehet a pályán.`);
+      const walls = cleanWalls([...kept, ...add]);
+      if (walls.length) b.walls = walls;
+      else delete b.walls;
+      discover(room, heroCells(room));
+      return;
+    }
+
+    case 'toggleThinDoor': {
+      const door = b.walls?.find((w) => w.id === msg.id);
+      if (!door || !isThinDoor(door.kind)) throw new UserError('Itt nincs ajtó.');
+      const dm = actor.role === 'dm';
+      const mine = b.tokens.find((t) => t.kind === 'pc' && t.ownerId === actor.playerId && !t.dead && atThinWall(door, t));
+      if (!dm && msg.lock) throw new UserError('Csak a DM zárhat és nyithat reteszt.');
+      if (!dm && !mine) throw new UserError('Túl messze vagy az ajtótól.');
+      if (!dm && door.kind === 'lockeddoor') throw new UserError('Az ajtó zárva van.');
+      const next = msg.lock ? (door.kind === 'lockeddoor' ? 'door' : 'lockeddoor') : door.kind === 'door' ? 'opendoor' : 'door';
+      b.walls = b.walls!.map((w) => (w === door ? { ...w, kind: next } : w));
+      if (mine && !dm) addLog(room, `🚪 ${publicName(mine)} ${next === 'opendoor' ? 'kinyitott' : 'becsukott'} egy ajtót.`);
+      discover(room, heroCells(room));
+      return;
+    }
+
     case 'clearTerrain':
       ensureDm(actor);
       b.terrain = {};
@@ -748,7 +804,15 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       }
       const map = room.world.maps.find((m) => m.id === msg.mapId);
       if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
-      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1) };
+      // the picture keeps its place when only its look or scale changes; another picture or a new grid size starts from a stretched one
+      const same = b.background?.mapId === map.id && !b.background.atlas && msg.cols === undefined && msg.rows === undefined;
+      if (msg.walls !== undefined) {
+        const walls = cleanWalls(msg.walls);
+        if (walls.length) b.walls = walls;
+        else delete b.walls;
+      } else if (!same) delete b.walls; // they stood on the old picture
+      const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
+      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1), ...(frame ? { frame } : {}) };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       return;
@@ -1339,8 +1403,9 @@ export function canSeeAtlasImage(room: Room, mapId: string, role: 'dm' | 'player
 
 export const atlasImageFile = (room: Room, mapId: string): string | null => atlasMapById(room, mapId)?.file ?? null;
 
-/** Map image files that are referenced by the room (everything else in its upload folder is garbage). */
-export const usedMapFiles = (room: Room): Set<string> => new Set(room.world.maps.map((m) => m.file).filter((f): f is string => !!f));
+/** Image files (of maps and of the DM's own furniture) that are referenced by the room (everything else in its upload folder is garbage). */
+export const usedMapFiles = (room: Room): Set<string> =>
+  new Set([...room.world.maps.map((m) => m.file), ...(room.furnitureImages ?? []).map((i) => i.file)].filter((f): f is string => !!f));
 
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
 function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean, at?: { x: number; y: number } | null): void {
@@ -1354,7 +1419,7 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
   if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
   const color = TYPE_COLORS[m.type] ?? '#e0524d';
   // With a position the group appears around that point of the picture; otherwise at the party's side of the map.
-  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y) : null;
+  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y, b.background?.frame) : null;
   const near = start ? nearestFree(room, start.q, start.r, count) : [];
   for (let i = 1; i <= count; i++) {
     const spot = start ? near[i - 1] : freeSpot(room);

@@ -12,6 +12,7 @@ import {
   type BattleState,
   type LogEntry,
   type LootRoll,
+  type FurnitureImage,
   type Shop,
   type Token,
   getRuleset,
@@ -56,6 +57,8 @@ export interface Room {
   /** Need / greed rolls still open. */
   lootRolls?: LootRoll[];
   shop?: Shop;
+  /** The DM's own pictures for the furniture of the battle map (files of the uploads folder). */
+  furnitureImages?: FurnitureImage[];
   log: LogEntry[];
   /** The latest throws of the 3D dice (a ring buffer) and the id of the newest. */
   rolls: DiceRollEntry[];
@@ -148,6 +151,7 @@ export function sightFrom(room: Room, origins: Viewpoint[]): Set<string> {
   const opts = {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
     opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
+    walls: b.walls,
   };
   const seen = new Set<string>();
   for (const o of origins) for (const k of visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined)) seen.add(k);

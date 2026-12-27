@@ -212,7 +212,7 @@
   content: ' ›';
   color: #8a7a3a;
 }
-[data-theme='warcraft'] .topbar {
+[data-theme='warcraft'] .top-bar {
   background:
     var(--tex-menu) center / 100% 100% no-repeat,
     linear-gradient(#000, #0d0a06);

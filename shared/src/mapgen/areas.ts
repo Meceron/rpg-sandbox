@@ -1,0 +1,283 @@
+// Areas placed on a generated map: a patch of another landscape (a swamp in the forest) or a furnished building (an inn, a
+// castle). They are part of the recipe (MapGenSettings.areas) as plain rectangles; everything else follows from their
+// place, so the generator (stampAreas) and the painter (areaLayout) agree without storing anything more.
+import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, offsetToAxial } from '../hex';
+import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
+import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop } from './buildings';
+import { fbm, seedOf } from './noise';
+import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain } from './terrain';
+
+export interface GenArea {
+  /** A biome's id (a patch of that landscape) or a building's. */
+  kind: string;
+  /** The top left cell and the size, in columns and rows. */
+  col: number;
+  row: number;
+  w: number;
+  h: number;
+  /** A building with its entrance to the north. */
+  flip?: boolean;
+}
+
+export const MAX_AREAS = 40;
+const MIN_PATCH = 4;
+
+export interface AreaKind {
+  id: string;
+  name: string;
+  icon: string;
+  building: boolean;
+  minW: number;
+  minH: number;
+  w: number;
+  h: number;
+}
+
+/** Everything that can be placed: the landscapes first, then the buildings. */
+export const AREA_KINDS: AreaKind[] = [
+  ...BIOMES.map((b) => ({ id: b.id, name: b.name, icon: b.icon, building: false, minW: MIN_PATCH, minH: MIN_PATCH, w: 14, h: 11 })),
+  ...BUILDINGS.map((b) => ({ ...b, building: true })),
+];
+export const areaKindById = (id: string): AreaKind | undefined => AREA_KINDS.find((k) => k.id === id);
+
+/** An area pushed inside the grid, at least as big as its kind needs; null when the grid is too small for it. */
+export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null {
+  const k = areaKindById(a.kind);
+  if (!k || cols < k.minW || rows < k.minH) return null;
+  const w = Math.min(cols, Math.max(k.minW, Math.round(a.w)));
+  const h = Math.min(rows, Math.max(k.minH, Math.round(a.h)));
+  const col = Math.max(0, Math.min(cols - w, Math.round(a.col)));
+  const row = Math.max(0, Math.min(rows - h, Math.round(a.row)));
+  return { kind: a.kind, col, row, w, h, ...(a.flip && k.building ? { flip: true } : {}) };
+}
+
+/** Clean areas from an untrusted source. */
+export function sanitizeAreas(input: unknown, cols: number, rows: number): GenArea[] {
+  if (!Array.isArray(input)) return [];
+  const out: GenArea[] = [];
+  for (const v of input.slice(0, MAX_AREAS)) {
+    if (!v || typeof v !== 'object') continue;
+    const a = v as Record<string, unknown>;
+    if (typeof a.kind !== 'string' || ![a.col, a.row, a.w, a.h].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
+    const fit = fitArea({ ...(a as unknown as GenArea), flip: a.flip === true }, cols, rows);
+    if (fit) out.push(fit);
+  }
+  return out;
+}
+
+/** The cell over a point (hex sizes) on the straight grid buildings are drawn on: every other row is not shifted by half a cell. */
+export function straightCell(cols: number, rows: number, ux: number, uy: number): { col: number; row: number } {
+  return {
+    col: Math.max(0, Math.min(cols - 1, Math.round(ux / SQRT3 - 0.25))),
+    row: Math.max(0, Math.min(rows - 1, Math.round(uy / 1.5))),
+  };
+}
+
+/** The same for a point of the picture given as fractions (a click on the preview). */
+export function pictureCell(cols: number, rows: number, fx: number, fy: number): { col: number; row: number } {
+  const b = gridBox(cols, rows);
+  return straightCell(cols, rows, b.minX + fx * b.width, b.minY + fy * b.height);
+}
+
+/** Where an area lies on the picture, as fractions of it. */
+export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: number, rows: number): { x: number; y: number; w: number; h: number } {
+  const b = gridBox(cols, rows);
+  return {
+    x: (SQRT3 * (a.col - 0.25) - b.minX) / b.width,
+    y: (1.5 * (a.row - 0.5) - b.minY) / b.height,
+    w: (SQRT3 * a.w) / b.width,
+    h: (1.5 * a.h) / b.height,
+  };
+}
+
+/** The place decides the details, not the map's seed: a picture drawn again with another seed still fits the terrain on the grid. */
+const areaSeed = (a: GenArea): number => seedOf(`${a.kind}:${a.col}:${a.row}`);
+
+/** The cells of a landscape patch: an oval with a ragged edge. */
+function inPatch(a: GenArea, col: number, row: number, seed: number): boolean {
+  const dx = (col + 0.5 - a.col - a.w / 2) / (a.w / 2);
+  const dy = (row + 0.5 - a.row - a.h / 2) / (a.h / 2);
+  return Math.pow(Math.abs(dx), 2.6) + Math.pow(Math.abs(dy), 2.6) < 0.62 + 0.7 * fbm(col / 3, row / 3, seed + 3, 2);
+}
+
+export interface AreaLayout {
+  /** The looks on this map; 0 is the map's own biome. */
+  styles: { style: BiomeStyle; biome: BiomeDef | null }[];
+  /** The look of every cell (an index of `styles`). */
+  look: Uint8Array;
+  /** 1 = a cell of a building (or of a market square). */
+  built: Uint8Array;
+  props: Prop[];
+  /** The terrain the areas bring, '' where the map keeps its own. */
+  cells: string[];
+}
+
+/** Lay the areas out on a grid; a later area covers an earlier one. */
+export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows: number): AreaLayout {
+  const N = cols * rows;
+  const out: AreaLayout = {
+    styles: [{ style: biome.style, biome }],
+    look: new Uint8Array(N),
+    built: new Uint8Array(N),
+    props: [],
+    cells: new Array<string>(N).fill(''),
+  };
+  const ids = [biome.id];
+  const lookOf = (id: string, style: BiomeStyle, of: BiomeDef | null): number => {
+    const at = ids.indexOf(id);
+    if (at >= 0) return at;
+    ids.push(id);
+    return out.styles.push({ style, biome: of }) - 1;
+  };
+  for (const raw of areas) {
+    const a = fitArea(raw, cols, rows);
+    if (!a) continue;
+    const s = areaSeed(a);
+    const covered = new Set<number>();
+    const b = buildingById(a.kind);
+    if (b) {
+      const plan = planBuilding(b.id as BuildingKind, a.w, a.h, s, a.flip);
+      const floorLook = (f: FloorKind) => lookOf(`floor:${f}`, FLOOR_STYLES[f], null);
+      for (let r = 0; r < a.h; r++)
+        for (let c = 0; c < a.w; c++) {
+          const i = (a.row + r) * cols + a.col + c;
+          covered.add(i);
+          out.look[i] = floorLook(plan.floors[r * a.w + c]);
+          out.built[i] = 1;
+          out.cells[i] = plan.cells[r * a.w + c];
+        }
+      out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
+      out.props.push(...plan.props.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row })));
+    } else {
+      const patch = BIOMES.find((x) => x.id === a.kind)!;
+      // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
+      const odd = a.row & 1;
+      const g = generateTerrain({ biome: patch, cols: Math.max(GEN_LIMITS.minCols, a.w), rows: Math.max(GEN_LIMITS.minRows, a.h + odd), seed: s });
+      const look = lookOf(patch.id, patch.style, patch);
+      for (let r = 0; r < a.h; r++)
+        for (let c = 0; c < a.w; c++) {
+          if (!inPatch(a, a.col + c, a.row + r, s)) continue;
+          const i = (a.row + r) * cols + a.col + c;
+          covered.add(i);
+          out.look[i] = look;
+          out.built[i] = 0;
+          out.cells[i] = g.terrain[r + odd][c];
+        }
+      out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
+    }
+  }
+  return out;
+}
+
+const walkable = (ch: string): boolean => ch !== '#' && ch !== '~';
+
+/**
+ * Put the areas onto a terrain (a generated or a hand-painted one). Every building gets a free strip around it, and whatever
+ * the areas cut off is joined to the biggest walkable piece again. `joinAll` joins every piece, not just those the areas touch.
+ */
+export function stampAreas(terrain: string[], cols: number, rows: number, areas: GenArea[], biome: BiomeDef, joinAll = false): string[] {
+  if (!areas.length) return terrain;
+  const N = cols * rows;
+  const { cells, built } = areaLayout(biome, areas, cols, rows);
+  const grid = Array.from({ length: N }, (_, i) => cells[i] || terrain[Math.floor(i / cols)]?.[i % cols] || '.');
+  const around = (i: number): number[] => offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows).map(([c, r]) => r * cols + c);
+  const touched = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (cells[i]) touched[i] = 1;
+    if (!built[i]) continue;
+    for (const j of around(i)) {
+      touched[j] = 1;
+      if (!built[j] && !walkable(grid[j])) grid[j] = '.';
+    }
+  }
+
+  const label = () => {
+    const comp = new Int32Array(N).fill(-1);
+    const pieces: { cells: number[]; touched: number }[] = [];
+    for (let s = 0; s < N; s++) {
+      if (comp[s] !== -1 || !walkable(grid[s])) continue;
+      const piece = { cells: [s], touched: 0 };
+      comp[s] = pieces.length;
+      for (let k = 0; k < piece.cells.length; k++) {
+        const i = piece.cells[k];
+        piece.touched += touched[i];
+        for (const j of around(i))
+          if (comp[j] === -1 && walkable(grid[j])) {
+            comp[j] = pieces.length;
+            piece.cells.push(j);
+          }
+      }
+      pieces.push(piece);
+    }
+    return { comp, pieces };
+  };
+
+  const { comp, pieces } = label();
+  // the main ground is the biggest piece by what was there before: a castle in a lake is led to the shore, not the shore to the castle
+  const own = (p: (typeof pieces)[number]) => p.cells.length - p.touched + p.cells.length / N;
+  const main = pieces.reduce((best, p, k) => (own(p) > own(pieces[best]) ? k : best), 0);
+  const joined = new Uint8Array(pieces.length);
+  joined[main] = 1;
+  pieces.forEach((p, id) => {
+    if (joined[id] || (!joinAll && !p.touched)) return;
+    // the scraps of a cut landscape are not worth a path
+    if (p.cells.length < 4 && p.cells.every((i) => !built[i])) {
+      const fill = p.cells.flatMap(around).some((j) => grid[j] === '~') ? '~' : '#';
+      for (const i of p.cells) grid[i] = fill;
+      return;
+    }
+    // the cheapest way to the joined ground: rock and water cost a little, breaking through a building's wall a lot
+    const dist = new Float64Array(N).fill(Infinity);
+    const from = new Int32Array(N).fill(-1);
+    const buckets: number[][] = [p.cells.slice()];
+    for (const i of p.cells) dist[i] = 0;
+    let goal = -1;
+    for (let d = 0; d < buckets.length && goal === -1; d++)
+      for (const i of buckets[d] ?? []) {
+        if (dist[i] !== d) continue;
+        if (comp[i] !== -1 && joined[comp[i]]) {
+          goal = i;
+          break;
+        }
+        for (const j of around(i)) {
+          const nd = d + (walkable(grid[j]) ? 1 : built[j] ? 60 : 2);
+          if (nd >= dist[j]) continue;
+          dist[j] = nd;
+          from[j] = i;
+          (buckets[nd] ??= []).push(j);
+        }
+      }
+    for (let i = goal; i !== -1; i = from[i]) {
+      if (!walkable(grid[i])) grid[i] = built[i] ? '+' : grid[i] === '~' ? ',' : '.';
+      if (comp[i] !== -1) joined[comp[i]] = 1;
+    }
+    joined[id] = 1;
+  });
+  return Array.from({ length: rows }, (_, r) => grid.slice(r * cols, (r + 1) * cols).join(''));
+}
+
+/** A whole map: the biome's terrain with the areas on it, in one walkable piece, the entrance outside of the buildings where it can be. */
+export function generateMap(opts: GenOptions & { areas?: GenArea[] }): GeneratedTerrain {
+  const base = generateTerrain(opts);
+  if (!opts.areas?.length) return base;
+  const { cols, rows } = base;
+  const biome = typeof opts.biome === 'string' ? (BIOMES.find((b) => b.id === opts.biome) ?? BIOMES[0]) : opts.biome;
+  const terrain = stampAreas(base.terrain, cols, rows, opts.areas, biome, true);
+  const { built } = areaLayout(biome, opts.areas, cols, rows);
+  const cell = fractionToCell(cols, rows, base.entrance.x, base.entrance.y);
+  const o = axialToOffset(cell.q, cell.r);
+  if (terrain[o.row][o.col] === '.' && !built[o.row * cols + o.col]) return { ...base, terrain };
+  let best = o;
+  let bestScore = Infinity;
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      if (terrain[row][col] !== '.') continue;
+      const score = (rows - 1 - row) * 2 + Math.abs(col - cols / 2) * 0.5 + (built[row * cols + col] ? 1000 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { col, row };
+      }
+    }
+  const a = offsetToAxial(best.col, best.row);
+  return { cols, rows, terrain, entrance: cellCenterFraction(cols, rows, a.q, a.r) };
+}

@@ -3,7 +3,8 @@
 // ground texture, water that is clear at the shore and dark in the middle, soft cast shadows, trees made of hundreds of
 // leaf dabs, faceted rocks. The cartoon renderer stays the default (render.ts); render.ts calls these where the style
 // is "realistic".
-import type { BiomeDef, RGB, Scatter } from './biomes';
+import type { BiomeDef, BiomeStyle, RGB, Scatter } from './biomes';
+import { floorPattern } from './buildings';
 import { fbm, valueNoise, hash2 } from './noise';
 import { DIFF, FLOOR, WALL, WATER, Paint, clamp01, cliffShade, mix } from './paint';
 
@@ -22,7 +23,9 @@ export interface GroundCtx {
   sy: number;
   seed: number;
   S: number;
-  biome: BiomeDef;
+  /** The looks on the map and which one every pixel has. */
+  styles: BiomeStyle[];
+  sty: Uint8Array;
   data: Uint8ClampedArray;
 }
 
@@ -41,16 +44,16 @@ const RING: [number, number][] = [
 /** The ground of the realistic style: no outlines; terrains blend into each other along a noisy, soft border. */
 export function paintGroundReal(c: GroundCtx): void {
   const { W, H, cls, dEdge, dShore, S, seed, data } = c;
-  const st = c.biome.style;
-  const [g0, g1] = st.ground;
+  const { styles, sty } = c;
+  let st = styles[0]; // the look colorOf paints with
   const counts = new Int32Array(4);
+  const lookOf = new Uint8Array(4); // the look of the neighbouring terrain, by class
   const out = new Float64Array(3);
   const tmp = new Float64Array(3);
   const rho1 = 0.11 * S;
   const rho2 = 0.26 * S;
   const reach = rho2 * 1.15;
   const dirt: RGB = [104, 88, 62];
-  const solid = st.wall.kind === 'solid';
   let ux0 = 0;
   let uy0 = 0;
 
@@ -63,6 +66,8 @@ export function paintGroundReal(c: GroundCtx): void {
 
   /** The colour of terrain class `k` at this pixel (the noise values are those of the pixel). */
   const colorOf = (k: number, o: Float64Array): void => {
+    const [g0, g1] = st.ground;
+    const solid = st.wall.kind === 'solid';
     if (k === WATER) {
       const depth = Math.pow(clamp01(sh / (1.15 * S)), 0.75);
       const clear = Math.pow(1 - depth, 2) * 0.6;
@@ -102,11 +107,11 @@ export function paintGroundReal(c: GroundCtx): void {
       r += (st.patch[0] - r) * p * 0.55;
       g += (st.patch[1] - g) * p * 0.55;
       b += (st.patch[2] - b) * p * 0.55;
-      const bare = clamp01((0.34 - n2) * 3.2); // bare earth where the noise is low
+      const bare = st.floor ? 0 : clamp01((0.34 - n2) * 3.2); // bare earth where the noise is low
       r += (dirt[0] * 0.8 - r) * bare * 0.45;
       g += (dirt[1] * 0.8 - g) * bare * 0.45;
       b += (dirt[2] * 0.8 - b) * bare * 0.45;
-      const v = 0.88 + 0.24 * gr; // blades / grains
+      const v = (0.88 + 0.24 * gr) * (st.floor ? floorPattern(st.floor, ux0, uy0, seed) : 1); // blades / grains
       o[0] = r * v + grain * 10;
       o[1] = g * v + grain * 10;
       o[2] = b * v + grain * 10;
@@ -127,6 +132,8 @@ export function paintGroundReal(c: GroundCtx): void {
       rip = valueNoise(ux * 3, uy * 9, seed + 6);
       grain = hash2(x, y, seed + 5) - 0.5;
       sh = dShore[i];
+      st = styles[sty[i]];
+      const solid = st.wall.kind === 'solid';
       colorOf(own, out);
       let r = out[0];
       let g = out[1];
@@ -134,6 +141,7 @@ export function paintGroundReal(c: GroundCtx): void {
 
       if (dEdge[i] < reach) {
         counts.fill(0);
+        lookOf.fill(sty[i]);
         let total = 0;
         for (const rho of [rho1, rho2])
           for (const [dx, dy] of RING) {
@@ -142,6 +150,7 @@ export function paintGroundReal(c: GroundCtx): void {
             const k = cls[ny * W + nx];
             if (k !== own) {
               counts[k]++;
+              lookOf[k] = sty[ny * W + nx];
               total++;
             }
           }
@@ -153,6 +162,7 @@ export function paintGroundReal(c: GroundCtx): void {
           for (let k = 0; k < 4; k++) {
             if (!counts[k]) continue;
             // the neighbour's water depth is judged from this pixel's shore distance (it is the same shore)
+            st = styles[lookOf[k]];
             colorOf(k, tmp);
             const wk = counts[k] / total;
             nr += tmp[0] * wk;
@@ -269,8 +279,8 @@ export function wallReal(paint: Paint, biome: BiomeDef, x: number, y: number, S:
   }
 }
 
-export function difficultReal(paint: Paint, biome: BiomeDef, x: number, y: number, S: number, h: (k: number) => number): void {
-  const d = biome.style.difficult;
+export function difficultReal(paint: Paint, style: BiomeStyle, x: number, y: number, S: number, h: (k: number) => number): void {
+  const d = style.difficult;
   const dark = d.colors[0];
   const light = d.colors[d.colors.length - 1];
   if (d.kind === 'bush') {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADVENTURE, DEMO_DM, env, login, mapToken, openAdventure, otherPerson, party, tell } from './helpers';
+import { ADVENTURE, DEMO_DM, command, env, login, mapToken, openAdventure, otherPerson, party, tell } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -13,12 +13,14 @@ test('a fight on the table: the DM starts it, the mage casts Magic Missile in he
     await openAdventure(page, ADVENTURE);
     // Lyra goes first: her initiative is set, the others roll theirs
     await tell(page, (ids) => [{ type: 'updateToken', id: ids['Lyra Napfény'], patch: { initiative: 40 } }]);
+    await command(page, 'Sorrend');
     await page.getByRole('button', { name: '🎲 Dobás (hiányzóknak)' }).click();
-    await page.getByRole('button', { name: '⚔ Harc indítása' }).click();
+    await page.locator('.dm-stage > .stage-fight').getByRole('button', { name: 'Harc indítása' }).click();
     // the DM's initiative panel: the round and whose turn it is
     const order = page.locator('section.panel', { has: page.getByRole('heading', { name: 'Kezdeményezés' }) });
     await expect(order.getByText('1. kör')).toBeVisible();
     await expect(order.locator('.init-row.turn')).toContainText('Lyra Napfény');
+    await expect(page.locator('.turn-order .turn-face.turn')).toContainText('Lyra Napfény');
 
     // the player: her hero is selected by itself, the turn is hers
     await login(jaina, 'Jaina_P', env().demoPassword);
@@ -66,7 +68,8 @@ test('HP, max HP and AC on the token panel: the DM types them over, a player onl
     await login(page, DEMO_DM, env().demoPassword);
     await openAdventure(page, ADVENTURE);
     await party(page, 'Lyra Napfény').click();
-    const dmPanel = page.locator('section.panel', { has: page.locator('h3', { hasText: 'Lyra Napfény' }) }).first();
+    await command(page, 'Adatlap');
+    const dmPanel = page.locator('.drawer section.panel:visible', { has: page.locator('h3', { hasText: 'Lyra Napfény' }) });
     await expect(dmPanel.locator('.hp-row input')).toHaveCount(3); // HP, max HP, AC
     await expect(dmPanel.getByRole('button', { name: '-5' })).toBeVisible();
   } finally {

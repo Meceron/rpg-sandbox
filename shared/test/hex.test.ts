@@ -379,3 +379,102 @@ test('facing: visibleFrom with a cone sees a part of what all around sees', () =
   const wide = visibleFrom({ q: 0, r: 0 }, 6, opts, { facing: 0, arc: 360 });
   assert.equal(wide.size, all.size, '360 is all around');
 });
+
+// ---------- a hex grid drawn on the picture ----------
+import { cleanFrame, detectHexGrid, gridOnPicture } from '../src/index';
+
+/** A busy picture (noise, planks, blotches) with faint grid lines on it: distance to the nearest edge decides what is a line. */
+function gridPicture(w: number, h: number, size: number, x0: number, y0: number, kind: 'hex' | 'flat' | 'square' | 'none') {
+  const data = new Uint8ClampedArray(w * h * 4);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const R = size / Math.sqrt(3);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let v = 120 + 30 * Math.sin(x / 41 + y / 67) + 40 * (rnd() - 0.5) + (x % 23 === 0 ? -35 : 0);
+      if (kind === 'hex' || kind === 'flat') {
+        const [px, py] = kind === 'hex' ? [x - x0, y - y0] : [y - y0, x - x0];
+        const c = pixelToHex(px, py, R);
+        const m = hexToPixel(c.q, c.r, R);
+        const dx = Math.abs(px - m.x);
+        const dy = Math.abs(py - m.y);
+        if (size / 2 - Math.max(dx, dx / 2 + (dy * Math.sqrt(3)) / 2) < 1) v -= 22;
+      } else if (kind === 'square' && ((x - x0 + size * 99) % size < 2 || (y - y0 + size * 99) % size < 2)) v -= 22;
+      const i = (y * w + x) * 4;
+      data[i] = v;
+      data[i + 1] = v * 0.9;
+      data[i + 2] = v * 0.6;
+      data[i + 3] = 255;
+    }
+  return { data, width: w, height: h };
+}
+
+test('detectHexGrid finds a faint hex grid, and the game grid lies on it', () => {
+  const [w, h, size, x0, y0] = [700, 600, 61.3, 20, 33];
+  const found = detectHexGrid(gridPicture(w, h, size, x0, y0, 'hex'))!;
+  assert.ok(found && !found.flat);
+  assert.ok(Math.abs(found.size - size) < 0.25, `size ${found.size}`);
+  const g = gridOnPicture(found, w, h)!;
+  // every cell centre of the game falls on a centre of the drawn grid
+  const R = size / Math.sqrt(3);
+  for (const [col, row] of [
+    [0, 0],
+    [g.cols - 1, 0],
+    [0, g.rows - 1],
+    [g.cols - 1, g.rows - 1],
+    [4, 5],
+  ]) {
+    const { q, r } = offsetToAxial(col, row);
+    const f = cellCenterFraction(g.cols, g.rows, q, r, g.frame);
+    const px = f.x * w - x0;
+    const py = f.y * h - y0;
+    const c = pixelToHex(px, py, R);
+    const m = hexToPixel(c.q, c.r, R);
+    assert.ok(Math.hypot(px - m.x, py - m.y) < size * 0.07, `cell ${col},${row} is off by ${Math.hypot(px - m.x, py - m.y)}`);
+    if (f.x > 0 && f.x < 1 && f.y > 0 && f.y < 1) assert.deepEqual(fractionToCell(g.cols, g.rows, f.x, f.y, g.frame), { q, r });
+  }
+});
+
+test('detectHexGrid: flat-top hexes are told apart, a square grid or a plain texture is no hex grid', () => {
+  const flat = detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'flat'))!;
+  assert.equal(flat.flat, true);
+  assert.equal(gridOnPicture(flat, 500, 460), null);
+  assert.equal(detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'square')), null);
+  assert.equal(detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'none')), null);
+});
+
+test('cleanFrame takes only finite, sensible rectangles', () => {
+  assert.deepEqual(cleanFrame({ x: -0.5, y: 0, w: 30, h: 20, extra: 1 }), { x: -0.5, y: 0, w: 30, h: 20 });
+  for (const bad of [null, 'x', {}, { x: 0, y: 0, w: 0, h: 20 }, { x: NaN, y: 0, w: 30, h: 20 }, { x: '1', y: 0, w: 30, h: 20 }])
+    assert.equal(cleanFrame(bad), undefined);
+});
+
+test('detectTerrain: a muddy river bed is water, a dark stone hall around a pool stays floor', () => {
+  const paint = (bed: number[], pool: (x: number) => boolean, mud: (x: number) => boolean, ground: number[]) => {
+    const [w, h] = [600, 500];
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) data.set([...(pool(i % w) ? [3, 23, 43] : mud(i % w) ? bed : ground), 255], i * 4);
+    return detectTerrain({ data, width: w, height: h }, 20, 19).join('');
+  };
+  const river = paint(
+    [60, 74, 58],
+    (x) => x > 200 && x < 330,
+    (x) => x >= 330 && x < 380,
+    [115, 128, 58],
+  );
+  const strict = paint(
+    [115, 128, 58],
+    (x) => x > 200 && x < 330,
+    () => false,
+    [115, 128, 58],
+  );
+  const count = (s: string) => s.split('~').length - 1;
+  assert.ok(count(river) > count(strict) + 15, `${count(river)} / ${count(strict)}`);
+  const hall = paint(
+    [62, 62, 60],
+    (x) => x > 200 && x < 330,
+    (x) => x > 0,
+    [62, 62, 60],
+  );
+  assert.equal(count(hall), count(strict));
+});

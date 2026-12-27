@@ -1,6 +1,6 @@
 // A rule system that is only data (M.A.G.U.S. on the generic engine), played through the interface: the sheet, the fight, unconscious, dead.
 import { expect, test, type Page } from '@playwright/test';
-import { clickToken, otherPerson, register, uniqueName } from './helpers';
+import { clickToken, command, dmMode, otherPerson, register, uniqueName } from './helpers';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -57,6 +57,8 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
     await expect(player.locator('g.token', { hasText: 'RA' })).toBeVisible(); // the own hero is selected by itself
 
     // the DM puts an enemy next to the hero, and gives it armor
+    await dmMode(page, 'Lények');
+    await command(page, 'Új token');
     const box = page.locator('section.panel', { has: page.getByRole('heading', { name: 'Új token' }) });
     await expect(box.getByText('AC', { exact: true })).toHaveCount(0);
     await box.getByPlaceholder('Név').fill('Ork');
@@ -78,13 +80,18 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
       });
       ws.close();
     }, code);
+    await dmMode(page, 'Játék');
     await clickToken(page, 'OR');
+    await expect(page.locator('.unit-card')).toContainText(/Ép \d+\/\d+/);
+    await expect(page.locator('.unit-card')).not.toContainText('AC');
+    await command(page, 'Harc');
     const dmPanel = page.locator('section.sys-actions');
     await dmPanel.getByText('DM: Ork értékei').click();
     await dmPanel.getByLabel('SFÉ (páncél)').fill('2');
     await dmPanel.getByLabel('SFÉ (páncél)').blur();
     await dmPanel.getByRole('button', { name: 'Értékek mentése' }).click();
-    const orc = page.locator('section.panel', { has: page.locator('h3', { hasText: 'Ork' }) }).first();
+    await command(page, 'Adatlap');
+    const orc = page.locator('.drawer section.panel:visible', { has: page.locator('h3', { hasText: 'Ork' }) });
     await expect(orc.locator('.hp-row').first()).toContainText('Fp');
 
     // the fight: TÉ 34 + 100 against VÉ 90: 44 over, a hit; 10 of the sword less 2

@@ -1,4 +1,4 @@
-import { type Token, inBounds, TERRAINS, terrainAt, zoneStepCost, hexKey, facingToward, distance, reachable, findPath } from '@rpg/shared';
+import { type Token, inBounds, groundCost, terrainAt, zoneStepCost, hexKey, facingToward, distance, reachable, findPath, wallsOnStep } from '@rpg/shared';
 import { fxMove } from './fx';
 import { type Room, openCells, sightFrom, UserError } from './room-core';
 import { engineFor, tokenAt, discover, nearestFree, DM_WALK_LIMIT } from './rooms';
@@ -10,11 +10,12 @@ export const PENALTY_ROOM = 0.5;
 export function walkOptions(room: Room, t: Token) {
   const b = room.battle;
   const slow = engineFor(room).slowCells?.(room, t);
+  const ground = groundCost(b);
   const penalty = engineFor(room).stepPenalty?.(room, t);
   return {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
     cost: (q: number, r: number, from?: { q: number; r: number }) => {
-      const c = TERRAINS[terrainAt(b.terrain, q, r)].cost;
+      const c = ground(q, r, from);
       if (c === null) return null;
       const occ = tokenAt(room, q, r, t.id);
       if (occ && occ.kind !== t.kind) return null; // cannot pass through enemies
@@ -30,6 +31,8 @@ export function walkAlong(room: Room, t: Token, path: { q: number; r: number }[]
   const from = { q: t.q, r: t.r };
   const to = path[path.length - 1];
   for (const c of path) if (terrainAt(b.terrain, c.q, c.r) === 'door') b.terrain[hexKey(c.q, c.r)] = 'opendoor'; // walking through a closed door opens it
+  const opened = new Set(path.flatMap((c, i) => wallsOnStep(b.walls, path[i - 1] ?? from, c).filter((w) => w.kind === 'door')));
+  if (opened.size) b.walls = b.walls!.map((w) => (opened.has(w) ? { ...w, kind: 'opendoor' } : w));
 
   // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
   let prev = from;
@@ -68,7 +71,7 @@ export function followLeader(room: Room, leader: Token, byDm: boolean, passed: S
     // how far each cell is from the leader on foot (who stands where does not matter for this)
     const near = reachable(leader, Infinity, {
       inBounds: opts.inBounds,
-      cost: (q, r) => TERRAINS[terrainAt(b.terrain, q, r)].cost,
+      cost: groundCost(b),
     });
     let best = { q: t.q, r: t.r, away: near.get(hexKey(t.q, t.r)) ?? Infinity, cost: 0 };
     for (const [key, cost] of reachable(from, budget + PENALTY_ROOM, opts)) {

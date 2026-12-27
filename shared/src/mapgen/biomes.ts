@@ -39,6 +39,8 @@ export interface Scatter {
 export interface BiomeStyle {
   /** How much noise bends the borders between terrains (hex sizes): 0.95 = organic (default), small = straighter, man-made edges (a mine). */
   warp?: number;
+  /** A made floor (buildings): the ground gets this pattern instead of the natural patches. */
+  floor?: 'planks' | 'slabs' | 'cobbles';
   /** Open ground: two tones the texture blends between, and the colour of the lighter patches. */
   ground: [RGB, RGB];
   patch: RGB;

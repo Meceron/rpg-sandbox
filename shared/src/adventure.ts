@@ -3,7 +3,9 @@
 import type { EquipmentKind } from './character';
 import { sanitizeCoins, type Coins } from './money';
 import { CHEST_LIMITS, type Chest } from './chests';
-import { GRID_LIMITS } from './hex';
+import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture';
+import { cleanWalls, type ThinWall } from './walls';
+import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 export interface Hint {
@@ -60,6 +62,10 @@ export interface SceneBattle {
   cols: number;
   rows: number;
   feetPerHex: number;
+  /** Where the picture lies under the grid; absent = stretched over it. */
+  frame?: PictureFrame;
+  /** Thin walls and doors between the cells. */
+  walls?: ThinWall[];
   /** Terrain as text rows (see TERRAIN_CHARS). */
   terrain: string[];
   tokens: SceneToken[];
@@ -69,6 +75,8 @@ export interface SceneBattle {
   locks?: Record<string, DoorLock>;
   /** The chests of the map, closed and not yet found. */
   chests?: Chest[];
+  /** The furniture of the map. */
+  furniture?: Furniture[];
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -218,6 +226,14 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     terrain,
     tokens,
     party,
+    ...((): { frame?: PictureFrame } => {
+      const frame = cleanFrame(b.frame);
+      return frame ? { frame } : {};
+    })(),
+    ...((): { walls?: ThinWall[] } => {
+      const walls = cleanWalls(b.walls);
+      return walls.length ? { walls } : {};
+    })(),
     ...((): { locks?: Record<string, DoorLock> } => {
       const locks = sanitizeLocks(b.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
       return locks ? { locks } : {};
@@ -229,6 +245,12 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
         .filter((c): c is Chest => !!c && !c.opened)
         .map((c) => ({ ...c, revealed: false }));
       return chests.length ? { chests } : {};
+    })(),
+    ...((): { furniture?: Furniture[] } => {
+      const furniture = list(b.furniture, FURNITURE_LIMITS.items)
+        .map((f, i) => sanitizeFurniture({ ...f, id: `f${i}` }, () => `f${i}`))
+        .filter((f): f is Furniture => !!f);
+      return furniture.length ? { furniture } : {};
     })(),
   };
 }

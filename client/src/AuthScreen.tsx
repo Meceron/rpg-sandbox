@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, setAuth, type AuthState } from './api';
 import { ThemePicker } from './ThemePicker';
 import { BuildFooter } from './BuildFooter';
+import { TopBar } from './TopBar';
 
 /** Login / registration. `note` explains why the user is here (e.g. they followed an invite link). */
 export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; note?: string }) {
@@ -29,62 +30,60 @@ export function AuthScreen({ onAuth, note }: { onAuth: (a: AuthState) => void; n
   };
 
   return (
-    <div className="landing narrow">
-      <div className="home-head">
-        <h1>⬡ Hexa RPG</h1>
-        <span className="grow" />
-        <ThemePicker />
-      </div>
-      <p className="muted">Harci térkép, karakterek és kalandok a baráti asztalhoz – a beszélgetés marad Discordon.</p>
-      {note && <p className="notice">{note}</p>}
+    <>
+      <TopBar title={<h1>⬡ Hexa RPG</h1>} right={<ThemePicker />} />
+      <div className="landing narrow">
+        <p className="muted">Harci térkép, karakterek és kalandok a baráti asztalhoz – a beszélgetés marad Discordon.</p>
+        {note && <p className="notice">{note}</p>}
 
-      <section className="panel">
-        <div className="tabs">
-          <button className={mode === 'login' ? 'primary' : ''} onClick={() => setMode('login')}>
-            Belépés
-          </button>
-          <button className={mode === 'register' ? 'primary' : ''} onClick={() => setMode('register')}>
-            Regisztráció
-          </button>
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-          <label>
-            Felhasználónév
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
-          </label>
-          <label>
-            Jelszó
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
-          </label>
-          {mode === 'register' && (
-            <>
-              <label>
-                Jelszó újra
-                <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
-              </label>
-              <p className="muted small">
-                Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. Elfelejtett jelszót a szerver adminja tud
-                visszaállítani (az e-mail címedet később a fiókodnál adhatod meg).
-              </p>
-            </>
-          )}
-          {error && <p className="error">{error}</p>}
-          <button className="primary" disabled={busy || !username.trim() || !password}>
-            {mode === 'login' ? 'Belépés' : 'Fiók létrehozása'}
-          </button>
-        </form>
-      </section>
-      <BuildFooter />
-    </div>
+        <section className="panel">
+          <div className="tabs">
+            <button className={mode === 'login' ? 'primary' : ''} onClick={() => setMode('login')}>
+              Belépés
+            </button>
+            <button className={mode === 'register' ? 'primary' : ''} onClick={() => setMode('register')}>
+              Regisztráció
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <label>
+              Felhasználónév
+              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
+            </label>
+            <label>
+              Jelszó
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+            </label>
+            {mode === 'register' && (
+              <>
+                <label>
+                  Jelszó újra
+                  <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
+                </label>
+                <p className="muted small">
+                  Felhasználónév: 3–24 karakter (betű, szám, pont, kötőjel, alsóvonás). Jelszó: legalább 8 karakter. Elfelejtett jelszót a szerver adminja tud
+                  visszaállítani (az e-mail címedet később a fiókodnál adhatod meg).
+                </p>
+              </>
+            )}
+            {error && <p className="error">{error}</p>}
+            <button className="primary" disabled={busy || !username.trim() || !password}>
+              {mode === 'login' ? 'Belépés' : 'Fiók létrehozása'}
+            </button>
+          </form>
+        </section>
+        <BuildFooter />
+      </div>
+    </>
   );
 }

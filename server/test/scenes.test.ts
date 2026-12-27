@@ -44,7 +44,7 @@ function table() {
   room.battle.cols = 16;
   room.battle.rows = 12;
   const map = addMap(room, 'Fogadó', 'inn.webp');
-  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.8, feetPerHex: 10 });
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.8, feetPerHex: 10, frame: { x: -0.5, y: 0, w: 30, h: 20 } });
   handleMessage(room, dm, {
     type: 'paint',
     cells: [
@@ -103,6 +103,7 @@ test('starting a scene puts the table back: terrain, picture, enemies; the heroe
     assert.deepEqual([b.cols, b.rows, b.feetPerHex], [16, 12, 10]);
     assert.equal(b.background?.mapId, map.id);
     assert.equal(b.background?.opacity, 0.8);
+    assert.deepEqual(b.background?.frame, { x: -0.5, y: 0, w: 30, h: 20 });
     assert.equal(b.terrain[hexKey(offsetToAxial(5, 5).q, offsetToAxial(5, 5).r)], 'wall');
     assert.equal(b.terrain[hexKey(offsetToAxial(6, 5).q, offsetToAxial(6, 5).r)], 'door');
     const npcs = b.tokens.filter((t) => t.kind === 'npc');

@@ -1,5 +1,7 @@
 export * from './noise';
 export * from './biomes';
 export * from './terrain';
+export * from './buildings';
+export * from './areas';
 export * from './render';
 export * from './settings';
