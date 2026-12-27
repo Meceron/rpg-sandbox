@@ -76,6 +76,14 @@ export function NumInput({
 
 // ---------- Initiative ----------
 
+/** The player rolls once: only while one of their own (not summoned) tokens has no initiative. */
+export const mayRollInitiative = ({ you, battle: { tokens } }: RoomView): boolean =>
+  tokens.some((t) => t.ownerId === you.playerId && t.initiative === null && !(t.summon && tokens.some((m) => m.id === t.summon!.by)));
+
+/** One of the player's heroes is on turn: they may end it. */
+export const isOwnTurn = ({ you, battle: { combat, tokens } }: RoomView): boolean =>
+  combat.active && tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === you.playerId);
+
 export function InitiativePanel({
   view,
   send,
@@ -91,10 +99,8 @@ export function InitiativePanel({
   const { combat, tokens } = view.battle;
   const order = initiativeOrder([...tokens]);
   const waiting = tokens.filter((t) => t.initiative === null);
-  const mine = tokens.filter((t) => t.ownerId === view.you.playerId);
-  // the player rolls once: the button is there only while one of their own (not summoned) tokens has no initiative
-  const canRoll = mine.some((t) => t.initiative === null && !(t.summon && tokens.some((m) => m.id === t.summon!.by)));
-  const myTurn = combat.active && tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === view.you.playerId);
+  const canRoll = mayRollInitiative(view);
+  const myTurn = isOwnTurn(view);
 
   const row = (t: TokenView) => (
     <li
@@ -559,10 +565,17 @@ const QUICK = [
 
 export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
   const [expr, setExpr] = useState('');
-  // the log follows its newest line; only its own box scrolls (scrollIntoView would drag the whole column down to the log)
+  // the log follows its newest line, also when its box comes into sight or changes its height; only its own box scrolls
   const lines = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (lines.current) lines.current.scrollTop = lines.current.scrollHeight;
+    const el = lines.current!;
+    const follow = () => {
+      el.scrollTop = el.scrollHeight;
+    };
+    follow();
+    const watch = new ResizeObserver(follow);
+    watch.observe(el);
+    return () => watch.disconnect();
   }, [view.log.length]);
   const roll = (e: string) => e.trim() && send({ type: 'roll', expr: e });
   return (
@@ -594,40 +607,5 @@ export function LogPanel({ view, send }: { view: RoomView; send: Send }) {
         <button className="primary">Dobás</button>
       </form>
     </section>
-  );
-}
-
-/**
- * The turn order above the map, for the players while a combat runs: who is next, whose turn it is now (▶), and the button to end your
- * own turn. (The DM has the initiative panel with its controls.) A click on a token selects it.
- */
-export function InitiativeBar({ view, send, selectedId, onSelect }: { view: RoomView; send: Send; selectedId: string | null; onSelect: (id: string) => void }) {
-  const { combat, tokens } = view.battle;
-  if (!combat.active) return null;
-  const order = initiativeOrder([...tokens]);
-  const myTurn = tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === view.you.playerId);
-  return (
-    <div className="initiative-bar" role="list" aria-label="Kezdeményezési sorrend">
-      <span className="round">⚔ {combat.round}. kör</span>
-      {order.map((t) => (
-        <button
-          key={t.id}
-          role="listitem"
-          className={`init-chip ${combat.turnTokenId === t.id ? 'turn' : ''} ${selectedId === t.id ? 'sel' : ''} ${t.down ? 'down' : ''}`}
-          onClick={() => onSelect(t.id)}
-          title={`${t.name}${t.initiative !== null ? ' · kezdeményezés ' + t.initiative : ''}${t.down ? ' · földön' : ''}`}
-        >
-          <span className="dot" style={{ background: t.color }} />
-          {combat.turnTokenId === t.id && '▶ '}
-          {t.name}
-          <b>{t.initiative ?? '–'}</b>
-        </button>
-      ))}
-      {myTurn && (
-        <button className="primary end-turn" onClick={() => send({ type: 'nextTurn' })}>
-          ⏭ Kör befejezése
-        </button>
-      )}
-    </div>
   );
 }

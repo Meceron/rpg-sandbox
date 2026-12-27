@@ -5,7 +5,9 @@ import { createElement } from 'react';
 import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
 import { DoorDialog, LockDialog } from '../src/DoorDialog';
-import { InitiativeBar, InitiativePanel, TokenPanel } from '../src/Panels';
+import { Minimap } from '../src/Minimap';
+import { InitiativePanel, TokenPanel, isOwnTurn } from '../src/Panels';
+import { TurnOrder } from '../src/RoomParts';
 import { AttackPanel } from '../src/rules/dnd5e/AttackPanel';
 import { SpellPanel } from '../src/rules/dnd5e/SpellPanel';
 import { FeaturePanel } from '../src/rules/dnd5e/FeaturePanel';
@@ -214,33 +216,52 @@ test('RestPanel: in combat only the DM may rest', () => {
   expect(restHtml(view('player', [hero]), hero)).not.toMatch(off);
 });
 
-// ---------- InitiativeBar ----------
+// ---------- Minimap ----------
 
-test('InitiativeBar: nothing outside combat; in combat the order, the turn marker and the end-turn button of the one whose turn it is', () => {
+test('Minimap: a player’s covers what they have not explored and dims what they only remember, the DM’s shows the whole map', () => {
+  const battle = {
+    ...view('player', []).battle,
+    cols: 3,
+    rows: 1,
+    terrainRows: [],
+    fog: { enabled: true, visionFt: 60, arc: 360, rows: ['21'] }, // seen now, remembered, and the third cell never seen
+  } as unknown as RoomView['battle'];
+  const covers = (fog: boolean) =>
+    html(createElement(Minimap, { battle, imageUrl: 'terkep.png', selectedId: null, fog })).match(/<path[^>]*minimap-fog[^>]*>/g) ?? [];
+  expect(covers(false)).toEqual([]);
+  const [dim, black] = covers(true);
+  expect(dim).toContain('fill-opacity="0.55"');
+  expect(black).not.toContain('fill-opacity');
+  for (const path of [dim, black]) expect(path?.match(/M/g)).toHaveLength(1); // one cell each
+  expect(dim).not.toBe(black);
+});
+
+// ---------- TurnOrder ----------
+
+test('TurnOrder: nothing outside combat; in combat the round, the order and the one on turn', () => {
   const a = token({ id: 'a', name: 'Lyra', ownerId: 'p1', initiative: 12 });
   const b = token({ id: 'b', name: 'Ogre', kind: 'npc', initiative: 17 });
   const c = token({ id: 'c', name: 'Thrall', ownerId: 'p2', initiative: 9, hp: 0, down: true });
-  expect(html(createElement(InitiativeBar, { view: view('player', [a, b, c]), send: noop, selectedId: null, onSelect: noop }))).toBe('');
-  const on = (id: string, role: 'dm' | 'player' = 'player', pid = 'p1') =>
-    html(
-      createElement(InitiativeBar, {
-        view: view(role, [a, b, c], { combat: { active: true, round: 3, turnTokenId: id } }, pid),
-        send: noop,
-        selectedId: 'a',
-        onSelect: noop,
-      }),
-    );
-  const bar = on('b');
-  expect(bar).toContain('3. kör');
+  expect(html(createElement(TurnOrder, { view: view('player', [a, b, c]), selectedId: null, onSelect: noop }))).toBe('');
+  const bar = html(
+    createElement(TurnOrder, { view: view('player', [a, b, c], { combat: { active: true, round: 3, turnTokenId: 'b' } }), selectedId: 'a', onSelect: noop }),
+  );
+  expect(bar).toContain('<b>3.</b> kör');
   expect(bar.indexOf('Ogre')).toBeLessThan(bar.indexOf('Lyra'));
   expect(bar.indexOf('Lyra')).toBeLessThan(bar.indexOf('Thrall'));
-  expect(bar).toContain('▶ Ogre');
-  expect(bar).toContain('sel'); // the selected chip
-  expect(bar).toContain('down');
-  expect(bar).not.toContain('Kör befejezése'); // an enemy's turn: nobody has the button
-  expect(on('a')).toContain('Kör befejezése');
-  expect(on('a', 'player', 'p2')).not.toContain('Kör befejezése'); // somebody else's hero
-  expect(on('a', 'dm')).not.toContain('Kör befejezése'); // the DM has their own controller
+  expect(bar).toMatch(/class="turn-face turn[^"]*" title="Ogre/);
+  expect(bar).toMatch(/class="turn-face\s+sel[^"]*" title="Lyra/);
+  expect(bar).toMatch(/title="Thrall[^"]*földön/);
+});
+
+test('isOwnTurn: only in combat, and only for the player whose hero is on turn', () => {
+  const a = token({ id: 'a', name: 'Lyra', ownerId: 'p1', initiative: 12 });
+  const b = token({ id: 'b', name: 'Ogre', kind: 'npc', initiative: 17 });
+  const on = (id: string, pid = 'p1', active = true) => isOwnTurn(view('player', [a, b], { combat: { active, round: 1, turnTokenId: id } }, pid));
+  expect(on('a')).toBe(true);
+  expect(on('a', 'p2')).toBe(false);
+  expect(on('b')).toBe(false);
+  expect(on('a', 'p1', false)).toBe(false);
 });
 
 // ---------- InitiativePanel ----------

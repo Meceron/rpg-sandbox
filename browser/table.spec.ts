@@ -65,17 +65,19 @@ test('a player sees the same table without the DM’s tools, and only their own 
     await expect(jaina.locator('li.init-row', { hasText: ADVENTURE })).toBeVisible();
     await openAdventure(jaina, ADVENTURE);
     await expect(mapToken(jaina, 'Lyra Napfény')).toBeVisible();
-    await expect(jaina.locator('.party-card')).toHaveCount(0); // the party list is the DM's
+    // her own hero has a frame of its own, the party list holds the others
+    await expect(jaina.getByRole('region', { name: 'Saját karakter' }).getByRole('heading', { name: 'Lyra Napfény' })).toBeVisible();
+    await expect(party(jaina, 'Grommak Vasököl')).toBeVisible();
+    await expect(party(jaina, 'Lyra')).toHaveCount(0);
     await expect(jaina.locator('.dm-console')).toHaveCount(0);
     await expect(jaina.getByRole('heading', { name: 'Pálya és háttér' })).toHaveCount(0);
     await expect(jaina.getByRole('button', { name: /Bestiary/ })).toHaveCount(0);
 
-    // #10: her hero is selected by itself, the action bar is hers and holds the dice button (no left column for it)
+    // #10: her hero is selected by itself, the action bar is hers; the dice button stands with the others
     const bar = jaina.locator('.action-bar');
     await expect(bar).toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
-    await expect(bar.locator('.dice-toggle')).toBeVisible();
+    await expect(jaina.getByRole('region', { name: 'Parancsok' }).getByRole('button', { name: 'Kockák' })).toBeVisible();
     await expect(bar.locator('.action-owner')).toHaveText('Lyra Napfény');
-    await expect(jaina.locator('.dice-dock')).toHaveCount(0);
     // its height: 50–75 px, set on its top edge (here by the keyboard)
     const sizer = bar.getByRole('separator', { name: 'Az akciósáv magassága' });
     await sizer.focus();
@@ -84,16 +86,16 @@ test('a player sees the same table without the DM’s tools, and only their own 
     expect(Math.round((await bar.locator('button.action-slot').first().boundingBox())!.height)).toBe(75);
 
     // her mage: Arcane Recovery is listed in her own panel
-    await clickToken(jaina, 'Lyra Napfény');
+    await command(jaina, 'Képesség');
     await expect(jaina.locator('section.feature-panel').getByText('Arcane Recovery')).toBeVisible();
 
     // another player selecting Lyra gets no panel of hers
     await login(thrall, 'Thrall_P', env().demoPassword);
     await openAdventure(thrall, ADVENTURE);
     await clickToken(thrall, 'Lyra Napfény');
-    // (the click did select her: the token panel shows her, so the missing features panel means something)
-    await expect(thrall.locator('section', { hasText: 'Sebesség:' }).first()).toContainText('Lyra Napfény');
-    await expect(thrall.locator('section.feature-panel')).toHaveCount(0);
+    // (the click did select her: she has the frame of the selected, so the missing features mean something)
+    await expect(thrall.getByRole('region', { name: 'Kijelölt lény' }).getByRole('heading', { name: 'Lyra Napfény' })).toBeVisible();
+    await expect(thrall.getByText('Arcane Recovery')).toHaveCount(0);
     // the bar stays his own hero's, whatever he selected
     await expect(thrall.locator('.action-bar')).not.toHaveAttribute('aria-label', 'Lyra Napfény akciósávja');
     // and it says so: the name of whose bar it is stands at its start (not the selected Lyra's)
@@ -102,6 +104,50 @@ test('a player sees the same table without the DM’s tools, and only their own 
   } finally {
     await jaina.context().close();
     await thrall.context().close();
+  }
+});
+
+test('a player’s number keys press the actions of the bar on the marked target; the action under the pointer is explained in the corner', async ({
+  browser,
+}) => {
+  const jaina = await otherPerson(browser);
+  try {
+    await login(jaina, 'Jaina_P', env().demoPassword);
+    await openAdventure(jaina, ADVENTURE);
+    const bar = jaina.locator('.action-bar');
+    const first = bar.locator('.action-slot').first();
+    await expect(bar.getByRole('button', { name: 'Ütés (fegyvertelen)' })).toBeVisible(); // her weapons have arrived, the order is final
+    await expect(first.locator('.action-key')).toHaveText('1');
+    const name = (await first.getAttribute('aria-label'))!;
+
+    await first.hover();
+    const tip = jaina.getByRole('tooltip');
+    await expect(tip).toContainText(name);
+    await expect(tip).toContainText('a találatra');
+    await jaina.mouse.move(700, 300);
+    await expect(tip).toHaveCount(0);
+
+    // no target: the key does what the click does, it is refused with the reason
+    await jaina.keyboard.press('1');
+    await expect(bar.getByRole('alert')).toContainText(`${name}: előbb jelölj célpontot`);
+    // while typing the digits are digits
+    const roll = jaina.getByPlaceholder('pl. 2d6+3');
+    await roll.fill('');
+    await roll.press('2');
+    await expect(roll).toHaveValue('2');
+    await expect(bar.getByRole('alert')).toContainText(name);
+
+    // a click looks at somebody; their frame makes them the target, and her hero is selected again
+    await clickToken(jaina, 'Vex Zsebes');
+    const looked = jaina.getByRole('region', { name: 'Kijelölt lény' });
+    await looked.getByRole('button', { name: 'Célpont', exact: true }).click();
+    await expect(looked).toHaveCount(0);
+    const target = jaina.getByRole('region', { name: 'Célpont' });
+    await expect(target).toContainText('Vex Zsebes');
+    await expect(target).toContainText(/\d+ láb/);
+    await expect(jaina.locator('.ring-target')).toHaveCount(1);
+  } finally {
+    await jaina.context().close();
   }
 });
 

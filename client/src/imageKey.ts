@@ -24,6 +24,7 @@ export function useImageKey(): string {
       return () => void listeners.delete(l);
     },
     () => key,
+    () => key, // drawn without a browser (the tests)
   );
 }
 
