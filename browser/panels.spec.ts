@@ -29,7 +29,10 @@ test('a player’s console: a button opens its panel over the map, what is empty
 
   // her own sheet, at once
   await command(page, 'Karakter');
-  await expect(page.locator('.modal').getByLabel('Név', { exact: true })).toHaveValue('Lyra Napfény');
+  const sheet = page.locator('.modal');
+  await expect(sheet.getByRole('heading', { name: 'Lyra Napfény' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Szerkesztés', exact: true }).click();
+  await expect(sheet.getByLabel('Név', { exact: true })).toHaveValue('Lyra Napfény');
 });
 
 test('the DM’s console: a mode puts its commands on the card, a command opens its panel over the map, Escape puts things down in order', async ({ page }) => {

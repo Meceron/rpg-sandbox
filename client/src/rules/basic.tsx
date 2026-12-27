@@ -5,7 +5,7 @@ import { api } from '../api';
 import { PortraitEditor } from '../Portrait';
 import type { SheetProps, WizardProps } from '.';
 
-export function BasicSheet({ draft, onChange, onPortrait }: SheetProps) {
+export function BasicSheet({ draft, onChange, onPortrait, actions, purse }: SheetProps) {
   const [text, setText] = useState(() => JSON.stringify(draft.ext ?? {}, null, 2));
   const [bad, setBad] = useState(false);
   const edit = (v: string) => {
@@ -36,6 +36,8 @@ export function BasicSheet({ draft, onChange, onPortrait }: SheetProps) {
       </label>
       {bad && <p className="error small">Ez nem érvényes JSON objektum, a változás még nem mentődik.</p>}
       <p className="muted small">Ennek a szabályrendszernek még nincs saját karakterlapja: a név és a jegyzet mellett az adatai JSON-ban szerkeszthetők.</p>
+      {purse}
+      {actions && <div className="btn-row sticky">{actions}</div>}
     </>
   );
 }

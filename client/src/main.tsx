@@ -12,6 +12,7 @@ import './styles.css';
 import './dm.css';
 import './player.css';
 import './home.css';
+import './sheet.css';
 import './theme-bronze.css';
 import './theme-wow.css';
 import './theme-warcraft.css';
