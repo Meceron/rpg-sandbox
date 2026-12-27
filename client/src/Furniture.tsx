@@ -5,6 +5,7 @@ import {
   FURNITURE_LIMITS,
   furnitureById,
   furnitureImageUrl,
+  furnitureLight,
   hexToPixel,
   pixelToHex,
   type ClientMsg,
@@ -51,6 +52,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   cell,
   selected,
   ghost,
+  out,
 }: {
   kind: string;
   /** The picture of a custom piece. */
@@ -62,11 +64,18 @@ export const FurniturePiece = memo(function FurniturePiece({
   cell: number;
   selected?: boolean;
   ghost?: boolean;
+  /** A fire or lamp that was put out: drawn without its flame. */
+  out?: boolean;
 }) {
   const p = hexToPixel(q, r, cell);
   const scale = (size * cell * 1.7) / 100;
   return (
-    <g transform={`translate(${p.x} ${p.y}) rotate(${rot}) scale(${scale})`} className="furniture" data-kind={kind} opacity={ghost ? 0.6 : 1}>
+    <g
+      transform={`translate(${p.x} ${p.y}) rotate(${rot}) scale(${scale})`}
+      className={`furniture ${out ? 'out' : ''}`}
+      data-kind={kind}
+      opacity={ghost ? 0.6 : 1}
+    >
       {url ? <image href={url} x={-50} y={-50} width={100} height={100} /> : <FurnitureShape kind={kind} />}
       {selected && <rect x={-54} y={-54} width={108} height={108} rx={6} className="furniture-selected" vectorEffect="non-scaling-stroke" />}
     </g>
@@ -93,7 +102,10 @@ async function shrink(file: File, max = 512): Promise<Blob> {
   return blob;
 }
 
-const GROUPS: FurnitureDef['group'][] = ['Lakás', 'Műhely', 'Egyéb'];
+const GROUPS: FurnitureDef['group'][] = ['Lakás', 'Műhely', 'Egyéb', 'Fények'];
+
+/** How far a lamp can shine, in feet: what the DM picks from (a value from elsewhere, like a VTT file, joins the list). */
+const REACHES = [10, 20, 30, 40, 60, 80, 120];
 
 export const furnitureName = (view: RoomView, f: { kind: string; image?: string }): string =>
   furnitureById(f.kind)?.name ?? view.furnitureImages.find((i) => i.file === f.image)?.name ?? 'Saját tárgy';
@@ -102,6 +114,7 @@ export const furnitureName = (view: RoomView, f: { kind: string; image?: string 
 export function FurnitureEdit({ view, send, piece, onRemoved }: { view: RoomView; send: (m: ClientMsg) => void; piece: Furniture; onRemoved: () => void }) {
   const imageKey = useImageKey();
   const change = (patch: Partial<Furniture>) => send({ type: 'saveFurniture', item: { id: piece.id, ...patch } });
+  const reach = furnitureLight({ ...piece, out: false });
   return (
     <div className="furniture-edit" role="group" aria-label="A kijelölt tárgy">
       <span className="unit-portrait square">
@@ -118,6 +131,23 @@ export function FurnitureEdit({ view, send, piece, onRemoved }: { view: RoomView
               </option>
             ))}
           </select>
+        </label>
+        <label className="inline">
+          Fénye{' '}
+          <select value={reach} onChange={(e) => change({ light: Number(e.target.value) })}>
+            {[...new Set([0, ...REACHES, reach])]
+              .sort((a, b) => a - b)
+              .map((ft) => (
+                <option key={ft} value={ft}>
+                  {ft ? `${ft} láb` : 'Nem világít'}
+                </option>
+              ))}
+          </select>
+          {reach > 0 && (
+            <button type="button" onClick={() => change({ out: !piece.out })}>
+              {piece.out ? 'Meggyújtás' : 'Eloltás'}
+            </button>
+          )}
         </label>
         <div className="btn-row">
           <button title="Forgatás balra (Shift + R)" onClick={() => change({ rot: piece.rot - 30 })}>

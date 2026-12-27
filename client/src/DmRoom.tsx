@@ -6,6 +6,7 @@ import {
   BRUSH_SHAPES,
   TERRAINS,
   THIN_NAMES,
+  AMBIENTS,
   VISION_ARCS,
   acOf,
   isDoor,
@@ -364,6 +365,23 @@ export function DmRoom(p: DmRoomProps) {
           disabled={!battle.fog}
           onClick={() => confirm('Törlöd a felfedezett részeket? A játékosok újra a sötétből indulnak.') && send({ type: 'setFog', reveal: 'none' })}
         />
+        {([null, 'dim', 'dark'] as const).map((a) => (
+          <Command
+            key={a ?? 'day'}
+            name={a ? AMBIENTS[a] : 'Nappal'}
+            icon={a === 'dark' ? 'moon' : a ? 'hourglass' : 'sun'}
+            plate={a === 'dark' ? 'arcane' : a ? 'steel' : 'gold'}
+            title={
+              a === 'dark'
+                ? 'A játékosok csak azt látják, amit tűz vagy lámpa megvilágít (Berendezés, Fények)'
+                : a
+                  ? 'Mindenki ellát mindenhová, de a lámpák fénye kitűnik'
+                  : 'Mindenhol világos van'
+            }
+            on={(battle.ambient ?? null) === a}
+            onClick={() => send({ type: 'setAmbient', ambient: a })}
+          />
+        ))}
         {battle.fog && (
           <label className="command-field">
             Látótáv (láb)

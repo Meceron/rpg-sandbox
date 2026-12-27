@@ -1,5 +1,5 @@
 // A Universal VTT file (Dungeon Alchemist, Dungeondraft ...) onto the battle map: its picture, its grid, its walls and doors.
-import { gridOnPicture, readUvtt, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
+import { gridOnPicture, readUvtt, uvttLights, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
 import { uploadRoomMap, type Session } from './api';
 import { drawnGrid, loadImage } from './BattleTools';
 
@@ -50,13 +50,14 @@ export async function importUvtt(send: (m: ClientMsg) => void, session: Session,
     const grid = gridOnPicture(found, w, h);
     if (!grid) throw new Error('A térkép túl nagy vagy túl kicsi a harci pályához.');
     const walls = uvttWalls(map, grid.cols, grid.rows, grid.frame);
+    const lights = uvttLights(map, grid.cols, grid.rows, grid.frame, walls);
     const name = file.name.replace(/\.[^.]+$/, '');
     const up = await uploadRoomMap(session, await pictureFile(bytes, img, name), { name });
-    send({ type: 'setBattleBackground', mapId: up.id, ...grid, feetPerHex: 5, opacity, walls });
+    send({ type: 'setBattleBackground', mapId: up.id, ...grid, feetPerHex: 5, opacity, walls, lights });
     send({ type: 'setTerrainRows', rows: [] }); // what was painted belonged to the old map
     const doors = walls.filter((x) => x.kind !== 'wall').length;
     const flat = drawn?.found.flat ? ' A képen fekvő hatszögek vannak, a játék rácsa álló: a kettő nem esik egybe.' : '';
-    return `Kész: ${grid.cols} × ${grid.rows} mező, ${walls.length - doors} faldarab, ${doors} ajtó.${flat}`;
+    return `Kész: ${grid.cols} × ${grid.rows} mező, ${walls.length - doors} faldarab, ${doors} ajtó, ${lights.length} fény.${lights.length ? ' A fények akkor látszanak, ha a Köd fülön félhomályt vagy sötétet állítasz.' : ''}${flat}`;
   } finally {
     URL.revokeObjectURL(url);
   }
