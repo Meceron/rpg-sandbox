@@ -41,6 +41,8 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
     await modal.getByRole('button', { name: 'Mentés' }).click();
     await expect(modal.getByRole('button', { name: 'Mentve ✔' })).toBeVisible();
     await expect(modal.locator('.char-item')).toContainText('Fejvadász · Szint: 1');
+    await expect(modal.locator('.modal-head')).toContainText('Fejvadász · Szint: 1');
+    await expect(modal.locator('.modal-head')).not.toContainText('XP');
     if (process.env.SHOT) await player.screenshot({ path: `${process.env.SHOT}/sheet.png` });
     await modal.getByRole('button', { name: '✕ Bezár' }).click();
     await expect(player.locator('.hero-row', { hasText: 'Ravel' })).toContainText('Fejvadász · Szint: 1');

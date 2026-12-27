@@ -163,9 +163,15 @@ function DiceInput({ value, onCommit, label }: { value: string; onCommit: (v: st
   );
 }
 
-function SystemCharacterSheet({ draft, onChange, onPortrait }: SheetProps) {
+function SystemCharacterSheet({ draft, onChange, onPortrait, actions, purse }: SheetProps) {
   const def = getRuleset(draft.rulesetId).system;
-  if (!def) return <p className="error">Ennek a karakternek a szabályrendszere nincs a szerveren.</p>;
+  if (!def)
+    return (
+      <>
+        <p className="error">Ennek a karakternek a szabályrendszere nincs a szerveren.</p>
+        {actions && <div className="btn-row sticky">{actions}</div>}
+      </>
+    );
   return (
     <>
       {onPortrait && <PortraitEditor character={draft} onPortrait={onPortrait} />}
@@ -178,6 +184,8 @@ function SystemCharacterSheet({ draft, onChange, onPortrait }: SheetProps) {
         Jegyzetek
         <textarea rows={4} value={draft.notes} onChange={(e) => onChange({ notes: e.target.value })} />
       </label>
+      {purse}
+      {actions && <div className="btn-row sticky">{actions}</div>}
     </>
   );
 }
