@@ -22,6 +22,7 @@ import {
   fogRows,
   areaCells,
   areaBounds,
+  cellsAlong,
   type Character,
 } from '@rpg/shared';
 import {
@@ -241,6 +242,8 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
   const battle: BattleView = {
     ...battleRest,
+    // a player knows the thin walls beside the cells their heroes have seen
+    ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
     furniture: (b.furniture ?? []).filter((f) => !hideFromPlayers || explored.has(hexKey(f.q, f.r))),
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
@@ -264,7 +267,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       // a player sees an area only where they can see its caster (a follow-the-caster aura would give the unseen enemy away)
       if (!caster || (!dm && (caster.hidden || !tokens.some((x) => x.id === caster.id)))) return [];
       const at = { q: caster.q, r: caster.r };
-      const cells = areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows));
+      const cells = areaCells(z.area, at, z.aim ?? at, feetPerHex(room), areaBounds(b.terrain, b.cols, b.rows, b.walls));
       // the spared creatures of a slowing area are told (the movement preview), the caster of an aura is never slowed by it
       const spares = z.difficult ? [...z.exclude, ...(z.area.origin === 'point' ? [] : [z.casterId])].filter((id) => tokens.some((x) => x.id === id)) : [];
       const damageType = z.parts[0]?.type.toLowerCase();

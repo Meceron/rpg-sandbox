@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import {
   BRUSH_SHAPES,
   TERRAINS,
+  THIN_NAMES,
   VISION_ARCS,
   acOf,
   isDoor,
@@ -30,7 +31,9 @@ import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPan
 import { HpBar, PartyFrames, TokenFace } from './Party';
 import { Command, Drawer, TurnOrder, useTableKey, type ToolPanel } from './RoomParts';
 import { rulesUiFor, type Targeting } from './rules';
+import { ThinWallTools } from './ThinWalls';
 import { RoomBar } from './TopBar';
+import { setWallTool, useWallTool } from './wallTool';
 
 type Send = (m: ClientMsg) => void;
 export type DmWindow = 'sheets' | 'world' | 'rules' | 'adventure' | 'bestiary' | 'reward' | 'shop';
@@ -149,6 +152,7 @@ export function DmRoom(p: DmRoomProps) {
   const target = battle.tokens.find((t) => t.id === targeting.id) ?? null;
   const piece = battle.furniture.find((f) => f.id === furnishing?.selectedId) ?? null;
 
+  const wallTool = useWallTool();
   const [mode, setModeOnly] = useState<Mode>('play');
   const [tool, setTool] = useState<string | null>(null);
   const [empty, setEmpty] = useState<Record<string, boolean>>({});
@@ -157,6 +161,7 @@ export function DmRoom(p: DmRoomProps) {
     setModeOnly(m);
     setTool(null);
     setBrush(null);
+    setWallTool(null);
     setPlacing(null);
     targeting.setPicking(false);
     setFurnishing(m === 'furniture' ? { place: null, selectedId: null } : null);
@@ -167,6 +172,7 @@ export function DmRoom(p: DmRoomProps) {
   useTableKey((e) => {
     if (e.key !== 'Escape') return;
     if (brush) setBrush(null);
+    else if (wallTool) setWallTool(null);
     else if (placing) setPlacing(null);
     else if (!furnishing && !targeting.picking) setTool(null);
   });
@@ -194,6 +200,7 @@ export function DmRoom(p: DmRoomProps) {
         />
       ),
     },
+    { id: 'walls', name: 'Vékony falak', node: <ThinWallTools onStart={() => setBrush(null)} /> },
     { id: 'newtoken', name: 'Új token', node: <NewTokenTools send={send} /> },
     {
       id: 'chests',
@@ -256,7 +263,10 @@ export function DmRoom(p: DmRoomProps) {
               plate={plate}
               title={TERRAINS[t].label}
               on={brush === t}
-              onClick={() => setBrush(brush === t ? null : t)}
+              onClick={() => {
+                setWallTool(null);
+                setBrush(brush === t ? null : t);
+              }}
             />
           );
         })}
@@ -271,6 +281,7 @@ export function DmRoom(p: DmRoomProps) {
             onClick={() => p.setBrushShape(s)}
           />
         ))}
+        {panel('walls', 'Vékony falak', 'wall', 'steel', { title: 'Falak, ablakok és ajtók a mezők között' })}
         {panel('grid', 'Pálya, háttér', 'img', 'arcane', { title: 'A pálya mérete, a háttérkép és a generátor' })}
         <Command
           name="Terep törlése"
@@ -420,7 +431,11 @@ export function DmRoom(p: DmRoomProps) {
         : mode === 'terrain'
           ? brush
             ? `${BRUSH_SHAPES[p.brushShape].hint}${isDoor(brush) ? ` ${DOOR_HINT}` : ''}`
-            : 'Válassz terepet, aztán fess vele a térképen.'
+            : wallTool === 'erase'
+              ? 'Kattints egy vékony falra vagy ajtóra, és eltűnik. (Esc: elég)'
+              : wallTool
+                ? `Húzz egy vonalat a térképen, oda kerül: ${THIN_NAMES[wallTool].toLowerCase()}. (Esc: elég)`
+                : 'Válassz terepet, aztán fess vele a térképen.'
           : mode === 'furniture'
             ? furnishing?.place
               ? `Kattints a térképre, oda kerül: ${furnitureName(view, furnishing.place)}. (Esc: elég)`

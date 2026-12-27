@@ -1,6 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   PIN_KINDS,
+  THIN_LIMITS,
+  atThinWall,
+  cleanFrame,
+  cleanWalls,
+  isThinDoor,
+  stepBlocked,
   fractionToCell,
   neighbors,
   parseTerrainRows,
@@ -363,18 +369,30 @@ function resizeBattle(room: Room, cols: unknown, rows: unknown): void {
 
 /** The `count` closest free, non-wall cells around (q, r) (breadth-first over the grid); `ignore` = tokens that are about to move. */
 export function nearestFree(room: Room, q: number, r: number, count: number, ignore: Set<string> = new Set()): { q: number; r: number }[] {
-  const { cols, rows, terrain, furniture } = room.battle;
+  const { cols, rows, terrain, furniture, walls } = room.battle;
   const things = furnitureEffects(furniture);
   const taken = new Set(room.battle.tokens.filter((t) => !ignore.has(t.id)).map((t) => hexKey(t.q, t.r)));
   const seen = new Set<string>([hexKey(q, r)]);
   const queue = [{ q, r }];
+  const beyond: { q: number; r: number }[] = []; // behind a thin wall: only when this side is full
   const out: { q: number; r: number }[] = [];
-  for (let i = 0; i < queue.length && out.length < count; i++) {
+  for (let i = 0; out.length < count; i++) {
+    if (i === queue.length) {
+      const next = beyond.splice(0).filter((h) => !seen.has(hexKey(h.q, h.r)));
+      if (!next.length) break;
+      seen.add(hexKey(next[0].q, next[0].r));
+      queue.push(next[0]);
+      beyond.push(...next.slice(1));
+    }
     const h = queue[i];
     if (terrainAt(terrain, h.q, h.r) !== 'wall' && things.get(hexKey(h.q, h.r)) !== 'block' && !taken.has(hexKey(h.q, h.r))) out.push(h);
     for (const n of neighbors(h)) {
       const k = hexKey(n.q, n.r);
       if (!seen.has(k) && inBounds(cols, rows, n.q, n.r)) {
+        if (stepBlocked(walls, h, n)) {
+          beyond.push(n);
+          continue;
+        }
         seen.add(k);
         queue.push(n);
       }
@@ -404,7 +422,7 @@ export function freeSpot(room: Room): { q: number; r: number } | null {
 
 /** Put every hero next to a point of the battle picture (fractions of its width / height). */
 function gatherHeroes(room: Room, fx: number, fy: number): void {
-  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy));
+  gatherHeroesAt(room, fractionToCell(room.battle.cols, room.battle.rows, fx, fy, room.battle.background?.frame));
 }
 
 /** Put every hero on the free cells nearest to `at`. */
@@ -450,6 +468,7 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
     if (cfg.locks) b.locks = structuredClone(cfg.locks);
     else delete b.locks;
     delete b.furniture;
+    delete b.walls;
     delete b.chests; // the treasure of the old place stays there
     b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
     b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
@@ -736,6 +755,34 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       return;
     }
 
+    case 'editWalls': {
+      ensureDm(actor);
+      const gone = new Set(Array.isArray(msg.remove) ? msg.remove : []);
+      const kept = (b.walls ?? []).filter((w) => !gone.has(w.id));
+      const add = Array.isArray(msg.add) ? msg.add.map((w) => ({ ...w, id: undefined })) : [];
+      if (kept.length + add.length > THIN_LIMITS.walls) throw new UserError(`Legfeljebb ${THIN_LIMITS.walls} vékony fal lehet a pályán.`);
+      const walls = cleanWalls([...kept, ...add]);
+      if (walls.length) b.walls = walls;
+      else delete b.walls;
+      discover(room, heroCells(room));
+      return;
+    }
+
+    case 'toggleThinDoor': {
+      const door = b.walls?.find((w) => w.id === msg.id);
+      if (!door || !isThinDoor(door.kind)) throw new UserError('Itt nincs ajtó.');
+      const dm = actor.role === 'dm';
+      const mine = b.tokens.find((t) => t.kind === 'pc' && t.ownerId === actor.playerId && !t.dead && atThinWall(door, t));
+      if (!dm && msg.lock) throw new UserError('Csak a DM zárhat és nyithat reteszt.');
+      if (!dm && !mine) throw new UserError('Túl messze vagy az ajtótól.');
+      if (!dm && door.kind === 'lockeddoor') throw new UserError('Az ajtó zárva van.');
+      const next = msg.lock ? (door.kind === 'lockeddoor' ? 'door' : 'lockeddoor') : door.kind === 'door' ? 'opendoor' : 'door';
+      b.walls = b.walls!.map((w) => (w === door ? { ...w, kind: next } : w));
+      if (mine && !dm) addLog(room, `🚪 ${publicName(mine)} ${next === 'opendoor' ? 'kinyitott' : 'becsukott'} egy ajtót.`);
+      discover(room, heroCells(room));
+      return;
+    }
+
     case 'clearTerrain':
       ensureDm(actor);
       b.terrain = {};
@@ -756,7 +803,15 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       }
       const map = room.world.maps.find((m) => m.id === msg.mapId);
       if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
-      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1) };
+      // the picture keeps its place when only its look or scale changes; another picture or a new grid size starts from a stretched one
+      const same = b.background?.mapId === map.id && !b.background.atlas && msg.cols === undefined && msg.rows === undefined;
+      if (msg.walls !== undefined) {
+        const walls = cleanWalls(msg.walls);
+        if (walls.length) b.walls = walls;
+        else delete b.walls;
+      } else if (!same) delete b.walls; // they stood on the old picture
+      const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
+      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1), ...(frame ? { frame } : {}) };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       return;
@@ -1363,7 +1418,7 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
   if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
   const color = TYPE_COLORS[m.type] ?? '#e0524d';
   // With a position the group appears around that point of the picture; otherwise at the party's side of the map.
-  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y) : null;
+  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y, b.background?.frame) : null;
   const near = start ? nearestFree(room, start.q, start.r, count) : [];
   for (let i = 1; i <= count; i++) {
     const spot = start ? near[i - 1] : freeSpot(room);

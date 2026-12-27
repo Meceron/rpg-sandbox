@@ -151,6 +151,7 @@ export function sightFrom(room: Room, origins: Viewpoint[]): Set<string> {
   const opts = {
     inBounds: (q: number, r: number) => inBounds(b.cols, b.rows, q, r),
     opaque: (q: number, r: number) => blocksSight(terrainAt(b.terrain, q, r)),
+    walls: b.walls,
   };
   const seen = new Set<string>();
   for (const o of origins) for (const k of visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined)) seen.add(k);

@@ -1,7 +1,7 @@
 // Terrain from a map picture: a first draft of the walkable area, which the DM then corrects with the brush.
 // Printed dungeon maps (like the WoW book's) draw the rock as flat, saturated parchment around the stone floors, so
 // "parchment" = wall; blue areas = water. Pure functions on RGBA pixels, so the same code runs in the browser and in tests.
-import { cellCenterFraction, neighbors, hexKey, offsetToAxial } from './hex';
+import { cellCenterFraction, neighbors, hexKey, offsetToAxial, pictureBox, SQRT3, type PictureFrame } from './hex';
 import { TERRAIN_CHARS } from './types';
 
 export interface RgbaImage {
@@ -29,6 +29,8 @@ export interface DetectOptions {
   exterior: boolean;
   /** A blue patch smaller than this many cells (a rug, a puddle, a window) is floor, not water. */
   minWaterCells: number;
+  /** Where the picture lies under the grid; absent = stretched over it. */
+  frame?: PictureFrame;
 }
 
 export const DEFAULT_DETECT: DetectOptions = {
@@ -56,6 +58,15 @@ function hsv(r: number, g: number, b: number): { h: number; s: number; v: number
 }
 
 const isWater = (p: { h: number; s: number; v: number }) => p.h > 165 && p.h < 250 && p.s > 0.18 && p.v > 0.12;
+
+/**
+ * Shallow water over a visible bed: the pixels are brown, green and dark blue mixed, and only their average is water-coloured, darker
+ * and colder than anything that grows (grass and leaves keep much more red than blue, or more green than both).
+ */
+const isShallows = (p: { h: number; s: number; v: number }) => p.h > 145 && p.h < 250 && p.s > 0.18 && p.v > 0.05 && p.v < 0.4;
+
+/** May be the bed of a river (mud, weeds under dark water) - or a dark stone floor: only counts next to sure water, see step 3a. */
+const isMurky = (p: { h: number; s: number; v: number }) => p.v > 0.05 && p.v < 0.38 && (p.s < 0.25 || (p.h > 95 && p.h < 250));
 
 /** Rows of terrain characters (see TERRAIN_CHARS) for a cols x rows hex grid laid over the picture. */
 export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: Partial<DetectOptions> = {}): string[] {
@@ -175,17 +186,37 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
     outside[Math.min(mh - 1, Math.max(0, Math.floor(y / f))) * mw + Math.min(mw - 1, Math.max(0, Math.floor(x / f)))] === 1;
 
   // 3) per cell: share of rock samples -> wall, share of blue samples -> water
-  const hexW = w / (cols + 0.5); // hex width in picture pixels
+  const hexW = (SQRT3 * w) / pictureBox(cols, rows, o.frame).width; // hex width in picture pixels
+  /** The average colour around a point, over a good third of a hex. */
+  const average = (x: number, y: number) => {
+    const reach = hexW * 0.2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++) {
+        const xx = Math.min(w - 1, Math.max(0, Math.floor(x + (i * reach) / 3)));
+        const yy = Math.min(h - 1, Math.max(0, Math.floor(y + (j * reach) / 3)));
+        const k = (yy * w + xx) * 4;
+        r += data[k];
+        g += data[k + 1];
+        b += data[k + 2];
+      }
+    return hsv(r / 49, g / 49, b / 49);
+  };
   const grid: string[][] = [];
+  const murky: boolean[][] = [];
   for (let row = 0; row < rows; row++) {
     const line: string[] = [];
+    const dark: boolean[] = [];
     for (let col = 0; col < cols; col++) {
       const { q, r } = offsetToAxial(col, row);
-      const c = cellCenterFraction(cols, rows, q, r);
+      const c = cellCenterFraction(cols, rows, q, r, o.frame);
       const cx = c.x * w;
       const cy = c.y * h;
       let rock = 0;
       let water = 0;
+      let mud = 0;
       let n = 0;
       for (let a = -1; a <= 1; a += 0.5)
         for (let b = -1; b <= 1; b += 0.5) {
@@ -193,11 +224,47 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
           const y = cy + b * hexW * 0.4;
           n++;
           if (isRock(x, y) || isOutside(x, y)) rock++;
-          else if (isWater(px(x, y))) water++;
+          else {
+            const near = average(x, y);
+            if (isWater(px(x, y)) || isShallows(near)) water++;
+            else if (isMurky(near)) mud++;
+          }
         }
       line.push(rock / n >= o.cellShare ? TERRAIN_CHARS.wall : water / n >= o.cellShare ? TERRAIN_CHARS.water : TERRAIN_CHARS.floor);
+      dark.push(line[col] === TERRAIN_CHARS.floor && (water + mud) / n >= 0.7);
     }
     grid.push(line);
+    murky.push(dark);
+  }
+
+  // 3a) the murky cells that lie against sure water are water too, if they are the smaller part of the patch: a pool in a dark stone
+  // hall touches murky cells as well, but there the whole floor is one
+  {
+    const seenPatch = new Set<string>();
+    for (let row = 0; row < rows; row++)
+      for (let col = 0; col < cols; col++) {
+        const start = offsetToAxial(col, row);
+        if (grid[row][col] !== TERRAIN_CHARS.water || seenPatch.has(hexKey(start.q, start.r))) continue;
+        const mud: { col: number; row: number }[] = [];
+        let sure = 1;
+        const stack = [start];
+        seenPatch.add(hexKey(start.q, start.r));
+        while (stack.length) {
+          const cur = stack.pop()!;
+          for (const nb of neighbors(cur)) {
+            const k = hexKey(nb.q, nb.r);
+            const row2 = nb.r;
+            const col2 = nb.q + (nb.r - (nb.r & 1)) / 2;
+            if (seenPatch.has(k) || col2 < 0 || col2 >= cols || row2 < 0 || row2 >= rows) continue;
+            if (grid[row2][col2] === TERRAIN_CHARS.water) sure++;
+            else if (murky[row2][col2]) mud.push({ col: col2, row: row2 });
+            else continue;
+            seenPatch.add(k);
+            stack.push(nb);
+          }
+        }
+        if (mud.length < sure / 2) for (const c of mud) grid[c.row][c.col] = TERRAIN_CHARS.water;
+      }
   }
 
   // 3b) a blue patch of a few cells is a rug or a puddle: floor

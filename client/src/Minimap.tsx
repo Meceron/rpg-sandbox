@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent } from 'react';
-import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, hexKey, type BattleView, type Terrain } from '@rpg/shared';
+import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, pictureBox, hexKey, type BattleView, type GridBox, type Terrain } from '@rpg/shared';
 import { showOnMap, watchView, type MapRect } from './mapView';
 
 /** The same units as the big map's (the corner radius of a hex). */
@@ -10,7 +10,7 @@ const FRAME_MS = 120;
 /** A cell: a box is enough at this size; a little too big, so no gaps show between them. */
 const boxAt = (p: { x: number; y: number }) => `M${Math.round(p.x - 28.5)} ${Math.round(p.y - 25)}h57v50h-57z`;
 
-/** The ground: one path per terrain type, drawn again only when the terrain changes. */
+/** The ground: one path per terrain type, drawn again only when the terrain changes; the box is the picture's place (numbers, so that memo sees no change). */
 const Ground = memo(function Ground({
   terrainKey,
   cols,
@@ -18,7 +18,11 @@ const Ground = memo(function Ground({
   viewBox,
   imageUrl,
   fogKey,
-}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null; fogKey: string | null }) {
+  minX,
+  minY,
+  width,
+  height,
+}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null; fogKey: string | null } & GridBox) {
   const parts = useMemo(() => {
     const terrain = parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows);
     const out = {} as Record<Terrain, string>;
@@ -45,12 +49,9 @@ const Ground = memo(function Ground({
         }
     return out;
   }, [fogKey, cols, rows]);
-  const box = gridBox(cols, rows);
   return (
     <svg className={`minimap-ground ${imageUrl ? 'has-bg' : ''}`} viewBox={viewBox} aria-hidden>
-      {imageUrl && (
-        <image href={imageUrl} x={box.minX * SIZE} y={box.minY * SIZE} width={box.width * SIZE} height={box.height * SIZE} preserveAspectRatio="none" />
-      )}
+      {imageUrl && <image href={imageUrl} x={minX * SIZE} y={minY * SIZE} width={width * SIZE} height={height * SIZE} preserveAspectRatio="none" />}
       {(Object.keys(parts) as Terrain[]).map((t) => (
         <path key={t} d={parts[t]} fill={TERRAINS[t].color} className={`hex t-${t}`} />
       ))}
@@ -130,6 +131,7 @@ export function Minimap({
         viewBox={viewBox}
         imageUrl={imageUrl}
         fogKey={fog && battle.fog ? battle.fog.rows.join('\n') : null}
+        {...pictureBox(cols, rows, battle.background?.frame)}
       />
       <svg
         ref={svg}
