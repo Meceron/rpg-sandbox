@@ -108,6 +108,8 @@ export interface AreaLayout {
   look: Uint8Array;
   /** 1 = a cell of a building (or of a market square). */
   built: Uint8Array;
+  /** Which buildings belong together: 0 = none, the same number = one building, or several placed over each other. */
+  group: Uint8Array;
   props: Prop[];
   /** The terrain the areas bring, '' where the map keeps its own. */
   cells: string[];
@@ -120,6 +122,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     styles: [{ style: biome.style, biome }],
     look: new Uint8Array(N),
     built: new Uint8Array(N),
+    group: new Uint8Array(N),
     props: [],
     cells: new Array<string>(N).fill(''),
   };
@@ -130,7 +133,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     ids.push(id);
     return out.styles.push({ style, biome: of }) - 1;
   };
-  for (const raw of areas) {
+  for (const [k, raw] of areas.entries()) {
     const a = fitArea(raw, cols, rows);
     if (!a) continue;
     const s = areaSeed(a);
@@ -143,6 +146,9 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
         for (let c = 0; c < a.w; c++) {
           const i = (a.row + r) * cols + a.col + c;
           covered.add(i);
+          const under = out.group[i];
+          if (under && under !== k + 1) out.group.forEach((g, j) => g === under && (out.group[j] = k + 1));
+          out.group[i] = k + 1;
           out.look[i] = floorLook(plan.floors[r * a.w + c]);
           out.built[i] = 1;
           out.cells[i] = plan.cells[r * a.w + c];
@@ -162,12 +168,56 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
           covered.add(i);
           out.look[i] = look;
           out.built[i] = 0;
+          out.group[i] = 0;
           out.cells[i] = g.terrain[r + odd][c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
     }
   }
   return out;
+}
+
+/** Half the thickness of a painted wall in hex sizes (a cell is 1.73 wide and 1.5 high), and half the side of a free-standing column. */
+const WOOD_WALL = 0.17;
+const STONE_WALL = 0.26;
+const COLUMN = 0.45;
+
+/** What the painter puts on a point of a building: its own cell, the wall itself, or the ground of the cell beside the wall. */
+export type WallSpot = 'own' | 'wall' | 'outside' | number;
+
+/**
+ * The walls of the buildings are painted thinner than the cells they take: a band along the middle of the cells, the floor and the
+ * ground outside go on up to it. Only the picture; on the grid a wall still takes whole cells. The answer for a point (hex sizes):
+ * 'own' = the cell as it is, a number = the ground of that cell (a floor, or the landscape outside), 'outside' = the map's own biome.
+ */
+export function wallPainter(layout: AreaLayout, terrain: string[], cols: number, rows: number): (ux: number, uy: number) => WallSpot {
+  const { built, group, look, cells, styles } = layout;
+  const solid = (i: number) => (terrain[Math.floor(i / cols)]?.[i % cols] ?? '.') === '#';
+  // a doorway (also one the DM cut) belongs to the line of the wall: the wall runs up to it, and its floor ends where the wall does
+  const line = Uint8Array.from(built, (b, i) => (b && (solid(i) || cells[i] === '#' || cells[i] === '+') ? 1 : 0));
+  const at = (col: number, row: number) => (col < 0 || row < 0 || col >= cols || row >= rows ? -1 : row * cols + col);
+  const halfOf = (i: number) => (styles[look[i]].style === FLOOR_STYLES.wood ? WOOD_WALL : STONE_WALL);
+  return (ux, uy) => {
+    const { col, row } = straightCell(cols, rows, ux, uy);
+    const i = row * cols + col;
+    if (!line[i]) return 'own';
+    const joins = (j: number) => j >= 0 && line[j] === 1 && group[j] === group[i];
+    const dx = ux - SQRT3 * (col + 0.25);
+    const dy = uy - 1.5 * row;
+    const side = at(col + (dx < 0 ? -1 : 1), row);
+    const above = at(col, row + (dy < 0 ? -1 : 1));
+    const across = at(col + (dx < 0 ? -1 : 1), row + (dy < 0 ? -1 : 1));
+    const alongX = joins(side);
+    const alongY = joins(above);
+    const alone = !alongX && !alongY && !joins(at(col + (dx < 0 ? 1 : -1), row)) && !joins(at(col, row + (dy < 0 ? 1 : -1)));
+    const half = alone ? COLUMN : halfOf(i);
+    const [ax, ay] = [Math.abs(dx), Math.abs(dy)];
+    const block = alongX && alongY && joins(across); // a wall several cells thick stays whole
+    if ((ax <= half && ay <= half) || (alongX && ay <= Math.min(half, halfOf(side))) || (alongY && ax <= Math.min(half, halfOf(above))) || block)
+      return solid(i) ? 'wall' : 'own';
+    const beside = alongX && alongY ? across : alongX ? above : alongY ? side : ax > ay ? side : above;
+    return beside >= 0 && !line[beside] ? beside : 'outside';
+  };
 }
 
 /** The lights of the fires painted in the buildings: unseen ones, since the hearths and candles themselves are on the picture. */

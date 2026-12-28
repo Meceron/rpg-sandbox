@@ -3,7 +3,7 @@
 // (see biomes.ts). No DOM, no dependencies: it fills an RGBA pixel buffer, which the browser turns into a picture
 // (canvas) and the tests read directly.
 import { SQRT3, gridBox } from '../hex';
-import { areaLayout, straightCell, type GenArea } from './areas';
+import { areaLayout, straightCell, wallPainter, type GenArea } from './areas';
 import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
 import { floorPattern } from './buildings';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
@@ -55,6 +55,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const looks = areas ? areas.styles : [{ style: biome.style, biome }];
   const look = areas?.look ?? new Uint8Array(cols * rows);
   const built = areas?.built ?? new Uint8Array(cols * rows);
+  const wallAt = areas && wallPainter(areas, terrain, cols, rows);
   const props = (areas?.props ?? []).filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
   for (const p of props) cellClass[p.row * cols + p.col] = FLOOR; // the floor goes on under the furniture
 
@@ -110,7 +111,15 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         // buildings have straight walls: inside one (and right at its foot) the plain, unshifted grid decides
         const s = straightCell(cols, rows, ux, uy);
         const plain = s.row * cols + s.col;
-        if (built[plain] || built[cell]) cell = plain;
+        const spot = built[plain] ? wallAt!(ux, uy) : 'own';
+        if (spot === 'outside' || typeof spot === 'number') {
+          // the floor and the ground outside come up to the foot of the thin wall
+          if (built[cell] || (typeof spot === 'number' && built[spot])) {
+            sty[i] = spot === 'outside' ? 0 : look[spot];
+            cls[i] = FLOOR;
+            continue;
+          }
+        } else if (built[plain] || built[cell]) cell = plain;
         sty[i] = look[cell];
         if (!built[cell]) {
           // two landscapes melt into each other over about a cell
