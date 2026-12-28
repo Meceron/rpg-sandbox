@@ -70,6 +70,7 @@ export function exportAdventure(room: Room, dataDir: string): Buffer {
       shared: m.shared,
       ...(image ? { image } : {}),
       ...(m.atlasId ? { atlasId: m.atlasId } : {}),
+      ...(m.forScene ? { forScene: m.forScene } : {}),
       pins: m.atlasId
         ? []
         : m.pins.map((p) => ({
@@ -125,7 +126,7 @@ export interface ParsedAdventure {
   worldId: string | null;
   adventure: unknown;
   journal: { t: number; title: string; text: string }[];
-  maps: { id: string; name: string; shared: boolean; image: string | null; atlasId: string | null; pins: Record<string, unknown>[] }[];
+  maps: { id: string; name: string; shared: boolean; image: string | null; atlasId: string | null; forScene?: string; pins: Record<string, unknown>[] }[];
   furnitureImages: FurnitureImage[];
   focusMapId: string | null;
   images: Map<string, { data: Buffer; ext: string }>;
@@ -169,7 +170,7 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
   };
   const mapList = Array.isArray(raw.maps) ? raw.maps : [];
   if (mapList.length > WORLD_LIMITS.linked) throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.linked} térkép lehet egy kalandban.`);
-  if (mapList.filter((m) => !(isObj(m) && m.atlasId)).length > WORLD_LIMITS.maps)
+  if (mapList.filter((m) => !(isObj(m) && (m.atlasId || m.forScene))).length > WORLD_LIMITS.maps)
     throw new AdventureFileError(`Legfeljebb ${WORLD_LIMITS.maps} saját térképkép lehet egy kalandban.`);
   const ids = new Set<string>();
   const maps = mapList.map((m, i): ParsedAdventure['maps'][number] => {
@@ -186,6 +187,7 @@ export function readAdventureFile(zip: Uint8Array): ParsedAdventure {
       shared: !!m.shared,
       image,
       atlasId: typeof m.atlasId === 'string' && m.atlasId ? m.atlasId : null,
+      ...(typeof m.forScene === 'string' && /^[\w-]{1,24}$/.test(m.forScene) ? { forScene: m.forScene } : {}),
       pins,
     };
   });
@@ -411,7 +413,7 @@ export function importAdventure(
             stored.set(m.image, file);
           }
         }
-        created = addMap(room, m.name, file);
+        created = addMap(room, m.name, file, m.forScene);
       }
       if (!created) continue;
       idMap.set(m.id, created.id);
@@ -431,7 +433,7 @@ export function importAdventure(
       if (s?.atlasMapId && atlasIds.has(s.atlasMapId)) s.atlasMapId = atlasIds.get(s.atlasMapId)!;
       const b = s?.battle;
       if (b?.atlas && b.mapId && atlasIds.has(b.mapId)) b.mapId = atlasIds.get(b.mapId)!;
-      if (!b) continue;
+      if (!b || (!b.atlas && b.mapId === '')) continue; // (a bare grid has no picture to look for)
       if (b.atlas) {
         if (!b.mapId || !atlasHasMap(room, b.mapId)) {
           delete s.battle;
@@ -517,7 +519,7 @@ export function mergeAdventure(
       notes.push(`A fájl világa (${parsed.worldId}) más, mint ennek a kalandnak: az atlasz-hivatkozások ennek a kalandnak a világához képest értelmeződtek.`);
     const dupAtlas = (m: { atlasId?: string | null }) => !!m.atlasId && target.world.maps.some((x) => x.atlasId === m.atlasId);
     const newMaps = temp.world.maps.filter((m) => !dupAtlas(m));
-    const own = (list: { atlasId?: string | null }[]) => list.filter((m) => !m.atlasId).length;
+    const own = (list: { atlasId?: string | null; forScene?: string }[]) => list.filter((m) => !m.atlasId && !m.forScene).length;
     if (own(target.world.maps) + own(newMaps) > WORLD_LIMITS.maps)
       throw new AdventureFileError(`Nem fér bele: legfeljebb ${WORLD_LIMITS.maps} térkép lehet saját képpel egy kalandban.`, 409);
     if (target.world.maps.length + newMaps.length > WORLD_LIMITS.linked)
@@ -555,6 +557,7 @@ export function mergeAdventure(
       target.world.maps.push({
         ...m,
         id: mapIds.get(m.id)!,
+        ...(m.forScene ? { forScene: sceneIds.get(m.forScene) } : {}),
         pins: m.pins.map((p) => ({ ...p, id: newId(4), sceneId: p.sceneId ? (sceneIds.get(p.sceneId) ?? null) : null })),
         shared: m.shared,
       });

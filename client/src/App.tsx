@@ -4,6 +4,7 @@ import { AuthScreen } from './AuthScreen';
 import { Home } from './Home';
 import { useImageKeys } from './imageKey';
 import { RoomScreen } from './RoomScreen';
+import { SceneBuilder, type Building } from './SceneBuilder';
 import { UsersPage } from './UsersPage';
 
 const readHash = () => decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase();
@@ -46,6 +47,8 @@ export function App() {
 /** Opening an adventure by its invite key admits the user (idempotent) and then connects. */
 function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: AuthState; onLeave: () => void; onLoggedOut: () => void }) {
   const [state, setState] = useState<'joining' | 'ready' | { error: string }>('joining');
+  const [building, setBuilding] = useState<Building | null>(null); // a scene is on its own table instead of the adventure
+  const [built, setBuilt] = useState<string | null>(null); // the scene we come back from: the adventure's window opens at it
 
   useEffect(() => {
     api
@@ -72,5 +75,29 @@ function RoomGate({ code, auth, onLeave, onLoggedOut }: { code: string; auth: Au
     clearAuth();
     onLoggedOut();
   };
-  return <RoomScreen session={{ code, token: auth.token }} username={auth.user.username} onLeave={onLeave} onLogout={logout} />;
+  if (building)
+    return (
+      <SceneBuilder
+        key={building.code}
+        adventure={code}
+        building={building}
+        token={auth.token}
+        username={auth.user.username}
+        onDone={() => {
+          setBuilt(building.sceneId);
+          setBuilding(null);
+        }}
+        onLogout={logout}
+      />
+    );
+  return (
+    <RoomScreen
+      session={{ code, token: auth.token }}
+      username={auth.user.username}
+      onLeave={onLeave}
+      onLogout={logout}
+      onBuild={setBuilding}
+      startScene={built}
+    />
+  );
 }

@@ -75,7 +75,20 @@ export interface Room {
   createdAt: number;
   /** Not an adventure: the table on which a world editor works on a battle map of the atlas (see workshop.ts). Never stored. */
   workshop?: Workshop;
+  /** Not an adventure: the table on which the DM builds a scene of one (see scenetable.ts). Never stored. */
+  scene?: SceneTable;
 }
+
+export interface SceneTable {
+  /** The adventure of the scene. */
+  of: Room;
+  id: string;
+  /** The scene as it was prepared, while a trial fight runs. */
+  prepared: BattleState | null;
+}
+
+/** The adventure whose folder holds the pictures of this table. */
+export const homeOf = (room: Room): Room => room.scene?.of ?? room;
 
 export interface Workshop {
   /** The atlas map on the table. */

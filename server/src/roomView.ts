@@ -44,6 +44,7 @@ import {
   darkvisionOf,
 } from './room-core';
 import { atlasMapById, mapFileOf, atlasMaps, engineFor, atlasImageFile, worldOf, attachedIds } from './rooms';
+import { mapsInUse, sceneBrief } from './scenes';
 import { shopView } from './shop';
 
 // ---------- per-client views ----------
@@ -113,6 +114,7 @@ function worldView(room: Room, dm: boolean) {
         shared: m.shared,
         image: mapFileOf(room, m),
         ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
+        ...(dm && m.forScene ? { forScene: m.forScene } : {}),
         pins: pins.filter((p) => dm || p.revealed).map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
       };
     });
@@ -144,6 +146,13 @@ function scenePins(room: Room): Record<string, AtlasPinView[]> {
   }
   return out;
 }
+/** DM: who was put on those maps in the world editor. */
+function sceneFoes(room: Room): Record<string, { monsterId: string | null; name: string }[]> {
+  const maps = room.adventure.scenes.map((s) => (s.atlasMapId ? atlasMapById(room, s.atlasMapId) : null));
+  return Object.fromEntries(
+    maps.flatMap((m) => (m?.battle?.tokens?.length ? [[m.id, m.battle.tokens.map((t) => ({ monsterId: t.monsterId, name: t.name }))]] : [])),
+  );
+}
 /** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
 function atlasView(room: Room, dm: boolean): AtlasRoomView {
   const all = atlasMaps(room);
@@ -165,7 +174,7 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
       : null,
     path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
     marks: room.atlas.marks,
-    ...(dm ? { scenePins: scenePins(room) } : {}),
+    ...(dm ? { scenePins: scenePins(room), sceneFoes: sceneFoes(room) } : {}),
     maps: all.filter(known).map(brief),
   };
 }
@@ -315,6 +324,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       playerId: actor.playerId,
       name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
     },
+    ...(room.scene ? { scene: { id: room.scene.id, trial: b.combat.active, inUse: mapsInUse(room.scene.of, room.scene.id) } } : {}),
     ...(room.workshop ? { workshop: { mapId: room.workshop.mapId, trial: b.combat.active } } : {}),
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     banned: dm ? (room.banned ?? []) : [],
@@ -327,7 +337,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       .map((id) => getCharacterBook().get(id))
       .filter((c): c is Character => !!c),
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
-    adventure: dm ? room.adventure : null,
+    adventure: dm ? { ...room.adventure, scenes: room.adventure.scenes.map(sceneBrief) } : null,
     journal: room.journal,
     world: worldView(room, dm),
     atlas: atlasView(room, dm),

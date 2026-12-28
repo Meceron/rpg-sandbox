@@ -107,7 +107,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
     ? view.battle.backgroundImage
       ? [{ id: table.mapId, name: view.name, image: view.battle.backgroundImage, url: battleImageUrl(session, view.battle)! }]
       : []
-    : view.world.maps.filter((m) => m.image);
+    : view.world.maps.filter((m) => m.image && (!m.forScene || m.forScene === view.scene?.id || m.id === bg?.mapId)); // (the other scenes' pictures are theirs)
   const [mapId, setMapId] = useState<string>(table?.mapId ?? bg?.mapId ?? maps[0]?.id ?? '');
   const [feet, setFeet] = useState(view.battle.feetPerHex ?? 5);
   const [error, setError] = useState('');
@@ -147,30 +147,33 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
 
   const vtt = (
     <>
-      {table && (
-        <label
-          className={`primary-btn small-btn ${busy ? 'disabled' : ''}`}
-          title="PNG, JPG, GIF vagy WebP. A meglévő térképen a rács és a terep a helyén marad."
-        >
-          {busy ? '⏳ Dolgozom a képen…' : maps.length ? '🖼 Kép cseréje' : '🖼 Kép feltöltése'}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            hidden
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (!file) return;
-              void work(async () => {
-                const up = await uploadRoomMap(session, file, {});
-                // a first picture brings its grid; later the grid is the editor's, who may lay it anew with the button below
-                if (!maps.length) await lay({ id: up.id, image: up.file, url: atlasImageUrl(session.code, up.id, up.file, getImageKey()) });
-              });
-            }}
-          />
-        </label>
-      )}
+      <label
+        className={`primary-btn small-btn ${busy ? 'disabled' : ''}`}
+        title={`PNG, JPG, GIF vagy WebP. ${table ? 'A meglévő térképen a rács és a terep a helyén marad.' : 'A pálya az új képre kerül, a rács hozzá igazodik.'}`}
+      >
+        {busy ? '⏳ Dolgozom a képen…' : table && maps.length ? '🖼 Kép cseréje' : '🖼 Kép feltöltése'}
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          hidden
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            void work(async () => {
+              if (!table) {
+                const up = await uploadRoomMap(session, file, { name: file.name.replace(/\.[^.]+$/, '') });
+                setMapId(up.id);
+                return lay({ id: up.id, image: up.file });
+              }
+              const up = await uploadRoomMap(session, file, {});
+              // a first picture brings its grid; later the grid is the editor's, who may lay it anew with the button below
+              if (!maps.length) await lay({ id: up.id, image: up.file, url: atlasImageUrl(session.code, up.id, up.file, getImageKey()) });
+            });
+          }}
+        />
+      </label>
       <label
         className={`primary-btn small-btn vtt-import ${busy ? 'disabled' : ''}`}
         title="Universal VTT fájl (.dd2vtt, .uvtt), pl. a Dungeon Alchemistből: a kép, a rács, a falak és az ajtók egyszerre kerülnek a pályára"
@@ -209,9 +212,6 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
         <h4>Háttérkép</h4>
         {vtt}
         {error && <p className="error small">{error}</p>}
-        {!table && (
-          <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
-        )}
       </div>
     );
 
@@ -268,7 +268,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
             Háttér eltávolítása
           </button>
         )}
-        {bg && !table && (
+        {bg && !table && !view.scene && (
           <button
             title="A térkép, a rács, a terep (falak, ajtók), az ellenfelek és a csapat kezdőpontja egy új jelenetbe kerül; a Kaland ablakban betölthető"
             onClick={() => send({ type: 'saveSceneBattle' })}

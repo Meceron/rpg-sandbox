@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ADVENTURE_LIMITS,
   type Adventure,
@@ -18,7 +18,11 @@ import { NumInput } from './Panels';
 import { rulesUiFor } from './rules';
 import { api } from './api';
 import { AtlasImportModal, atlasTree, kindIcon } from './AtlasImport';
+import { followServer, toSave } from './adventureDraft';
+import { BestiaryModal } from './Bestiary';
 import { ItemDetail, ItemPickerModal } from './Items';
+import { NewSceneDialog, type NewScene } from './NewScene';
+import type { Building } from './SceneBuilder';
 
 type Send = (m: ClientMsg) => void;
 const rid = () => Math.random().toString(36).slice(2, 8);
@@ -76,17 +80,36 @@ export function JournalPanel({ view, send }: { view: RoomView; send: Send }) {
 
 // ---------- adventure editor (DM) ----------
 
+/** "3× Goblin, Őr": the numbered ones of a kind together. */
+function placedList(foes: { name: string }[]): string {
+  const n = new Map<string, number>();
+  for (const f of foes) {
+    const name = f.name.replace(/ \d+$/, '');
+    n.set(name, (n.get(name) ?? 0) + 1);
+  }
+  return [...n].map(([name, count]) => (count > 1 ? `${count}× ${name}` : name)).join(', ');
+}
+
 export function AdventureModal({
   view,
   send,
+  online,
   monsters,
   items,
+  start,
+  onBuild,
   onClose,
 }: {
   view: RoomView;
   send: Send;
+  /** Without a connection nothing can be saved: the window keeps the text until there is one. */
+  online: boolean;
   monsters: MonsterDef[] | null;
   items: ItemDef[] | null;
+  /** The scene to open at. */
+  start?: string | null;
+  /** Put a scene on a table of its own to build it. */
+  onBuild?: (b: Building) => void;
   onClose: () => void;
 }) {
   const [managing, setManaging] = useState(false);
@@ -108,19 +131,57 @@ export function AdventureModal({
   const server = view.adventure!;
   const [draft, setDraft] = useState<Adventure>(() => structuredClone(server));
   const [dirty, setDirty] = useState(false);
-  const [sel, setSel] = useState<string>('backstory'); // 'backstory' | scene id
+  const [sel, setSel] = useState<string>(() => (start && server.scenes.some((s) => s.id === start) ? start : 'backstory')); // 'backstory' | scene id
   const [awardTo, setAwardTo] = useState<Record<string, string>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [foePicker, setFoePicker] = useState(false);
   const atlasMaps = view.atlas.maps; // the DM sees every global map
   const atlasTreeList = useMemo(() => atlasTree(atlasMaps), [atlasMaps]);
 
-  // Pull in server-side changes (hint revealed, loot awarded) while there are no unsaved edits.
+  // what happens outside this window (a hint revealed, loot awarded, a scene built) comes in without touching what is being written
+  const before = useRef(server);
   useEffect(() => {
-    if (!dirty) setDraft(structuredClone(server));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new server state is pulled in; saving (dirty -> false) brings one anyway
+    const was = before.current;
+    before.current = server;
+    if (was !== server) setDraft((d) => followServer(d, server, was));
   }, [server]);
+
+  // everything saves itself: a moment after the last change, before a button acts on it, and when the window goes away
+  const latest = useRef({ draft, dirty, online, send });
+  useEffect(() => {
+    latest.current = { draft, dirty, online, send };
+  });
+  const flush = useCallback(() => {
+    const l = latest.current;
+    if (!l.dirty || !l.online) return;
+    l.dirty = false;
+    l.send({ type: 'saveAdventure', adventure: toSave(l.draft) });
+    setDirty(false);
+  }, []);
+  useEffect(() => {
+    if (!dirty || !online) return;
+    const t = setTimeout(flush, 700);
+    return () => clearTimeout(t);
+  }, [draft, dirty, online, flush]);
+  useLayoutEffect(() => {
+    // (a layout effect: its cleanup comes before the room closes its connection)
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [flush]);
+  const act = (msg: ClientMsg) => {
+    flush();
+    send(msg);
+  };
+  const close = () => {
+    if (dirty && !online && !confirm('Nincs kapcsolat a szerverrel, az utolsó változások még nincsenek mentve. Biztosan bezárod?')) return;
+    onClose();
+  };
 
   const edit = (fn: (a: Adventure) => void) => {
     setDraft((d) => {
@@ -132,26 +193,33 @@ export function AdventureModal({
   };
   const editScene = (id: string, fn: (s: Scene) => void) => edit((a) => fn(a.scenes.find((s) => s.id === id)!));
 
-  const save = () => {
-    send({ type: 'saveAdventure', adventure: draft });
-    setDirty(false);
-  };
-
   const scene = draft.scenes.find((s) => s.id === sel) ?? null;
-  const needSave = dirty ? 'Előbb mentsd a változásokat' : undefined;
+  const offline = !online;
   const sortedMonsters = [...(monsters ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const chars = view.characters;
   const Encounter = rulesUiFor(view.rulesetId).Encounter;
+  /** Who stands on the scene's map already: on its own, else on the world's map it is linked to. */
+  const placedOf = (s: Scene) => s.battle?.tokens ?? (s.atlasMapId ? (view.atlas.sceneFoes?.[s.atlasMapId] ?? []) : []);
   const foesOf = (s: Scene) =>
-    s.encounters.flatMap((e) => {
+    [...placedOf(s).map((t) => ({ monsterId: t.monsterId, count: 1 })), ...s.encounters].flatMap((e) => {
       const m = monsters?.find((x) => x.id === e.monsterId);
       return m ? [{ cr: m.cr, count: e.count }] : [];
     });
 
-  const addScene = () => {
-    const id = rid();
-    edit((a) => a.scenes.push(emptyScene(id)));
-    setSel(id);
+  const createScene = async ({ title, atlasMapId, textOnly, begin }: NewScene) => {
+    if (textOnly || !onBuild) {
+      const id = rid();
+      edit((a) => a.scenes.push({ ...emptyScene(id), title, ...(atlasMapId ? { atlasMapId } : {}) }));
+      setSel(id);
+      setCreating(false);
+      return;
+    }
+    const table = await api.openScene(view.code, { title, atlasMapId });
+    onBuild({ ...table, begin });
+  };
+  const build = (sceneId: string) => {
+    flush();
+    void manage(async () => onBuild?.(await api.openScene(view.code, { sceneId })));
   };
   const importScenes = (picked: AtlasMapBrief[]) => {
     const room = ADVENTURE_LIMITS.scenes - draft.scenes.length; // the rest would be cut off on saving
@@ -216,9 +284,9 @@ export function AdventureModal({
                 ))}
               </select>
               <button
-                disabled={dirty || !awardTo[l.id] || !coinValue(l.coins)}
-                title={needSave ?? 'Odaadás'}
-                onClick={() => send({ type: 'awardLoot', sceneId: s.id, lootId: l.id, characterId: awardTo[l.id] })}
+                disabled={offline || !awardTo[l.id] || !coinValue(l.coins)}
+                title="Odaadás"
+                onClick={() => act({ type: 'awardLoot', sceneId: s.id, lootId: l.id, characterId: awardTo[l.id] })}
               >
                 💰 Odaadom
               </button>
@@ -269,9 +337,9 @@ export function AdventureModal({
               ))}
             </select>
             <button
-              disabled={dirty || !awardTo[l.id]}
-              title={needSave ?? 'Odaadás a karakternek'}
-              onClick={() => send({ type: 'awardLoot', sceneId: s.id, lootId: l.id, characterId: awardTo[l.id] })}
+              disabled={offline || !awardTo[l.id]}
+              title="Odaadás a karakternek"
+              onClick={() => act({ type: 'awardLoot', sceneId: s.id, lootId: l.id, characterId: awardTo[l.id] })}
             >
               💰 Odaadom
             </button>
@@ -295,15 +363,15 @@ export function AdventureModal({
   };
 
   return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal">
         <div className="modal-head">
           <h2>📖 Kaland{draft.title ? `: ${draft.title}` : ''}</h2>
           <span className="row">
-            <button className="primary" disabled={!dirty} onClick={save}>
-              {dirty ? 'Mentés' : 'Mentve ✔'}
-            </button>
-            <button onClick={onClose}>✕ Bezár</button>
+            <span className="muted small" role="status">
+              {!dirty ? 'Mentve ✔' : online ? 'Mentés…' : 'Nincs kapcsolat, még nincs mentve'}
+            </span>
+            <button onClick={close}>✕ Bezár</button>
           </span>
         </div>
         <div className="modal-body">
@@ -321,11 +389,18 @@ export function AdventureModal({
                 <span className="muted small">
                   {s.done ? '✔ kész · ' : ''}
                   {s.atlasMapId ? `${kindIcon(atlasMaps.find((m) => m.id === s.atlasMapId)?.kind ?? 'free')} ` : ''}
-                  {s.hints.length} nyom · {s.encounters.length} ellenfél · {s.loot.length} loot
+                  {s.hints.length} nyom · {placedOf(s).length + s.encounters.reduce((n, e) => n + e.count, 0)} ellenfél · {s.loot.length} loot
                 </span>
               </button>
             ))}
-            <button className="primary" onClick={addScene}>
+            <button
+              className="primary"
+              disabled={offline || draft.scenes.length >= ADVENTURE_LIMITS.scenes}
+              onClick={() => {
+                flush();
+                setCreating(true);
+              }}
+            >
               + Új jelenet
             </button>
             <button title="Jelenetek a globális térképekből" onClick={() => setImportOpen(true)}>
@@ -350,9 +425,9 @@ export function AdventureModal({
                 />
                 <div className="btn-row">
                   <button
-                    disabled={dirty || !draft.backstory.trim()}
-                    title={needSave ?? 'Bekerül az útinaplóba'}
-                    onClick={() => send({ type: 'shareJournal', title: draft.title ? `${draft.title} – előtörténet` : 'Előtörténet', text: draft.backstory })}
+                    disabled={offline || !draft.backstory.trim()}
+                    title="Bekerül az útinaplóba"
+                    onClick={() => act({ type: 'shareJournal', title: draft.title ? `${draft.title} – előtörténet` : 'Előtörténet', text: draft.backstory })}
                   >
                     📜 Megosztás a játékosokkal
                   </button>
@@ -408,7 +483,6 @@ export function AdventureModal({
                   type="file"
                   accept=".zip,application/zip"
                   disabled={dirty || managing}
-                  title={needSave ?? undefined}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
@@ -421,7 +495,6 @@ export function AdventureModal({
                       });
                   }}
                 />
-                {dirty && <p className="muted small">Előbb mentsd a kalandot.</p>}
                 {managing && <p className="muted small">Dolgozom…</p>}
                 {dmMsg && <p className="small">{dmMsg}</p>}
                 {dmError && <p className="error small">{dmError}</p>}
@@ -455,7 +528,68 @@ export function AdventureModal({
                   </span>
                 </div>
 
-                <h4>Helyszín (globális térkép)</h4>
+                {onBuild && (
+                  <>
+                    <h4>A jelenet pályája</h4>
+                    <div className="btn-row">
+                      <button
+                        className={scene.battle ? '' : 'primary'}
+                        disabled={offline || managing}
+                        title="Külön asztalon nyílik meg: a játékosok nem látják, és a folyó játék nem változik"
+                        onClick={() => build(scene.id)}
+                      >
+                        🛠 {scene.battle ? 'Pálya szerkesztése' : 'Pálya építése'}
+                      </button>
+                      {!scene.battle && (
+                        <span className="muted small">
+                          {scene.atlasMapId ? 'A világ térképéből indul; amit itt változtatsz, csak ebben a jelenetben lesz úgy.' : 'Még nincs pályája.'}
+                        </span>
+                      )}
+                    </div>
+                    {dmError && <p className="error small">{dmError}</p>}
+                  </>
+                )}
+                {scene.battle && (
+                  <>
+                    <div className="btn-row">
+                      <button
+                        className="primary"
+                        disabled={offline}
+                        title="A térkép, a terep, a ládák és az ellenfelek a játékosok elé kerülnek, a hősök a kezdőpont mellé"
+                        onClick={() =>
+                          confirm('A játékosok asztala erre a jelenetre vált (a hősök megmaradnak, a mostani ellenfelek nem). Folytatod?') &&
+                          act({ type: 'startSceneBattle', sceneId: scene.id })
+                        }
+                      >
+                        🎬 Jelenet indítása
+                      </button>
+                      <span className="small">
+                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező
+                        {scene.battle.chests?.length ? `, ${scene.battle.chests.length} láda` : ''}
+                      </span>
+                      <button
+                        disabled={offline || !view.battle.background}
+                        title="A játékosok asztalán most lévő állapot lesz a jelenet pályája"
+                        onClick={() =>
+                          confirm('A jelenet pályája a játékosok asztalának mostani állapotára cserélődik. Folytatod?') &&
+                          act({ type: 'saveSceneBattle', sceneId: scene.id })
+                        }
+                      >
+                        💾 Felülírás a mostanival
+                      </button>
+                      <button
+                        className="danger"
+                        disabled={offline}
+                        title="A jelenet pályájának törlése"
+                        onClick={() => confirm('Törlöd a jelenet pályáját? A szövegei megmaradnak.') && act({ type: 'dropSceneBattle', sceneId: scene.id })}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                <h4>Helyszín a világ térképén</h4>
                 {(() => {
                   const linked = scene.atlasMapId ? atlasMaps.find((m) => m.id === scene.atlasMapId) : null;
                   const here = !!linked && view.atlas.locationId === linked.id;
@@ -471,62 +605,28 @@ export function AdventureModal({
                           </option>
                         ))}
                       </select>
-                      <button
-                        className="primary"
-                        disabled={dirty || !linked || here}
-                        title={
-                          needSave ??
-                          (here
-                            ? 'A csapat már itt van'
-                            : linked?.kind === 'battle'
-                              ? 'A csapat a harci térképre megy (a rács, a terep és a köd betöltődik)'
-                              : 'A csapat a térképre megy')
-                        }
-                        onClick={() => linked && send({ type: 'travel', mapId: linked.id })}
-                      >
-                        {here ? '📍 A csapat itt van' : '🧭 Odautazás'}
-                      </button>
-                      {linked?.kind === 'battle' && (
+                      {!(scene.battle && linked?.kind === 'battle') && (
+                        <button
+                          className="primary"
+                          disabled={offline || !linked || here}
+                          title={
+                            here
+                              ? 'A csapat már itt van'
+                              : linked?.kind === 'battle'
+                                ? 'A csapat a harci térképre megy (a rács, a terep és a köd betöltődik)'
+                                : 'A csapat a térképre megy'
+                          }
+                          onClick={() => linked && act({ type: 'travel', mapId: linked.id })}
+                        >
+                          {here ? '📍 A csapat itt van' : '🧭 Odautazás'}
+                        </button>
+                      )}
+                      {linked?.kind === 'battle' && !scene.battle && (
                         <span className="muted small">Az „Ellenfelek a pályára” is ide viszi a csapatot, ha még nincsenek itt.</span>
                       )}
                     </div>
                   );
                 })()}
-
-                {scene.battle && (
-                  <>
-                    <h4>Elmentett pálya</h4>
-                    <div className="btn-row">
-                      <span className="small">
-                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező, {scene.battle.tokens.length} ellenség
-                        {scene.battle.tokens.some((t) => t.hidden) ? ' (van rejtett)' : ''}
-                      </span>
-                      <button
-                        className="primary"
-                        disabled={dirty}
-                        title={needSave ?? 'A térkép, a rács, a terep és az ellenfelek visszakerülnek a pályára, a hősök a kezdőpont mellé'}
-                        onClick={() =>
-                          confirm('A jelenlegi pálya felülíródik (a hősök megmaradnak, az ellenfelek nem). Folytatod?') &&
-                          send({ type: 'startSceneBattle', sceneId: scene.id })
-                        }
-                      >
-                        🎬 Pálya betöltése
-                      </button>
-                      <button
-                        disabled={dirty || !view.battle.background}
-                        title={needSave ?? 'A pályán most lévő állapot lesz az elmentett'}
-                        onClick={() =>
-                          confirm('Az elmentett pálya a mostani állapotra cserélődik. Folytatod?') && send({ type: 'saveSceneBattle', sceneId: scene.id })
-                        }
-                      >
-                        💾 Felülírás a mostanival
-                      </button>
-                      <button className="danger" onClick={() => editScene(scene.id, (s) => delete s.battle)}>
-                        ✕
-                      </button>
-                    </div>
-                  </>
-                )}
 
                 {scene.atlasMapId && (view.atlas.scenePins?.[scene.atlasMapId]?.length ?? 0) > 0 && (
                   <>
@@ -570,9 +670,9 @@ export function AdventureModal({
                 />
                 <div className="btn-row">
                   <button
-                    disabled={dirty || !scene.readAloud.trim()}
-                    title={needSave ?? 'Bekerül az útinaplóba'}
-                    onClick={() => send({ type: 'shareJournal', title: scene.title, text: scene.readAloud })}
+                    disabled={offline || !scene.readAloud.trim()}
+                    title="Bekerül az útinaplóba"
+                    onClick={() => act({ type: 'shareJournal', title: scene.title, text: scene.readAloud })}
                   >
                     📜 Megosztás
                   </button>
@@ -591,9 +691,9 @@ export function AdventureModal({
                         <span className="chip on">✔ megosztva</span>
                       ) : (
                         <button
-                          disabled={dirty || !h.text.trim()}
-                          title={needSave ?? 'Bekerül az útinaplóba'}
-                          onClick={() => send({ type: 'shareJournal', title: `Nyom – ${scene.title}`, text: h.text, hintId: h.id })}
+                          disabled={offline || !h.text.trim()}
+                          title="Bekerül az útinaplóba"
+                          onClick={() => act({ type: 'shareJournal', title: `Nyom – ${scene.title}`, text: h.text, hintId: h.id })}
                         >
                           📜 Megosztás
                         </button>
@@ -607,6 +707,12 @@ export function AdventureModal({
                 </div>
 
                 <h4>Ellenfelek</h4>
+                {placedOf(scene).length > 0 && (
+                  <p className="small">
+                    A pályán már ott áll: <b>{placedList(placedOf(scene))}</b>.{' '}
+                    <span className="muted">Amit ide veszel fel, az ezen felül jön, amikor kiteszed.</span>
+                  </p>
+                )}
                 <div className="equip">
                   {scene.encounters.map((e, i) => {
                     const known = sortedMonsters.some((m) => m.id === e.monsterId);
@@ -641,20 +747,16 @@ export function AdventureModal({
                       </div>
                     );
                   })}
-                  {Encounter && scene.encounters.length > 0 && <Encounter view={view} foes={foesOf(scene)} />}
+                  {Encounter && foesOf(scene).length > 0 && <Encounter view={view} foes={foesOf(scene)} />}
                   <div className="btn-row">
-                    <button
-                      disabled={!sortedMonsters.length}
-                      title={sortedMonsters.length ? '' : 'A bestiary üres'}
-                      onClick={() => editScene(scene.id, (s) => s.encounters.push({ monsterId: sortedMonsters[0].id, count: 1, hidden: false }))}
-                    >
+                    <button disabled={!sortedMonsters.length} title={sortedMonsters.length ? '' : 'A bestiary üres'} onClick={() => setFoePicker(true)}>
                       + Ellenfél
                     </button>
                     <button
                       className="primary"
-                      disabled={dirty || !scene.encounters.length}
-                      title={needSave ?? 'Mind a pályára'}
-                      onClick={() => send({ type: 'spawnEncounter', sceneId: scene.id })}
+                      disabled={offline || !scene.encounters.length}
+                      title="Mind a pályára"
+                      onClick={() => act({ type: 'spawnEncounter', sceneId: scene.id })}
                     >
                       ⚔ Ellenfelek a pályára
                     </button>
@@ -689,6 +791,16 @@ export function AdventureModal({
           </div>
         </div>
       </div>
+      {creating && <NewSceneDialog maps={atlasMaps} count={draft.scenes.length} onCreate={createScene} onClose={() => setCreating(false)} />}
+      {foePicker && scene && (
+        <BestiaryModal
+          view={view}
+          monsters={monsters}
+          send={send}
+          onPick={(e) => editScene(scene.id, (s) => s.encounters.push(e))}
+          onClose={() => setFoePicker(false)}
+        />
+      )}
       {importOpen && (
         <AtlasImportModal
           title="Jelenetek a globális térképekből"

@@ -326,6 +326,9 @@ export const api = {
     return data as { code: string; name: string; notes: string[] };
   },
   // the DM: remove a player (the invite key no longer admits them) / let one back / add an adventure file to this adventure
+  /** A scene on a table of its own, to be built (see server/src/scenetable.ts): an existing one, or a new one when no `sceneId` is given. */
+  openScene: (code: string, scene: { sceneId?: string; title?: string; atlasMapId?: string }) =>
+    call<{ code: string; sceneId: string }>(`/api/rooms/${enc(code)}/scene-table`, { body: scene }),
   kickPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/kick`, { body: { userId } }),
   unbanPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/unban`, { body: { userId } }),
   mergeRoom: async (code: string, file: File): Promise<{ notes: string[]; added: { scenes: number; maps: number; journal: number } }> => {
