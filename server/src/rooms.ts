@@ -1316,6 +1316,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         rulesetId: c.rulesetId,
         ...(c.worldId ? { worldId: c.worldId } : {}),
         portrait: c.portrait,
+        figure: c.figure,
         previousFeats: c.feats,
         dm: actor.role === 'dm',
       });

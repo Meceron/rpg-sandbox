@@ -17,7 +17,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 /** The character sheet (shared by the account's character library and the in-adventure sheet): the hero first, the rest on the tabs below. */
-export function CharacterSheet({ draft, saved, catalog, items, onChange, onCommit, onPortrait, dm, view, actions, purse }: SheetProps) {
+export function CharacterSheet({ draft, saved, catalog, items, onChange, onCommit, onPortrait, onFigure, dm, view, actions, purse }: SheetProps) {
   const [tab, setTab] = useState<Tab>('hero');
   // the features are folded; "all open / all closed" sets them together (a new key makes each entry start again from it)
   const [featuresOpen, setFeaturesOpen] = useState({ open: false, gen: 0 });
@@ -29,7 +29,7 @@ export function CharacterSheet({ draft, saved, catalog, items, onChange, onCommi
   return (
     <div className="cs">
       <div className="cs-page" hidden={tab !== 'hero'}>
-        <SheetHero key={draft.id} draft={draft} d={d} items={items} onChange={onChange} dm={dm} view={view} purse={purse} />
+        <SheetHero key={draft.id} draft={draft} d={d} items={items} onChange={onChange} onFigure={onFigure} dm={dm} view={view} purse={purse} />
       </div>
       <div className="cs-page" hidden={tab !== 'spells'}>
         <SpellBook draft={draft} onChange={onChange} catalog={catalog} dm={dm} />
