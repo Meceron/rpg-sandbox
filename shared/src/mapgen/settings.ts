@@ -5,6 +5,7 @@ import { sanitizeAreas, type GenArea } from './areas';
 import { biomeById } from './biomes';
 import type { RenderOptions, MapStyle } from './render';
 import { GEN_LIMITS, type GenOptions } from './terrain';
+import type { WaterForm } from './water';
 
 export interface MapGenSettings {
   biome: string;
@@ -18,6 +19,8 @@ export interface MapGenSettings {
   wall?: number;
   difficult?: number;
   water?: number;
+  /** Rivers or lakes; absent = the biome's own mix. */
+  waterForm?: WaterForm;
   /** Size of the trees / rocks (0.5..1.6). */
   treeScale: number;
   /** The decoration layer: on / off, and its density (0.25..2). */
@@ -70,6 +73,7 @@ export function sanitizeGenSettings(input: unknown): MapGenSettings | null {
     const v = share(s[k]);
     if (v !== undefined) out[k] = v;
   }
+  if (s.waterForm === 'river' || s.waterForm === 'lake') out.waterForm = s.waterForm;
   const areas = sanitizeAreas(s.areas, out.cols, out.rows);
   if (areas.length) out.areas = areas;
   return out;
@@ -84,6 +88,7 @@ export const genOptionsOf = (s: MapGenSettings): GenOptions & { areas?: GenArea[
   wall: s.wall,
   difficult: s.difficult,
   water: s.water,
+  ...(s.waterForm ? { waterForm: s.waterForm } : {}),
   ...(s.areas ? { areas: s.areas } : {}),
 });
 

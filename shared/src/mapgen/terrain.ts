@@ -5,6 +5,7 @@ import { lineCells } from '../brush';
 import { axialToOffset, cellCenterFraction, offsetToAxial } from '../hex';
 import { BIOMES, FOREST, type BiomeDef } from './biomes';
 import { fbm, mulberry32, seedOf } from './noise';
+import { lakeWater, riverWater, type WaterForm, type WaterGrid } from './water';
 
 export interface GenOptions {
   /** A biome of BIOMES, or its id. */
@@ -17,6 +18,8 @@ export interface GenOptions {
   wall?: number;
   difficult?: number;
   water?: number;
+  /** How the water lies: rivers or lakes; absent = the biome's own mix. */
+  waterForm?: WaterForm;
 }
 
 export interface GeneratedTerrain {
@@ -93,9 +96,39 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   const free = (i: number) => grid[i] === '.' && !locked[i];
   const countAround = (c: number, r: number, ch: string) => offsetNeighbors(c, r, cols, rows).filter(([cc, rr]) => grid[at(cc, rr)] === ch).length;
 
+  // 0. the water in the shape the user asked for. In solid rock it digs its own bed with a walkable bank around it, so it never
+  // cuts a cave in two; in a mine the walkways between the rooms cross a river as fords, and lakes stay in the rooms.
+  const form = wantWater > 0 ? opts.waterForm : undefined;
+  const layWater = (keepOut?: Uint8Array, only?: Uint8Array) => {
+    const around = (i: number) => offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows).map(([c, r]) => at(c, r));
+    const edge = layout === 'open' ? 0 : 2;
+    const inside = (i: number, d: number) => edgeDist(i % cols, Math.floor(i / cols)) >= d;
+    const wg: WaterGrid = {
+      cols,
+      rows,
+      seed,
+      rnd,
+      neighbors: around,
+      ok: (i) => inside(i, edge) && (form === 'river' || !only || (only[i] === 1 && !keepOut?.[i])),
+    };
+    const want = Math.max(1, Math.round(wantWater * N));
+    const river = form === 'river' ? riverWater(wg, want) : null;
+    const wet = river?.water ?? lakeWater(wg, want);
+    for (const i of wet) {
+      if (river?.fords.has(i) || (river && keepOut?.[i])) {
+        grid[i] = ',';
+        locked[i] = 1;
+        // both ends of a ford stay open: no tree may stand in the way
+        for (const j of around(i)) if (!wet.has(j)) locked[j] = 1;
+      } else grid[i] = '~';
+    }
+    if (layout !== 'open' && (river || !only)) for (const i of wet) for (const j of around(i)) if (grid[j] === '#' && inside(j, 1)) grid[j] = '.';
+  };
+  if (form && layout === 'open') layWater();
+
   // 1. a river across the map with two fords
   let riverCells = 0;
-  if (layout === 'open' && g.river && wantWater > 0.02) {
+  if (!form && layout === 'open' && g.river && wantWater > 0.02) {
     const vertical = cols >= rows; // it crosses the shorter side
     const along = vertical ? rows : cols;
     const across = vertical ? cols : rows;
@@ -160,6 +193,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
         }
       for (let i = 0; i < N; i++) grid[i] = next[i];
     }
+    if (form) layWater();
   } else if (layout === 'rooms') {
     grid.fill('#');
     type Room = { c0: number; r0: number; c1: number; r1: number };
@@ -233,6 +267,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
     const order = rooms.slice().sort((a, b) => centre(a)[0] - centre(b)[0]);
     for (let k = 1; k < order.length; k++) corridor(order[k - 1], order[k]);
     for (let k = 0; k < Math.floor(order.length / 3); k++) corridor(order[Math.floor(rnd() * order.length)], order[Math.floor(rnd() * order.length)]); // loops
+    if (form) layWater(spine, inRoom);
     // doors where a corridor meets a room: a corridor cell with exactly two open neighbours, one of them inside a room
     for (let r = 1; r < rows - 1; r++)
       for (let c = 1; c < cols - 1; c++) {
@@ -247,7 +282,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   const waterLeft = Math.max(0, wantWater - riverCells / N);
   // in a mine only the rooms flood (a flooded corridor would cut the mine in two)
   const pondOk = (i: number) => free(i) && (layout !== 'rooms' || (inRoom[i] === 1 && !spine[i]));
-  if (waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), pondOk, '~');
+  if (!form && waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), pondOk, '~');
 
   // 3. walls (trees, dead trees, rocks)
   if (layout === 'open') pick(wantWall, (c, r) => fbm(px(c, r) * 1.15, py(r) * 1.15, seed + 23, 4) + edgeBonus(c, r, 'wall'), free, '#');
@@ -320,6 +355,48 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
     }
     label();
   }
+  if (form) {
+    // rivers and lakes may leave big pieces of ground behind them: a path through the trees (or, if there is no other way, a ford) joins them
+    const pieces = sizes.slice();
+    const from = comp;
+    const home = pieces.indexOf(Math.max(...pieces, 0));
+    const joined = new Set<number>([home]);
+    for (let s = 0; s < N; s++) {
+      const id = from[s];
+      if (id === -1 || joined.has(id) || pieces[id] < 6) continue;
+      const way = new Map<number, number>();
+      const cost = new Map<number, number>();
+      const steps: number[][] = [[]];
+      for (let i = 0; i < N; i++)
+        if (from[i] === id) {
+          cost.set(i, 0);
+          steps[0].push(i);
+        }
+      let goal = -1;
+      for (let d = 0; d < steps.length && goal === -1; d++)
+        for (const i of steps[d] ?? []) {
+          if (cost.get(i) !== d) continue;
+          if (from[i] !== -1 && joined.has(from[i])) {
+            goal = i;
+            break;
+          }
+          for (const [cc, rr] of offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows)) {
+            const j = at(cc, rr);
+            if (layout !== 'open' && edgeDist(cc, rr) < 1) continue;
+            const nd = d + (walkable(grid[j]) ? 1 : grid[j] === '~' ? 6 : 2);
+            if (nd >= (cost.get(j) ?? Infinity)) continue;
+            cost.set(j, nd);
+            way.set(j, i);
+            (steps[nd] ??= []).push(j);
+          }
+        }
+      for (let i: number | undefined = goal === -1 ? undefined : goal; i !== undefined; i = way.get(i)) {
+        if (!walkable(grid[i])) grid[i] = grid[i] === '~' ? ',' : '.';
+        if (from[i] !== -1) joined.add(from[i]);
+      }
+    }
+    label();
+  }
   const main = sizes.indexOf(Math.max(...sizes, 0));
   const filler = g.pocket === 'water' ? '~' : '#';
   for (let i = 0; i < N; i++) if (comp[i] !== -1 && comp[i] !== main) grid[i] = filler;
@@ -359,6 +436,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
       }
     }
   if (best === -1) best = grid.findIndex((ch, i) => ch === '.' && comp[i] === main);
+  if (best === -1) best = grid.findIndex((ch, i) => walkable(ch) && comp[i] === main); // no open ground left, only difficult
   if (best === -1) best = Math.floor(N / 2);
   const ec = best % cols;
   const er = Math.floor(best / cols);

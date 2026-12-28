@@ -52,6 +52,40 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await expect(page.locator('.side-list li', { hasText: 'Területpróba' })).toHaveCount(0);
 });
 
+test('the world editor: the water can lie as a river or as lakes, and the choice is stored with the map', async ({ page }) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByPlaceholder('Neve').fill('Vízpróba');
+  await page.locator('.side-list select').last().selectOption('battle');
+  await page.getByRole('button', { name: '+ Térkép' }).click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
+  const form = page.getByLabel('Víz elrendezése');
+  const picture = () => page.locator('.gen-preview').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  await expect(form).toHaveValue('');
+  const seen = new Set<string>();
+  for (const value of ['river', 'lake']) {
+    await form.selectOption(value);
+    await expect.poll(async () => !seen.has(await picture())).toBe(true);
+    await page.waitForTimeout(400); // the preview is drawn a moment after the choice
+    seen.add(await picture());
+    await page.locator('.map-generator').screenshot({ path: test.info().outputPath(`${value}.png`) });
+  }
+  expect(seen.size).toBe(2);
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
+  await expect(page.locator('.map-generator')).toContainText('Kész: ', { timeout: 30_000 });
+  await page.reload();
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.locator('.map-pick', { hasText: 'Vízpróba' }).click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
+  await expect(form).toHaveValue('lake');
+  await command(page, 'Adatok');
+  await page.getByRole('button', { name: 'Térkép törlése' }).click();
+  await expect(page.locator('.side-list li', { hasText: 'Vízpróba' })).toHaveCount(0);
+});
+
 test('an adventure: a house placed on the painted terrain changes only its own surroundings and keeps its doors', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);

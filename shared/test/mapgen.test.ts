@@ -282,3 +282,86 @@ test('a hand-edited layout (doors, locks, a painted wall) is drawn again at its 
   assert.equal(img.width, plain.width);
   assert.equal(img.height, plain.height);
 });
+
+/** The connected bodies of water, biggest first; fords count as part of the river they cross when `fords` is set. */
+function watersOf(rows: string[], fords = false): number[][] {
+  const C = rows[0].length;
+  const all = rows.join('');
+  const wet = (i: number) => all[i] === '~' || (fords && all[i] === ',');
+  const seen = new Set<number>();
+  const out: number[][] = [];
+  for (let s = 0; s < all.length; s++) {
+    if (seen.has(s) || !wet(s)) continue;
+    const body = [s];
+    seen.add(s);
+    for (let k = 0; k < body.length; k++)
+      for (const [c, r] of offsetNeighbors(body[k] % C, Math.floor(body[k] / C), C, rows.length)) {
+        const j = r * C + c;
+        if (!seen.has(j) && wet(j)) {
+          seen.add(j);
+          body.push(j);
+        }
+      }
+    out.push(body);
+  }
+  return out.sort((a, b) => b.length - a.length);
+}
+
+test('water as a river or as lakes: the asked share, one walkable piece, in every biome and size', () => {
+  for (const b of BIOMES)
+    for (const waterForm of ['river', 'lake'] as const)
+      for (const [cols, rows] of [
+        [44, 30],
+        [24, 40],
+        [12, 10],
+      ])
+        for (const water of [undefined, 0.2, 0.8])
+          for (let seed = 1; seed <= 4; seed++) {
+            const name = `${b.id}/${waterForm}/${cols}x${rows}/${water}/${seed}`;
+            const t = generateTerrain({ biome: b.id, cols, rows, seed, water, waterForm });
+            assert.deepEqual(generateTerrain({ biome: b.id, cols, rows, seed, water, waterForm }), t, name);
+            assert.equal(piecesOf(t.terrain), 1, `${name}: one piece`);
+            const e = fractionToCell(t.cols, t.rows, t.entrance.x, t.entrance.y);
+            const o = axialToOffset(e.q, e.r);
+            assert.equal(t.terrain[o.row][o.col], '.', `${name}: the entrance`);
+            if (b.id !== 'mine' && water === 0.2 && cols > 12) {
+              const got = watersOf(t.terrain).flat().length / (cols * rows);
+              assert.ok(got > 0.13 && got < 0.25, `${name}: water share ${got}`);
+            }
+          }
+});
+
+test('a river runs from one side of the map to the other, lakes are a few round bodies', () => {
+  const [cols, rows] = [50, 36];
+  for (const biome of ['forest', 'swamp', 'meadow', 'desert'])
+    for (let seed = 1; seed <= 8; seed++) {
+      const make = (waterForm: 'river' | 'lake') => generateTerrain({ biome, cols, rows, seed, water: 0.08, difficult: 0, waterForm }).terrain;
+      const river = watersOf(make('river'), true)[0].map((i) => Math.floor(i / cols));
+      assert.equal(new Set(river).size, rows, `${biome}/${seed}: the river crosses every row`);
+      const lakes = watersOf(make('lake')).filter((l) => l.length > 5);
+      assert.ok(lakes.length >= 1 && lakes.length <= 4, `${biome}/${seed}: ${lakes.length} lakes`);
+      for (const l of lakes) {
+        const h = new Set(l.map((i) => Math.floor(i / cols))).size;
+        const w = new Set(l.map((i) => i % cols)).size;
+        assert.ok(l.length > 0.4 * w * h, `${biome}/${seed}: a lake is compact`);
+      }
+    }
+});
+
+test('the water form in the settings: kept when known, dropped when not, absent = the map as it always was', () => {
+  const base = { biome: 'forest', seed: '4', cols: 30, rows: 20 };
+  const river = sanitizeGenSettings({ ...base, waterForm: 'river' })!;
+  assert.equal(river.waterForm, 'river');
+  assert.deepEqual(sanitizeGenSettings(river), river);
+  assert.deepEqual(generateTerrain(genOptionsOf(river)), generateTerrain({ ...base, waterForm: 'river' }));
+  const plain = sanitizeGenSettings({ ...base, waterForm: 'óceán' })!;
+  assert.ok(!('waterForm' in plain));
+  assert.deepEqual(generateTerrain(genOptionsOf(plain)), generateTerrain(base));
+  assert.equal(
+    generateTerrain({ ...base, water: 0, waterForm: 'lake' })
+      .terrain.join('')
+      .includes('~'),
+    false,
+    'no water asked, no lake',
+  );
+});
