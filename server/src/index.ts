@@ -923,6 +923,12 @@ setPictureSource((room, images) =>
 const workshops = new Workshops(
   (worldId) => (worlds.has(worldId) ? worlds.atlas(worldId) : null),
   (code) => !!conns.get(code)?.size,
+  undefined,
+  (worldId) =>
+    store
+      .all()
+      .filter((r) => worldOf(r) === worldId)
+      .map((r) => r.rulesetId),
 );
 
 /** The atlas of a world was changed outside the tables: the ones that show its maps follow. */

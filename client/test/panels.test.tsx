@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { expect, test } from 'vitest';
 import { offsetToAxial, type ClientMsg, type FeatureView, type RoomView, type TokenView } from '@rpg/shared';
-import { DoorDialog, LockDialog } from '../src/DoorDialog';
+import { DoorDialog, LockForm } from '../src/DoorDialog';
 import { Minimap } from '../src/Minimap';
 import { InitiativePanel, TokenPanel, isOwnTurn } from '../src/Panels';
 import { TurnOrder } from '../src/RoomParts';
@@ -401,17 +401,17 @@ test('FeaturePanel: the ki moves are listed by their own names (one pool), and a
   expect(out).toContain('még 1 ütés');
 });
 
-test('LockDialog (the world editor): a plain door offers placing a lock, a locked one shows its lock and can drop it, a bolt has nothing to drop', () => {
-  const plain = html(createElement(LockDialog, { terrain: 'door', lock: undefined, onSet: noop, onClose: noop }));
+test('the lock form: a plain door offers placing a lock, a locked one shows its lock and can drop it, a bolt has nothing to drop', () => {
+  const plain = html(createElement(LockForm, { terrain: 'door', lock: undefined, onSet: noop }));
   expect(plain).toContain('Nincs zárva');
   expect(plain).toContain('Zár ráhelyezése');
   expect(plain).not.toContain('Zár levétele');
   expect(plain).toContain('value="15"'); // the default difficulty
-  const locked = html(createElement(LockDialog, { terrain: 'lockeddoor', lock: { dc: 22, key: 'Vaskulcs' }, onSet: noop, onClose: noop }));
+  const locked = html(createElement(LockForm, { terrain: 'lockeddoor', lock: { dc: 22, key: 'Vaskulcs' }, onSet: noop }));
   expect(locked).toContain('nehézség 22, kulcs: Vaskulcs');
   expect(locked).toContain('Zár módosítása');
   expect(locked).toContain('Zár levétele');
-  const bolt = html(createElement(LockDialog, { terrain: 'lockeddoor', lock: undefined, onSet: noop, onClose: noop }));
+  const bolt = html(createElement(LockForm, { terrain: 'lockeddoor', lock: undefined, onSet: noop }));
   expect(bolt).toContain('Reteszelve');
   expect(bolt).not.toContain('Zár levétele');
 });

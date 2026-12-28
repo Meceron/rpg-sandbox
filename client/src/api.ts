@@ -121,7 +121,7 @@ async function call<T>(url: string, opts: { method?: string; body?: unknown; aut
 
 const enc = encodeURIComponent;
 /** The "&world=" part of a catalog request (the world whose books the catalog includes). */
-/** The world editor's 📚 Szabályok tab: the worlds with the books they are made of, and every book there is. */
+/** The world editor's Szabályok tab: the worlds with the books they are made of, and every book there is. */
 export interface WorldBooks {
   worlds: { id: string; name: string; rules: string[]; books: LexiconRef[]; custom: boolean; subclasses: boolean }[];
   lexicons: { id: string; name: string; source: string; provides: LexiconKind[]; rules: string[]; counts: Record<LexiconKind, number> }[];
@@ -229,6 +229,8 @@ export const api = {
   atlas: () => call<{ maps: AtlasMapView[] }>(atlasPath('/api/atlas')),
   createAtlasMap: (body: { name: string; parentId: string | null; kind: 'free' | 'battle' }) => call<AtlasMapView>(atlasPath('/api/atlas/maps'), { body }),
   updateAtlasMap: (id: string, patch: AtlasMapPatch) => call<AtlasMapView>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'PUT', body: patch }),
+  /** A battle map on a table of its own: the code opens it like an adventure's (see server/src/workshop.ts). */
+  openWorkshop: (id: string) => call<{ code: string }>(atlasPath(`/api/atlas/maps/${enc(id)}/workshop`), { body: {} }),
   deleteAtlasMap: (id: string) => call<{ ok: true }>(atlasPath(`/api/atlas/maps/${enc(id)}`), { method: 'DELETE' }),
   addAtlasPin: (mapId: string, body: { x: number; y: number; kind?: string }) => call<AtlasPin>(atlasPath(`/api/atlas/maps/${enc(mapId)}/pins`), { body }),
   updateAtlasPin: (mapId: string, pinId: string, patch: AtlasPinPatch) =>

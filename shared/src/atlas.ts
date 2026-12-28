@@ -103,7 +103,8 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
 }
 
 export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & {
-  battle?: Partial<AtlasBattle> | null;
+  /** What it does not name stays; null takes a thing off the map. */
+  battle?: (Partial<Omit<AtlasBattle, keyof MapThings>> & { [K in keyof MapThings]?: MapThings[K] | null }) | null;
   crop?: AtlasCrop | null;
   /** Generator settings to remember; null = forget them. */
   gen?: MapGenSettings | null;

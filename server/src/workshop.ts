@@ -17,6 +17,7 @@ import {
 import { AtlasError, type AtlasStore } from './atlas';
 import type { CharacterBook } from './characters';
 import type { MapFx } from './fx';
+import { catalogOf } from './room-core';
 import {
   type Actor,
   type Room,
@@ -97,7 +98,23 @@ export class Workshops {
     /** Does anybody have this table open now? */
     private watched: (code: string) => boolean,
     private idleMs = IDLE_MS,
+    /** The rule systems the adventures of a world are played with, one entry for each adventure. */
+    private playedWith: (worldId: string) => string[] = () => [],
   ) {}
+
+  /**
+   * The rule system of a table: it says which creatures, items and heroes can be used on it. A world may fit several; then it is the one most
+   * of its adventures are played with, and in a world not played yet the one that knows the most creatures.
+   */
+  private rulesetFor(worldId: string): string {
+    const { ruleset, rulesets, composed } = chooseWorld(worldId, '');
+    if (composed || rulesets.length < 2) return ruleset;
+    const played = this.playedWith(worldId);
+    const rank = rulesets.map((id) => ({ id, adventures: played.filter((r) => r === id).length, creatures: catalogOf(id, worldId).monsters.length }));
+    // (the world's usual one wins a tie)
+    rank.sort((a, b) => b.adventures - a.adventures || b.creatures - a.creatures || Number(b.id === ruleset) - Number(a.id === ruleset));
+    return rank[0]!.id;
+  }
 
   get(code: string): Room | undefined {
     return this.tables.get(code.toUpperCase())?.room;
@@ -131,7 +148,7 @@ export class Workshops {
       return there.room;
     }
     if (there) this.close(there.room);
-    const room = createRoom(newCode(), map.name, chooseWorld(worldId, '').ruleset, userId, worldId);
+    const room = createRoom(newCode(), map.name, this.rulesetFor(worldId), userId, worldId);
     room.worldId = worldId; // also when no rule system names this world
     room.workshop = { mapId, file: map.file, prepared: null };
     const table: Table = { room, worldId, userId, book: new CopyBook(getCharacterBook()), base: null };

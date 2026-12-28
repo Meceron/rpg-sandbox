@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { getRuleset, modules } from '@rpg/shared';
+import { getRuleset, modules, type AtlasBattle } from '@rpg/shared';
 import '../src/modules';
 import { AtlasStore } from '../src/atlas';
 import { loadCatalog } from '../src/catalog';
@@ -131,6 +131,44 @@ test('a world pack installs: maps, parents, links, battle terrain and pictures c
     removePack(dir, 'world', 'testland', () => false);
     assert.equal(modules.get('world', 'testland'), undefined);
     assert.ok(!existsSync(path.join(dir, 'worlds', 'testland')) && !existsSync(path.join(dir, 'packs', 'testland')));
+  } finally {
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a world pack carries what the editors put on a battle map, with the pictures of its furniture', () => {
+  const dir = tmp();
+  const { 'pack.json': manifest, 'atlas.json': atlasFile } = worldFiles('bereland');
+  const maps = atlasFile.maps.map((m) =>
+    m.key !== 'cellar'
+      ? m
+      : {
+          ...m,
+          battle: {
+            ...m.battle,
+            furniture: [{ id: 'f1', q: 2, r: 2, kind: 'custom', image: 'aaaaaaaaaaaaaaaa.png' }],
+            tokens: [{ name: 'Patkány', q: 3, r: 2, hp: 3, maxHp: 3 }],
+          },
+          furnitureImages: [{ file: 'aaaaaaaaaaaaaaaa.png', name: 'Oltár' }],
+        },
+  );
+  try {
+    const files = { 'pack.json': manifest, 'atlas.json': { maps }, 'images/town.png': png(), 'images/aaaaaaaaaaaaaaaa.png': png(96) };
+    installPack(dir, readPack(zip(files)), 'editor');
+    const atlas = new AtlasStore(dir, 'bereland');
+    const cellar = atlas.maps.find((m) => m.name === 'Pince')!;
+    const [own] = cellar.furnitureImages!;
+    assert.equal(own!.name, 'Oltár');
+    assert.notEqual(own!.file, 'aaaaaaaaaaaaaaaa.png', 'stored under a name the server made');
+    assert.equal(cellar.battle!.furniture![0]!.image, own!.file, 'the piece shows the stored picture');
+    assert.equal(cellar.battle!.tokens![0]!.name, 'Patkány');
+    const out = readPack(exportPack(dir, 'world', 'bereland', () => atlas)).maps.find((m) => m.name === 'Pince')!;
+    assert.equal(out.furnitureImages.length, 1);
+    const battle = out.battle as AtlasBattle;
+    assert.equal(battle.furniture![0]!.image, out.furnitureImages[0]!.file);
+    assert.equal(battle.tokens![0]!.name, 'Patkány');
+    removePack(dir, 'world', 'bereland', () => false);
   } finally {
     closeDb(dir);
     rmSync(dir, { recursive: true, force: true });

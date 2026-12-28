@@ -6,7 +6,6 @@ import {
   DEFAULT_BATTLE,
   PIN_KINDS,
   TERRAIN_CHARS,
-  parseTerrainRows,
   FOG_LIMITS,
   cleanMapThings,
   cleanSceneTokens,
@@ -58,7 +57,7 @@ export function normalizeTerrainRows(rows: unknown, cols: number, rowCount: numb
   });
 }
 
-function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: AtlasBattle): AtlasBattle {
+function sanitizeBattle(input: AtlasMapPatch['battle'], base: AtlasBattle): AtlasBattle {
   const cols = clampInt(input?.cols, 4, ATLAS_LIMITS.terrainCols, base.cols);
   const rows = clampInt(input?.rows, 4, ATLAS_LIMITS.terrainRows, base.rows);
   const terrain = normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows);

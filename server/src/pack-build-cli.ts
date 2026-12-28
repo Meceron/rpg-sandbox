@@ -3,7 +3,7 @@
 //   docker compose exec server npm run pack:build -w server -- --author "Valaki" --version 1.1 --out /data/pack-build
 // Defaults: the world "azeroth" becomes wow-dnd-5e-world.zip, the rule set "dnd5e-wow" (its books, items and spells) wow-dnd-5e-rules.zip.
 // The files are third party material (the WoW book, its maps): they stay on your machine (DATA_DIR/pack-build, not in git).
-// A fresh install then needs only: ADMIN_USERNAME / ADMIN_PASSWORD, and the two zips on the "📦 Csomagok" tab.
+// A fresh install then needs only: ADMIN_USERNAME / ADMIN_PASSWORD, and the two zips on the "Csomagok" tab.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import './modules'; // loads the module folders into the registry
@@ -62,7 +62,7 @@ try {
     writeFileSync(path.join(out, b.file), b.zip);
     show(b);
   }
-  console.log('\nA csomagok a telepítő kód olvasóján átmentek (visszaolvastam őket). Telepítés: 🌍 Világszerkesztő → 📦 Csomagok, adminként.');
+  console.log('\nA csomagok a telepítő kód olvasóján átmentek (visszaolvastam őket). Telepítés: 🌍 Világszerkesztő → Csomagok, adminként.');
 } catch (e) {
   console.error(`\nHiba: ${(e as Error).message}`);
   process.exit(1);

@@ -1,4 +1,4 @@
-// One lexicon zip per book of the catalog (the wiki import, the 5e.tools import): what a bare framework installs on the "📦 Csomagok" tab to
+// One lexicon zip per book of the catalog (the wiki import, the 5e.tools import): what a bare framework installs on the "Csomagok" tab to
 // play the 2014 or the 2024 D&D 5e rules.
 //   docker compose exec server npm run pack:build-books -w server
 //   docker compose exec server npm run pack:build-books -w server -- --books PHB,XPHB --version 1.1 --author "Valaki" --out /data/pack-build
@@ -127,7 +127,7 @@ try {
         .join(', ')}`,
     );
   }
-  console.log('\nA csomagok a telepítő kód olvasóján átmentek (visszaolvastam őket). Telepítés: 🌍 Világszerkesztő → 📦 Csomagok, adminként.');
+  console.log('\nA csomagok a telepítő kód olvasóján átmentek (visszaolvastam őket). Telepítés: 🌍 Világszerkesztő → Csomagok, adminként.');
 } catch (e) {
   console.error(`\nHiba: ${(e as Error).message}`);
   process.exit(1);

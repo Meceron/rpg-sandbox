@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getImageKey } from './imageKey';
-import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
-import type { Session } from './api';
+import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, resampleTerrainRows, type BattleView, type ClientMsg, type RoomView } from '@rpg/shared';
+import { uploadRoomMap, type Session } from './api';
 import { NumInput } from './Panels';
 import { importUvtt } from './uvttImport';
 import { gridOnPicture, type HexGridFound, type PictureFrame } from '@rpg/shared';
@@ -60,14 +60,16 @@ export async function drawnGrid(img: HTMLImageElement): Promise<{ found: HexGrid
 export async function applyAsBattleMap(
   send: Send,
   session: Session,
-  map: { id: string; image: string | null },
+  map: { id: string; image: string | null; url?: string },
   rows: number,
   feet: number,
   opacity = 1,
   follow = true,
+  /** The painted terrain to stretch over the new grid (the picture stays, only its grid changes). */
+  painted?: { rows: string[]; cols: number; count: number },
 ): Promise<string> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
-  const img = await loadImage(mapImageUrl(session.code, map.id, map.image, getImageKey()));
+  const img = await loadImage(map.url ?? mapImageUrl(session.code, map.id, map.image, getImageKey()));
   const drawn = follow ? await drawnGrid(img) : null;
   const on = drawn && gridOnPicture(drawn.found, drawn.width, drawn.height);
   if (on) {
@@ -76,6 +78,7 @@ export async function applyAsBattleMap(
   }
   const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
   send({ type: 'setBattleBackground', mapId: map.id, rows: g.rows, cols: g.cols, feetPerHex: feet, opacity });
+  if (painted) send({ type: 'setTerrainRows', rows: resampleTerrainRows(painted.rows, painted.cols, painted.count, g.cols, g.rows) });
   if (!follow) return '';
   if (drawn?.found.flat) return 'A képen fekvő (lapos tetejű) hatszögek vannak, a játék rácsa álló: exportáld a térképet álló hatszögekkel vagy rács nélkül.';
   return drawn
@@ -97,9 +100,15 @@ export async function terrainFromPicture(url: string, cols: number, rows: number
 
 /** Part of the "Pálya és háttér" box: choose the map picture the party plays on and its scale; the grid's rows are the box's own size field. */
 export function BattleBackgroundTools({ view, send, session }: { view: RoomView; send: Send; session: Session }) {
-  const maps = view.world.maps.filter((m) => m.image);
+  // the world editor's table has one picture: that of the map itself
+  const table = view.workshop;
   const bg = view.battle.background;
-  const [mapId, setMapId] = useState<string>(bg?.mapId ?? maps[0]?.id ?? '');
+  const maps: { id: string; name: string; image: string | null; url?: string }[] = table
+    ? view.battle.backgroundImage
+      ? [{ id: table.mapId, name: view.name, image: view.battle.backgroundImage, url: battleImageUrl(session, view.battle)! }]
+      : []
+    : view.world.maps.filter((m) => m.image);
+  const [mapId, setMapId] = useState<string>(table?.mapId ?? bg?.mapId ?? maps[0]?.id ?? '');
   const [feet, setFeet] = useState(view.battle.feetPerHex ?? 5);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,8 +117,60 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   const [gridNote, setGridNote] = useState('');
   const [prevRows, setPrevRows] = useState<string[] | null>(null); // the terrain before the last detection, for the undo
 
+  /** Put `map` under the grid; on the world editor's table the painted terrain is stretched along with a new grid. */
+  const lay = async (map: { id: string; image: string | null; url?: string }) => {
+    const { cols, rows, terrainRows } = view.battle;
+    const note = await applyAsBattleMap(
+      send,
+      session,
+      map,
+      rows,
+      feet,
+      bg?.opacity ?? 1,
+      follow,
+      table && !bg?.frame && terrainRows.some((r) => r) ? { rows: terrainRows, cols, count: rows } : undefined,
+    );
+    setGridNote(note);
+  };
+  const work = async (job: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    setGridNote('');
+    try {
+      await job();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const vtt = (
     <>
+      {table && (
+        <label
+          className={`primary-btn small-btn ${busy ? 'disabled' : ''}`}
+          title="PNG, JPG, GIF vagy WebP. A meglévő térképen a rács és a terep a helyén marad."
+        >
+          {busy ? '⏳ Dolgozom a képen…' : maps.length ? '🖼 Kép cseréje' : '🖼 Kép feltöltése'}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              void work(async () => {
+                const up = await uploadRoomMap(session, file, {});
+                // a first picture brings its grid; later the grid is the editor's, who may lay it anew with the button below
+                if (!maps.length) await lay({ id: up.id, image: up.file, url: atlasImageUrl(session.code, up.id, up.file, getImageKey()) });
+              });
+            }}
+          />
+        </label>
+      )}
       <label
         className={`primary-btn small-btn vtt-import ${busy ? 'disabled' : ''}`}
         title="Universal VTT fájl (.dd2vtt, .uvtt), pl. a Dungeon Alchemistből: a kép, a rács, a falak és az ajtók egyszerre kerülnek a pályára"
@@ -148,42 +209,47 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
         <h4>Háttérkép</h4>
         {vtt}
         {error && <p className="error small">{error}</p>}
-        <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
+        {!table && (
+          <p className="muted small">Tölts fel egy térképet a 🗺 Térkép ablakban, és a harci pálya alá teheted, hogy a kalandozók a valódi térképen járjanak.</p>
+        )}
       </div>
     );
 
   const apply = async () => {
     const map = maps.find((m) => m.id === mapId);
-    if (!map) return;
-    setBusy(true);
-    setError('');
-    setGridNote('');
-    try {
-      setGridNote(await applyAsBattleMap(send, session, map, view.battle.rows, feet, bg?.opacity ?? 1, follow));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    if (map) await work(() => lay(map));
   };
 
   return (
     <div className="bg-tools">
       <h4>Háttérkép</h4>
       {vtt}
-      <label>
-        Térkép
-        <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
-          {maps.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!table && (
+        <label>
+          Térkép
+          <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
+            {maps.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="row">
         <label className="inline">
-          láb / mező <NumInput width={54} value={feet} min={1} max={100} onCommit={(n) => setFeet(Math.min(100, Math.max(1, n)))} />
+          láb / mező{' '}
+          <NumInput
+            width={54}
+            value={feet}
+            min={1}
+            max={100}
+            onCommit={(n) => {
+              const next = Math.min(100, Math.max(1, n));
+              setFeet(next);
+              if (table) send({ type: 'setBattleBackground', mapId: table.mapId, feetPerHex: next });
+            }}
+          />
         </label>
       </div>
       <label className="inline" title="Ha a képen hatszögrács van, a játék mezői pontosan arra kerülnek (a sorok száma ilyenkor a képből jön)">
@@ -195,14 +261,14 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
       </p>
       <div className="btn-row">
         <button className="primary" disabled={busy || !mapId} onClick={apply}>
-          {busy ? '⏳ Dolgozom a képen…' : '🎮 Pálya erről a térképről'}
+          {busy ? '⏳ Dolgozom a képen…' : table ? '⬡ Rács igazítása a képhez' : '🎮 Pálya erről a térképről'}
         </button>
-        {bg && (
+        {bg && !table && (
           <button disabled={busy} onClick={() => send({ type: 'setBattleBackground', mapId: null })}>
             Háttér eltávolítása
           </button>
         )}
-        {bg && (
+        {bg && !table && (
           <button
             title="A térkép, a rács, a terep (falak, ajtók), az ellenfelek és a csapat kezdőpontja egy új jelenetbe kerül; a Kaland ablakban betölthető"
             onClick={() => send({ type: 'saveSceneBattle' })}

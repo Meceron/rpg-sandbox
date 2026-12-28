@@ -239,3 +239,19 @@ test('travel: the party finds the map as it was prepared, once', () => {
     assert.equal(room.battle.tokens.length, 0);
   });
 });
+
+test('a world that fits several rule systems: the table plays by the one its adventures use, or else by the one that knows creatures', () => {
+  bench(({ atlas, mapId }) => {
+    const { rulesets } = chooseWorld('azeroth', '');
+    assert.ok(rulesets.includes('dnd5e') && rulesets.includes('dnd5e-wow'));
+    const open = (played: string[]) =>
+      new Workshops(
+        () => atlas,
+        () => false,
+        undefined,
+        () => played,
+      ).open('azeroth', mapId, ED).rulesetId;
+    assert.equal(open(['dnd5e', 'dnd5e-wow', 'dnd5e']), 'dnd5e');
+    assert.equal(open(['dnd5e-wow', 'nincs-ilyen', 'nincs-ilyen']), 'dnd5e-wow');
+  });
+});

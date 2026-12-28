@@ -13,10 +13,18 @@ docker compose exec server npm run roles -w server -- revoke <felhasználónév>
 
 A szerepek az adatbázis `roles` táblájában vannak (a parancssori kiadás újraindítás nélkül, azonnal érvényesül); a szerepet így az adhatja ki, aki a szerver adatmappájához fér.
 
-- **Képek tömeges betöltése**: a térképek fa alatt a **📁 Több kép betöltése…** egyszerre több képfájlból csinál térképeket (a fájl neve lesz a név, a kijelölt térkép alá, vagy legfelülre; ugyanolyan nevű térképnél a kép cserélődik, így a mappa újratöltése nem duplázza meg). A képeket te mented le, a Git nem követi őket; harci térképnél az „Új térkép” fajtája dönt.
+A szerkesztő saját, teljes képernyős felület: fent a világ választója és a részek (Térképek, Szabályok, Tárgyak, Bestiary, Varázslatok, Faj / háttér / feat, Csomagok), a **Térképek** részben balra a térképek fája (kereshető, összecsukható, a ◂ gombbal elrejthető), mellette a kiválasztott térkép és alatta a parancspanel.
+
+- **Harci térkép szerkesztése a DM eszközeivel**: a térkép ugyanazon az asztalon fekszik, mint a kalandban, ugyanazzal a parancspanellel: terep, vékony falak, zárak (Alt + jobb kattintás az ajtóra), berendezés és saját képei, lények a bestiaryból vagy kézzel, ládák, köd, látótáv, fény, dobások, varázslatok. A **Jelenetek** helyén két másik fül van: **Térkép** (kép és rács, VTT-fájl, generátor, a térkép adatai és törlése) és **Pinek**. Minden változás azonnal a térképre kerül, mentés gomb nincs.
+- **Mi várja a csapatot**: amit itt előkészítesz (lények, ládák, bútorok, fény, köd), az a kaland pályáján a csapat **első érkezésekor** (vagy **↺ Elölről** után) jelenik meg. Ahol a csapat már járt, ott a kaland saját állása marad. Egy lény rejtve is várhat: hozzáadáskor a **rejtett** jelölővel, vagy később a **Játék** fül **Elrejtés** gombjával.
+- **Próbaharc**: a jobb felső gomb kezdeményezést dob mindenkinek és elindítja a harcot. Ami közben történik, nem mentődik; a **Próbaharc vége** visszaállítja a pályát. A **Lények** fül **Hőseim** gombja a saját karaktereid másolatát hozza a pályára, az igazi lapjuk nem változik.
+- **Egy térképet egyszerre egy szerkesztő** nyithat meg; a másik üzenetet kap arról, ki szerkeszti.
+- **A szabályrendszer**, amelyből a lények és a tárgyak jönnek: ha a világhoz több is illik, az, amelyikkel a világ legtöbb kalandja megy; ha még nincs kaland, az, amelyik a legtöbb lényt ismeri.
+- **Ami csak kalandban van**: jelenetek, útinapló, jutalom, bolt, meghívó, utazás.
+- **Képek tömeges betöltése**: a térképek fa alatt a **Több kép betöltése…** egyszerre több képfájlból csinál térképeket (a fájl neve lesz a név, a kijelölt térkép alá, vagy legfelülre; ugyanolyan nevű térképnél a kép cserélődik, így a mappa újratöltése nem duplázza meg). A képeket te mented le, a Git nem követi őket; harci térképnél az „Új térkép” fajtája dönt.
 - **A WoW Classic világ (zónatérképek)**: a saját gépedre mentett képekből (egy `azeroth.jpg` és a zónák: Barrens, Elwynn, Stranglethorn stb., összesen 38) kattintható világ lesz. Az **Azeroth** térképen a két kontinens pinje, a **Kalimdor** és a **Keleti Királyságok** ugyanennek a képnek a kinagyított része (a szabad térkép „kinagyított rész” beállítása), rajtuk a zónák pinjei; minden zónán a városok, dungeonok és a **szomszéd zónák** pinjei vannak (ott, ahol a nevük a pergamenre van írva), így a csapat zónáról zónára járhat, a Westfall pinje pedig a Halottbányába vezet. A pineket a `server/src/seed/zones.ts` tartalmazza (képet nem), a világszerkesztőben bármelyik javítható. Betöltés (előbb a demó adatok, hogy legyen szerkesztő fiók): `BASE=http://localhost:5173 npm run import:zones -w server -- "C:\Users\Dream\Pictures\wow_maps"`. Újrafuttatva nem duplázódik, a képek és pinek cserélődnek. A képek a Blizzard művei, csak nálad maradnak.
 - **Szabad térkép**: nagy kép, amin a csapat szabadon kalandozik, hexa és köd nélkül. A pinek más térképre vezethetnek; a csapatjelölő (🧭) húzható. Az utazást a DM végzi egy pinre kattintva (▶ Odamegyünk), a fenti útvonalra kattintva vagy a legördülő listából.
-- **Harci térkép** (dungeon): hexa rács, terepmezők (a szerkesztőben festhető vagy a képről felismertethető), belépési pont és köd. Utazáskor a kaland harci pályája ezzel áll be (rács, láb / mező, terep, a csapat a bejáratnál, friss köd); ugyanoda visszatérve a harc **folytatódik** (felfedezett rész, ellenségek), az **↺ Elölről** gomb újrakezdi.
+- **Harci térkép** (dungeon): hexa rács, terepmezők (a szerkesztőben festhető vagy a képről felismertethető), belépési pont és köd. Utazáskor a kaland harci pályája ezzel áll be (rács, láb / mező, terep, falak, bútorok, ládák, lények, fény, a csapat a bejáratnál, friss köd); ugyanoda visszatérve a harc **folytatódik** (felfedezett rész, ellenségek), az **↺ Elölről** gomb újrakezdi.
 - A játékos csak azt a térképet (és képet) kapja, ahol a csapat jár vagy járt; a pinek célját csak a DM látja, a nem bejárt dungeonok képe nem érhető el.
 - **Tárgyak és bestiary**: új bejegyzés, az importáltak szerkesztése, törlés, és az **Eredeti visszaállítása**. A módosítások az importált katalógus fölé kerülnek (az adatbázis `catalog_entries` és `catalog_removed` táblája), így az újraimportálás nem írja felül őket.
 
@@ -45,11 +53,11 @@ Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térkép
 
 ## Új világ
 
-(🌍 Világszerkesztő → **+ Új világ**): név, leírás, szabályrendszer. A világ üres atlasszal indul, és a **📚 Szabályok** fül nyílik meg, ahol a könyveit kapja. Telepített csomagként él (`DATA_DIR`, lásd [PACKS.md](PACKS.md)): a **📦 Csomagok** fülön kivihető zipbe (a könyvlistájával együtt) és eltávolítható, ha nem játszik benne kaland. Az azonosítója a nevéből készül; két világnak nem lehet azonos neve.
+(🌍 Világszerkesztő → **Új világ**): név, leírás, szabályrendszer. A világ üres atlasszal indul, és a **Szabályok** fül nyílik meg, ahol a könyveit kapja. Telepített csomagként él (`DATA_DIR`, lásd [PACKS.md](PACKS.md)): a **Csomagok** fülön kivihető zipbe (a könyvlistájával együtt) és eltávolítható, ha nem játszik benne kaland. Az azonosítója a nevéből készül; két világnak nem lehet azonos neve.
 
 ## Saját faj, háttér és feat
 
-(🌍 Világszerkesztő → **🧬 Faj, háttér, feat**): a könyvek bejegyzései szerkeszthetők, és újak készíthetők:
+(🌍 Világszerkesztő → **Faj, háttér, feat**): a könyvek bejegyzései szerkeszthetők, és újak készíthetők:
 
 - **Faj:** sebesség, méret, képességbónusz, faji tulajdonságok, kapott varázslatok, alfajok.
 - **Háttér:** képzettségek, képességbónusz (2024), leírás.
@@ -59,7 +67,7 @@ Az új bejegyzés a világ egyik könyvébe (telepített csomagéba is, pl. PHB2
 
 ## Világ több szabálykönyvből
 
-(🌍 Világszerkesztő → fent válaszd ki a világot → **📚 Szabályok**, csak világszerkesztő/admin): pipáld be, mely könyvekből (lexikonokból, telepített csomagokból) álljon össze a világ, könyvenként fajtára szűkítve is (pl. csak a varázslatai). A világ asztalai és karakterei **pontosan ezeket** látják, a „Szabálykönyv” saját listája helyett; ha két könyvben azonos nevű bejegyzés van, a **listában lejjebb álló** könyvé marad (↑ ↓). „Alaphelyzet”: a világ úgy játszik, mint eddig. Új kalandnál és **új karakternél először a világot** választod; ha a világ saját könyvekből áll, szabálykönyvet nem kell választani (a választó eltűnik), különben a világhoz illő szabálykönyvek közül lehet. Ilyen világban az ott készült karakter a világ bármelyik asztalához csatlakozhat. Figyelem: a világ listája azokra az asztalokra is érvényes, amelyeknek a szabálykönyve ezt a világot adja alapul (pl. az „Üres homokozó” a keretrendszer presetjeinek).
+(🌍 Világszerkesztő → fent válaszd ki a világot → **Szabályok**, csak világszerkesztő/admin): pipáld be, mely könyvekből (lexikonokból, telepített csomagokból) álljon össze a világ, könyvenként fajtára szűkítve is (pl. csak a varázslatai). A világ asztalai és karakterei **pontosan ezeket** látják, a „Szabálykönyv” saját listája helyett; ha két könyvben azonos nevű bejegyzés van, a **listában lejjebb álló** könyvé marad (↑ ↓). „Alaphelyzet”: a világ úgy játszik, mint eddig. Új kalandnál és **új karakternél először a világot** választod; ha a világ saját könyvekből áll, szabálykönyvet nem kell választani (a választó eltűnik), különben a világhoz illő szabálykönyvek közül lehet. Ilyen világban az ott készült karakter a világ bármelyik asztalához csatlakozhat. Figyelem: a világ listája azokra az asztalokra is érvényes, amelyeknek a szabálykönyve ezt a világot adja alapul (pl. az „Üres homokozó” a keretrendszer presetjeinek).
 
 ### Játék a térkép képén
 

@@ -1,4 +1,4 @@
-// Installs pack zips from files on the server's disk, the way the "📦 Csomagok" tab does it, but for the operator who has no sign-in at hand
+// Installs pack zips from files on the server's disk, the way the "Csomagok" tab does it, but for the operator who has no sign-in at hand
 // (a fresh dev server, a script): the same reader and the same installer, so every check and every limit is the same.
 //   docker compose cp ./data/pack-build/. server:/tmp/packs
 //   docker compose exec server npm run pack:install -w server -- /tmp/packs/dnd5e-2014-phb.zip /tmp/packs/dnd5e-2024-phb.zip

@@ -48,7 +48,7 @@ test('the rules search finds a condition by both of its names and opens it', asy
 test('a new world gets its books, then a race of the editors: the character form offers both; afterwards they are removed', async ({ page }) => {
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '+ Új világ' }).click();
+  await page.getByRole('button', { name: 'Új világ', exact: true }).click();
   const dialog = page.getByRole('form', { name: 'Új világ' });
   await dialog.getByLabel('A világ neve').fill('Böngésző-földek');
   await dialog.getByRole('button', { name: 'Létrehozás' }).click();
@@ -58,7 +58,7 @@ test('a new world gets its books, then a race of the editors: the character form
   await books.getByRole('button', { name: 'Mentés' }).click();
   await expect(books.getByText(/Elmentve/)).toBeVisible();
 
-  await page.getByRole('button', { name: '🧬 Faj, háttér, feat' }).click();
+  await page.getByRole('button', { name: 'Faj, háttér, feat' }).click();
   await page.getByRole('button', { name: '+', exact: true }).click();
   const pane = page.locator('.editor-pane');
   await pane.getByLabel('Neve', { exact: true }).fill('Böngésző-ködfi');
@@ -72,7 +72,7 @@ test('a new world gets its books, then a race of the editors: the character form
     await page.getByRole('button', { name: '+', exact: true }).click();
     await expect(pane.getByRole('button', { name: 'Létrehozás' })).toBeVisible();
   }
-  await page.getByRole('button', { name: 'Bezár ✕' }).click();
+  await page.getByRole('button', { name: 'Vissza', exact: true }).click();
 
   await page.getByRole('button', { name: 'Új karakter' }).click();
   const editor = page.locator('.char-editor');
@@ -84,12 +84,12 @@ test('a new world gets its books, then a race of the editors: the character form
   // back to how it was
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '🧬 Faj, háttér, feat' }).click();
+  await page.getByRole('button', { name: 'Faj, háttér, feat' }).click();
   await page.locator('li.init-row', { hasText: 'Böngésző-ködfi' }).click();
   page.once('dialog', (d) => void d.accept());
   await pane.getByRole('button', { name: 'Törlés', exact: true }).click();
   await expect(page.locator('li.init-row', { hasText: 'Böngésző-ködfi' })).toHaveCount(0);
-  await page.getByRole('button', { name: '📦 Csomagok' }).click();
+  await page.getByRole('button', { name: 'Csomagok', exact: true }).click();
   await page.getByRole('tab', { name: '🌍 Világok' }).click();
   page.once('dialog', (d) => void d.accept());
   await page

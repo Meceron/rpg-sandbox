@@ -9,7 +9,7 @@ test('the world editor puts a world together from books; the character form then
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
   await page.getByTitle(/Melyik világot szerkeszted/).selectOption('sandbox');
-  await page.getByRole('button', { name: '📚 Szabályok' }).click();
+  await page.getByRole('button', { name: 'Szabályok', exact: true }).click();
   const tab = page.locator('.world-rules');
   await expect(tab.getByRole('heading', { name: /Üres homokozó: szabálykönyvek/ })).toBeVisible();
   await expect(tab.getByText('Nincs saját lista')).toBeVisible();
@@ -25,13 +25,13 @@ test('the world editor puts a world together from books; the character form then
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
   await page.getByTitle(/Melyik világot szerkeszted/).selectOption('sandbox');
-  await page.getByRole('button', { name: '📚 Szabályok' }).click();
+  await page.getByRole('button', { name: 'Szabályok', exact: true }).click();
   await expect(tab.getByRole('heading', { name: 'A világ könyvei (2)' })).toBeVisible();
 
   // back to how it was, so the other tests find the world untouched
   await tab.getByRole('button', { name: 'Alaphelyzet' }).click();
   await expect(tab.getByText('Nincs saját lista')).toBeVisible();
-  await page.getByRole('button', { name: 'Bezár ✕' }).click();
+  await page.getByRole('button', { name: 'Vissza', exact: true }).click();
 
   // a new character: the world is chosen with the rulebook
   await page.getByRole('button', { name: 'Új karakter' }).click();
@@ -42,7 +42,7 @@ test('the world editor puts a world together from books; the character form then
 test('the world editor has a spell editor: a new spell, its description and rules fields, a picture, and the list finds it', async ({ page }) => {
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByRole('button', { name: '+', exact: true }).click();
   const pane = page.locator('.editor-pane');
 
@@ -73,7 +73,7 @@ test('the world editor has a spell editor: a new spell, its description and rule
   // what was written is what comes back after a reload
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByPlaceholder('Keresés…').fill('lángnyelv');
   await page.locator('li.init-row', { hasText: 'Böngésző-lángnyelv' }).click();
   await expect(pane.locator('label', { hasText: /^Leírás/ }).locator('textarea')).toHaveValue('Egy láng csap ki az ujjadból.');
@@ -92,7 +92,7 @@ test('spell effects: the preview shows what the game reads, writing them down pr
 }) => {
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByRole('button', { name: '+', exact: true }).click();
   const pane = page.locator('.editor-pane');
   const preview = pane.locator('.spell-effects .panel');
@@ -122,7 +122,7 @@ test('spell effects: the preview shows what the game reads, writing them down pr
   await expect(page.getByText('Mentve.')).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByPlaceholder('Keresés…').fill('Böngésző-jel');
   await page.locator('li.init-row', { hasText: 'Böngésző-jel' }).click();
   await expect(pane.locator('.spell-effects .panel')).toContainText('+2d8 force');
@@ -143,7 +143,7 @@ test('icon packs: installed from a zip, chosen in the spell editor, served, and 
   const buffer = Buffer.from(zipSync({ 'pack.json': strToU8(JSON.stringify(manifest)), 'images/sword.png': png, 'images/fire-bolt.png': png }));
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '📦 Csomagok' }).click();
+  await page.getByRole('button', { name: 'Csomagok', exact: true }).click();
   await page.getByRole('tab', { name: '🖼 Ikonok' }).click();
   await page.getByLabel('Ikoncsomag').setInputFiles({ name: 'icons.zip', mimeType: 'application/zip', buffer });
   await expect(page.getByText('Telepítve: Böngésző-ikonok (2 ikon).')).toBeVisible();
@@ -159,7 +159,7 @@ test('icon packs: installed from a zip, chosen in the spell editor, served, and 
   expect((await page.request.get('/icon-packs/browser-icons/images/nope.png')).status()).toBe(404);
 
   // the spell editor offers them; the choice is kept
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByRole('button', { name: '+', exact: true }).click();
   const pane = page.locator('.editor-pane');
   await pane.getByLabel('Neve', { exact: true }).fill('Ikonos varázslat');
@@ -175,7 +175,7 @@ test('icon packs: installed from a zip, chosen in the spell editor, served, and 
   await expect(page.getByText('Mentve.')).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.getByRole('button', { name: '✨ Varázslatok' }).click();
+  await page.getByRole('button', { name: 'Varázslatok', exact: true }).click();
   await page.getByPlaceholder('Keresés…').fill('Ikonos varázslat');
   await page.locator('li.init-row', { hasText: 'Ikonos varázslat' }).click();
   await expect(pane.locator('.icon-current')).toHaveAttribute('src', '/icon-packs/browser-icons/images/fire-bolt.png');
@@ -192,7 +192,7 @@ test('icon packs: installed from a zip, chosen in the spell editor, served, and 
   // clean up
   page.once('dialog', (d) => void d.accept());
   await pane.getByRole('button', { name: 'Törlés', exact: true }).click();
-  await page.getByRole('button', { name: '📦 Csomagok' }).click();
+  await page.getByRole('button', { name: 'Csomagok', exact: true }).click();
   await page.getByRole('tab', { name: '🖼 Ikonok' }).click();
   page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Böngésző-ikonok törlése' }).click();

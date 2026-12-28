@@ -28,7 +28,7 @@ const FILES: Record<PackKind, string> = {
   world: 'pack.json, atlas.json és images/ (a térképek)',
 };
 
-/** The "📦 Csomagok" tab of the world editor: rulebooks, worlds and theme pictures installed from .zip files (data only, never code). */
+/** The "Csomagok" tab of the world editor: rulebooks, worlds and theme pictures installed from .zip files (data only, never code). */
 export function PacksTab({ onChanged }: { onChanged: () => void }) {
   const [packs, setPacks] = useState<PackInfo[] | null>(null);
   const [error, setError] = useState('');

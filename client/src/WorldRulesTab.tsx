@@ -39,7 +39,7 @@ export function toggledKind(ref: LexiconRef, provides: LexiconKind[], kind: Lexi
   return provides.every((k) => next.includes(k)) ? { id: ref.id } : { id: ref.id, only: provides.filter((k) => next.includes(k)) };
 }
 
-/** 📚 Szabályok: which books the chosen world is made of (several, together). */
+/** Szabályok: which books the chosen world is made of (several, together). */
 export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChanged: () => void }) {
   const [data, setData] = useState<WorldBooks | null>(null);
   const [books, setBooks] = useState<LexiconRef[]>([]);
@@ -168,7 +168,7 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
       </ul>
 
       <h4>További könyvek</h4>
-      {!others.length && <p className="muted small">Nincs több ehhez a világhoz illő könyv. Csomagot a 📦 Csomagok fülön telepíthetsz.</p>}
+      {!others.length && <p className="muted small">Nincs több ehhez a világhoz illő könyv. Csomagot a Csomagok fülön telepíthetsz.</p>}
       <ul className="list">
         {others.map((b) => (
           <li key={b.id}>

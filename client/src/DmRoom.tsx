@@ -11,6 +11,7 @@ import {
   acOf,
   isDoor,
   speedOf,
+  type BattleView,
   type BrushShape,
   type ClientMsg,
   type ItemDef,
@@ -27,6 +28,7 @@ import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { FurnitureEdit, FurnitureTools, furnitureName, type Furnishing } from './Furniture';
 import { Icon, type IconName, type Plate } from './icons';
 import { BattleMapGenerator } from './MapGenerator';
+import { PinCommands, PinForm, PinStage, type PinsState } from './MapPins';
 import { Minimap } from './Minimap';
 import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPanel } from './Panels';
 import { HpBar, PartyFrames, TokenFace } from './Party';
@@ -39,7 +41,7 @@ import { setWallTool, useWallTool } from './wallTool';
 type Send = (m: ClientMsg) => void;
 export type DmWindow = 'sheets' | 'world' | 'rules' | 'adventure' | 'bestiary' | 'reward' | 'shop';
 
-type Mode = 'play' | 'terrain' | 'furniture' | 'creatures' | 'fog' | 'treasure' | 'scenes';
+type Mode = 'play' | 'terrain' | 'furniture' | 'creatures' | 'fog' | 'treasure' | 'scenes' | 'map' | 'pins';
 const MODES: { id: Mode; name: string; icon: IconName }[] = [
   { id: 'play', name: 'Játék', icon: 'play' },
   { id: 'terrain', name: 'Terep', icon: 'brush' },
@@ -49,6 +51,20 @@ const MODES: { id: Mode; name: string; icon: IconName }[] = [
   { id: 'treasure', name: 'Kincsek', icon: 'chest' },
   { id: 'scenes', name: 'Jelenetek', icon: 'book' },
 ];
+/** In the world editor there is no adventure to have scenes: the map's own things come in their place. */
+const EDITOR_MODES: typeof MODES = [
+  ...MODES.filter((m) => m.id !== 'scenes'),
+  { id: 'map', name: 'Térkép', icon: 'img' },
+  { id: 'pins', name: 'Pinek', icon: 'pin' },
+];
+
+/** What the world editor adds to the DM's screen. */
+export interface DmEditor {
+  pins: PinsState;
+  /** The map's name, kind, place in the atlas. */
+  info: ReactNode;
+  generator: (battle: BattleView) => ReactNode;
+}
 
 const TERRAIN_TILES: Record<Terrain, [string, IconName, Plate]> = {
   floor: ['Padló', 'floor', 'stone'],
@@ -94,6 +110,7 @@ export interface DmRoomProps {
   open: (w: DmWindow) => void;
   onLeave: () => void;
   onLogout: () => void;
+  editor?: DmEditor;
 }
 
 /** The selected creature: its picture, hit points, and the two things the DM does to it all the time. */
@@ -144,7 +161,7 @@ function UnitCard({ token, target, send }: { token: TokenView; target: TokenView
 }
 
 export function DmRoom(p: DmRoomProps) {
-  const { view, send, session, selectedId, onSelect, targeting, brush, setBrush, furnishing, setFurnishing, placing, setPlacing } = p;
+  const { view, send, session, selectedId, onSelect, targeting, brush, setBrush, furnishing, setFurnishing, placing, setPlacing, editor } = p;
   const { battle } = view;
   const ui = rulesUiFor(view.rulesetId);
   const { Bar, Alerts } = ui;
@@ -160,6 +177,7 @@ export function DmRoom(p: DmRoomProps) {
   // the left button on the map belongs to the mode: leaving it puts down the brush, the furniture and what was to be placed
   const setMode = (m: Mode) => {
     setModeOnly(m);
+    editor?.pins.setAdding(false);
     setTool(null);
     setBrush(null);
     setWallTool(null);
@@ -167,7 +185,11 @@ export function DmRoom(p: DmRoomProps) {
     targeting.setPicking(false);
     setFurnishing(m === 'furniture' ? { place: null, selectedId: null } : null);
   };
-  const toggle = (id: string) => setTool((t) => (t === id ? null : id));
+  const [generating, setGenerating] = useState(false); // the generator draws its preview: it is made when it is first opened
+  const toggle = (id: string) => {
+    if (id === 'generator') setGenerating(true);
+    setTool((t) => (t === id ? null : id));
+  };
 
   // Escape puts down what is in hand, then closes the drawer (not while typing, nor behind a window)
   useTableKey((e) => {
@@ -175,6 +197,7 @@ export function DmRoom(p: DmRoomProps) {
     if (brush) setBrush(null);
     else if (wallTool) setWallTool(null);
     else if (placing) setPlacing(null);
+    else if (editor?.pins.adding) editor.pins.setAdding(false);
     else if (!furnishing && !targeting.picking) setTool(null);
   });
 
@@ -197,7 +220,7 @@ export function DmRoom(p: DmRoomProps) {
           view={view}
           send={send}
           background={<BattleBackgroundTools view={view} send={send} session={session} />}
-          generator={<BattleMapGenerator view={view} send={send} session={session} />}
+          generator={editor ? undefined : <BattleMapGenerator view={view} send={send} session={session} />}
         />
       ),
     },
@@ -208,7 +231,12 @@ export function DmRoom(p: DmRoomProps) {
       name: 'Ládák',
       node: <ChestTools view={view} send={send} items={p.items} picking={placing === 'chest'} setPicking={(on) => setPlacing(on ? 'chest' : null)} />,
     },
-    { id: 'journal', name: 'Útinapló', node: <JournalPanel view={view} send={send} /> },
+    ...(editor
+      ? [
+          { id: 'info', name: 'A térkép adatai', node: editor.info },
+          { id: 'generator', name: 'Térképgenerátor', node: generating ? editor.generator(battle) : <p>A generátor megnyitása…</p> },
+        ]
+      : [{ id: 'journal', name: 'Útinapló', node: <JournalPanel view={view} send={send} /> }]),
   ];
 
   const panel = (id: string, name: string, icon: IconName, plate: Plate, extra: { title?: string; badge?: number; needsToken?: boolean } = {}) => (
@@ -250,6 +278,7 @@ export function DmRoom(p: DmRoomProps) {
         />
         {panel('initiative', 'Sorrend', 'hourglass', 'gold', { title: 'Kezdeményezés: dobás, átírás' })}
         {panel('log', 'Napló', 'log', 'wood', { title: 'Napló és gyors dobások' })}
+        {editor && <Command name="Szabályok" icon="find" plate="steel" title="Keresés a szabályokban" onClick={() => p.open('rules')} />}
       </>
     ),
     terrain: () => (
@@ -314,6 +343,15 @@ export function DmRoom(p: DmRoomProps) {
           onClick={() => send({ type: 'gatherAtEntrance' })}
         />
         <Command name="Pont törlése" icon="trash" plate="stone" disabled={!battle.entrance} onClick={() => send({ type: 'setEntrance', cell: null })} />
+        {editor && (
+          <Command
+            name="Hőseim"
+            icon="scroll"
+            plate="nature"
+            title="A saját karaktereid másolatát hozhatod ide egy próbaharchoz; az igazi lapjuk nem változik"
+            onClick={() => p.open('sheets')}
+          />
+        )}
         {offMap.map((c) => (
           <Command
             key={c.id}
@@ -407,15 +445,19 @@ export function DmRoom(p: DmRoomProps) {
           onClick={() => setPlacing(placing === 'chest' ? null : 'chest')}
         />
         {panel('chests', 'Ládák', 'key', 'steel', { badge: battle.chests.length + view.lootRolls.length, title: 'Tartalom, megmutatás, kinyitás, sorsolások' })}
-        <Command name="Jutalom" icon="cup" plate="gold" onClick={() => p.open('reward')} />
-        <Command
-          name="Bolt"
-          icon="cart"
-          plate="wood"
-          badge={view.shop?.open ? view.shop.sales.length || '●' : undefined}
-          title={view.shop?.open ? 'Bolt (nyitva)' : 'Bolt'}
-          onClick={() => p.open('shop')}
-        />
+        {!editor && (
+          <>
+            <Command name="Jutalom" icon="cup" plate="gold" onClick={() => p.open('reward')} />
+            <Command
+              name="Bolt"
+              icon="cart"
+              plate="wood"
+              badge={view.shop?.open ? view.shop.sales.length || '●' : undefined}
+              title={view.shop?.open ? 'Bolt (nyitva)' : 'Bolt'}
+              onClick={() => p.open('shop')}
+            />
+          </>
+        )}
       </>
     ),
     scenes: () => (
@@ -437,9 +479,23 @@ export function DmRoom(p: DmRoomProps) {
         />
       </>
     ),
+    map: () => (
+      <>
+        {panel('grid', 'Kép és rács', 'img', 'arcane', { title: 'Kép feltöltése, VTT-fájl, a rács mérete és léptéke, terep felismerése' })}
+        {panel('generator', 'Generátor', 'star', 'nature', { title: 'Új kép és terep biom, méret és seed szerint' })}
+        {panel('info', 'Adatok', 'scroll', 'wood', { title: 'Név, fajta, hová tartozik, leírás, törlés' })}
+      </>
+    ),
+    pins: () => editor && <PinCommands pins={editor.pins} />,
   };
 
   const turn = battle.combat.active ? battle.tokens.find((t) => t.id === battle.combat.turnTokenId) : undefined;
+  // a trial fight on the world editor's table: everybody rolls, then it starts
+  const fight = () => {
+    const waiting = battle.tokens.filter((t) => t.initiative === null).map((t) => t.id);
+    if (editor && waiting.length) send({ type: 'rollInitiative', ids: waiting });
+    send({ type: 'startCombat' });
+  };
   const hint = targeting.picking
     ? 'Kattints a célpontra. (Esc: mégse)'
     : placing === 'chest'
@@ -460,11 +516,13 @@ export function DmRoom(p: DmRoomProps) {
               : 'Válassz tárgyat, vagy húzd odébb, ami már a pályán van.'
             : turn
               ? `${turn.name} van soron.`
-              : '';
+              : editor && !battle.backgroundImage
+                ? 'Ehhez a térképhez még nincs kép: a Térkép fülön tölthetsz fel vagy generálhatsz egyet.'
+                : '';
 
   return (
     <>
-      <RoomBar view={view} send={send} username={p.username} online={p.online} open={p.open} onLeave={p.onLeave} onLogout={p.onLogout} />
+      {!editor && <RoomBar view={view} send={send} username={p.username} online={p.online} open={p.open} onLeave={p.onLeave} onLogout={p.onLogout} />}
 
       <main className="dm-stage">
         {p.map}
@@ -479,14 +537,26 @@ export function DmRoom(p: DmRoomProps) {
               <button className="big-button" onClick={() => send({ type: 'nextTurn' })}>
                 <Icon name="end" /> Következő
               </button>
-              <button onClick={() => confirm('Befejezed a harcot?') && send({ type: 'endCombat' })}>Harc vége</button>
+              <button onClick={() => confirm(editor ? 'Befejezed a próbaharcot? A pálya visszaáll.' : 'Befejezed a harcot?') && send({ type: 'endCombat' })}>
+                {editor ? 'Próbaharc vége' : 'Harc vége'}
+              </button>
             </>
           ) : (
-            <button className="big-button" onClick={() => send({ type: 'startCombat' })}>
-              <Icon name="sword" /> Harc indítása
+            <button
+              className="big-button"
+              disabled={!!editor && !battle.tokens.length}
+              title={editor ? 'Kipróbálhatod a pályát: ami a harc közben történik, nem mentődik' : undefined}
+              onClick={fight}
+            >
+              <Icon name="sword" /> {editor ? 'Próbaharc' : 'Harc indítása'}
             </button>
           )}
         </div>
+        {editor && (!p.online || view.workshop?.trial) && (
+          <p className="table-state" role="status">
+            {p.online ? 'Próbaharc: ami most történik, nem mentődik. A végén a pálya visszaáll.' : 'Nincs kapcsolat a szerverrel, újracsatlakozás…'}
+          </p>
+        )}
         <button className="log-feed" title="A napló megnyitása" onClick={() => setTool('log')}>
           {view.log.slice(-4).map((l, i) => (
             <span key={`${l.t}-${i}`} className={`log-line ${l.dmOnly ? 'dm-only' : ''}`}>
@@ -500,6 +570,7 @@ export function DmRoom(p: DmRoomProps) {
         <div className="stage-alerts">
           {selected?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={selected} canRoll />)}
         </div>
+        {editor && mode === 'pins' && <PinStage pins={editor.pins} />}
         <Drawer
           tools={tools}
           tool={tool}
@@ -516,7 +587,9 @@ export function DmRoom(p: DmRoomProps) {
       <footer className="dm-console">
         <Minimap battle={battle} imageUrl={battleImageUrl(session, battle)} selectedId={selectedId} />
         <section className="unit-pane" aria-label="Kijelölve">
-          {mode === 'furniture' ? (
+          {editor && mode === 'pins' ? (
+            <PinForm pins={editor.pins} />
+          ) : mode === 'furniture' ? (
             piece ? (
               <FurnitureEdit view={view} send={send} piece={piece} onRemoved={() => setFurnishing({ place: null, selectedId: null })} />
             ) : (
@@ -538,7 +611,7 @@ export function DmRoom(p: DmRoomProps) {
         </section>
         <section className="command-pane" aria-label="Parancsok">
           <div className="mode-tabs" role="group" aria-label="DM-módok">
-            {MODES.map((m) => (
+            {(editor ? EDITOR_MODES : MODES).map((m) => (
               <button key={m.id} aria-pressed={mode === m.id} className={mode === m.id ? 'on' : ''} onClick={() => setMode(m.id)}>
                 <Icon name={m.icon} size={17} />
                 <span>{m.name}</span>
