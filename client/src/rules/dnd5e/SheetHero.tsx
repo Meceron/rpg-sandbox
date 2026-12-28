@@ -20,6 +20,7 @@ import { lookOf } from '../../homeChoice';
 import { Figure } from '../../HomeScene';
 import { Icon, IconPlate, type IconName } from '../../icons';
 import { ItemPickerModal } from '../../Items';
+import { HeroFigure } from '../../Portrait';
 import { Purse } from '../../Purse';
 import { DefenseLine } from './DefenseLine';
 import { EffectList, effectsOf } from './Effects';
@@ -140,6 +141,7 @@ export function SheetHero({
   d,
   items: catalogItems,
   onChange,
+  onFigure,
   dm,
   view,
   purse,
@@ -148,6 +150,8 @@ export function SheetHero({
   d: Derived;
   items: ItemDef[] | null;
   onChange: (p: Partial<Character>) => void;
+  /** Absent when the viewer may not change the hero's picture. */
+  onFigure?: (file: string | null) => void;
   dm?: boolean;
   view?: RoomView;
   /** Shown under the purse (handing money over in an adventure). */
@@ -202,7 +206,7 @@ export function SheetHero({
               {slot('main', 'Főkéz', 'sword', gear.main)}
               {slot('off', 'Másik kéz', 'shield', gear.off, { note: gear.twoHanded ? 'két kézzel fogja' : undefined })}
             </div>
-            <Figure kind={look.kind} color={look.color} />
+            <HeroFigure character={draft} onFigure={onFigure} drawing={<Figure kind={look.kind} color={look.color} />} />
             <div className="cs-slots">
               {Array.from({ length: ATTUNE_MAX }, (_, i) => {
                 const e = gear.attuned[i];

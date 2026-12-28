@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import {
   ATLAS_LIMITS,
+  FURNITURE_LIMITS,
   PACK_FORMAT,
   atlasPath,
   PACK_KINDS,
@@ -76,6 +77,8 @@ interface PackMap {
   image: string | null;
   crop: unknown;
   battle: unknown;
+  /** The editors' own furniture pictures: `name` is the zip's file name as the battle's furniture names it. */
+  furnitureImages: { file: string; entry: string; name: string }[];
   /** The map generator's recipe (AtlasMap.gen), so a pack's generated map can be tweaked and drawn again. */
   gen: unknown;
   pins: { key: string; x: unknown; y: unknown; kind: unknown; title: unknown; note: unknown; link: string | null }[];
@@ -204,21 +207,25 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
     keys.add(m.key);
     const pins = Array.isArray(m.pins) ? m.pins : [];
     if (pins.length > ATLAS_LIMITS.pins) throw new PackError(`${where}: túl sok pin (legfeljebb ${ATLAS_LIMITS.pins} térképenként).`);
-    let image: string | null = null;
-    if (m.image !== undefined && m.image !== null && m.image !== '') {
-      const entry = typeof m.image === 'string' ? `images/${m.image}` : '';
-      if (!IMAGE_ENTRY.test(entry) || !files[entry]) throw new PackError(`${where}: a(z) "${String(m.image).slice(0, 80)}" kép nincs az images mappában.`);
-      image = entry;
-      if (!images.has(entry)) {
-        const data = Buffer.from(files[entry]);
-        const img = detectImage(data);
-        if (!img) throw new PackError(`${entry}: csak PNG, JPG, GIF vagy WebP kép lehet.`);
-        if (data.length > MAX_IMAGE_BYTES) throw new PackError(`${entry}: a kép túl nagy (legfeljebb ${MAX_IMAGE_BYTES / 1024 / 1024} MB).`);
-        const bad = imageProblem(data, img);
-        if (bad) throw new PackError(`${entry}: ${bad}`);
-        images.set(entry, { data, ext: img.ext });
-      }
-    }
+    /** A picture of the zip, checked by its bytes and noted for storing; the name of its entry. */
+    const picture = (name: unknown, maxBytes: number): string => {
+      const entry = typeof name === 'string' ? `images/${name}` : '';
+      if (!IMAGE_ENTRY.test(entry) || !files[entry]) throw new PackError(`${where}: a(z) "${String(name).slice(0, 80)}" kép nincs az images mappában.`);
+      if (files[entry].length > maxBytes) throw new PackError(`${entry}: a kép túl nagy (legfeljebb ${maxBytes / 1024 / 1024} MB).`);
+      if (images.has(entry)) return entry;
+      const data = Buffer.from(files[entry]);
+      const img = detectImage(data);
+      if (!img) throw new PackError(`${entry}: csak PNG, JPG, GIF vagy WebP kép lehet.`);
+      const bad = imageProblem(data, img);
+      if (bad) throw new PackError(`${entry}: ${bad}`);
+      images.set(entry, { data, ext: img.ext });
+      return entry;
+    };
+    const image = m.image !== undefined && m.image !== null && m.image !== '' ? picture(m.image, MAX_IMAGE_BYTES) : null;
+    const furnitureImages = (Array.isArray(m.furnitureImages) ? m.furnitureImages : []).slice(0, FURNITURE_LIMITS.images).map((f) => {
+      if (!isObj(f)) throw new PackError(`${where} furnitureImages: nem objektum.`);
+      return { file: String(f.file), entry: picture(f.file, FURNITURE_LIMITS.imageBytes), name: text(f.name, 40) || 'Saját tárgy' };
+    });
     maps.push({
       key: m.key,
       name: text(m.name, ATLAS_LIMITS.name) || 'Térkép',
@@ -228,6 +235,7 @@ function parseAtlas(raw: unknown, files: Record<string, Uint8Array>, images: Par
       image,
       crop: m.crop,
       battle: m.battle,
+      furnitureImages,
       gen: m.gen,
       pins: pins.map((p, j) => {
         if (!isObj(p)) throw new PackError(`${where} pins[${j}]: nem objektum.`);
@@ -396,6 +404,24 @@ function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse
   }
   const ids = new Map<string, string>(); // key -> map id
   const stored = new Map<string, string>(); // zip image -> stored file name
+  const store = (entry: string): string => {
+    let file = stored.get(entry);
+    if (!file) {
+      const img = pack.images.get(entry)!;
+      file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+      writeFileSync(path.join(atlas.imageDir, file), img.data);
+      written.push(file);
+      stored.set(entry, file);
+    }
+    return file;
+  };
+  /** The battle of a map with its furniture pointing at the stored pictures (a picture the pack does not carry: the piece is left out). */
+  const battleOf = (m: PackMap, own: Map<string, string>) => {
+    const b = m.battle as Record<string, unknown>;
+    if (!Array.isArray(b.furniture)) return b;
+    const pieces = b.furniture.filter((f) => isObj(f) && (typeof f.image !== 'string' || own.has(f.image)));
+    return { ...b, furniture: pieces.map((f) => (typeof f.image === 'string' ? { ...f, image: own.get(f.image) } : f)) };
+  };
 
   // 1. every map of the pack exists (an existing one keeps its id; a changed kind is applied)
   for (const m of pack.maps) {
@@ -409,25 +435,21 @@ function syncWorld(atlas: AtlasStore, pack: ParsedPack, written: string[], inUse
   // 2. the parents: first everything to the top, then the final place (a swap of two maps is no loop in the end)
   for (const id of ids.values()) atlas.update(id, { parentId: null });
   for (const m of pack.maps) {
+    const own = new Map(m.furnitureImages.map((f) => [f.file, store(f.entry)]));
+    if (own.size)
+      atlas.setFurnitureImages(
+        ids.get(m.key)!,
+        m.furnitureImages.map((f) => ({ file: own.get(f.file)!, name: f.name })),
+      );
     atlas.update(ids.get(m.key)!, {
       name: m.name,
       description: m.description,
       parentId: m.parentKey ? ids.get(m.parentKey)! : null,
       crop: (m.crop ?? null) as never,
       gen: sanitizeGenSettings(m.gen),
-      ...(m.kind === 'battle' && isObj(m.battle) ? { battle: m.battle as never } : {}),
+      ...(m.kind === 'battle' && isObj(m.battle) ? { battle: battleOf(m, own) as never } : {}),
     });
-    if (m.image) {
-      let file = stored.get(m.image);
-      if (!file) {
-        const img = pack.images.get(m.image)!;
-        file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-        writeFileSync(path.join(atlas.imageDir, file), img.data);
-        written.push(file);
-        stored.set(m.image, file);
-      }
-      atlas.setImage(ids.get(m.key)!, file); // a map the pack gives no picture keeps the one it has
-    }
+    if (m.image) atlas.setImage(ids.get(m.key)!, store(m.image)); // a map the pack gives no picture keeps the one it has
   }
   // 3. the pins (matched by key within a map), then their links, which need every map to exist
   let pins = 0;
@@ -770,17 +792,20 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
     atlas.flush();
     let bytes = 0;
     const keyOf = (mapId: string) => atlas.get(mapId)?.packKey ?? mapId; // the key the pack gave a map, else its id
-    const maps = atlas.maps.map((m) => {
-      let image: string | undefined;
-      if (m.file && /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/.test(m.file) && existsSync(path.join(atlas.imageDir, m.file))) {
-        image = m.file;
-        if (!(`images/${m.file}` in zip)) {
-          const data = readFileSync(path.join(atlas.imageDir, m.file));
-          bytes += data.length;
-          if (bytes > PACK_LIMITS.totalBytes - 1024 * 1024) throw new PackError('A világ képei együtt túl nagyok egy csomaghoz.', 413);
-          zip[`images/${m.file}`] = [new Uint8Array(data), { level: 0 }]; // pictures are already compressed
-        }
+    /** Put a stored picture into the zip; false = the file is not there. */
+    const pack = (file: string): boolean => {
+      if (!isSafeImageName(file) || !existsSync(path.join(atlas.imageDir, file))) return false;
+      if (!(`images/${file}` in zip)) {
+        const data = readFileSync(path.join(atlas.imageDir, file));
+        bytes += data.length;
+        if (bytes > PACK_LIMITS.totalBytes - 1024 * 1024) throw new PackError('A világ képei együtt túl nagyok egy csomaghoz.', 413);
+        zip[`images/${file}`] = [new Uint8Array(data), { level: 0 }]; // pictures are already compressed
       }
+      return true;
+    };
+    const maps = atlas.maps.map((m) => {
+      const image = m.file && pack(m.file) ? m.file : undefined;
+      const furnitureImages = m.kind === 'battle' ? (m.furnitureImages ?? []).filter((i) => pack(i.file)) : [];
       return {
         key: keyOf(m.id),
         name: m.name,
@@ -791,6 +816,7 @@ export function exportPack(dataDir: string, kind: PackKind, id: string, atlasOf:
         ...(m.crop ? { crop: m.crop } : {}),
         ...(m.gen ? { gen: m.gen } : {}),
         ...(m.kind === 'battle' && m.battle ? { battle: m.battle } : {}),
+        ...(furnitureImages.length ? { furnitureImages } : {}),
         pins: m.pins.map((p) => ({
           key: p.packKey ?? p.id,
           x: p.x,

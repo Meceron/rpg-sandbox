@@ -1,6 +1,6 @@
 # Adatcsomagok (.zip): világok és lexikonok telepítése
 
-A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **📦 Csomagok** fülén (külön al-fül a **📚 Szabálykönyvek**, a **🌍 Világok** és a **🎨 Témák**) (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` vagy `admin` szerepű fiók teheti (az admin egyben világszerkesztő is; a szerepet az admin adja a 👥 Felhasználók fülön, az első admint az `ADMIN_USERNAME` / `ADMIN_PASSWORD` hozza létre, lásd [INSTALL.md](INSTALL.md)).
+A világot és a lexikont **egy .zip fájlból** lehet telepíteni, a 🌍 Világszerkesztő **Csomagok** fülén (külön al-fül a **📚 Szabálykönyvek**, a **🌍 Világok** és a **🎨 Témák**) (vagy a `POST /api/packs` útvonalon). Csak a `worldEditor` vagy `admin` szerepű fiók teheti (az admin egyben világszerkesztő is; a szerepet az admin adja a 👥 Felhasználók fülön, az első admint az `ADMIN_USERNAME` / `ADMIN_PASSWORD` hozza létre, lásd [INSTALL.md](INSTALL.md)).
 
 **Új szabálykönyvet** (lexikont) kézzel vagy AI-val is lehet írni sima JSON-fájlokból: a `npm run pack:check -- <mappa>` zipet csinál belőlük, és jelzi, mit dobna el a telepítő; az AI-nak szánt útmutató: [AI-SZABALYKONYV.md](AI-SZABALYKONYV.md).
 
@@ -58,6 +58,7 @@ Más fájl a csomagban nem lehet: a szerver az egész csomagot elutasítja (`..`
 - Egy harci térkép kaphat `"gen"` mezőt is: a térképgenerátor receptje (biom, stílus, seed, méret, csúszkák; lásd MAPGEN.md). Hibás recept figyelmen kívül marad; a térkép képe és terepe ettől függetlenül a megszokott módon tárolódik.
 - `key`: a térkép neve a csomagon belül (1-40 betű, szám, `-`, `_`), egyedi. A `parentKey` és a pinek `link` mezője erre mutat; a sorrend nem számít (a gyerek állhat a szülő előtt). A telepítéskor a kulcsok új azonosítókat kapnak.
 - `kind`: `free` (nagy kép, hexa nélkül) vagy `battle` (hexa rács, `battle` blokkal; a `locks` opcionális mező a reteszelt ajtók zárait adja: `"locks": { "<q>,<r>": { "dc": 15, "key": "Vaskulcs" } }`, ahol a `<q>,<r>` a mező tengelyes koordinátája, és csak `L` jelű mezőn marad meg; a kivitel kiírja; terep-sorok a `# . ~ , + ' L` jelekkel: fal, padló, víz, nehéz terep, zárt, nyitott, reteszelt ajtó, bejárat).
+- A `battle` blokk **előkészített tartalma** (mind opcionális, a kivitel kiírja): `walls` (vékony falak), `chests`, `furniture`, `tokens` (lények, legfeljebb 200), `ambient` (`dim`, `dark`), `fog`, `visionFt`, `opacity`, `frame`. A saját képű bútorok képeit a térkép `furnitureImages` listája adja: `[{ "file": "oltar.png", "name": "Oltár" }]`, a fájl az `images/` mappában van, a bútor `image` mezője ugyanezt a nevet írja.
 - A **pinek** `key` mezője (opcionális, ugyanaz a forma) azonosítja a pint a térképén belül, hogy egy újabb verzió megtalálja; ha nincs, a pin a listabeli helye (`pin-1`, `pin-2`, ...). Két pinnek egy térképen nem lehet azonos a kulcsa.
 - `image`: az `images/` mappabeli fájlnév. Ugyanazt a képet több térkép is használhatja (egyszer tárolódik).
 - Korlátok: 300 térkép, 100 pin térképenként; a többi érték ugyanúgy szűkül, mint a szerkesztőben (a terep a rács méretére vágódik, a nem ismert terep-jel padló lesz, a pin 0..1 közé kerül).
@@ -90,7 +91,7 @@ A telepített lexikont minden olyan preset felkínálja, amelynek szabályrendsz
 
 ## Ikoncsomagok (`kind: icons`)
 
-A varázslatok ikonját kicserélhető ikonkészletek adják. Az **ikoncsomag** egy zip, amely a 🌍 Világszerkesztő 📦 Csomagok fülének **🖼 Ikonok** al-fülén telepíthető (vagy `POST /api/icon-packs`); a többi csomagnál könnyebb, mert csak képeket tartalmaz, nem kerül a modul-nyilvántartásba, és külön tárolódik (`DATA_DIR/icon-packs/<id>/`).
+A varázslatok ikonját kicserélhető ikonkészletek adják. Az **ikoncsomag** egy zip, amely a 🌍 Világszerkesztő Csomagok fülének **🖼 Ikonok** al-fülén telepíthető (vagy `POST /api/icon-packs`); a többi csomagnál könnyebb, mert csak képeket tartalmaz, nem kerül a modul-nyilvántartásba, és külön tárolódik (`DATA_DIR/icon-packs/<id>/`).
 
 ```json
 { "format": 1, "kind": "icons", "id": "game-icons", "name": "Game-icons", "license": "CC BY 3.0",

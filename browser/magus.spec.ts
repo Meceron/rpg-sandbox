@@ -1,6 +1,7 @@
 // A rule system that is only data (M.A.G.U.S. on the generic engine), played through the interface: the sheet, the fight, unconscious, dead.
 import { expect, test, type Page } from '@playwright/test';
-import { clickToken, command, dmMode, otherPerson, register, uniqueName } from './helpers';
+import { clickToken, command, dmMode, otherPerson, login, register, uniqueName } from './helpers';
+import { ADMIN, ADMIN_PASSWORD } from './global-setup';
 
 test.use({ baseURL: process.env.HEXA_BASE });
 
@@ -122,5 +123,69 @@ test('M.A.G.U.S.: a hero from its sheet, a hit, a túlütés, the enemy falls an
     if (process.env.SHOT) await player.screenshot({ path: `${process.env.SHOT}/fight.png` });
   } finally {
     await player.context().close();
+  }
+});
+
+test('the world editor: a world for M.A.G.U.S., an enemy with its own numbers, a trial fight that leaves no trace', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByRole('button', { name: 'Új világ', exact: true }).click();
+  const dialog = page.getByRole('form', { name: 'Új világ' });
+  await dialog.getByLabel('A világ neve').fill('Ynevi próba');
+  await dialog.getByLabel('Szabályrendszer').selectOption({ label: SYSTEM });
+  await dialog.getByRole('button', { name: 'Létrehozás' }).click();
+  const rules = page.locator('.world-rules');
+  await expect(rules.getByRole('heading', { name: /Ynevi próba/ })).toBeVisible();
+  await expect(rules.getByText('Alosztályok engedélyezve')).toHaveCount(0); // that is D&D's
+  try {
+    await page.getByRole('button', { name: 'Térképek' }).click();
+    await page.getByPlaceholder('Neve').fill('Romtemplom');
+    await page.locator('.map-new select').selectOption('battle');
+    await page.getByRole('button', { name: '+ Térkép' }).click();
+    await expect(page.locator('.map-row.sel', { hasText: 'Romtemplom' })).toBeVisible();
+
+    await dmMode(page, 'Lények');
+    await command(page, 'Új token');
+    for (const name of ['Ork', 'Goblin']) {
+      await page.getByPlaceholder('Név', { exact: true }).fill(name);
+      await page.getByRole('button', { name: '+ Hozzáad' }).click();
+      await expect(page.locator('g.token', { hasText: name.slice(0, 2).toUpperCase() })).toBeVisible();
+    }
+    const panel = page.locator('section.sys-actions');
+    const armor = panel.getByLabel('SFÉ (páncél)');
+    const card = page.locator('.unit-card');
+    await dmMode(page, 'Játék');
+    await clickToken(page, 'OR');
+    await expect(card).not.toContainText('AC');
+    await command(page, 'Harc');
+    await panel.getByText('DM: Ork értékei').click();
+    await armor.fill('4');
+    await armor.blur();
+    await panel.getByRole('button', { name: 'Értékek mentése' }).click();
+
+    // a trial fight: what it takes comes back
+    await page.getByRole('button', { name: 'Próbaharc' }).click();
+    await expect(page.getByRole('status')).toContainText('nem mentődik');
+    await card.getByRole('button', { name: 'Sebzés' }).click();
+    await expect(card.locator('.hp-bar')).toHaveText('15 / 20');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/editor.png` });
+    await page.getByRole('button', { name: 'Próbaharc vége' }).click();
+    await expect(card.locator('.hp-bar')).toHaveText('20 / 20');
+
+    // the map in the atlas has the enemy's numbers
+    const saved = await page.evaluate(async () => {
+      const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
+      const res = await fetch('/api/atlas?world=ynevi-proba', { headers: { Authorization: `Bearer ${token}` } });
+      const { maps } = (await res.json()) as { maps: { name: string; battle: { tokens: { name: string; sheet?: { values: Record<string, unknown> } }[] } }[] };
+      return maps.find((m) => m.name === 'Romtemplom')!.battle.tokens.find((t) => t.name === 'Ork')!.sheet?.values.sfe;
+    });
+    expect(saved).toBe(4);
+  } finally {
+    const gone = await page.evaluate(async () => {
+      const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
+      return (await fetch('/api/packs/world/ynevi-proba', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })).status;
+    });
+    expect(gone).toBeLessThan(300);
   }
 });

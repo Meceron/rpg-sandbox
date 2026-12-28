@@ -91,37 +91,3 @@ export function LockForm({ terrain, lock, onSet }: { terrain: Terrain; lock: Par
     </>
   );
 }
-
-/** The lock dialog of the world editor: the same form in its own window. */
-export function LockDialog({
-  terrain,
-  lock,
-  onSet,
-  onClose,
-}: {
-  terrain: Terrain;
-  lock: Partial<DoorLock> | undefined;
-  onSet: (lock: DoorLock | null) => void;
-  onClose: () => void;
-}) {
-  return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: 420 }}>
-        <div className="modal-head">
-          <h2>{terrain === 'lockeddoor' ? '🔒 Zárt ajtó' : '🚪 Ajtó'}</h2>
-          <button onClick={onClose}>✕</button>
-        </div>
-        <div style={{ padding: 16 }}>
-          <LockForm
-            terrain={terrain}
-            lock={lock}
-            onSet={(l) => {
-              onSet(l);
-              onClose();
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}

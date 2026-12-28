@@ -310,6 +310,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       playerId: actor.playerId,
       name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
     },
+    ...(room.workshop ? { workshop: { mapId: room.workshop.mapId, trial: b.combat.active } } : {}),
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     banned: dm ? (room.banned ?? []) : [],
     furnitureImages: dm ? (room.furnitureImages ?? []) : [],

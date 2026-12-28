@@ -1,6 +1,6 @@
 # Varázslat-szerkesztő és a hatás-modell (terv)
 
-A világszerkesztőben a **✨ Varázslatok** fül a Bestiary mintájára szerkeszti a varázslatokat: lista és keresés, szerkesztés, új varázslat, kép, törlés, „Eredeti visszaállítása”. A terv három lépés; az **A** kész, a **B** és a **C** a terv alapján jön.
+A világszerkesztőben a **Varázslatok** fül a Bestiary mintájára szerkeszti a varázslatokat: lista és keresés, szerkesztés, új varázslat, kép, törlés, „Eredeti visszaállítása”. A terv három lépés; az **A** kész, a **B** és a **C** a terv alapján jön.
 
 ## A mai helyzet: háromféle forrásból jön a mechanika
 
@@ -56,7 +56,7 @@ Következmény: a leírás átírása ma észrevétlenül a szabályt is megvál
 A varázslat képe három forrásból jön, ebben az elsőbbségben: **feltöltött kép** (`image`) › **választott ikon** (`icon: { pack, name }`) › az akciósáv automatikus ikonja (név / hatás / iskola szerint).
 
 - A varázslat-űrlap tetején az **ikon-választó** áll (`client/src/IconPicker.tsx`): forrásként a **Wowhead ikonok** (név szerint beírva, a böngésző tölti be a Wowhead szerveréről, a program nem tárolja) vagy egy **telepített ikoncsomag** (kereshető rács, a csomag licencével és szerzőjével). Az ikon az akciósávon és a varázslat leírásában is megjelenik.
-- **Ikoncsomag**: zip, `pack.json` (`kind: icons`, kötelező `license`) és `images/`; a 📦 Csomagok fül 🖼 Ikonok al-fülén telepíthető. Részletek és korlátok: [PACKS.md](PACKS.md#ikoncsomagok-kind-icons). Nem a modul-keretbe kerül (csak képek), hanem külön tárba (`server/src/iconpacks.ts`), a téma-képekhez hasonlóan.
+- **Ikoncsomag**: zip, `pack.json` (`kind: icons`, kötelező `license`) és `images/`; a Csomagok fül 🖼 Ikonok al-fülén telepíthető. Részletek és korlátok: [PACKS.md](PACKS.md#ikoncsomagok-kind-icons). Nem a modul-keretbe kerül (csak képek), hanem külön tárba (`server/src/iconpacks.ts`), a téma-képekhez hasonlóan.
 - Blizzard-grafika sehol nem kerül a tárba, a csomagba vagy a Docker-képbe: a Wowhead ikonok hotlinkek, a csomagok a felhasználó saját gépén/szerverén élnek. Más forrás (pl. game-icons.net, CC BY 3.0) ugyanígy csomagként tölthető be; a licenc-megjelölés a csomag része.
 - Egy törölt csomag ikonjára hivatkozó varázslat nem romlik el: az ikon nem tölt be, és az akciósáv az automatikus ikont mutatja.
 

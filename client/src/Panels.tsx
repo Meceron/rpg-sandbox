@@ -11,6 +11,7 @@ import {
   speedOf,
   acOf,
   mainTrack,
+  GRID_LIMITS,
 } from '@rpg/shared';
 
 import { api } from './api';
@@ -493,7 +494,8 @@ export function GridTools({ view, send, background, generator }: { view: RoomVie
       <h3>Pálya és háttér</h3>
       <h4>Pálya mérete</h4>
       <div className="btn-row">
-        <NumInput width={52} value={cols} min={4} max={100} onCommit={setCols} />×<NumInput width={52} value={rows} min={4} max={80} onCommit={setRows} />
+        <NumInput width={52} value={cols} min={4} max={GRID_LIMITS.maxCols} onCommit={setCols} />×
+        <NumInput width={52} value={rows} min={4} max={GRID_LIMITS.maxRows} onCommit={setRows} />
         <button
           onClick={() => send({ type: 'resizeGrid', cols, rows })}
           disabled={cols === view.battle.cols && rows === view.battle.rows}

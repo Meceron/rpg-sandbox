@@ -11,7 +11,7 @@ test('the admin installs a world and a rules zip from the browser', async ({ pag
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
 
   // the zips: the file chooser installs at once
-  await page.getByRole('button', { name: '📦 Csomagok' }).click();
+  await page.getByRole('button', { name: 'Csomagok', exact: true }).click();
   const chooser = page.locator('.panel', { hasText: 'Csomag telepítése' }).locator('input[type=file]');
   await chooser.setInputFiles(path.join(env().zips, 'browser-world.zip'));
   await expect(page.getByText(/Telepítve: Böngésző-világ/)).toBeVisible();

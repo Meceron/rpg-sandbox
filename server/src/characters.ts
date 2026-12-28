@@ -46,13 +46,13 @@ export class SqliteBook implements CharacterBook {
       .run(c.id, c.ownerId ?? null, c.rulesetId, c.name, JSON.stringify(c), Date.now());
   };
 
-  /** Remove the character and its picture (the picture belongs to the character alone). */
+  /** Remove the character and its pictures (they belong to the character alone). */
   remove = (id: string) => {
-    const picture = this.cache.get(id)?.portrait;
+    const { portrait, figure } = this.cache.get(id) ?? {};
     this.cache.delete(id);
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM characters WHERE id = ?').run(id);
-      if (picture) this.db.prepare('DELETE FROM portraits WHERE file = ?').run(picture);
+      for (const file of [portrait, figure]) if (file) this.db.prepare('DELETE FROM portraits WHERE file = ?').run(file);
     })();
   };
 

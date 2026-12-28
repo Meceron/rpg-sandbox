@@ -78,6 +78,7 @@ export function MapGenPanel({
   title,
   hint,
   boxed,
+  open,
   initial,
   size,
   painted,
@@ -89,6 +90,7 @@ export function MapGenPanel({
   hint: string;
   /** A part of the adventure's DM tools (no preview, a plain heading) instead of a fold-out of the editor. */
   boxed?: boolean;
+  open?: boolean;
   /** The recipe to start from (a stored one), and the sizes to use without one. */
   initial: { saved: MapGenSettings | null; cols: number; rows: number; feet: number };
   /** The size is somebody else's (the adventure's grid, set in the DM tools): the panel has no size fields and follows it. */
@@ -324,7 +326,7 @@ export function MapGenPanel({
       </div>
     );
   return (
-    <details className="panel map-generator">
+    <details className="panel map-generator" open={open}>
       <summary>
         <b>{title}</b> <span className="muted small">{hint}</span>
       </summary>
@@ -339,8 +341,11 @@ export function MapGenerator({
   run,
   onReload,
   onCreated,
+  open,
 }: {
   map: AtlasMapView;
+  /** Unfolded from the start. */
+  open?: boolean;
   run: (fn: () => Promise<unknown>) => Promise<void>;
   onReload: () => Promise<unknown> | void;
   /** A new map was made from this one ("Új térkép belőle"): the editor selects it. */
@@ -351,12 +356,15 @@ export function MapGenerator({
   return (
     <MapGenPanel
       title="🎲 Térkép generálása"
+      open={open}
       hint="biom, méret, seed → kép + hexa-terep egyben"
       initial={{ saved, cols: map.battle?.cols ?? 40, rows: map.battle?.rows ?? 30, feet: map.battle?.feetPerHex ?? 5 }}
       run={run}
     >
       {({ layout, settings, biome, busy, paint, work }) => {
-        const battle = { cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, terrain: layout.terrain, entrance: layout.entrance };
+        // (what belonged to the old picture goes with it; the creatures, the furniture and the chests stay)
+        const bare = { frame: null, walls: null, locks: null };
+        const battle = { cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, terrain: layout.terrain, entrance: layout.entrance, ...bare };
         // new layout + picture on this map
         const apply = () => {
           if ((!!map.image || hasTerrain) && !confirm('A térkép képe és terepe lecserélődik a generáltra. Folytatod?')) return;
@@ -377,7 +385,7 @@ export function MapGenerator({
           work(async () => {
             const { file, size } = await paint(b.terrain, b.cols, b.rows);
             await api.uploadAtlasImage(map.id, file);
-            await api.updateAtlasMap(map.id, { gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex } });
+            await api.updateAtlasMap(map.id, { battle: { frame: null }, gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex } });
             await onReload();
             return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
           });

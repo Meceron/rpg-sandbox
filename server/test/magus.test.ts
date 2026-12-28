@@ -1,10 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { getRuleset, modules, offsetToAxial, tokenTracks, type SystemTokenExt, type Token } from '@rpg/shared';
+import { AtlasStore } from '../src/atlas';
+import { closeDb } from '../src/db';
 import '../src/modules';
-import { addPlayer, createRoom, engineFor, getCharacterBook, handleMessage, type Actor, type Room } from '../src/rooms';
+import { addPlayer, createRoom, engineFor, getCharacterBook, handleMessage, setAtlas, type Actor, type Room } from '../src/rooms';
 import { buildView } from '../src/roomView';
 import { setGenericRng } from '../src/rules/generic';
+import { Workshops } from '../src/workshop';
 
 const dm: Actor = { role: 'dm', playerId: null };
 const def = () => getRuleset('magus').system!;
@@ -142,4 +148,61 @@ test('an enemy: the DM writes its numbers, the players do not get them', () => {
   assert.equal(seen(a.player).hp, undefined);
   orc.hidden = true;
   assert.throws(() => hit(room, a.player, a.t, orc, 80, 5), /Nincs ilyen token/);
+});
+
+test('the world editor: an enemy prepared on an atlas map keeps its sheet, a trial fight does not wear it, and the party meets it so', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'rpg-magus-'));
+  try {
+    const atlas = new AtlasStore(dir);
+    setAtlas(() => atlas.maps);
+    // the empty world fits every system: the one its adventures are played with is on the table
+    const shops = new Workshops(
+      () => atlas,
+      () => true,
+      undefined,
+      () => ['magus'],
+    );
+    const map = atlas.create({ name: 'Rom', kind: 'battle' });
+    atlas.setImage(map.id, 'aaaaaaaaaaaaaaaa.png');
+    const desk = shops.open('sandbox', map.id, 'ed');
+    assert.equal(desk.rulesetId, 'magus');
+    shops.handle(desk, dm, { type: 'addToken', token: { name: 'Ork', hp: 20, maxHp: 20, ...offsetToAxial(5, 5) } } as never);
+    shops.handle(desk, dm, { type: 'addToken', token: { name: 'Goblin', hp: 20, maxHp: 20, ...offsetToAxial(6, 5) } } as never);
+    const orc = () => desk.battle.tokens.find((t) => t.name === 'Ork')!;
+    const goblin = desk.battle.tokens.find((t) => t.name === 'Goblin')!;
+    const weapons = { fegyverek: [{ id: 'b1', name: 'Bárd', ke: 0, te: 5, ve: 5, sebzes: '1d10+2' }] };
+    shops.handle(desk, dm, { type: 'rule', action: 'setSheet', payload: { id: orc().id, sheet: { values: { sfe: 3, te: 41 }, items: weapons } } });
+    const sheet = (orc().ext as SystemTokenExt).sheet!;
+    assert.equal(sheet.values.sfe, 3);
+    const saved = () => atlas.get(map.id)!.battle!.tokens!.find((t) => t.name === 'Ork')!;
+    assert.deepEqual(saved().sheet, sheet);
+
+    // a trial fight: the wound and the lost Ép are gone after it
+    shops.handle(desk, dm, { type: 'rollInitiative', ids: [orc().id, goblin.id] });
+    shops.handle(desk, dm, { type: 'startCombat' });
+    shops.handle(desk, dm, {
+      type: 'rule',
+      action: 'act',
+      payload: { action: 'tamadas', attackerId: goblin.id, targetId: orc().id, mod: 60, dice: { roll: [100], damage: [9] } },
+    });
+    assert.ok(left(orc()).ep < 7);
+    shops.handle(desk, dm, { type: 'endCombat' });
+    assert.deepEqual([left(orc()).fp, left(orc()).ep], [20, 7]);
+
+    // the party arrives
+    const { room } = table();
+    room.worldId = 'sandbox';
+    handleMessage(room, dm, { type: 'travel', mapId: map.id });
+    const met = room.battle.tokens.find((t) => t.name === 'Ork')!;
+    assert.deepEqual((met.ext as SystemTokenExt).sheet, sheet);
+    // a table of another system takes the enemy without it
+    const other = createRoom('MAGDND', 'Más', 'dnd5e-wow', 'u-dm');
+    other.worldId = 'sandbox';
+    handleMessage(other, dm, { type: 'travel', mapId: map.id });
+    assert.equal(other.battle.tokens.find((t) => t.name === 'Ork')!.ext, undefined);
+  } finally {
+    setAtlas(() => []);
+    closeDb(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

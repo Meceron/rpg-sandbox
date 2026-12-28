@@ -363,6 +363,26 @@ export function cleanSheet(def: SystemDef, raw: unknown): SystemSheet {
   };
 }
 
+/**
+ * A sheet kept where its system is not at hand (an enemy of a saved map): only its shape and size are checked, `cleanSheet` does the rest
+ * when a table takes it. Undefined when there is nothing in it.
+ */
+export function looseSheet(raw: unknown): SystemSheet | undefined {
+  const entries = (x: unknown, limit: number) => Object.entries(x && typeof x === 'object' && !Array.isArray(x) ? x : {}).slice(0, limit);
+  const plain = (x: unknown): Record<string, number | string> =>
+    Object.fromEntries(
+      entries(x, 100).flatMap(([k, v]): [string, number | string][] =>
+        k.length > 40 ? [] : typeof v === 'string' ? [[k, v.slice(0, 60)]] : Number.isFinite(v) ? [[k, v as number]] : [],
+      ),
+    );
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SystemSheet>;
+  const values = plain(r.values);
+  const items = Object.fromEntries(
+    entries(r.items, 20).flatMap(([k, v]) => (k.length <= 40 && Array.isArray(v) ? [[k, v.slice(0, MAX_ITEMS).map((i) => plain(i) as SystemItem)]] : [])),
+  );
+  return Object.keys(values).length || Object.keys(items).length ? { values, items } : undefined;
+}
+
 /** Every number of a creature by name: its fields and what is counted from them, with `item` in hand (its columns are `item.<id>`). */
 export function sheetNumbers(def: SystemDef, sheet: SystemSheet, item?: SystemItem): Record<string, number> {
   const scope: Record<string, number> = {};

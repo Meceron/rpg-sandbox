@@ -47,7 +47,16 @@ export interface RulesEngine {
   /** A character sheet that came over the wire, cleaned for this system (the 5e engine knows the abilities, classes ...; another system keeps its data in `ext`). */
   sanitizeCharacter(
     input: unknown,
-    base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; previousFeats?: string[]; dm?: boolean },
+    base: {
+      id: string;
+      ownerId: string | null;
+      rulesetId: string;
+      worldId?: string;
+      portrait?: string;
+      figure?: string;
+      previousFeats?: string[];
+      dm?: boolean;
+    },
   ): Character;
   /** The initiative roll of a token, when the system does not use the core's "d<die> + bonus" (a dice pool, a card ...). The core logs `text`. */
   rollInitiative?(room: Room, t: Token): { value: number; text: string } | undefined;

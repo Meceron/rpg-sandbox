@@ -7,6 +7,7 @@ import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture
 import { cleanAmbient, type Ambient } from './light';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
+import { looseSheet, type SystemSheet } from './system';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 export interface Hint {
@@ -49,13 +50,15 @@ export interface SceneToken {
   hidden: boolean;
   q: number;
   r: number;
+  /** Its numbers in a system described as data (TÉ, VÉ, weapons ...). */
+  sheet?: SystemSheet;
 }
 
 /**
  * A whole battle saved into a scene: the map picture, the grid and its scale, the painted terrain (walls, doors ...), where the
  * enemies stand and where the party starts. "Start the scene" puts the table back into exactly this.
  */
-export interface SceneBattle {
+export interface SceneBattle extends MapThings {
   /** The picture: an adventure map (`atlas` false) or a global atlas map (true). */
   mapId: string;
   atlas: boolean;
@@ -63,23 +66,11 @@ export interface SceneBattle {
   cols: number;
   rows: number;
   feetPerHex: number;
-  /** Where the picture lies under the grid; absent = stretched over it. */
-  frame?: PictureFrame;
-  /** Thin walls and doors between the cells. */
-  walls?: ThinWall[];
   /** Terrain as text rows (see TERRAIN_CHARS). */
   terrain: string[];
   tokens: SceneToken[];
   /** A cell next to which the heroes are put (the middle of where the party stood when it was saved). */
   party: { q: number; r: number } | null;
-  /** The locks of the locked doors of the map ("q,r" -> lock); a locked door with no lock is bolted. */
-  locks?: Record<string, DoorLock>;
-  /** The chests of the map, closed and not yet found. */
-  chests?: Chest[];
-  /** The furniture of the map. */
-  furniture?: Furniture[];
-  /** The light without lamps; absent = day. */
-  ambient?: Ambient;
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -183,52 +174,25 @@ export function sanitizeChest(input: unknown, makeId: () => string): Chest | nul
   };
 }
 
-/** A saved battle cleaned up: sizes within the grid limits, terrain rows exactly rows x cols of known characters, at most 100 tokens inside the grid. */
-export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
-  const b = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
-  if (!b || typeof b.mapId !== 'string' || !/^[\w-]{1,40}$/.test(b.mapId)) return null;
-  const cols = num(b.cols, GRID_LIMITS.minCols, GRID_LIMITS.maxCols, 0);
-  const rows = num(b.rows, GRID_LIMITS.minRows, GRID_LIMITS.maxRows, 0);
-  if (!cols || !rows) return null;
-  const src = list(b.terrain, GRID_LIMITS.maxRows);
-  const terrain = Array.from({ length: rows }, (_, r) => {
-    const line = typeof src[r] === 'string' ? (src[r] as string) : '';
-    let out = '';
-    for (let c = 0; c < cols; c++) out += TERRAIN_SET.has(line[c]) ? line[c] : TERRAIN_CHARS.floor;
-    return out.replace(/\.+$/, ''); // trailing floor is the default and is not stored
-  });
-  const tokens = list(b.tokens, SCENE_BATTLE_LIMITS.tokens)
-    .filter((x) => x && typeof x.name === 'string' && Number.isFinite(Number(x.q)) && Number.isFinite(Number(x.r)))
-    .map((x): SceneToken => {
-      const maxHp = num(x.maxHp ?? x.hp, 1, 9999, 10);
-      return {
-        monsterId: typeof x.monsterId === 'string' && x.monsterId ? text(x.monsterId, 80) : null,
-        name: text(x.name, 40, 'Ellenség').trim() || 'Ellenség',
-        hp: num(x.hp, 0, 9999, maxHp),
-        maxHp,
-        ac: num(x.ac, 0, 50, 10),
-        speed: num(x.speed, 0, 300, 30),
-        initBonus: num(x.initBonus, -10, 30, 0),
-        color: typeof x.color === 'string' && COLOR.test(x.color) ? x.color : '#e0524d',
-        hidden: !!x.hidden,
-        q: num(x.q, -1000, 1000, 0),
-        r: num(x.r, -1000, 1000, 0),
-      };
-    });
-  const party =
-    b.party && Number.isFinite(Number(b.party.q)) && Number.isFinite(Number(b.party.r))
-      ? { q: num(b.party.q, -1000, 1000, 0), r: num(b.party.r, -1000, 1000, 0) }
-      : null;
+/** What a saved map carries besides its terrain (a scene's battle, a battle map of the atlas). */
+export interface MapThings {
+  /** Where the picture lies under the grid; absent = stretched over it. */
+  frame?: PictureFrame;
+  /** Thin walls and doors between the cells. */
+  walls?: ThinWall[];
+  /** The locks of the locked doors of the map ("q,r" -> lock); a locked door with no lock is bolted. */
+  locks?: Record<string, DoorLock>;
+  /** The chests of the map, closed and not yet found. */
+  chests?: Chest[];
+  /** The furniture of the map. */
+  furniture?: Furniture[];
+  /** The light without lamps; absent = day. */
+  ambient?: Ambient;
+}
+
+/** The things of a saved map cleaned; what is empty is left out. `terrain` are the cleaned rows of the same map (a lock needs its door). */
+export function cleanMapThings(b: Partial<Record<keyof MapThings, unknown>>, terrain: string[], cols: number, rows: number): MapThings {
   return {
-    mapId: b.mapId,
-    atlas: !!b.atlas,
-    opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
-    cols,
-    rows,
-    feetPerHex: num(b.feetPerHex, 1, 100, 5),
-    terrain,
-    tokens,
-    party,
     ...((): { frame?: PictureFrame } => {
       const frame = cleanFrame(b.frame);
       return frame ? { frame } : {};
@@ -256,6 +220,62 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
       return furniture.length ? { furniture } : {};
     })(),
     ...(cleanAmbient(b.ambient) ? { ambient: cleanAmbient(b.ambient) } : {}),
+  };
+}
+
+/** The enemies of a saved map cleaned, at most `limit` of them. */
+export const cleanSceneTokens = (input: unknown, limit: number): SceneToken[] =>
+  list(input, limit)
+    .filter((x) => x && typeof x.name === 'string' && Number.isFinite(Number(x.q)) && Number.isFinite(Number(x.r)))
+    .map((x): SceneToken => {
+      const maxHp = num(x.maxHp ?? x.hp, 1, 9999, 10);
+      const sheet = looseSheet(x.sheet);
+      return {
+        monsterId: typeof x.monsterId === 'string' && x.monsterId ? text(x.monsterId, 80) : null,
+        name: text(x.name, 40, 'Ellenség').trim() || 'Ellenség',
+        hp: num(x.hp, 0, 9999, maxHp),
+        maxHp,
+        ac: num(x.ac, 0, 50, 10),
+        speed: num(x.speed, 0, 300, 30),
+        initBonus: num(x.initBonus, -10, 30, 0),
+        color: typeof x.color === 'string' && COLOR.test(x.color) ? x.color : '#e0524d',
+        hidden: !!x.hidden,
+        q: num(x.q, -1000, 1000, 0),
+        r: num(x.r, -1000, 1000, 0),
+        ...(sheet ? { sheet } : {}),
+      };
+    });
+
+/** A saved battle cleaned up: sizes within the grid limits, terrain rows exactly rows x cols of known characters, at most 100 tokens inside the grid. */
+export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
+  const b = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
+  if (!b || typeof b.mapId !== 'string' || !/^[\w-]{1,40}$/.test(b.mapId)) return null;
+  const cols = num(b.cols, GRID_LIMITS.minCols, GRID_LIMITS.maxCols, 0);
+  const rows = num(b.rows, GRID_LIMITS.minRows, GRID_LIMITS.maxRows, 0);
+  if (!cols || !rows) return null;
+  const src = list(b.terrain, GRID_LIMITS.maxRows);
+  const terrain = Array.from({ length: rows }, (_, r) => {
+    const line = typeof src[r] === 'string' ? (src[r] as string) : '';
+    let out = '';
+    for (let c = 0; c < cols; c++) out += TERRAIN_SET.has(line[c]) ? line[c] : TERRAIN_CHARS.floor;
+    return out.replace(/\.+$/, ''); // trailing floor is the default and is not stored
+  });
+  const tokens = cleanSceneTokens(b.tokens, SCENE_BATTLE_LIMITS.tokens);
+  const party =
+    b.party && Number.isFinite(Number(b.party.q)) && Number.isFinite(Number(b.party.r))
+      ? { q: num(b.party.q, -1000, 1000, 0), r: num(b.party.r, -1000, 1000, 0) }
+      : null;
+  return {
+    mapId: b.mapId,
+    atlas: !!b.atlas,
+    opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
+    cols,
+    rows,
+    feetPerHex: num(b.feetPerHex, 1, 100, 5),
+    terrain,
+    tokens,
+    party,
+    ...cleanMapThings(b, terrain, cols, rows),
   };
 }
 

@@ -12,7 +12,7 @@ import { ThemePackError, listThemePacks, THEME_ZIP_BYTES, installThemePack, remo
 import { saveWorldBooks, WorldBooksError, saveWorldSubclasses } from '../worldbooks';
 
 export function packsRoutes(app: express.Express, c: Ctx): void {
-  const { DATA_DIR, store, worlds, requireEditor, requireUser, reloadImported, usedCatalogPictures } = c;
+  const { DATA_DIR, store, worlds, atlasChanged, requireEditor, requireUser, reloadImported, usedCatalogPictures } = c;
   // ---------- data packs: worlds and lexicons from .zip files (world editors) ----------
 
   const packLimit = limit(new RateLimiter(12, 12 / 600)); // installing unpacks up to 200 MB: a few at a time (counted only for editors; a several-file upload goes one by one)
@@ -133,6 +133,7 @@ export function packsRoutes(app: express.Express, c: Ctx): void {
         if (req.query.replace === '1' && modules.get(m.kind, m.id) && modules.isPack(m.kind, m.id)) {
           const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
           if (info.kind === 'lexicon') reloadCatalog();
+          else atlasChanged(info.id);
           console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
           return { ...info, updated: true };
         }
@@ -163,6 +164,7 @@ export function packsRoutes(app: express.Express, c: Ctx): void {
           throw new PackError(`Ez a csomag a(z) ${pack.manifest.kind}:${pack.manifest.id}-hez tartozik, nem ehhez: ${kind}:${req.params.id}.`, 409);
         const info = updatePack(DATA_DIR, pack, packUpdateHooks(user.username));
         if (info.kind === 'lexicon') reloadCatalog();
+        else atlasChanged(info.id);
         console.log(`Csomag frissítve: ${info.kind}:${info.id} (${user.username})`);
         return info;
       } finally {
@@ -176,8 +178,10 @@ export function packsRoutes(app: express.Express, c: Ctx): void {
     if (!kind) return res.status(404).json({ error: 'Nincs ilyen csomagfajta.' });
     packCall(res, () => {
       removePack(DATA_DIR, kind, req.params.id, (worldId) => store.all().some((r) => worldOf(r) === worldId));
-      if (kind === 'world') worlds.forget(req.params.id);
-      else reloadCatalog();
+      if (kind === 'world') {
+        worlds.forget(req.params.id);
+        atlasChanged(req.params.id);
+      } else reloadCatalog();
       return { ok: true };
     });
   });

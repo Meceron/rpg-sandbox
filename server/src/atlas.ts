@@ -6,11 +6,13 @@ import {
   DEFAULT_BATTLE,
   PIN_KINDS,
   TERRAIN_CHARS,
-  parseTerrainRows,
-  sanitizeLocks,
+  FOG_LIMITS,
+  cleanMapThings,
+  cleanSceneTokens,
   atlasChildren,
   atlasWouldLoop,
   cleanArc,
+  inBounds,
   sanitizeGenSettings,
   type Atlas,
   type AtlasBattle,
@@ -20,6 +22,7 @@ import {
   type AtlasMapView,
   type AtlasPin,
   type AtlasPinPatch,
+  type FurnitureImage,
   type PinKind,
 } from '@rpg/shared';
 import { openDb, type Db } from './db';
@@ -54,12 +57,18 @@ export function normalizeTerrainRows(rows: unknown, cols: number, rowCount: numb
   });
 }
 
-function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: AtlasBattle): AtlasBattle {
+function sanitizeBattle(input: AtlasMapPatch['battle'], base: AtlasBattle): AtlasBattle {
   const cols = clampInt(input?.cols, 4, ATLAS_LIMITS.terrainCols, base.cols);
   const rows = clampInt(input?.rows, 4, ATLAS_LIMITS.terrainRows, base.rows);
   const terrain = normalizeTerrainRows(input?.terrain ?? base.terrain, cols, rows);
-  // the locks follow the terrain: a lock only stays on a cell that is still a locked door
-  const locks = sanitizeLocks(input && 'locks' in input ? input.locks : base.locks, parseTerrainRows(terrain, cols, rows), cols, rows);
+  // what the change does not name stays as it is; the locks follow the terrain: a lock only stays on a cell that is still a locked door
+  const from = { ...base, ...input };
+  const inside = (x: { q: number; r: number }) => inBounds(cols, rows, x.q, x.r);
+  const { chests, furniture, ...things } = cleanMapThings(from, terrain, cols, rows);
+  const tokens = cleanSceneTokens(from.tokens, ATLAS_LIMITS.tokens).filter(inside);
+  const kept = { chests: chests?.filter(inside) ?? [], furniture: furniture?.filter(inside) ?? [] };
+  const vision = Number(from.visionFt);
+  const opacity = clampNum(from.opacity, 0.2, 1, 1);
   const arc = cleanArc(input && 'arc' in input ? input.arc : base.arc);
   return {
     cols,
@@ -67,7 +76,13 @@ function sanitizeBattle(input: Partial<AtlasBattle> | null | undefined, base: At
     feetPerHex: clampInt(input?.feetPerHex, 1, 100, base.feetPerHex),
     terrain,
     entrance: { x: clampNum(input?.entrance?.x, 0, 1, base.entrance.x), y: clampNum(input?.entrance?.y, 0, 1, base.entrance.y) },
-    ...(locks ? { locks } : {}),
+    ...things,
+    ...(kept.chests.length ? { chests: kept.chests } : {}),
+    ...(kept.furniture.length ? { furniture: kept.furniture } : {}),
+    ...(tokens.length ? { tokens } : {}),
+    ...(opacity < 1 ? { opacity } : {}),
+    ...(typeof from.fog === 'boolean' ? { fog: from.fog } : {}),
+    ...(from.visionFt !== undefined && Number.isFinite(vision) ? { visionFt: clampInt(vision, FOG_LIMITS.minFt, FOG_LIMITS.maxFt, FOG_LIMITS.defaultFt) } : {}),
     ...(arc < 360 ? { arc } : {}), // 360 is the default: left out
   };
 }
@@ -305,7 +320,16 @@ export class AtlasStore {
   }
 
   usedFiles(): Set<string> {
-    return new Set(this.maps.map((m) => m.file).filter((f): f is string => !!f));
+    return new Set(this.maps.flatMap((m) => [m.file, ...(m.furnitureImages ?? []).map((i) => i.file)]).filter((f): f is string => !!f));
+  }
+
+  /** The editors' own furniture pictures of a map (the files are stored already); a piece whose picture is gone goes with it. */
+  setFurnitureImages(id: string, images: FurnitureImage[]): void {
+    const m = this.must(id);
+    if (images.length) m.furnitureImages = images.map((i) => ({ ...i }));
+    else delete m.furnitureImages;
+    if (m.battle?.furniture) m.battle.furniture = m.battle.furniture.filter((f) => !f.image || images.some((i) => i.file === f.image));
+    this.store.save();
   }
 
   addPin(mapId: string, input: { x?: unknown; y?: unknown; kind?: unknown }): AtlasPin {

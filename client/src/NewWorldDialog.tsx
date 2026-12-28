@@ -61,7 +61,7 @@ export function NewWorldDialog({ onCreated, onClose }: { onCreated: (worldId: st
             </select>
           </label>
           <p className="muted small">
-            Üres atlasszal indul. A könyveit a 📚 Szabályok, a térképeit a 🗺 Térképek fülön adod hozzá; törölni a 📦 Csomagok fülön lehet.
+            Üres atlasszal indul. A könyveit a Szabályok, a térképeit a 🗺 Térképek fülön adod hozzá; törölni a Csomagok fülön lehet.
           </p>
           {error && <p className="error">{error}</p>}
           <div className="btn-row">

@@ -12,7 +12,7 @@ import { Icon } from './icons';
 import { useImageKey } from './imageKey';
 import { Avatar } from './Portrait';
 import { ThemePicker } from './ThemePicker';
-import { WorldEditorModal } from './WorldEditor';
+import { WorldEditor } from './WorldEditor';
 
 /** The adventure opened last: it stands on the page when one comes back. */
 const LAST = 'rpg:last-room';
@@ -280,6 +280,7 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         : ['Még nincs karaktered ebben a kalandban: bent hozhatod be.']
       : ['Készíts egy karaktert, és csatlakozz a DM-től kapott kulccsal, vagy indíts saját kalandot.'];
 
+  if (dialog === 'editor') return <WorldEditor auth={auth} onClose={() => (setDialog(null), refresh())} onLoggedOut={onLoggedOut} />;
   return (
     <div className="home">
       <HomeScene />
@@ -449,7 +450,6 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
         <NewAdventureDialog rulesets={rulesets} busy={busy} error={error} onCreate={(...a) => void createAdventure(...a)} onClose={() => setDialog(null)} />
       )}
       {dialog === 'account' && <AccountModal username={auth.user.username} onClose={() => setDialog(null)} onDeleted={onLoggedOut} />}
-      {dialog === 'editor' && <WorldEditorModal onClose={() => setDialog(null)} onLoggedOut={onLoggedOut} />}
       {library && (
         <CharacterLibraryModal
           characters={heroes}

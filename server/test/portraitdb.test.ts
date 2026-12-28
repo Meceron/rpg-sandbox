@@ -43,7 +43,7 @@ test('a picture is stored under its name with its type, read back byte for byte,
   }
 });
 
-test('removing a character takes its picture with it, and only its own', () => {
+test('removing a character takes its pictures with it, and only its own', () => {
   const dir = tmp();
   try {
     const book = new SqliteBook(dir);
@@ -51,13 +51,15 @@ test('removing a character takes its picture with it, and only its own', () => {
       sanitizeCharacter({ name: id }, catalogOf('dnd5e-wow'), { id, ownerId: 'u1', rulesetId: 'dnd5e-wow', portrait }, () => 'e');
     savePortrait(dir, '1111111111111111.png', PNG);
     savePortrait(dir, '2222222222222222.png', PNG);
-    book.put(make('a', '1111111111111111.png'));
+    savePortrait(dir, '3333333333333333.png', PNG);
+    book.put({ ...make('a', '1111111111111111.png'), figure: '3333333333333333.png' });
     book.put(make('b', '2222222222222222.png'));
     book.put(make('c'));
     book.remove('c'); // no picture: nothing else goes
-    assert.equal(portraitCount(dir), 2);
+    assert.equal(portraitCount(dir), 3);
     book.remove('a');
     assert.equal(readPortrait(dir, '1111111111111111.png'), null);
+    assert.equal(readPortrait(dir, '3333333333333333.png'), null);
     assert.ok(readPortrait(dir, '2222222222222222.png'));
     book.remove('nincs-ilyen');
     assert.equal(portraitCount(dir), 1);

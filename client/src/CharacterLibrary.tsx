@@ -92,6 +92,16 @@ export function CharacterLibraryModal({
       onChanged();
     });
 
+  /** A picture is stored by its upload already: the list and the page behind take it over, the unsaved edits stay. */
+  const pictured = (kind: 'portrait' | 'figure', file: string | null) => {
+    if (!draft) return;
+    const take = (c: Character) => (c.id === draft.id ? { ...c, [kind]: file ?? undefined } : c);
+    setDraft((d) => d && take(d));
+    setList((l) => l.map(take));
+    if (base.current) base.current = take(base.current);
+    onChanged();
+  };
+
   const remove = () =>
     run(async () => {
       if (!draft || !confirm(`Törlöd a karaktert: ${draft.name}? Minden kalandból is kikerül.`)) return;
@@ -210,7 +220,8 @@ export function CharacterLibraryModal({
                     setDraft((d) => (d ? { ...d, ...p } : d));
                     setDirty(true);
                   }}
-                  onPortrait={(f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
+                  onPortrait={(f) => pictured('portrait', f)}
+                  onFigure={(f) => pictured('figure', f)}
                   actions={
                     <>
                       <button className="primary" disabled={!dirty || busy} onClick={() => save()}>

@@ -1,0 +1,240 @@
+/* The maps of the world editor (WorldMaps.tsx): the tree at the left, the chosen map with the DM's console beside it. */
+.editor-tabs {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+.editor-tabs button {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.editor-tabs button.on {
+  background: var(--accent-1);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.world-editor .top-side select {
+  max-width: 170px;
+}
+@media (max-width: 1500px) {
+  .editor-tabs button {
+    padding: 0 7px;
+  }
+  .editor-tabs .icon {
+    display: none;
+  }
+}
+.world-maps {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.map-tree {
+  flex: none;
+  width: 264px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--bg2);
+}
+.map-tree[hidden] {
+  display: none;
+}
+.map-tree > input {
+  flex: none;
+  margin-right: 34px;
+}
+.map-tree > .list {
+  flex: 1;
+  min-height: 90px;
+  margin: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.tree-toggle {
+  position: absolute;
+  z-index: 8;
+  top: 10px;
+  left: 230px;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+}
+.tree-toggle[aria-expanded='false'] {
+  left: 0;
+}
+.map-row {
+  display: flex;
+  align-items: center;
+}
+:root .map-row button {
+  background: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--text);
+  text-shadow: none;
+}
+:root .map-row .map-fold {
+  flex: none;
+  width: 22px;
+  padding: 4px 0;
+  text-align: center;
+}
+.map-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  text-align: left;
+}
+:root .map-row .map-pick:hover {
+  border-color: var(--line);
+}
+:root .map-row.sel .map-pick {
+  background: var(--accent-1);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.map-note {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.map-new {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.map-new > .btn {
+  text-align: center;
+}
+.map-new :is(h4, p) {
+  margin: 0;
+}
+.map-desk {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.map-desk.none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+/* the console beside the tree has less room, and one more mode */
+.map-desk .dm-console {
+  grid-template-columns: 190px minmax(0, 1fr) minmax(0, 590px);
+  gap: 10px;
+  padding: 10px;
+}
+.map-desk .dm-console.free {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+}
+.map-desk .mode-tabs button {
+  padding-inline: 3px;
+}
+.map-desk .mode-tabs .icon {
+  display: none;
+}
+.map-desk .dm-console.free .command-card {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.table-state {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 40%;
+  margin: 0;
+  padding: 5px 12px;
+  background: var(--bg2);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* the pins' picture, over the map of a battle map and alone on a free one */
+.pin-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg);
+}
+.pin-stage.wide {
+  overflow: auto;
+  place-items: start;
+}
+.pin-stage .pin-canvas {
+  max-height: 100%;
+}
+.pin-stage:not(.wide) .pin-canvas img {
+  max-height: calc(100vh - 300px);
+}
+.pin-stage.wide .pin-canvas,
+.pin-stage.wide .pin-canvas img {
+  max-width: none;
+  max-height: none;
+}
+.pin-zoom {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 14px;
+}
+.pin-stage.wide .pin-zoom {
+  position: sticky;
+  justify-self: end;
+  margin-bottom: -40px;
+}
+.pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pin-form .row {
+  gap: 8px;
+}
+.pin-form :is(label, input, select, textarea) {
+  min-width: 0;
+}
+.pin-form textarea {
+  resize: none;
+}
+.map-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.map-info > p {
+  margin: -6px 0 0;
+}
+
+/* the generator was made for a wide window: in the drawer its rows break */
+.drawer .map-generator .row {
+  flex-wrap: wrap;
+}
+.drawer .crop-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.world-editor .editor-pane > .map-editor {
+  max-width: 1100px;
+}

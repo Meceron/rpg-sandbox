@@ -40,7 +40,7 @@ try {
   mkdirSync(out, { recursive: true });
   const file = path.join(out, r.file);
   writeFileSync(file, r.zip);
-  console.log(`\nZip: ${file} (${(r.zip.length / 1024).toFixed(0)} KB). Telepítés: 🌍 Világszerkesztő → 📦 Csomagok → 📚 Szabálykönyvek.\n`);
+  console.log(`\nZip: ${file} (${(r.zip.length / 1024).toFixed(0)} KB). Telepítés: 🌍 Világszerkesztő → Csomagok → 📚 Szabálykönyvek.\n`);
 } catch (e) {
   console.error(`\n✘ ${e instanceof PackError ? e.message : (e as Error).message}\n`);
   process.exit(1);

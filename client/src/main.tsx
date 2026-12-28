@@ -10,6 +10,7 @@ import '@fontsource/alegreya-sans/500.css';
 import '@fontsource/alegreya-sans/700.css';
 import './styles.css';
 import './dm.css';
+import './editor.css';
 import './player.css';
 import './home.css';
 import './sheet.css';

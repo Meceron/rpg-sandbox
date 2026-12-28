@@ -1,5 +1,5 @@
 // Importer: bestiary books from three places -> DATA_DIR/catalog/bestiary-<from>.json, then `npm run pack:build-books -w server` makes a
-// lexicon zip of each book (the "Bestiary" packs on the 📦 Csomagok tab).
+// lexicon zip of each book (the "Bestiary" packs on the Csomagok tab).
 //   docker compose exec server npm run import:bestiary -w server                                (all three, the default books)
 //   docker compose exec server npm run import:bestiary -w server -- --from 5etools --books MM,XMM
 //   docker compose exec server npm run import:bestiary -w server -- --books ALL                 (every 5e.tools book and adventure)

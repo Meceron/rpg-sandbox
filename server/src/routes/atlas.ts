@@ -7,11 +7,13 @@ import { AtlasError, AtlasStore, atlasMapView } from '../atlas';
 import { pruneUploads, MAX_IMAGE_BYTES, detectImage, imageProblem } from '../images';
 
 export function atlasRoutes(app: express.Express, c: Ctx): void {
-  const { requireEditor, worldOfRequest, sendAtlasImage } = c;
+  const { requireEditor, worldOfRequest, sendAtlasImage, atlasChanged, workshops, accounts } = c;
   /** Run an atlas edit: AtlasErrors become their HTTP status, everything else a 500. */
-  function atlasCall(res: express.Response, fn: () => unknown): void {
+  function atlasCall(res: express.Response, fn: () => unknown, changed?: AtlasStore): void {
     try {
-      res.json(fn());
+      const out = fn();
+      if (changed) atlasChanged(changed.worldId); // whoever has a map of it on their table sees the change
+      res.json(out);
     } catch (e) {
       if (e instanceof AtlasError) res.status(e.status).json({ error: e.message });
       else {
@@ -37,37 +39,52 @@ export function atlasRoutes(app: express.Express, c: Ctx): void {
 
   app.post('/api/atlas/maps', (req, res) => {
     const atlas = editorAtlas(req, res);
-    if (atlas) atlasCall(res, () => atlasMapView(atlas.create(req.body ?? {})));
+    if (atlas) atlasCall(res, () => atlasMapView(atlas.create(req.body ?? {})), atlas);
   });
 
   app.put('/api/atlas/maps/:id', (req, res) => {
     const atlas = editorAtlas(req, res);
-    if (atlas) atlasCall(res, () => atlasMapView(atlas.update(req.params.id, req.body ?? {})));
+    if (atlas) atlasCall(res, () => atlasMapView(atlas.update(req.params.id, req.body ?? {})), atlas);
   });
 
   app.delete('/api/atlas/maps/:id', (req, res) => {
     const atlas = editorAtlas(req, res);
     if (!atlas) return;
-    atlasCall(res, () => {
-      const removed = atlas.remove(req.params.id);
-      pruneUploads(atlas.imageDir, atlas.usedFiles());
-      return { ok: true, id: removed.id };
-    });
+    atlasCall(
+      res,
+      () => {
+        const removed = atlas.remove(req.params.id);
+        pruneUploads(atlas.imageDir, atlas.usedFiles());
+        return { ok: true, id: removed.id };
+      },
+      atlas,
+    );
   });
 
   app.post('/api/atlas/maps/:id/pins', (req, res) => {
     const atlas = editorAtlas(req, res);
-    if (atlas) atlasCall(res, () => atlas.addPin(req.params.id, req.body ?? {}));
+    if (atlas) atlasCall(res, () => atlas.addPin(req.params.id, req.body ?? {}), atlas);
   });
 
   app.put('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
     const atlas = editorAtlas(req, res);
-    if (atlas) atlasCall(res, () => atlas.updatePin(req.params.id, req.params.pinId, req.body ?? {}));
+    if (atlas) atlasCall(res, () => atlas.updatePin(req.params.id, req.params.pinId, req.body ?? {}), atlas);
   });
 
   app.delete('/api/atlas/maps/:id/pins/:pinId', (req, res) => {
     const atlas = editorAtlas(req, res);
-    if (atlas) atlasCall(res, () => (atlas.deletePin(req.params.id, req.params.pinId), { ok: true }));
+    if (atlas) atlasCall(res, () => (atlas.deletePin(req.params.id, req.params.pinId), { ok: true }), atlas);
+  });
+
+  // A battle map on a table of its own (see workshop.ts): the code opens a WebSocket like that of an adventure, for this editor only.
+  app.post('/api/atlas/maps/:id/workshop', (req, res) => {
+    const user = requireEditor(req, res);
+    if (!user) return;
+    const atlas = worldOfRequest(req);
+    if (!atlas) return res.status(404).json({ error: 'Nincs ilyen világ.' });
+    const holder = workshops.heldBy(atlas.worldId, req.params.id, user.id);
+    if (holder) return res.status(409).json({ error: `${accounts.getUser(holder)?.username ?? 'Valaki más'} most szerkeszti ezt a térképet.` });
+    atlasCall(res, () => ({ code: workshops.open(atlas.worldId, req.params.id, user.id).code }));
   });
 
   // Image upload: the raw body is the picture (checked by its magic bytes, like the adventure maps).
@@ -85,11 +102,15 @@ export function atlasRoutes(app: express.Express, c: Ctx): void {
     if (!atlas.get(req.params.id)) return res.status(404).json({ error: 'Nincs ilyen térkép.' });
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
     writeFileSync(path.join(atlas.imageDir, file), body);
-    atlasCall(res, () => {
-      atlas.setImage(req.params.id, file);
-      pruneUploads(atlas.imageDir, atlas.usedFiles());
-      return { id: req.params.id, file };
-    });
+    atlasCall(
+      res,
+      () => {
+        atlas.setImage(req.params.id, file);
+        pruneUploads(atlas.imageDir, atlas.usedFiles());
+        return { id: req.params.id, file };
+      },
+      atlas,
+    );
   });
 
   app.get('/api/atlas/maps/:id/image', (req, res) => {
