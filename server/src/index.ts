@@ -173,6 +173,8 @@ const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, vá
 const mapUploadLimit = perMinuteLimit(60); // big pictures, and the generator's drawings
 const furnitureUploadLimit = perMinuteLimit(30);
 const furnitureImageLimit = perMinuteLimit(600);
+const mapImageLimit = perMinuteLimit(600);
+const sceneTableLimit = perMinuteLimit(60, 'Túl sok jelenetet nyitsz meg egyszerre, várj egy percet.');
 const heroPictureLimit = perMinuteLimit(30);
 const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
@@ -848,7 +850,7 @@ app.post('/api/rooms/:code/maps', mapUploadLimit, express.raw({ type: () => true
 });
 
 // Image download: <img> tags cannot send headers, so the image key may come as ?k=. Players only get shared maps.
-app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
+app.get('/api/rooms/:code/maps/:mapId/image', mapImageLimit, (req, res) => {
   const room = tableOf(req.params.code);
   const actor = room ? actorIn(room, imageUser(req)) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
@@ -960,7 +962,7 @@ const sceneTables = new SceneTables(
 );
 
 // The DM builds a scene on a table of its own (see scenetable.ts): a new one, or one the adventure has. The code opens a WebSocket for the DM.
-app.post('/api/rooms/:code/scene-table', (req, res) => {
+app.post('/api/rooms/:code/scene-table', sceneTableLimit, (req, res) => {
   const room = dmRoom(req, res);
   if (!room) return;
   const { sceneId, title, atlasMapId } = (req.body ?? {}) as Record<string, unknown>;
