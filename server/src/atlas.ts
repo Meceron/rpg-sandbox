@@ -24,6 +24,7 @@ import {
   type AtlasPinPatch,
   type FurnitureImage,
   type PinKind,
+  withPictureLights,
 } from '@rpg/shared';
 import { openDb, type Db } from './db';
 
@@ -64,9 +65,10 @@ function sanitizeBattle(input: AtlasMapPatch['battle'], base: AtlasBattle): Atla
   // what the change does not name stays as it is; the locks follow the terrain: a lock only stays on a cell that is still a locked door
   const from = { ...base, ...input };
   const inside = (x: { q: number; r: number }) => inBounds(cols, rows, x.q, x.r);
-  const { chests, furniture, ...things } = cleanMapThings(from, terrain, cols, rows);
+  const { chests, furniture = [], ...things } = cleanMapThings(from, terrain, cols, rows);
+  const lit = input?.lights === undefined ? furniture : withPictureLights(furniture, input.lights, input.terrain === undefined, inside, newId);
   const tokens = cleanSceneTokens(from.tokens, ATLAS_LIMITS.tokens).filter(inside);
-  const kept = { chests: chests?.filter(inside) ?? [], furniture: furniture?.filter(inside) ?? [] };
+  const kept = { chests: chests?.filter(inside) ?? [], furniture: lit.filter(inside) };
   const vision = Number(from.visionFt);
   const opacity = clampNum(from.opacity, 0.2, 1, 1);
   const arc = cleanArc(input && 'arc' in input ? input.arc : base.arc);

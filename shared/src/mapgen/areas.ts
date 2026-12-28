@@ -4,6 +4,7 @@
 import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
 import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop } from './buildings';
+import { furnitureById, type Furniture } from '../furniture';
 import { fbm, seedOf } from './noise';
 import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain } from './terrain';
 
@@ -167,6 +168,16 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     }
   }
   return out;
+}
+
+/** The lights of the fires painted in the buildings: unseen ones, since the hearths and candles themselves are on the picture. */
+export function areaLights(terrain: string[], cols: number, rows: number, areas: GenArea[]): Pick<Furniture, 'kind' | 'q' | 'r' | 'light'>[] {
+  return areaLayout(BIOMES[0], areas, cols, rows).props.flatMap((p) => {
+    const light = p.kind === 'hearth' || p.kind === 'candle' ? furnitureById(p.kind)?.light : undefined;
+    // where the DM painted a wall or water, the painter leaves the piece out too (a missing cell is floor)
+    if (!light || !walkable(terrain[p.row]?.[p.col] ?? '.')) return [];
+    return [{ kind: 'glow', ...offsetToAxial(p.col, p.row), light }];
+  });
 }
 
 const walkable = (ch: string): boolean => ch !== '#' && ch !== '~';

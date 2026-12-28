@@ -39,6 +39,8 @@ Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`,
 - `renderMap` (`areas` opció): minden képpontnak saját kinézete van; a tájak egymásba mosódnak, az épületek **egyenes rácson** rajzolódnak (a páratlan sorok fél mezős eltolása nélkül), ezért a falaik egyenesek. A képi fal és a hexa-fal legfeljebb negyed mezőnyit tér el.
 - **Berendezés:** az útban lévő bútor (asztal, ágy, pult, stand) nehéz terep, a szőnyeg és a gyertya padló.
 
+- **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít (`areaLights`): a képpel együtt láthatatlan fényként kerül a pályára, a DM a Berendezés fülön el is olthatja. Újrarajzoláskor a DM saját fényei és az eloltott tüzek megmaradnak, a levett épületé eltűnik; új terepnél minden régi láthatatlan fény lecserélődik.
+
 Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben. A felület az `AreaPlacer.tsx`.
 
 ## Stílus: rajzfilmes és realisztikus
