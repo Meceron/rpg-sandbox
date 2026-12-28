@@ -38,7 +38,9 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await page.screenshot({ path: test.info().outputPath('editor.png') });
   page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
-  await expect(page.locator('.map-generator')).toContainText('Kész: ', { timeout: 30_000 });
+  await expect(page.locator('.map-generator')).toContainText('1 tűz és gyertya világít', { timeout: 30_000 });
+  await dmMode(page, 'Berendezés');
+  await expect(page.locator('g.furniture[data-kind="glow"]')).toHaveCount(1);
   // the recipe is stored with the map
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
@@ -102,6 +104,10 @@ test('an adventure: a house placed on the painted terrain changes only its own s
   await gen.getByRole('button', { name: /Területek a festett terepre/ }).click();
   await expect(gen).toContainText('A területek a pályán vannak: 1 darab', { timeout: 30_000 });
   await expect(gen).toContainText('A harci pálya ezt mutatja.');
+  // the house's hearth shines: the DM finds its mark while arranging
+  await expect(gen).toContainText('1 tűz és gyertya világít');
+  await dmMode(page, 'Berendezés');
+  await expect(page.locator('g.furniture[data-kind="glow"]')).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath('adventure.png') });
   // remembered in this browser until it is taken off
   await page.reload();

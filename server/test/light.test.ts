@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  areaLights,
+  axialToOffset,
+  generateMap,
   darkSenses,
   darkvisionIn,
   emptyCharacter,
@@ -239,4 +242,42 @@ test('how far the features and senses let somebody see in the dark', () => {
   assert.equal(darkSenses(['Blindsight 10 ft.', 'Darkvision 120 ft.', 'passive Perception 13']), 120);
   assert.equal(darkSenses(['passive Perception 13']), 0);
   assert.equal(darkSenses(undefined), 0);
+});
+
+test('the fires of a generated building shine; drawn again, the DM’s own lights and what they put out stay', () => {
+  const { room, map, view } = table();
+  const areas = [
+    { kind: 'house', col: 1, row: 1, w: 9, h: 7 },
+    { kind: 'temple', col: 11, row: 0, w: 7, h: 9 },
+  ];
+  const { terrain } = generateMap({ biome: 'plains', cols: 20, rows: 9, seed: 'x', areas });
+  const lights = areaLights(terrain, 20, 9, areas);
+  assert.deepEqual(lights.map((l) => l.light).sort(), [10, 10, 40]);
+  const [hearth] = lights.filter((l) => l.light === 40);
+  const wall = terrain.map((row, r) => [...row].map((ch, c) => (at(c, r).q === hearth.q && at(c, r).r === hearth.r ? '#' : ch)).join(''));
+  assert.equal(areaLights(wall, 20, 9, areas).length, 2, 'no fire where the DM painted a wall');
+
+  const draw = (list: typeof lights, grid = {}) => handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, lights: list, ...grid });
+  const glows = () => (room.battle.furniture ?? []).map((f) => [f.kind, f.light ?? 30, !!f.out]);
+  draw(lights, { cols: 20, rows: 9 });
+  handleMessage(room, dm, { type: 'setTerrainRows', rows: terrain });
+  handleMessage(room, dm, { type: 'setAmbient', ambient: 'dark' });
+  const fire = room.battle.furniture!.find((f) => f.light === 40)!;
+  const place = axialToOffset(fire.q, fire.r);
+  assert.equal(view(dm).light![place.row][place.col], '4');
+  assert.equal(view(dm).light![8]?.[0] ?? '0', '0', 'the walls of the house keep the light in');
+
+  handleMessage(room, dm, { type: 'saveFurniture', item: { id: fire.id, out: true } });
+  handleMessage(room, dm, { type: 'saveFurniture', item: { kind: 'glow', ...at(0, 8) } });
+  draw([hearth]); // the temple was taken off
+  assert.deepEqual(glows(), [
+    ['glow', 40, true],
+    ['glow', 30, false],
+  ]);
+  draw(lights, { cols: 20, rows: 9 });
+  assert.deepEqual(
+    glows().map((g) => g[2]),
+    [false, false, false],
+    'a new map: everything unseen is that of the new picture',
+  );
 });

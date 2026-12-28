@@ -9,6 +9,7 @@ import {
   generateMap,
   sanitizeAreas,
   stampAreas,
+  areaLights,
   renderMap,
   fractionToCell,
   sanitizeGenSettings,
@@ -57,6 +58,10 @@ export async function paintMap(
   for (const q of [0.8, 0.7, 0.6]) if (blob.size > 7.5 * 1024 * 1024) blob = await toBlob(el, q);
   return { file: new File([blob], 'generalt.jpg', { type: 'image/jpeg' }), size: `${img.width} × ${img.height} képpont` };
 }
+
+/** What to tell the DM of the fires on a new picture. */
+const litNote = (lights: unknown[]): string =>
+  lights.length ? ` ${lights.length} tűz és gyertya világít rajta: félhomályban és sötétben látszik (Köd fül).` : '';
 
 /** The placed areas of an adventure, kept in this browser (they only matter while its background is being made). */
 const readAreas = (key: string): GenArea[] => {
@@ -383,10 +388,19 @@ export function MapGenerator({
       initial={{ saved, cols: map.battle?.cols ?? 40, rows: map.battle?.rows ?? 30, feet: map.battle?.feetPerHex ?? 5 }}
       run={run}
     >
-      {({ layout, settings, biome, busy, paint, work }) => {
+      {({ layout, settings, biome, busy, areas, paint, work }) => {
+        const lights = areaLights(layout.terrain, layout.cols, layout.rows, areas);
         // (what belonged to the old picture goes with it; the creatures, the furniture and the chests stay)
         const bare = { frame: null, walls: null, locks: null };
-        const battle = { cols: layout.cols, rows: layout.rows, feetPerHex: settings.feetPerHex, terrain: layout.terrain, entrance: layout.entrance, ...bare };
+        const battle = {
+          cols: layout.cols,
+          rows: layout.rows,
+          feetPerHex: settings.feetPerHex,
+          terrain: layout.terrain,
+          entrance: layout.entrance,
+          lights,
+          ...bare,
+        };
         // new layout + picture on this map
         const apply = () => {
           if ((!!map.image || hasTerrain) && !confirm('A térkép képe és terepe lecserélődik a generáltra. Folytatod?')) return;
@@ -395,7 +409,7 @@ export function MapGenerator({
             await api.uploadAtlasImage(map.id, file);
             await api.updateAtlasMap(map.id, { kind: 'battle', battle, gen: settings });
             await onReload();
-            return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+            return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${litNote(lights)}`;
           });
         };
         // the same layout (as it is on the map now, with every hand edit), painted again in the chosen style
@@ -407,9 +421,13 @@ export function MapGenerator({
           work(async () => {
             const { file, size } = await paint(b.terrain, b.cols, b.rows);
             await api.uploadAtlasImage(map.id, file);
-            await api.updateAtlasMap(map.id, { battle: { frame: null }, gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex } });
+            const fires = areaLights(b.terrain, b.cols, b.rows, areas);
+            await api.updateAtlasMap(map.id, {
+              battle: { frame: null, lights: fires },
+              gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex },
+            });
             await onReload();
-            return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
+            return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.${litNote(fires)}`;
           });
         };
         // a new map next to this one from the panel's settings; this map stays as it is
@@ -425,7 +443,7 @@ export function MapGenerator({
             await api.updateAtlasMap(created.id, { battle, gen: settings });
             await onReload();
             onCreated?.(created.id);
-            return `Új térkép kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+            return `Új térkép kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${litNote(lights)}`;
           });
         return (
           <>
@@ -465,9 +483,11 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const ours = !!mine && b.background?.mapId === mine.id;
 
   /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
-  const setPicture = async (file: File, grid?: { cols: number; rows: number }) => {
+  const setPicture = async (file: File, terrain: string[], grid?: { cols: number; rows: number }): Promise<string> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid });
+    const lights = areaLights(terrain, grid?.cols ?? b.cols, grid?.rows ?? b.rows, areas);
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, lights });
+    return litNote(lights);
   };
 
   // the background from the terrain as it is on the grid now (every hand-painted cell, doors ...); the terrain stays
@@ -475,8 +495,8 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     if (b.background && !ours && !confirm('A harci pálya mostani háttere lecserélődik az újrarajzolttal. Folytatod?')) return;
     work(async () => {
       const { file, size } = await paint(b.terrainRows, b.cols, b.rows);
-      await setPicture(file);
-      return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.`;
+      const lit = await setPicture(file, b.terrainRows);
+      return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.${lit}`;
     });
   };
 
@@ -486,9 +506,9 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     work(async () => {
       const terrain = stampAreas(b.terrainRows, b.cols, b.rows, areas, biome);
       const { file, size } = await paint(terrain, b.cols, b.rows);
-      await setPicture(file);
+      const lit = await setPicture(file, terrain);
       send({ type: 'setTerrainRows', rows: terrain });
-      return `A területek a pályán vannak: ${areas.length} darab, ${size}.`;
+      return `A területek a pályán vannak: ${areas.length} darab, ${size}.${lit}`;
     });
   };
 
@@ -497,10 +517,10 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     if ((painted || b.background) && !ours && !confirm('A harci pálya terepe és háttere lecserélődik a generáltra. Folytatod?')) return;
     work(async () => {
       const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
-      await setPicture(file, { cols: layout.cols, rows: layout.rows });
+      const lit = await setPicture(file, layout.terrain, { cols: layout.cols, rows: layout.rows });
       send({ type: 'setTerrainRows', rows: layout.terrain });
       send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
-      return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.`;
+      return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${lit}`;
     });
   };
 

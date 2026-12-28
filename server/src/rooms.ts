@@ -6,7 +6,7 @@ import {
   cleanAmbient,
   cleanCarried,
   furnitureById,
-  sanitizeFurniture,
+  withPictureLights,
   type Furniture,
   atThinWall,
   cleanFrame,
@@ -902,12 +902,14 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       if (msg.lights !== undefined || !same) {
         // the unseen lights belong to the picture
-        const rest = (b.furniture ?? []).filter((f) => f.kind !== 'glow');
-        const lights = (Array.isArray(msg.lights) ? msg.lights : [])
-          .map((l) => sanitizeFurniture({ ...l, kind: 'glow', id: undefined }, () => randomBytes(4).toString('hex')))
-          .filter((l): l is Furniture => !!l && inBounds(b.cols, b.rows, l.q, l.r))
-          .slice(0, Math.max(0, FURNITURE_LIMITS.items - rest.length));
-        if (rest.length + lights.length) b.furniture = [...rest, ...lights];
+        const furniture = withPictureLights(
+          b.furniture ?? [],
+          msg.lights,
+          same,
+          (l) => inBounds(b.cols, b.rows, l.q, l.r),
+          () => randomBytes(4).toString('hex'),
+        );
+        if (furniture.length) b.furniture = furniture;
         else delete b.furniture;
       }
       return;

@@ -171,3 +171,36 @@ test('atlas: a generated map (terrain + entrance from the map generator) is stor
     assert.equal(parseTerrainRows(saved.battle!.terrain, 44, 32)[`${e.q},${e.r}`], undefined);
   });
 });
+
+test('atlas: the fires of a generated picture come as unseen lights; the rest of the furniture stays', () => {
+  withStore((a) => {
+    const m = a.create({ name: 'Fogadó', kind: 'battle' });
+    const kinds = () => (a.get(m.id)!.battle!.furniture ?? []).map((f) => [f.kind, f.light]);
+    a.update(m.id, {
+      battle: {
+        furniture: [
+          { kind: 'bed', q: 1, r: 1 },
+          { kind: 'glow', q: 2, r: 2 },
+        ] as never,
+      },
+    });
+    a.update(m.id, {
+      battle: {
+        frame: null,
+        lights: [
+          { q: 3, r: 3, light: 40 },
+          { q: 900, r: 3, light: 40 },
+        ],
+      },
+    });
+    assert.deepEqual(kinds(), [
+      ['bed', undefined],
+      ['glow', undefined],
+      ['glow', 40],
+    ]);
+    a.update(m.id, { battle: { feetPerHex: 5 } });
+    assert.equal(kinds().length, 3);
+    a.update(m.id, { battle: { terrain: ['...'], lights: [] } });
+    assert.deepEqual(kinds(), [['bed', undefined]]);
+  });
+});

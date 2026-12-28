@@ -32,6 +32,8 @@ export interface Furniture {
   light?: number;
   /** Put out: it gives no light until it is lit again. */
   out?: boolean;
+  /** An unseen light of something painted on the map's picture (a generated hearth, a lamp of a VTT file): it goes when the picture is drawn again without it. */
+  painted?: boolean;
 }
 
 export interface FurnitureDef {
@@ -113,7 +115,32 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
     effect: typeof f.effect === 'string' && Object.hasOwn(FURNITURE_EFFECTS, f.effect) ? (f.effect as FurnitureEffect) : (known?.effect ?? 'difficult'),
     ...(light !== undefined && light !== (known?.light ?? 0) ? { light } : {}),
     ...(f.out === true ? { out: true } : {}),
+    ...(f.painted === true && known?.id === 'glow' ? { painted: true } : {}),
   };
+}
+
+/**
+ * The furniture with the unseen lights of the map's picture. A new picture takes every unseen light there was with it; the same map drawn
+ * again (`redrawn`) keeps the DM's own, and a painted one that still has its fire as the DM left it (put out, dimmed).
+ */
+export function withPictureLights(
+  furniture: Furniture[],
+  lights: unknown,
+  redrawn: boolean,
+  inside: (at: Furniture) => boolean,
+  makeId: () => string,
+): Furniture[] {
+  const now = new Map<string, Furniture>();
+  for (const l of Array.isArray(lights) ? lights.slice(0, FURNITURE_LIMITS.items) : []) {
+    const light = sanitizeFurniture({ ...l, kind: 'glow', id: undefined, painted: true }, makeId);
+    if (light && inside(light)) now.set(hexKey(light.q, light.r), light);
+  }
+  const rest = furniture.filter((f) => {
+    if (f.kind !== 'glow') return true;
+    if (!redrawn) return false;
+    return f.painted ? now.delete(hexKey(f.q, f.r)) : true;
+  });
+  return [...rest, ...[...now.values()].slice(0, Math.max(0, FURNITURE_LIMITS.items - rest.length))];
 }
 
 type Ground = { terrain: Record<string, Terrain>; furniture?: Furniture[]; walls?: ThinWall[] };
