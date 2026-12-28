@@ -12,6 +12,7 @@ import {
   renderMap,
   fractionToCell,
   sanitizeGenSettings,
+  GENERATED_NAME,
   type AtlasMapView,
   type BiomeDef,
   type ClientMsg,
@@ -22,6 +23,8 @@ import {
 import { api, uploadRoomMap, type Session } from './api';
 import { AreaPlacer } from './AreaPlacer';
 import { NumInput } from './Panels';
+
+export { GENERATED_NAME };
 
 const randomSeed = (): string => String(Math.floor(Math.random() * 1_000_000));
 const pct = (v: number): number => Math.round(v * 100);
@@ -34,6 +37,24 @@ export function playHexPx(cols: number, rows: number): number {
 
 function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A kép nem menthető.'))), 'image/jpeg', quality));
+}
+
+/** Paint a terrain at the playing size as a JPEG file under the upload limit. */
+export async function paintMap(
+  terrain: string[],
+  cols: number,
+  rows: number,
+  look: { biome: BiomeDef; seed: string; treeScale: number; decor: number; style: MapStyle; areas: GenArea[] },
+): Promise<{ file: File; size: string }> {
+  await new Promise((res) => setTimeout(res, 30)); // let the "drawing" note appear before the heavy work
+  const img = renderMap(terrain, cols, rows, { ...look, hexPx: playHexPx(cols, rows) });
+  const el = document.createElement('canvas');
+  el.width = img.width;
+  el.height = img.height;
+  el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  let blob = await toBlob(el, 0.9);
+  for (const q of [0.8, 0.7, 0.6]) if (blob.size > 7.5 * 1024 * 1024) blob = await toBlob(el, q);
+  return { file: new File([blob], 'generalt.jpg', { type: 'image/jpeg' }), size: `${img.width} × ${img.height} képpont` };
 }
 
 /** The placed areas of an adventure, kept in this browser (they only matter while its background is being made). */
@@ -177,17 +198,7 @@ export function MapGenPanel({
     ...(areas.length ? { areas } : {}),
   };
 
-  const paint: GenKit['paint'] = async (terrain, c, r) => {
-    await new Promise((res) => setTimeout(res, 30)); // let the "drawing" note appear before the heavy work
-    const img = renderMap(terrain, c, r, { biome, seed, hexPx: playHexPx(c, r), treeScale, decor, style, areas });
-    const el = document.createElement('canvas');
-    el.width = img.width;
-    el.height = img.height;
-    el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
-    let blob = await toBlob(el, 0.9);
-    for (const q of [0.8, 0.7, 0.6]) if (blob.size > 7.5 * 1024 * 1024) blob = await toBlob(el, q);
-    return { file: new File([blob], 'generalt.jpg', { type: 'image/jpeg' }), size: `${img.width} × ${img.height} képpont` };
-  };
+  const paint: GenKit['paint'] = (terrain, c, r) => paintMap(terrain, c, r, { biome, seed, treeScale, decor, style, areas });
 
   const work = (job: () => Promise<string>) => {
     const body = async () => {
@@ -427,20 +438,18 @@ export function MapGenerator({
   );
 }
 
-/** The name of the adventure's one generated background map. */
-const GENERATED_NAME = 'Generált háttér';
-
 /**
  * The buttons of the adventure's generator. The flow: the DM paints the terrain types on the battle grid (the DM tools above) and
  * then draws the background from them; the terrain is never touched by that. A new terrain can also be generated (it replaces the
  * painted one, after asking). The picture is the same map of the adventure each time (replaced, not added again), so the list of
- * maps does not fill up.
+ * maps does not fill up; but a picture that a saved scene shows is never replaced from another place.
  */
 function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
   const { layout, settings, biome, areas, busy, paint, work } = kit;
   const b = view.battle;
-  // the adventure keeps ONE generated map, found by its name, and every drawing replaces its picture (nothing piles up in the list)
-  const mine = view.world.maps.find((x) => x.name === GENERATED_NAME) ?? null;
+  // the table keeps ONE generated map, found by its name, and every drawing replaces its picture (nothing piles up in the list)
+  const inUse = view.scene?.inUse ?? (view.adventure?.scenes ?? []).flatMap((s) => (s.battle && !s.battle.atlas ? [s.battle.mapId] : []));
+  const mine = view.world.maps.find((x) => x.name === GENERATED_NAME && x.forScene === view.scene?.id && !inUse.includes(x.id)) ?? null;
   const painted = b.terrainRows.some((line) => /[^.]/.test(line));
   const ours = !!mine && b.background?.mapId === mine.id;
 
@@ -529,7 +538,7 @@ export function BattleMapGenerator({ view, send, session }: { view: RoomView; se
       boxed
       size={{ cols: b.cols, rows: b.rows }}
       painted={b.terrainRows.some((line) => /[^.]/.test(line)) ? b.terrainRows : undefined}
-      areaKey={`rpg:genareas:${session.code}`}
+      areaKey={`rpg:genareas:${view.scene?.id ?? session.code}`}
       initial={{ saved: null, cols: b.cols, rows: b.rows, feet: b.feetPerHex ?? 5 }}
     >
       {(kit) => <BattleButtons kit={kit} view={view} send={send} session={session} />}

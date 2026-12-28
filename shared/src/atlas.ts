@@ -184,6 +184,8 @@ export interface AtlasRoomView {
   marks: Record<string, { x: number; y: number }>;
   /** DM only: the pins of the maps the scenes are linked to (imported with the map; read-only, they can only be hidden). */
   scenePins?: Record<string, AtlasPinView[]>;
+  /** DM: the creatures that wait on the battle maps the scenes are linked to, by map (one entry each). */
+  sceneFoes?: Record<string, { monsterId: string | null; name: string }[]>;
   /** DM: every map (to travel anywhere); players: the maps the party has been to. */
   maps: AtlasMapBrief[];
 }

@@ -7,7 +7,7 @@ import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
 import type { Ability, Character } from './character';
-import type { Adventure, JournalEntry } from './adventure';
+import type { Adventure, Scene, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
@@ -824,6 +824,9 @@ export interface RoomView {
   you: { role: 'dm' | 'player'; playerId: string | null; name: string };
   /** The table of the world editor: an atlas map is being prepared, there is no adventure. `trial`: a fight is tried out, nothing is saved. */
   workshop?: { mapId: string; trial: boolean };
+  /** The table on which the DM builds a scene, apart from the adventure's own table (`adventure` is the real one). `trial`: as above;
+   * `inUse`: the adventure's maps whose picture may not be replaced from here (another scene or the adventure's own table shows them). */
+  scene?: { id: string; trial: boolean; inUse: string[] };
   players: PlayerInfo[];
   /** DM only (empty for players): the accounts the DM removed from this adventure. */
   banned: { id: string; name: string }[];
@@ -1045,6 +1048,10 @@ export type ClientMsg =
   | { type: 'importAtlasMaps'; atlasIds: string[] }
   /** DM: replace the whole adventure (the editor saves as one document). */
   | { type: 'saveAdventure'; adventure: Adventure }
+  /** DM: change the texts of one scene. */
+  | { type: 'updateScene'; sceneId: string; patch: Partial<Pick<Scene, 'title' | 'story' | 'readAloud'>> }
+  /** DM: throw away the battle saved in a scene (saving the adventure never does that). */
+  | { type: 'dropSceneBattle'; sceneId: string }
   /** DM: add a journal entry for the players; hintId marks that hint as revealed. */
   | { type: 'shareJournal'; title: string; text: string; hintId?: string }
   | { type: 'deleteJournal'; id: string }
@@ -1080,7 +1087,7 @@ export type ClientMsg =
   | { type: 'sellDecision'; saleId: string; accept: boolean }
   | { type: 'reward'; rewards: { characterId: string; xp?: number; coins?: Coins }[] }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
-  | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
+  | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean; at?: { q: number; r: number } }
   /** Create (or re-sync) the battle token of a character. */
   | { type: 'spawnCharacter'; id: string };
 

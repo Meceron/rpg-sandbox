@@ -1,5 +1,17 @@
 import { useMemo, useState } from 'react';
-import { ABILITIES, ABILITY_NAMES, SIZE_NAMES, type ClientMsg, type MonsterDef, type RoomView, type Trait, abilityMod, fmtMod } from '@rpg/shared';
+import {
+  ABILITIES,
+  ABILITY_NAMES,
+  SIZE_NAMES,
+  type ClientMsg,
+  type MonsterDef,
+  type RoomView,
+  type Trait,
+  abilityMod,
+  fmtMod,
+  type EncounterEntry,
+} from '@rpg/shared';
+import type { Placing } from './RoomScreen';
 import { NumInput } from './Panels';
 import { CatalogImage } from './CatalogImage';
 import { rulesUiFor } from './rules';
@@ -92,7 +104,23 @@ export function foesOnMap(
   return extra ? [...onMap, { cr: extra.monster.cr, count: extra.count }] : onMap;
 }
 
-export function BestiaryModal({ view, monsters, send, onClose }: { view: RoomView; monsters: MonsterDef[] | null; send: Send; onClose: () => void }) {
+export function BestiaryModal({
+  view,
+  monsters,
+  send,
+  onPlace,
+  onPick,
+  onClose,
+}: {
+  view: RoomView;
+  monsters: MonsterDef[] | null;
+  send: Send;
+  /** Put the chosen one where the DM clicks on the map next. */
+  onPlace?: (p: Exclude<Placing, string | null>) => void;
+  /** Only choosing, for a list (a scene's enemies): nothing goes on the map. */
+  onPick?: (e: EncounterEntry) => void;
+  onClose: () => void;
+}) {
   const Encounter = rulesUiFor(view.rulesetId).Encounter;
   const [query, setQuery] = useState('');
   const [range, setRange] = useState(0);
@@ -163,7 +191,7 @@ export function BestiaryModal({ view, monsters, send, onClose }: { view: RoomVie
             {selected ? (
               <>
                 <StatBlock m={selected} />
-                {Encounter && (
+                {Encounter && !onPick && (
                   <>
                     <h4>
                       A pályán lévő ellenfelek és {count}× {selected.name}
@@ -178,12 +206,35 @@ export function BestiaryModal({ view, monsters, send, onClose }: { view: RoomVie
                   <label className="inline">
                     <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> rejtett
                   </label>
-                  <label className="inline" title={selected.hpFormula}>
-                    <input type="checkbox" checked={rollHp} onChange={(e) => setRollHp(e.target.checked)} /> HP dobás
-                  </label>
-                  <button className="primary" onClick={spawn}>
-                    👹 A pályára
-                  </button>
+                  {onPick ? (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        onPick({ monsterId: selected.id, count, hidden });
+                        setAdded(`${count}× ${selected.name} a jelenetben`);
+                      }}
+                    >
+                      + A jelenethez
+                    </button>
+                  ) : (
+                    <>
+                      <label className="inline" title={selected.hpFormula}>
+                        <input type="checkbox" checked={rollHp} onChange={(e) => setRollHp(e.target.checked)} /> HP dobás
+                      </label>
+                      {onPlace && (
+                        <button
+                          className="primary"
+                          title="Az ablak bezárul, és a térképen arra a mezőre kerül, amelyikre kattintasz"
+                          onClick={() => onPlace({ monsterId: selected.id, name: selected.name, count, hidden, rollHp })}
+                        >
+                          📍 Leteszem a térképre
+                        </button>
+                      )}
+                      <button onClick={spawn} title="A csapat oldalán jelenik meg, onnan odébb húzhatod">
+                        👹 A pályára
+                      </button>
+                    </>
+                  )}
                   {added && <span className="muted small">{added}</span>}
                 </div>
               </>

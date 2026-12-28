@@ -92,6 +92,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
 
   const patchPin = (patch: Record<string, unknown>) => map && pin && send({ type: 'updatePin', mapId: map.id, pinId: pin.id, patch });
   const scenes = view.adventure?.scenes ?? [];
+  const listed = world.maps.filter((m) => !m.forScene || m.shared || m.pins.length > 0); // a scene's own battle map belongs to its scene
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -102,7 +103,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
         </div>
         <div className="modal-body">
           <nav className="char-list">
-            {world.maps.map((m) => (
+            {listed.map((m) => (
               <button
                 key={m.id}
                 className={`char-item ${map?.id === m.id ? 'sel' : ''}`}
@@ -144,7 +145,7 @@ export function WorldMapModal({ view, send, session, onClose }: { view: RoomView
                 🌍 Import az atlaszból
               </button>
             )}
-            {!world.maps.length && (
+            {!listed.length && (
               <p className="muted small">{isDm ? 'Tölts fel egy térképképet (PNG, JPG, GIF, WebP, max 8 MB).' : 'A DM még nem osztott meg térképet.'}</p>
             )}
             {error && <p className="error small">{error}</p>}

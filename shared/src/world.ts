@@ -34,6 +34,8 @@ export interface WorldMap {
   pins: Pin[];
   /** Imported from the global atlas: a live link (picture and pins come from the atlas, read-only here; the pins can only be hidden). */
   atlasId?: string | null;
+  /** The picture was made for this scene while it was being built: it goes when the scene does, and does not count among the DM's own maps. */
+  forScene?: string;
 }
 
 export interface WorldState {
@@ -43,8 +45,11 @@ export interface WorldState {
 
 export const emptyWorld = (): WorldState => ({ maps: [], focusMapId: null });
 
-/** `maps`: the pictures a DM uploads into an adventure; `linked`: all its maps together (the atlas maps are only links: a whole world fits). */
-export const WORLD_LIMITS = { maps: 12, linked: 300, pins: 80 } as const;
+/** `maps`: the pictures a DM uploads into an adventure; `sceneMaps`: the ones made for its scenes; `linked`: all its maps together (the atlas maps are only links: a whole world fits). */
+/** What the map generator calls the picture it makes for a table. */
+export const GENERATED_NAME = 'Generált háttér';
+
+export const WORLD_LIMITS = { maps: 12, sceneMaps: 80, linked: 300, pins: 80 } as const;
 
 /** What a client receives. Players only get revealed pins with their public text. */
 export interface PinView {
@@ -69,6 +74,8 @@ export interface WorldMapView {
   /** Imported from the atlas (read-only picture and pins) and what kind of atlas map it is. */
   atlasId?: string | null;
   atlasKind?: 'free' | 'battle';
+  /** Made for this scene (see WorldMap.forScene). */
+  forScene?: string;
 }
 
 export interface WorldView {
