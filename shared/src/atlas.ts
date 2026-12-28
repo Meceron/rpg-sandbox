@@ -3,7 +3,8 @@
 // (a dungeon / encounter area played on a hex grid with terrain and fog of war).
 import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
-import type { DoorLock } from './types';
+import type { MapThings, SceneToken } from './adventure';
+import type { FurnitureImage } from './furniture';
 import type { VisionArc } from './vision';
 import type { MapGenSettings } from './mapgen/settings';
 
@@ -27,8 +28,11 @@ export interface AtlasPin {
   packKey?: string;
 }
 
-/** How a battle map is played: grid, scale, the walkable layout and where the party enters. */
-export interface AtlasBattle {
+/**
+ * How a battle map is played: grid, scale, the walkable layout, where the party enters, and what an editor prepared on it (thin walls,
+ * furniture, chests, enemies, light). An adventure takes all of it when its party arrives for the first time.
+ */
+export interface AtlasBattle extends MapThings {
   cols: number;
   rows: number;
   feetPerHex: number;
@@ -36,8 +40,14 @@ export interface AtlasBattle {
   terrain: string[];
   /** Where the party arrives: fractions of the picture's width / height. */
   entrance: { x: number; y: number };
-  /** The locks of the locked doors ("q,r" -> lock); a locked door with no lock is bolted. */
-  locks?: Record<string, DoorLock>;
+  /** The enemies waiting on the map. */
+  tokens?: SceneToken[];
+  /** How strongly the picture shows under the grid (0.2 .. 1); absent = fully. */
+  opacity?: number;
+  /** Fog of war switched on or off for this map; absent = as the adventure has it. */
+  fog?: boolean;
+  /** How far the heroes see on this map in feet; absent = as the adventure has it. */
+  visionFt?: number;
   /** The heroes' field of view on this map in degrees: 360 (absent) = they see all around, 180 / 120 = each sees only the way it faces. */
   arc?: VisionArc;
 }
@@ -63,6 +73,8 @@ export interface AtlasMap {
   crop?: AtlasCrop | null;
   /** Only for battle maps. */
   battle: AtlasBattle | null;
+  /** The pictures of their own the editors uploaded for the furniture of this map (files beside the maps' pictures). */
+  furnitureImages?: FurnitureImage[];
   /** The recipe the map generator made this map from (biome, seed, sliders ...), so it can be tweaked and drawn again. Absent = not a generated map. */
   gen?: MapGenSettings;
   /** A map of a data pack: its key in the pack, so a newer version of the pack updates this very map (ids that adventures refer to stay). */
@@ -75,7 +87,15 @@ export interface Atlas {
 
 export const emptyAtlas = (): Atlas => ({ maps: [] });
 
-export const ATLAS_LIMITS = { maps: 300, pins: 100, name: 60, text: 2000, terrainCols: GRID_LIMITS.maxCols, terrainRows: GRID_LIMITS.maxRows } as const;
+export const ATLAS_LIMITS = {
+  maps: 300,
+  pins: 100,
+  name: 60,
+  text: 2000,
+  tokens: 200,
+  terrainCols: GRID_LIMITS.maxCols,
+  terrainRows: GRID_LIMITS.maxRows,
+} as const;
 
 /** What a client receives: like AtlasMap, but with the image's file name instead of the server-side file. */
 export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
