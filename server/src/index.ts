@@ -168,6 +168,7 @@ const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, vá
     legacyHeaders: false,
     message: { error },
   });
+const mapUploadLimit = perMinuteLimit(60); // big pictures, and the generator's drawings
 const furnitureUploadLimit = perMinuteLimit(30);
 const furnitureImageLimit = perMinuteLimit(600);
 const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
@@ -778,7 +779,7 @@ function imageUser(req: express.Request) {
 }
 
 // Upload (DM only): the body is the raw image. ?name= names a new map, ?mapId= replaces the image of an existing one.
-app.post('/api/rooms/:code/maps', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
+app.post('/api/rooms/:code/maps', mapUploadLimit, express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), (req, res) => {
   const room = tableOf(req.params.code);
   if (!room || actorOf(room, tokenOf(req))?.role !== 'dm') return res.status(403).json({ error: 'Csak a DM tölthet fel térképet.' });
   const body = req.body as Buffer;
