@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ClientMsg, RoomView, Scene } from '@rpg/shared';
 import { api } from './api';
 import { Icon } from './icons';
-import type { Begin } from './NewScene';
+import type { Begin } from './sceneBegin';
 import { RoomScreen } from './RoomScreen';
 import { TopBar } from './TopBar';
 

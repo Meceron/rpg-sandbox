@@ -6,6 +6,7 @@ import { CharacterWizard } from './CharacterWizard';
 import { ConcentrationSavePanel } from './ConcentrationSavePanel';
 import { DeathSavePanel } from './DeathSavePanel';
 import { EffectList } from './Effects';
+import { EncounterIdeas } from './EncounterIdeas';
 import { EncounterMeter } from './EncounterMeter';
 import { ExhaustionPanel } from './ExhaustionPanel';
 import { FeaturePanel } from './FeaturePanel';
@@ -17,6 +18,7 @@ import { SpellEffectsForm } from './SpellEffectsForm';
 import { SpellPanel } from './SpellPanel';
 import { TacticsPanel } from './TacticsPanel';
 import { TurnPanel } from './TurnPanel';
+import { encounterRuleOf, getRuleset, suggestEncounters } from '@rpg/shared';
 import { registerRulesUi, type RulesPanelProps, type TokenExtraProps } from '..';
 import { useDiceChecks } from './diceChecks';
 
@@ -75,6 +77,13 @@ registerRulesUi({
   Bar: ActionBar,
   SpellEffects: SpellEffectsForm,
   Encounter: EncounterMeter,
+  EncounterIdeas,
+  suggestFoes: (rulesetId, worldId, levels, difficulty, monsters) =>
+    suggestEncounters(monsters, { rule: encounterRuleOf(getRuleset(rulesetId, worldId)), levels, difficulty, ideas: 1 })[0]?.foes.map((f) => ({
+      monsterId: f.monsterId,
+      count: f.count,
+      hidden: false,
+    })) ?? [],
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

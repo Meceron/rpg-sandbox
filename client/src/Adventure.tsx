@@ -20,6 +20,7 @@ import { api } from './api';
 import { AtlasImportModal, atlasTree, kindIcon } from './AtlasImport';
 import { followServer, toSave } from './adventureDraft';
 import { BestiaryModal } from './Bestiary';
+import { FoeIdeasDialog } from './FoeIdeas';
 import { ItemDetail, ItemPickerModal } from './Items';
 import { NewSceneDialog, type NewScene } from './NewScene';
 import type { Building } from './SceneBuilder';
@@ -138,6 +139,7 @@ export function AdventureModal({
   const [importOpen, setImportOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [foePicker, setFoePicker] = useState(false);
+  const [foeIdeas, setFoeIdeas] = useState(false);
   const atlasMaps = view.atlas.maps; // the DM sees every global map
   const atlasTreeList = useMemo(() => atlasTree(atlasMaps), [atlasMaps]);
 
@@ -752,6 +754,11 @@ export function AdventureModal({
                     <button disabled={!sortedMonsters.length} title={sortedMonsters.length ? '' : 'A bestiary üres'} onClick={() => setFoePicker(true)}>
                       + Ellenfél
                     </button>
+                    {rulesUiFor(view.rulesetId).EncounterIdeas && (
+                      <button disabled={!sortedMonsters.length} title="Lények a csapathoz és a kívánt nehézséghez" onClick={() => setFoeIdeas(true)}>
+                        ✨ Ajánlás
+                      </button>
+                    )}
                     <button
                       className="primary"
                       disabled={offline || !scene.encounters.length}
@@ -799,6 +806,16 @@ export function AdventureModal({
           send={send}
           onPick={(e) => editScene(scene.id, (s) => s.encounters.push(e))}
           onClose={() => setFoePicker(false)}
+        />
+      )}
+      {foeIdeas && scene && (
+        <FoeIdeasDialog
+          view={view}
+          monsters={monsters}
+          already={foesOf(scene)}
+          action="A jelenethez"
+          onAccept={(foes) => editScene(scene.id, (s) => s.encounters.push(...foes))}
+          onClose={() => setFoeIdeas(false)}
         />
       )}
       {importOpen && (

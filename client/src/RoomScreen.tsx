@@ -2,7 +2,7 @@
 // selected and what the left button does, the map, and the windows that open over it.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Session } from './api';
-import type { BrushShape, ClientMsg, ItemDef, MonsterDef, RoomView, Terrain, TokenView } from '@rpg/shared';
+import { offsetToAxial, type BrushShape, type ClientMsg, type ItemDef, type MonsterDef, type RoomView, type Terrain, type TokenView } from '@rpg/shared';
 import { loadMonsters } from './monsterStore';
 import { HexMap } from './HexMap';
 import { DmRoom, type DmEditor, type DmWindow } from './DmRoom';
@@ -12,7 +12,8 @@ import { AdventureModal } from './Adventure';
 import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap } from './FreeMap';
-import { BestiaryModal } from './Bestiary';
+import { BestiaryModal, foesOnMap } from './Bestiary';
+import { FoeIdeasDialog } from './FoeIdeas';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
@@ -70,6 +71,7 @@ export function RoomScreen({
   const [rewardOpen, setRewardOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [ideasOpen, setIdeasOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [placing, setPlacing] = useState<Placing>(null); // the DM's next click on the map puts this there
   const [furnishing, setFurnishing] = useState<Furnishing | null>(null); // the DM is arranging the furniture
@@ -170,7 +172,15 @@ export function RoomScreen({
       setSheetOf(null);
       setSheetsOpen(true);
     } else
-      ({ world: setWorldOpen, rules: setRulesOpen, adventure: setAdventureOpen, bestiary: setBestiaryOpen, reward: setRewardOpen, shop: setShopOpen })[w](true);
+      ({
+        world: setWorldOpen,
+        rules: setRulesOpen,
+        adventure: setAdventureOpen,
+        bestiary: setBestiaryOpen,
+        ideas: setIdeasOpen,
+        reward: setRewardOpen,
+        shop: setShopOpen,
+      })[w](true);
   };
 
   const openSheet = (characterId: string) => {
@@ -315,6 +325,20 @@ export function RoomScreen({
           start={startScene}
           onBuild={onBuild}
           onClose={() => setAdventureOpen(false)}
+        />
+      )}
+      {ideasOpen && isDm && (
+        <FoeIdeasDialog
+          view={view}
+          monsters={monsters}
+          already={foesOnMap(view.battle.tokens, monsters ?? [])}
+          action="A pályára"
+          onAccept={(foes) => {
+            const { cols, rows } = view.battle;
+            const at = offsetToAxial(Math.floor(cols / 2), Math.floor(rows / 2)); // the middle: the party comes in at an edge
+            for (const f of foes) send({ type: 'spawnMonster', ...f, at });
+          }}
+          onClose={() => setIdeasOpen(false)}
         />
       )}
       {bestiaryOpen && (
