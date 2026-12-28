@@ -19,6 +19,7 @@ import {
   type GenArea,
   type GeneratedTerrain,
   type RoomView,
+  type WaterForm,
 } from '@rpg/shared';
 import { api, uploadRoomMap, type Session } from './api';
 import { AreaPlacer } from './AreaPlacer';
@@ -136,6 +137,7 @@ export function MapGenPanel({
   const [wall, setWall] = useState<number | null>(saved?.wall ?? null); // null = the biome's default
   const [difficult, setDifficult] = useState<number | null>(saved?.difficult ?? null);
   const [water, setWater] = useState<number | null>(saved?.water ?? null);
+  const [waterForm, setWaterForm] = useState<WaterForm | undefined>(saved?.waterForm); // undefined = the biome's own mix
   const [style, setStyle] = useState<MapStyle>(saved?.style ?? 'cartoon'); // the look: cartoon or realistic
   const [treeScale, setTreeScale] = useState(saved?.treeScale ?? 1); // size of the trees / rocks
   const [decorOn, setDecorOn] = useState(saved?.decorOn ?? true); // flowers, fallen trees, bones ...
@@ -157,8 +159,8 @@ export function MapGenPanel({
   const shares = { wall: wall ?? biome.gen.wall, difficult: difficult ?? biome.gen.difficult, water: water ?? biome.gen.water };
   const { wall: wallShare, difficult: difficultShare, water: waterShare } = shares;
   const layout = useMemo(
-    () => generateMap({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare, areas }),
-    [biome, cols, rows, seed, wallShare, difficultShare, waterShare, areas],
+    () => generateMap({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare, waterForm, areas }),
+    [biome, cols, rows, seed, wallShare, difficultShare, waterShare, waterForm, areas],
   );
   const showPreview = !boxed || areasOpen;
   const paintedText = painted?.join('\n'); // the table's state arrives anew with every message: only a real change draws again
@@ -192,6 +194,7 @@ export function MapGenPanel({
     wall: shares.wall,
     difficult: shares.difficult,
     water: shares.water,
+    ...(waterForm ? { waterForm } : {}),
     treeScale,
     decorOn,
     decorDensity,
@@ -232,6 +235,14 @@ export function MapGenPanel({
       {slider(biome.labels.wall, shares.wall, setWall)}
       {slider(biome.labels.difficult, shares.difficult, setDifficult)}
       {slider(biome.labels.water, shares.water, setWater)}
+      <label title="Folyó: kanyargó meder a pálya egyik szélétől a másikig, gázlókkal; sok víznél több folyó. Tavak: néhány kerek tó. A víz mennyiségét a csúszka adja.">
+        Víz elrendezése
+        <select value={waterForm ?? ''} onChange={(e) => setWaterForm((e.target.value || undefined) as WaterForm | undefined)}>
+          <option value="">A biom szerint</option>
+          <option value="river">🏞 Folyó</option>
+          <option value="lake">💧 Tavak</option>
+        </select>
+      </label>
     </div>
   );
   const sliders = size ? (

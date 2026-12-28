@@ -19,6 +19,16 @@ Két biom nem szabadtér, hanem **tömör sziklából kifaragott** pálya (`gen.
 - **Tömör szikla** (`wall.kind: 'solid'`): a sziklafalat nem sprite-ok, hanem a talajréteg festi (repedések, rétegek), a falszéleken peremfény (a fény felé néző perem világos, a másik sötét), és a fal **vetett árnyékot** ad a mellette lévő padlóra. Mindkét stílusban működik. A „fák mérete" csúszka itt nem jelenik meg.
 - A csúszkák: **Kőzet** (a szikla aránya, a barlangban a padló is ebből számolódik), **Törmelék**, **Tó / Víz**. A belépő a legalsó nyílt mezőn áll.
 
+## Folyó vagy tavak (`water.ts`)
+
+A **Víz elrendezése** választó (`waterForm`) mondja meg, hogyan feküdjenek a vizes mezők; a mennyiségüket továbbra is a víz csúszkája adja, és minden biomban működik.
+
+- **A biom szerint** (nincs `waterForm`): a biom saját keveréke (erdő, mező: patak és tavacskák; mocsár: sok kis víz). A régi receptek ezért változatlanul ugyanazt a térképet adják.
+- **🏞 Folyó** (`river`): kanyargó meder a pálya rövidebb irányában, két gázlóval. Több víztől szélesebb, majd kettő vagy három folyó lesz belőle.
+- **💧 Tavak** (`lake`): néhány (1–6) kerek, különböző méretű tó, egymástól távol.
+
+A barlangban a víz saját medret váj, körben járható parttal, így nem vágja ketté a barlangot. A bányában a folyót a szobákat összekötő járatok gázlóként keresztezik, a tavak a szobákban maradnak (ott sok víznél a szobák betelnek, ezért kevesebb lehet a kértnél). A folyó vagy tó által leválasztott nagyobb területet ösvény vagy gázló köti vissza a főhöz. A lerakott tájfoltok (`areas`) a saját biomjuk szerinti vizet kapják.
+
 ## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
 
 Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 40): egy másik táj foltja (bármelyik biom) vagy egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**). A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip? }`), minden más ebből következik:
@@ -45,7 +55,7 @@ A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra
 
 ## Hogyan működik
 
-1. `generateTerrain` (`terrain.ts`): folyó két gázlóval → tavak → falak → nehéz terep (a falak és a víz mellé gyűlik). A rétegek **arányra** (nem küszöbre) készülnek, így a „fal 30%" tényleg ~30%. Ami nem a legnagyobb járható darab, azt a biom „zsebe" tölti ki (erdő: fa, mocsár: víz): a térkép mindig egy összefüggő darab. A belépő az alsó sorok nyílt mezőjén áll.
+1. `generateTerrain` (`terrain.ts`): folyó két gázlóval → tavak (vagy a kért folyó / tavak, `water.ts`) → falak → nehéz terep (a falak és a víz mellé gyűlik). A rétegek **arányra** (nem küszöbre) készülnek, így a „fal 30%" tényleg ~30%. Ami nem a legnagyobb járható darab, azt a biom „zsebe" tölti ki (erdő: fa, mocsár: víz): a térkép mindig egy összefüggő darab. A belépő az alsó sorok nyílt mezőjén áll.
 2. `renderMap` (`render.ts`): RGBA képpontok, DOM nélkül. A böngésző canvasra teszi (előnézet 7 px/hexa, játszható kép legfeljebb 26 px/hexa, JPEG ≤ 8 MB), és a szokásos kép-feltöltéssel kerül az atlaszba.
 
 ## Új biom
