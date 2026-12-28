@@ -26,7 +26,30 @@ test('sanitizeCharacter: the portrait comes from the stored character, never fro
     '0123456789abcdef.png',
     'and cannot change the stored one',
   );
+  // the figure of the sheet goes by the same rule, beside the portrait
+  const pictured = sanitizeCharacter(
+    { name: 'A', figure: 'evil.png' },
+    cat,
+    { ...base, portrait: '0123456789abcdef.png', figure: 'fedcba9876543210.webp' },
+    () => 'e',
+  );
+  assert.deepEqual([pictured.portrait, pictured.figure], ['0123456789abcdef.png', 'fedcba9876543210.webp']);
+  assert.equal(sanitizeCharacter({ name: 'A', figure: '0123456789abcdef.png' }, cat, base, () => 'e').figure, undefined);
   assert.equal(portraitUrl('a b.png', 't&k'), '/api/portraits/a%20b.png?k=t%26k');
+});
+
+test('a sheet saved in the adventure keeps both pictures, and the token never wears the figure', () => {
+  const room = createRoom('POR002', 'Teszt', 'dnd5e-wow', 'u-dm');
+  const a = addPlayer(room, 'Arthas', `u-arthas-${++seq}`);
+  const actor: RoomActor = { role: 'player', playerId: a.id };
+  const hero = makeCharacter(a.id, { name: 'Lyra', raceId: 'elf', classId: 'wizard' }, '0123456789abcdef.webp');
+  getCharacterBook().put({ ...hero, figure: 'fedcba9876543210.webp' });
+  handleMessage(room, actor, { type: 'attachCharacter', characterId: hero.id });
+  handleMessage(room, actor, { type: 'spawnCharacter', id: hero.id });
+  handleMessage(room, actor, { type: 'saveCharacter', character: { ...hero, notes: 'új', figure: 'aaaaaaaaaaaaaaaa.png' } });
+  const kept = getCharacterBook().get(hero.id)!;
+  assert.deepEqual([kept.notes, kept.portrait, kept.figure], ['új', '0123456789abcdef.webp', 'fedcba9876543210.webp']);
+  assert.equal(room.battle.tokens.find((t) => t.characterId === hero.id)!.portrait, '0123456789abcdef.webp');
 });
 
 test("portraits: the token takes the character's picture, the whole party sees the public card", () => {

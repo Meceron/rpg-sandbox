@@ -49,6 +49,8 @@ export interface SheetProps {
   onCommit?: (p: Partial<Character>) => void;
   /** Absent when the viewer may not change the picture. */
   onPortrait?: (file: string | null) => void;
+  /** The same of the picture in the middle of the sheet. */
+  onFigure?: (file: string | null) => void;
   /** The adventure the sheet is opened in (its map shows the hero's active effects); absent outside one. */
   view?: RoomView;
   /** The buttons of the window it stands in (saving ...): the sheet puts them at its bottom. */

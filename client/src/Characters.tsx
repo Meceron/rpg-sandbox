@@ -179,7 +179,8 @@ export function CharactersModal({
                     setDraft((d) => (d ? { ...d, ...p } : d));
                     setDirty(true);
                   }}
-                  onPortrait={isDm ? undefined : (f) => setDraft((d) => (d ? (f ? { ...d, portrait: f } : (({ portrait: _p, ...rest }) => rest)(d)) : d))}
+                  onPortrait={isDm ? undefined : (f) => setDraft((d) => d && { ...d, portrait: f ?? undefined })}
+                  onFigure={isDm ? undefined : (f) => setDraft((d) => d && { ...d, figure: f ?? undefined })}
                   purse={
                     view.characters.some((c) => c.id === draft.id) && (
                       <MoneyTransfer

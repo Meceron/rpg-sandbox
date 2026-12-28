@@ -120,13 +120,34 @@ button.cs-levelup {
 }
 .cs-doll {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, 230px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 250px) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
 .cs-doll .home-figure {
   width: 100%;
   height: 360px;
+}
+.hero-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.hero-figure > img {
+  max-width: 100%;
+  max-height: 360px;
+  filter: drop-shadow(0 8px 10px #000a);
+}
+.hero-figure-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.hero-figure-tools button {
+  padding: 4px 9px;
+  font-size: 13px;
 }
 .cs-slots {
   display: flex;
@@ -376,6 +397,9 @@ button.cs-levelup {
   }
   .cs-doll .home-figure {
     height: 290px;
+  }
+  .hero-figure > img {
+    max-height: 290px;
   }
 }
 @media (max-width: 1100px) {

@@ -168,6 +168,7 @@ const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, vá
   });
 const furnitureUploadLimit = perMinuteLimit(30);
 const furnitureImageLimit = perMinuteLimit(600);
+const heroPictureLimit = perMinuteLimit(30);
 const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
 const MAX_ROOMS_PER_USER = 25;
@@ -470,6 +471,7 @@ app.put('/api/characters/:id', (req, res) => {
     rulesetId: existing.rulesetId,
     ...(existing.worldId ? { worldId: existing.worldId } : {}),
     portrait: existing.portrait,
+    figure: existing.figure,
     previousFeats: existing.feats,
   });
   const saved = lockProgress(existing, typed, catalog);
@@ -479,42 +481,52 @@ app.put('/api/characters/:id', (req, res) => {
   res.json(kept);
 });
 
-// The character's picture: the owner uploads (the browser sends a small square image), it becomes the token's face everywhere.
+// The character's pictures, uploaded by the owner (the browser sends a small image): the portrait is the token's face everywhere, the
+// figure stands in the middle of the sheet.
 const MAX_PORTRAIT_BYTES = 1024 * 1024;
+type HeroPicture = 'portrait' | 'figure';
 
-app.post('/api/characters/:id/portrait', express.raw({ type: () => true, limit: MAX_PORTRAIT_BYTES }), (req, res) => {
-  const user = requireUser(req, res);
-  if (!user) return;
-  const existing = characterBook.get(req.params.id);
-  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  const body = req.body as Buffer;
-  if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
-  const img = detectImage(body);
-  if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
-  {
+const savePicture =
+  (kind: HeroPicture): express.RequestHandler<{ id: string }> =>
+  (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const existing = characterBook.get(req.params.id);
+    if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) return res.status(400).json({ error: 'Üres fájl.' });
+    const img = detectImage(body);
+    if (!img) return res.status(400).json({ error: 'Csak PNG, JPG, GIF vagy WebP képet lehet feltölteni.' });
     const bad = imageProblem(body, img);
     if (bad) return res.status(400).json({ error: bad });
-  }
-  const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
-  savePortrait(DATA_DIR, file, body);
-  const old = existing.portrait;
-  characterBook.put({ ...existing, portrait: file });
-  deletePortrait(DATA_DIR, old);
-  propagateCharacter(existing.id);
-  res.json({ portrait: file });
-});
+    const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
+    savePortrait(DATA_DIR, file, body);
+    characterBook.put({ ...existing, [kind]: file });
+    deletePortrait(DATA_DIR, existing[kind]);
+    propagateCharacter(existing.id);
+    res.json({ [kind]: file });
+  };
 
-app.delete('/api/characters/:id/portrait', (req, res) => {
-  const user = requireUser(req, res);
-  if (!user) return;
-  const existing = characterBook.get(req.params.id);
-  if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
-  deletePortrait(DATA_DIR, existing.portrait);
-  const { portrait: _gone, ...rest } = existing;
-  characterBook.put(rest);
-  propagateCharacter(existing.id);
-  res.json({ ok: true });
-});
+const dropPicture =
+  (kind: HeroPicture): express.RequestHandler<{ id: string }> =>
+  (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const existing = characterBook.get(req.params.id);
+    if (!existing || existing.ownerId !== user.id) return res.status(404).json({ error: 'Nincs ilyen karakter.' });
+    deletePortrait(DATA_DIR, existing[kind]);
+    const rest = { ...existing };
+    delete rest[kind];
+    characterBook.put(rest);
+    propagateCharacter(existing.id);
+    res.json({ ok: true });
+  };
+
+const pictureBody = express.raw({ type: () => true, limit: MAX_PORTRAIT_BYTES });
+app.post('/api/characters/:id/portrait', heroPictureLimit, pictureBody, savePicture('portrait'));
+app.delete('/api/characters/:id/portrait', heroPictureLimit, dropPicture('portrait'));
+app.post('/api/characters/:id/figure', heroPictureLimit, pictureBody, savePicture('figure'));
+app.delete('/api/characters/:id/figure', heroPictureLimit, dropPicture('figure'));
 
 // Pictures are for logged-in users (the file names are random; the image key may come as ?k= because <img> cannot send headers).
 app.get('/api/portraits/:file', (req, res) => {

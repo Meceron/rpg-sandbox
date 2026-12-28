@@ -314,6 +314,8 @@ export interface Character {
   backstory?: string;
   /** The character's picture (a stored file name, set by the upload; see portraitUrl). It is also the token's face. */
   portrait?: string;
+  /** The picture standing in the middle of the sheet instead of the drawing of the class (a stored file name, set by its own upload). */
+  figure?: string;
   /** The purse. */
   coins?: Coins;
   /** Money, XP and ability changes; the server writes it, what a client sends is ignored. */
@@ -597,7 +599,7 @@ const str = (v: unknown, max: number, fb = ''): string => (typeof v === 'string'
 export function sanitizeCharacter(
   input: unknown,
   catalog: Catalog,
-  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; previousFeats?: string[]; dm?: boolean },
+  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; figure?: string; previousFeats?: string[]; dm?: boolean },
   makeId: () => string,
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
@@ -665,15 +667,16 @@ export function sanitizeCharacter(
     ...(sanitizeMasteries(i.masteries).length ? { masteries: sanitizeMasteries(i.masteries) } : {}),
     ...(sanitizeOrder(i.order) ? { order: sanitizeOrder(i.order) } : {}),
     ...(Object.keys(sanitizeOptions(i.options)).length ? { options: sanitizeOptions(i.options) } : {}),
-    // the picture is never taken from the client: it comes from the upload (the existing character's, passed in `base`)
+    // the pictures are never taken from the client: they come from the upload (the existing character's, passed in `base`)
     ...(base.portrait ? { portrait: base.portrait } : {}),
+    ...(base.figure ? { figure: base.figure } : {}),
   };
 }
 
 /** A sheet for a rule system with no sheet of its own: a name, notes and the system's `ext` data (the 5e fields stay at their defaults). */
 export function sanitizeBasicCharacter(
   input: unknown,
-  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string },
+  base: { id: string; ownerId: string | null; rulesetId: string; worldId?: string; portrait?: string; figure?: string },
 ): Character {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
   const abilities = {} as Record<Ability, number>;
@@ -698,6 +701,7 @@ export function sanitizeBasicCharacter(
     notes: str(i.notes, 4000),
     ...(ext ? { ext } : {}),
     ...(base.portrait ? { portrait: base.portrait } : {}),
+    ...(base.figure ? { figure: base.figure } : {}),
   };
 }
 
