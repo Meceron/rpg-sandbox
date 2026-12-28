@@ -90,7 +90,8 @@ export const nightSight = (visible: Set<string>, eyes: (Hex & { hexes: number })
 
 // ---------- darkvision ----------
 
-const FEET = /(\d+)[\s-]*(?:feet|foot|ft|láb)/i;
+// (the counts are bounded: a long run of digits in somebody's text must not make it slow)
+const FEET = /(\d{1,4})[\s-]{0,3}(?:feet|foot|ft|láb)/i;
 /** A sentence that only holds for a while or on a condition: the DM sets what it gives. */
 const PASSING = /\b(?:when|while|until|for \d+ (?:minutes?|hours?)|as an? (?:action|bonus action)|creature|target)\b/i;
 
