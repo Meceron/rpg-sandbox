@@ -13,7 +13,7 @@ client/   Vite + React; HexMap.tsx (SVG térkép), DmRoom.tsx és PlayerRoom.tsx
 
 ### Modulok (a HexaRPG keret)
 
-> Új rendszer, világ vagy lexikon hozzáadásának teljes útmutatója: [MODULES.md](MODULES.md). Világ és lexikon `.zip` csomagból is telepíthető a világszerkesztő 📦 Csomagok fülén (csak adat, kód nélkül): [PACKS.md](PACKS.md). Mintapélda egy második szabályrendszerre: `modules/rules-dicepool` (saját d6-kockakészlet motor + UI), a `dicepool-demo` presettel és a `world-sandbox` üres világgal.
+> Új rendszer, világ vagy lexikon hozzáadásának teljes útmutatója: [MODULES.md](MODULES.md). Világ és lexikon `.zip` csomagból is telepíthető a világszerkesztő Csomagok fülén (csak adat, kód nélkül): [PACKS.md](PACKS.md). Mintapélda egy második szabályrendszerre: `modules/rules-dicepool` (saját d6-kockakészlet motor + UI), a `dicepool-demo` presettel és a `world-sandbox` üres világgal.
 
 A keret (fiókok, szobák, hexa-térkép, kocka, atlasz) nem ismer játékrendszert vagy világot: azok **modulok**, mind egy `modules/<mappa>/module.json` manifest. Négy fajta van:
 

@@ -24,7 +24,8 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await page.getByPlaceholder('Neve').fill('Területpróba');
   await page.locator('.side-list select').last().selectOption('battle');
   await page.getByRole('button', { name: '+ Térkép' }).click();
-  await page.locator('.map-generator summary').first().click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
   await placeAt(page, /Fogadó/, 0.3, 0.3);
   await placeAt(page, /Mocsár/, 0.75, 0.65);
   const list = page.locator('.area-list li');
@@ -41,10 +42,12 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   // the recipe is stored with the map
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
-  await page.locator('.side-list li', { hasText: 'Területpróba' }).click();
-  await page.locator('.map-generator summary').first().click();
+  await page.locator('.map-pick', { hasText: 'Területpróba' }).click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
   await expect(list).toHaveCount(2);
   await expect(list.first()).toContainText('Fogadó');
+  await command(page, 'Adatok');
   await page.getByRole('button', { name: 'Térkép törlése' }).click();
   await expect(page.locator('.side-list li', { hasText: 'Területpróba' })).toHaveCount(0);
 });

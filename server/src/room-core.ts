@@ -68,6 +68,17 @@ export interface Room {
   rolls: DiceRollEntry[];
   rollSeq: number;
   createdAt: number;
+  /** Not an adventure: the table on which a world editor works on a battle map of the atlas (see workshop.ts). Never stored. */
+  workshop?: Workshop;
+}
+
+export interface Workshop {
+  /** The atlas map on the table. */
+  mapId: string;
+  /** The map's picture that lies on the table (a new one starts stretched over the grid). */
+  file: string | null;
+  /** The map as it was prepared, while a trial fight runs: it comes back when the fight ends. */
+  prepared: BattleState | null;
 }
 
 export interface Actor {

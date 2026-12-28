@@ -1,4 +1,4 @@
-// The books of a world, as an editor put them together in the world editor (📚 Szabályok): which lexicons the setting is made of, in order
+// The books of a world, as an editor put them together in the world editor (Szabályok): which lexicons the setting is made of, in order
 // (a later book wins a name two of them have). Kept in the database (meta), applied to the module registry, so every table and character
 // of that world reads the same list. A world with no list of its own plays as before (the preset's books and the installed packs).
 import { modules, lexiconRefs, type LexiconModule, type LexiconRef, type WorldModule } from '@rpg/shared';

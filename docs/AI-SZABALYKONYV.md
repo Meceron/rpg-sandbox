@@ -17,7 +17,7 @@ npm run pack:check -- konyvem
 ```
 
    A parancs kiírja a darabszámokat, hogy mely osztályképességek hatnak gépileg, és a **figyelmeztetéseket** (kihagyott mezők, átírt értékek, ismeretlen állapot). Ha van figyelmeztetés, másold be az AI-nak („Ezeket jelezte az ellenőrző, javítsd”), és ismételd. Hiba esetén a zip nem készül el. Siker esetén a mappa mellé kerül a `<id>.zip` (másik helyre: `--out <mappa>`).
-5. **Telepítsd:** 🌍 Világszerkesztő → 📦 Csomagok → 📚 Szabálykönyvek → a zip kiválasztása. Frissítés: ugyanezzel az azonosítóval új zip, ⬆ Frissítés. A csomag formátumáról és a korlátokról: [PACKS.md](PACKS.md).
+5. **Telepítsd:** 🌍 Világszerkesztő → Csomagok → 📚 Szabálykönyvek → a zip kiválasztása. Frissítés: ugyanezzel az azonosítóval új zip, ⬆ Frissítés. A csomag formátumáról és a korlátokról: [PACKS.md](PACKS.md).
 
 Egy működő, kicsi példa a [`pack-example`](pack-example) mappában van: ugyanazt a parancsot lehet rajta kipróbálni (`npm run pack:check -- docs/pack-example`), és az AI-nak is érdemes megmutatni mintának.
 

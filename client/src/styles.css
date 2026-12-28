@@ -1482,15 +1482,15 @@ svg.map.has-bg .hex.t-difficult {
   background: #5cb85c;
 }
 
-/* world editor */
-.modal.world-editor {
-  width: min(1280px, 100%);
+/* world editor: a screen of its own (its maps are in editor.css) */
+.world-editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
-.world-editor .modal-head h2 {
-  white-space: nowrap;
-}
-.world-editor .modal-body {
-  grid-template-columns: 280px 1fr;
+.world-editor > .modal-body {
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
 }
 .side-list {
   overflow-y: auto;
@@ -1520,7 +1520,6 @@ svg.map.has-bg .hex.t-difficult {
 }
 .pin-canvas img {
   max-width: 100%;
-  max-height: 62vh;
   display: block;
 }
 .pin-canvas.adding {
@@ -1545,17 +1544,6 @@ svg.map.has-bg .hex.t-difficult {
   right: -8px;
   top: -4px;
   color: var(--gold);
-}
-.pin-form {
-  margin-top: 8px;
-}
-.grid-editor {
-  height: 520px;
-  display: flex;
-}
-.grid-editor .map-wrap {
-  flex: 1;
-  min-width: 0;
 }
 .trait-editor {
   display: flex;
@@ -2868,10 +2856,6 @@ details[open] > summary.feature-head::before {
   color: #fff;
   background: #8c2a2a;
   border-color: #c65a5a;
-}
-.sub-tabs {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
 }
 .modal.new-world {
   width: min(520px, 100%);

@@ -53,6 +53,9 @@ import {
   emptyRoomAtlas,
   pinKey,
   type AtlasMap,
+  type AtlasBattle,
+  type FogState,
+  type FurnitureImage,
   cellsToRows,
   findPath,
   fogEnabled,
@@ -103,7 +106,7 @@ import { chestMessage, giveItem } from './chests';
 import { furnitureMessage } from './furniture';
 import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
-import { snapshotBattle, applySceneBattle } from './scenes';
+import { snapshotBattle, applySceneBattle, placeEnemies } from './scenes';
 import { followLeader, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -442,6 +445,64 @@ function gatherHeroesAt(room: Room, at: { q: number; r: number }): void {
   });
 }
 
+let pictureSource: (room: Room, images: FurnitureImage[]) => FurnitureImage[] = () => [];
+/** The server copies the furniture pictures of an atlas map to the adventure that takes them over (it tells which ones it could). */
+export const setPictureSource = (f: typeof pictureSource) => (pictureSource = f);
+
+/** The furniture of an atlas map as this adventure can have it: with the editors' own pictures copied over, without the pieces whose picture is gone. */
+function furnitureFor(room: Room, map: AtlasMap, cfg: AtlasBattle): Furniture[] {
+  const own = new Set((room.furnitureImages ?? []).map((i) => i.file));
+  const wanted = new Set((cfg.furniture ?? []).flatMap((f) => (f.image && !own.has(f.image) ? [f.image] : [])));
+  const free = Math.max(0, FURNITURE_LIMITS.images - own.size);
+  const news = wanted.size ? pictureSource(room, (map.furnitureImages ?? []).filter((i) => wanted.has(i.file)).slice(0, free)) : [];
+  if (news.length) (room.furnitureImages ??= []).push(...news);
+  for (const i of news) own.add(i.file);
+  return structuredClone((cfg.furniture ?? []).filter((f) => !f.image || own.has(f.image)));
+}
+
+/**
+ * Lay an atlas battle map on the table as its editor prepared it: its own grid, scale, terrain, walls, furniture, chests, light and enemies.
+ * The fog starts over and what the old place held stays behind; the heroes' tokens stay, where they were.
+ */
+export function layOutMap(room: Room, map: AtlasMap, cfg: AtlasBattle): void {
+  const b = room.battle;
+  // what the old map said about sight goes with it (what the DM set in the adventure stays)
+  const old = b.background?.atlas ? atlasMapById(room, b.background.mapId)?.battle : null;
+  const fog: FogState = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
+  if (old?.visionFt === fog.visionFt) fog.visionFt = FOG_LIMITS.defaultFt;
+  if (old?.fog !== undefined && old.fog === fog.enabled) delete fog.enabled;
+  b.cols = cfg.cols;
+  b.rows = cfg.rows;
+  b.feetPerHex = cfg.feetPerHex;
+  b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
+  const furniture = furnitureFor(room, map, cfg);
+  const things = { locks: cfg.locks, walls: cfg.walls, chests: cfg.chests, ambient: cfg.ambient, furniture: furniture.length ? furniture : undefined };
+  for (const [k, v] of Object.entries(things) as [keyof typeof things, never][]) {
+    if (v) b[k] = structuredClone(v);
+    else delete b[k];
+  }
+  b.background = { mapId: map.id, opacity: cfg.opacity ?? b.background?.opacity ?? 1, atlas: true, ...(cfg.frame ? { frame: { ...cfg.frame } } : {}) };
+  // the field of view is the map's own: 360 (all around) unless the map's editor narrowed it
+  if (cfg.arc && cleanArc(cfg.arc) < 360) fog.arc = cleanArc(cfg.arc);
+  else delete fog.arc;
+  if (cfg.visionFt) fog.visionFt = cfg.visionFt;
+  if (cfg.fog !== undefined) fog.enabled = cfg.fog;
+  else if (cfg.ambient === 'dark') fog.enabled = true; // what is not lit is hidden by the fog
+  b.fog = fog;
+  b.tokens = b.tokens.filter((t) => t.kind === 'pc');
+  b.combat = { active: false, round: 0, turnTokenId: null };
+  for (const t of b.tokens) t.initiative = null;
+  resetMovement(room);
+  const monsters = cfg.tokens?.length ? new Set(catalogOf(room.rulesetId, room.worldId).monsters.map((m) => m.id)) : null;
+  // an enemy whose bestiary entry this adventure does not have stands there with its own numbers
+  if (monsters)
+    placeEnemies(
+      room,
+      cfg.tokens!.map((t) => ({ ...t, monsterId: t.monsterId && monsters.has(t.monsterId) ? t.monsterId : null })),
+    );
+  b.entrance = fractionToCell(cfg.cols, cfg.rows, cfg.entrance.x, cfg.entrance.y, cfg.frame); // marked on the map
+}
+
 /** The party moves to an atlas map. A battle map becomes the hex battle (resumed if the party was already there). */
 function travel(room: Room, mapId: string | null, fresh: boolean): void {
   const here = room.atlas;
@@ -464,28 +525,8 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
   const cfg = map.battle!;
   const resume = !fresh && !!b.background?.atlas && b.background.mapId === map.id;
   if (!resume) {
-    // a new place: its own grid, scale and terrain; the fog starts over, the enemies of the old place stay behind
-    b.cols = cfg.cols;
-    b.rows = cfg.rows;
-    b.feetPerHex = cfg.feetPerHex;
-    b.terrain = parseTerrainRows(cfg.terrain, cfg.cols, cfg.rows);
-    if (cfg.locks) b.locks = structuredClone(cfg.locks);
-    else delete b.locks;
-    delete b.furniture;
-    delete b.ambient;
-    delete b.walls;
-    delete b.chests; // the treasure of the old place stays there
-    b.background = { mapId: map.id, opacity: b.background?.opacity ?? 1, atlas: true };
-    b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] };
-    // the field of view is the map's own: 360 (all around) unless the map's editor narrowed it
-    if (cfg.arc && cleanArc(cfg.arc) < 360) b.fog.arc = cleanArc(cfg.arc);
-    else delete b.fog.arc;
-    b.tokens = b.tokens.filter((t) => t.kind === 'pc');
-    b.combat = { active: false, round: 0, turnTokenId: null };
-    for (const t of b.tokens) t.initiative = null;
-    resetMovement(room);
+    layOutMap(room, map, cfg);
     gatherHeroes(room, cfg.entrance.x, cfg.entrance.y);
-    b.entrance = fractionToCell(cfg.cols, cfg.rows, cfg.entrance.x, cfg.entrance.y); // marked on the map
   }
   addLog(room, `🧭 A csapat ide érkezett: ${map.name}${resume ? ' (folytatják)' : ''}.`);
 }
@@ -600,9 +641,27 @@ export function handleMessage(room: Room, actor: Actor, msg: ClientMsg): MapFx[]
 /** The longest way (in movement cost) the DM's drag is still shown as a walk; a farther one is a jump. */
 export const DM_WALK_LIMIT = 40;
 
+/** What needs an adventure (scenes, a journal, a party that travels): it would do nothing on the world editor's table, or put another map on it. */
+const NOT_ON_A_WORKSHOP = new Set<ClientMsg['type']>([
+  'travel',
+  'saveAdventure',
+  'saveSceneBattle',
+  'startSceneBattle',
+  'spawnEncounter',
+  'shareJournal',
+  'deleteJournal',
+  'reward',
+  'importAtlasMaps',
+  'updateMap',
+  'deleteMap',
+  'focusMap',
+  'setPinHidden',
+]);
+
 /** `passed` is filled with the cells a walking hero sees on the way (only in a fight, where it decides who joins). */
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<string>): void {
   const b = room.battle;
+  if (room.workshop && NOT_ON_A_WORKSHOP.has(msg.type)) throw new UserError('Ez csak egy kalandban használható, a világszerkesztőben nem.');
   if (chestMessage(room, actor, msg)) return;
   if (furnitureMessage(room, actor, msg)) return;
   if (shopMessage(room, actor, msg)) return;
@@ -802,21 +861,31 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
 
     case 'setBattleBackground': {
       ensureDm(actor);
+      const table = room.workshop;
       if (msg.mapId === null) {
+        if (table) throw new UserError('A világ térképének a képe csak másikra cserélhető.');
         b.background = null;
         return;
       }
-      const map = room.world.maps.find((m) => m.id === msg.mapId);
+      // on the world editor's table the one picture is that of the atlas map itself
+      const map = table ? atlasMapById(room, table.mapId) : room.world.maps.find((m) => m.id === msg.mapId);
       if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
       // the picture keeps its place when only its look or scale changes; another picture or a new grid size starts from a stretched one
-      const same = b.background?.mapId === map.id && !b.background.atlas && msg.cols === undefined && msg.rows === undefined;
+      const same =
+        b.background?.mapId === map.id && (table ? table.file === map.file : !b.background.atlas) && msg.cols === undefined && msg.rows === undefined;
+      if (table) table.file = map.file;
       if (msg.walls !== undefined) {
         const walls = cleanWalls(msg.walls);
         if (walls.length) b.walls = walls;
         else delete b.walls;
       } else if (!same) delete b.walls; // they stood on the old picture
       const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
-      b.background = { mapId: map.id, opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1), ...(frame ? { frame } : {}) };
+      b.background = {
+        mapId: map.id,
+        opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1),
+        ...(table ? { atlas: true } : {}),
+        ...(frame ? { frame } : {}),
+      };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       if (msg.lights !== undefined || !same) {

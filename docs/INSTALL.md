@@ -31,11 +31,11 @@ docker compose -f docker-compose.prod.yml up --build -d     # -> http://localhos
 
 **Felhasználókezelés (admin, 👥 Felhasználók oldal, `/admin/users`; a főoldal „… fiókja” menüjéből):** **fiók létrehozása** (név, jelszó megadva vagy a szerver által generálva és egyszer megmutatva, nem kötelező e-mail cím, induló szerepek; a regisztrációs űrlap korlátja nélkül), a fiókok listája (e-mail, kalandok és karakterek száma, szerepek), **szerepadás** és **fióktörlés**. A többi: **jelszó-visszaállítás** (🔑: a script új, véletlen jelszót generál, egyszer mutatja meg, és a fiók minden munkamenete megszűnik), **fiók törlése** (🗑: a karaktereit és a kalandokbeli helyét viszi; ha a fiók kalandot vezet, csak a kalandokkal együtt, az admin külön megerősítésével), és **💾 adatbázis-mentés letöltése** (egy `.sqlite` fájl: fiókok, karakterek, kalandok, atlaszok, szerepek; a képek nincsenek benne). Visszaállítás: a szerver leállítva a fájl az adatmappa `hexa.db` helyére. A felhasználó a „… fiókja” menü **Fiók adatai** pontjában maga is **jelszót változtat** (a régit kéri; a többi eszközén kilép) és **törli a fiókját** (jelszó + a név beírása; ha kalandot vezet, előbb azokat kell törölnie). Az utolsó admin nem törölhető.
 
-**Az admin** mindent tud, amit a világszerkesztő (🌍 Világszerkesztő → **📦 Csomagok**: zip telepítése, frissítése, kivitele, törlése), és a **👥 Felhasználók** oldalon **szerepet ad** másoknak (🌍 Világszerkesztő vagy 👑 Admin). A szerep azonnal érvényes. Az **utolsó admint nem lehet levenni**. A DM-jog nem szerep: mindenki a saját kalandjának DM-je.
+**Az admin** mindent tud, amit a világszerkesztő (🌍 Világszerkesztő → **Csomagok**: zip telepítése, frissítése, kivitele, törlése), és a **👥 Felhasználók** oldalon **szerepet ad** másoknak (🌍 Világszerkesztő vagy 👑 Admin). A szerep azonnal érvényes. Az **utolsó admint nem lehet levenni**. A DM-jog nem szerep: mindenki a saját kalandjának DM-je.
 
 ## Mit telepíts zipből
 
-🌍 Világszerkesztő → **📦 Csomagok**, három al-fülön: **📚 Szabálykönyvek**, **🌍 Világok**, **🎨 Témák**. Egy telepített csomag újabb verzióját a **⬆ Frissítés** gomb tölti be; több zip egyszerre is kijelölhető (a már telepítettek frissülnek).
+🌍 Világszerkesztő → **Csomagok**, három al-fülön: **📚 Szabálykönyvek**, **🌍 Világok**, **🎨 Témák**. Egy telepített csomag újabb verzióját a **⬆ Frissítés** gomb tölti be; több zip egyszerre is kijelölhető (a már telepítettek frissülnek).
 
 | Zip | Mi van benne | Hogyan készül (a saját gépen) |
 | --- | --- | --- |
@@ -60,10 +60,10 @@ A zipek **harmadik fél anyagát** tartalmazzák: maradjanak nálad, ne kerülje
 
 ### Téma-képek
 
-A „Warcraft portál” téma képei nincsenek a repóban és a Docker image-ben (harmadik fél művei), ezért egy friss szerveren a téma csupasz. A saját gépen: `node scripts/build-theme-zip.mjs` → `data/pack-build/theme-warcraft.zip`; a szerveren: 🌍 Világszerkesztő → 📦 Csomagok → **🎨 Témák** fül. Csak kép lehet benne, csak a téma által ismert fájlnevekkel; a `DATA_DIR/theme-assets` mappába kerül. (A fejlesztői példányon a Vite a saját `client/public/theme-assets` mappáját adja.)
+A „Warcraft portál” téma képei nincsenek a repóban és a Docker image-ben (harmadik fél művei), ezért egy friss szerveren a téma csupasz. A saját gépen: `node scripts/build-theme-zip.mjs` → `data/pack-build/theme-warcraft.zip`; a szerveren: 🌍 Világszerkesztő → Csomagok → **🎨 Témák** fül. Csak kép lehet benne, csak a téma által ismert fájlnevekkel; a `DATA_DIR/theme-assets` mappába kerül. (A fejlesztői példányon a Vite a saját `client/public/theme-assets` mappáját adja.)
 
 ## Profil és szabálykönyvek a keretrendszerben
 
-A Docker image `HEXA_PROFILE=framework` profillal indul: nincs benne WoW-adat és importált könyv, a világ az „Üres homokozó”. A kínált szabálykönyvek a telepített csomagokból dolgoznak: **D&D 5e** (minden, amit másik preset nem tart magáénak), **2014 szabályok**, **2024 szabályok**, **D&D 5e – World of Warcraft** (a `wow-…` csomagok). A világ zip a „Világ” listán jelenik meg; a világ saját könyveit a **📚 Szabályok** fülön lehet megadni ([WORLD.md](WORLD.md)). A fejlesztői példány `full` profillal, minden modullal fut.
+A Docker image `HEXA_PROFILE=framework` profillal indul: nincs benne WoW-adat és importált könyv, a világ az „Üres homokozó”. A kínált szabálykönyvek a telepített csomagokból dolgoznak: **D&D 5e** (minden, amit másik preset nem tart magáénak), **2014 szabályok**, **2024 szabályok**, **D&D 5e – World of Warcraft** (a `wow-…` csomagok). A világ zip a „Világ” listán jelenik meg; a világ saját könyveit a **Szabályok** fülön lehet megadni ([WORLD.md](WORLD.md)). A fejlesztői példány `full` profillal, minden modullal fut.
 
 Az admin-folyamatot a `npm run test:e2e` **install.e2e.ts**-e járja végig egy valódi szerveren.

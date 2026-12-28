@@ -816,6 +816,8 @@ export interface RoomView {
   /** The world (setting) of the table: its books are part of the catalog. */
   worldId?: string;
   you: { role: 'dm' | 'player'; playerId: string | null; name: string };
+  /** The table of the world editor: an atlas map is being prepared, there is no adventure. `trial`: a fight is tried out, nothing is saved. */
+  workshop?: { mapId: string; trial: boolean };
   players: PlayerInfo[];
   /** DM only (empty for players): the accounts the DM removed from this adventure. */
   banned: { id: string; name: string }[];

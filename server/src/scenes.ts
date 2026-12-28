@@ -1,6 +1,35 @@
-import { type SceneBattle, sanitizeSceneBattle, terrainToRows, parseTerrainRows, FOG_LIMITS, inBounds, hexKey } from '@rpg/shared';
+import { type SceneBattle, type SceneToken, sanitizeSceneBattle, terrainToRows, parseTerrainRows, FOG_LIMITS, inBounds, hexKey } from '@rpg/shared';
 import { type Room, feetPerHex, UserError, catalogOf, heroCells } from './room-core';
 import { atlasMapById, makeToken, freeSpot, nearestFree, resetMovement, discover } from './rooms';
+
+/** The enemies on the table as they are saved (into a scene, into a map of the atlas): whole and rested, where they stand. */
+export const enemiesOf = (room: Room): SceneToken[] =>
+  room.battle.tokens
+    .filter((t) => t.kind === 'npc')
+    .map((t) => ({
+      monsterId: t.monsterId ?? null,
+      name: t.name,
+      hp: t.maxHp,
+      maxHp: t.maxHp,
+      ac: t.ac,
+      speed: t.speed,
+      initBonus: t.initBonus,
+      color: t.color,
+      hidden: t.hidden,
+      q: t.q,
+      r: t.r,
+    }));
+
+/** Put saved enemies on the table, each on its own cell (a cell that is taken twice or outside the grid is left out). */
+export function placeEnemies(room: Room, tokens: SceneToken[]): void {
+  const b = room.battle;
+  const taken = new Set<string>();
+  for (const { q, r, ...t } of tokens) {
+    if (!inBounds(b.cols, b.rows, q, r) || taken.has(hexKey(q, r))) continue;
+    taken.add(hexKey(q, r));
+    b.tokens.push(makeToken(room, { ...t, kind: 'npc', q, r }));
+  }
+}
 
 // ---------- scenes saved from a battle ----------
 /** The battle on the table as a scene snapshot: the picture, the grid, the terrain, the enemies and the party's start. */
@@ -27,21 +56,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     chests: b.chests,
     furniture: b.furniture,
     ambient: b.ambient,
-    tokens: b.tokens
-      .filter((t) => t.kind === 'npc')
-      .map((t) => ({
-        monsterId: t.monsterId,
-        name: t.name,
-        hp: t.maxHp,
-        maxHp: t.maxHp,
-        ac: t.ac,
-        speed: t.speed,
-        initBonus: t.initBonus,
-        color: t.color,
-        hidden: t.hidden,
-        q: t.q,
-        r: t.r,
-      })),
+    tokens: enemiesOf(room),
     party,
   });
   if (!snapshot) throw new UserError('A pálya nem menthető.');
@@ -78,27 +93,7 @@ export function applySceneBattle(room: Room, s: SceneBattle): void {
     t.initiative = null;
     t.movementUsed = 0;
   }
-  const taken = new Set<string>();
-  for (const t of s.tokens) {
-    if (!inBounds(s.cols, s.rows, t.q, t.r) || taken.has(hexKey(t.q, t.r))) continue;
-    taken.add(hexKey(t.q, t.r));
-    b.tokens.push(
-      makeToken(room, {
-        name: t.name,
-        kind: 'npc',
-        monsterId: t.monsterId,
-        hidden: t.hidden,
-        color: t.color,
-        hp: t.hp,
-        maxHp: t.maxHp,
-        ac: t.ac,
-        speed: t.speed,
-        initBonus: t.initBonus,
-        q: t.q,
-        r: t.r,
-      }),
-    );
-  }
+  placeEnemies(room, s.tokens);
   if (s.party && inBounds(s.cols, s.rows, s.party.q, s.party.r)) b.entrance = { q: s.party.q, r: s.party.r };
   else delete b.entrance;
   const heroes = b.tokens.filter((t) => t.kind === 'pc');
