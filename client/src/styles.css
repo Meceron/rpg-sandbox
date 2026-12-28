@@ -1384,10 +1384,15 @@ svg.map.has-bg .hex.t-floor {
   stroke: rgba(255, 255, 255, 0.16);
   stroke-width: 0.8;
 }
+/* the picture shows the wall itself (a building's is thinner than its cells): a hint of the closed cell is enough, except while painting */
 svg.map.has-bg .hex.t-wall {
+  fill: rgba(0, 0, 0, 0.14);
+  stroke: rgba(0, 0, 0, 0.2);
+  stroke-width: 0.8;
+}
+svg.map.has-bg.painting .hex.t-wall {
   fill: rgba(0, 0, 0, 0.42);
   stroke: rgba(0, 0, 0, 0.35);
-  stroke-width: 0.8;
 }
 svg.map.has-bg .hex.t-water {
   fill: rgba(40, 120, 220, 0.24);

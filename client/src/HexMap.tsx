@@ -311,7 +311,8 @@ export function HexMap({
     show(true);
   };
 
-  // the colours come from the look's style sheets: read when the look changes, or a picture comes under the map
+  // the colours come from the look's style sheets: read when the look changes, a picture comes under the map, or the DM starts painting
+  const paintingTerrain = paintBrush !== null;
   const [inks, setInks] = useState<Inks | null>(null);
   useLayoutEffect(() => {
     const read = () => svgRef.current && setInks(readInks(svgRef.current));
@@ -319,7 +320,7 @@ export function HexMap({
     const watch = new MutationObserver(read);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => watch.disconnect();
-  }, [imageUrl, isDm]);
+  }, [imageUrl, isDm, paintingTerrain]);
   // the picture comes under the map when it can be drawn at once (until then the old one stays)
   const [picture, setPicture] = useState<string | null>(null);
   useEffect(() => {
