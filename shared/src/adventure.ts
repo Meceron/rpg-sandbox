@@ -7,6 +7,7 @@ import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture
 import { cleanAmbient, type Ambient } from './light';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
+import { looseSheet, type SystemSheet } from './system';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 export interface Hint {
@@ -49,6 +50,8 @@ export interface SceneToken {
   hidden: boolean;
   q: number;
   r: number;
+  /** Its numbers in a system described as data (TÉ, VÉ, weapons ...). */
+  sheet?: SystemSheet;
 }
 
 /**
@@ -226,6 +229,7 @@ export const cleanSceneTokens = (input: unknown, limit: number): SceneToken[] =>
     .filter((x) => x && typeof x.name === 'string' && Number.isFinite(Number(x.q)) && Number.isFinite(Number(x.r)))
     .map((x): SceneToken => {
       const maxHp = num(x.maxHp ?? x.hp, 1, 9999, 10);
+      const sheet = looseSheet(x.sheet);
       return {
         monsterId: typeof x.monsterId === 'string' && x.monsterId ? text(x.monsterId, 80) : null,
         name: text(x.name, 40, 'Ellenség').trim() || 'Ellenség',
@@ -238,6 +242,7 @@ export const cleanSceneTokens = (input: unknown, limit: number): SceneToken[] =>
         hidden: !!x.hidden,
         q: num(x.q, -1000, 1000, 0),
         r: num(x.r, -1000, 1000, 0),
+        ...(sheet ? { sheet } : {}),
       };
     });
 

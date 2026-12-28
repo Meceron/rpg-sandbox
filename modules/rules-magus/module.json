@@ -1,0 +1,396 @@
+{
+  "kind": "rules",
+  "id": "magus",
+  "name": "M.A.G.U.S. (próbaváltozat)",
+  "description": "M.A.G.U.S.-szerű közelharc adatként leírva, a közös motoron: kezdeményezés, támadás és védelem százoldalú kockával, fájdalomtűrés, életerő, túlütés, sebzésfelfogás. Nem hivatalos; a képleteket az Első Törvénykönyvvel még egyeztetni kell.",
+  "version": "0.1.0",
+  "engine": "generic",
+  "hexFeet": 5,
+  "initiativeDie": 10,
+  "conditions": [
+    {
+      "id": "prone",
+      "name": "Földön fekvő",
+      "short": "Fö",
+      "icon": "⬇️"
+    },
+    {
+      "id": "stunned",
+      "name": "Kábult",
+      "short": "Kb",
+      "icon": "💫"
+    },
+    {
+      "id": "bleeding",
+      "name": "Vérzik",
+      "short": "Vé",
+      "icon": "🩸"
+    }
+  ],
+  "glossary": [
+    {
+      "name": "Túlütés",
+      "text": "Ha a támadó dobás legalább 50-nel meghaladja a védő értéket, a seb az életerőből megy le, és a fájdalomtűrésből a kétszerese is."
+    },
+    {
+      "name": "Fájdalomtűrés (Fp)",
+      "text": "A találatok ebből vesznek el. 0-nál a karakter eszméletlen, a fennmaradó sebzés az életerőt éri."
+    },
+    {
+      "name": "Életerő (Ép)",
+      "text": "A valódi sebek. 0-nál a karakter meghal."
+    },
+    {
+      "name": "SFÉ",
+      "alias": "Sebzésfelfogó érték",
+      "text": "A páncél ennyit von le minden találat sebzéséből."
+    }
+  ],
+  "system": {
+    "fields": [
+      {
+        "id": "faj",
+        "name": "Faj",
+        "type": "text",
+        "group": "Karakter"
+      },
+      {
+        "id": "kaszt",
+        "name": "Kaszt",
+        "type": "text",
+        "group": "Karakter"
+      },
+      {
+        "id": "szint",
+        "name": "Szint",
+        "group": "Karakter",
+        "min": 1,
+        "max": 99,
+        "default": 1
+      },
+      {
+        "id": "ero",
+        "name": "Erő",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "allokepesseg",
+        "name": "Állóképesség",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "gyorsasag",
+        "name": "Gyorsaság",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "ugyesseg",
+        "name": "Ügyesség",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "egeszseg",
+        "name": "Egészség",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "szepseg",
+        "name": "Szépség",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "intelligencia",
+        "name": "Intelligencia",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "akaratero",
+        "name": "Akaraterő",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "asztral",
+        "name": "Asztrál",
+        "group": "Tulajdonságok",
+        "min": 1,
+        "max": 30,
+        "default": 10
+      },
+      {
+        "id": "ke_alap",
+        "name": "KÉ alap",
+        "group": "Harcértékek alapja (kaszt + HM)",
+        "min": 0,
+        "max": 999,
+        "default": 10
+      },
+      {
+        "id": "te_alap",
+        "name": "TÉ alap",
+        "group": "Harcértékek alapja (kaszt + HM)",
+        "min": 0,
+        "max": 999,
+        "default": 20
+      },
+      {
+        "id": "ve_alap",
+        "name": "VÉ alap",
+        "group": "Harcértékek alapja (kaszt + HM)",
+        "min": 0,
+        "max": 999,
+        "default": 75
+      },
+      {
+        "id": "ce_alap",
+        "name": "CÉ alap",
+        "group": "Harcértékek alapja (kaszt + HM)",
+        "min": 0,
+        "max": 999,
+        "default": 0
+      },
+      {
+        "id": "ep_alap",
+        "name": "Ép alap",
+        "group": "Életerő és védelem",
+        "min": 0,
+        "max": 999,
+        "default": 7
+      },
+      {
+        "id": "fp_alap",
+        "name": "Fp alap",
+        "group": "Életerő és védelem",
+        "min": 0,
+        "max": 999,
+        "default": 20
+      },
+      {
+        "id": "sfe",
+        "name": "SFÉ (páncél)",
+        "group": "Életerő és védelem",
+        "min": 0,
+        "max": 99,
+        "default": 0
+      },
+      {
+        "id": "mozgas",
+        "name": "Mozgás egy körben (láb)",
+        "group": "Életerő és védelem",
+        "min": 0,
+        "max": 300,
+        "default": 30
+      },
+      {
+        "id": "mana_max",
+        "name": "Mana-pont",
+        "group": "Mágia és pszi",
+        "min": 0,
+        "max": 999,
+        "default": 0
+      },
+      {
+        "id": "pszi_max",
+        "name": "Pszi-pont",
+        "group": "Mágia és pszi",
+        "min": 0,
+        "max": 999,
+        "default": 0
+      }
+    ],
+    "derived": [
+      {
+        "id": "ke",
+        "name": "KÉ",
+        "formula": "ke_alap + max(0, gyorsasag - 10) + max(0, ugyesseg - 10) + item.ke"
+      },
+      {
+        "id": "te",
+        "name": "TÉ",
+        "formula": "te_alap + max(0, ero - 10) + max(0, gyorsasag - 10) + max(0, ugyesseg - 10) + item.te"
+      },
+      {
+        "id": "ve",
+        "name": "VÉ",
+        "formula": "ve_alap + max(0, gyorsasag - 10) + max(0, ugyesseg - 10) + item.ve"
+      },
+      {
+        "id": "ce",
+        "name": "CÉ",
+        "formula": "ce_alap + max(0, ugyesseg - 10)"
+      }
+    ],
+    "tracks": [
+      {
+        "id": "fp",
+        "name": "Fájdalomtűrés",
+        "short": "Fp",
+        "color": "#5cb85c",
+        "max": "fp_alap + max(0, allokepesseg - 10) + max(0, akaratero - 10)",
+        "main": true,
+        "overflow": "ep"
+      },
+      {
+        "id": "ep",
+        "name": "Életerő",
+        "short": "Ép",
+        "color": "#d9534f",
+        "max": "ep_alap + max(0, egeszseg - 10)",
+        "deadly": true
+      },
+      {
+        "id": "mana",
+        "name": "Mana",
+        "short": "Mana",
+        "color": "#4a90e2",
+        "max": "mana_max"
+      },
+      {
+        "id": "pszi",
+        "name": "Pszi",
+        "short": "Pszi",
+        "color": "#9b6bd6",
+        "max": "pszi_max"
+      }
+    ],
+    "lists": [
+      {
+        "id": "fegyverek",
+        "name": "Fegyverek",
+        "columns": [
+          {
+            "id": "ke",
+            "name": "KÉ",
+            "type": "number",
+            "default": 0
+          },
+          {
+            "id": "te",
+            "name": "TÉ",
+            "type": "number",
+            "default": 0
+          },
+          {
+            "id": "ve",
+            "name": "VÉ",
+            "type": "number",
+            "default": 0
+          },
+          {
+            "id": "sebzes",
+            "name": "Sebzés",
+            "type": "dice",
+            "default": "1d6"
+          },
+          {
+            "id": "tamadas",
+            "name": "Tám./kör",
+            "type": "number",
+            "default": 1
+          },
+          {
+            "id": "hossz",
+            "name": "Táv (láb)",
+            "type": "number",
+            "default": 5
+          }
+        ],
+        "start": [
+          {
+            "id": "kard",
+            "name": "Kard",
+            "ke": 5,
+            "te": 10,
+            "ve": 15,
+            "sebzes": "1d10",
+            "tamadas": 1,
+            "hossz": 5
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "tamadas",
+        "name": "Támadás",
+        "list": "fegyverek",
+        "label": "TÉ",
+        "dice": "1d100",
+        "bonus": "te",
+        "against": "ve",
+        "damage": "item.sebzes",
+        "range": "item.hossz",
+        "perTurn": "item.tamadas",
+        "values": [
+          {
+            "id": "seb",
+            "name": "Seb",
+            "formula": "max(0, damage - target.sfe)"
+          }
+        ],
+        "outcomes": [
+          {
+            "name": "túlütés",
+            "when": "margin >= 50",
+            "hit": true,
+            "effects": [
+              {
+                "track": "ep",
+                "amount": "seb"
+              },
+              {
+                "track": "fp",
+                "amount": "seb * 2",
+                "spill": false
+              }
+            ]
+          },
+          {
+            "name": "találat",
+            "when": "margin > 0",
+            "hit": true,
+            "effects": [
+              {
+                "track": "fp",
+                "amount": "seb"
+              }
+            ]
+          },
+          {
+            "name": "hárítva",
+            "hit": false
+          }
+        ]
+      }
+    ],
+    "initiative": {
+      "dice": "1d10",
+      "bonus": "ke"
+    },
+    "speed": "mozgas",
+    "summary": ["faj", "kaszt", "szint"]
+  }
+}

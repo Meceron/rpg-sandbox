@@ -103,6 +103,7 @@ export function PlayerRoom(p: PlayerRoomProps) {
   const { view, send, session, selectedId, onSelect, ownHero, targeting, free } = p;
   const { battle } = view;
   const ui = rulesUiFor(view.rulesetId);
+  const { system } = getRuleset(view.rulesetId); // a system described as data has no AC, and its level (if any) is a field of its sheet
   const { Bar, Alerts, TokenEffects } = ui;
   const dice = useDiceTable();
   const [tool, setTool] = useState<string | null>(null);
@@ -157,8 +158,9 @@ export function PlayerRoom(p: PlayerRoomProps) {
             <UnitFrame
               token={own}
               label="Saját karakter"
-              level={sheet?.level}
+              level={system ? undefined : sheet?.level}
               corner={
+                !system &&
                 own.ac !== undefined && (
                   <span title={`Sebesség: ${speedOf(own)} láb`}>
                     AC <b>{acOf(own)}</b>

@@ -3,12 +3,14 @@ import {
   type ClientMsg,
   type MonsterDef,
   type RoomView,
+  type SystemDef,
   type TokenView,
   getRuleset,
   initiativeOrder,
   turnedFacing,
   speedOf,
   acOf,
+  mainTrack,
   GRID_LIMITS,
 } from '@rpg/shared';
 
@@ -236,6 +238,7 @@ export function TokenPanel({
   part?: 'data' | 'states';
 }) {
   const ruleset = getRuleset(view.rulesetId);
+  const main = ruleset.system ? mainTrack(ruleset.system) : null; // a system described as data: its main track, and no AC
   const isDm = view.you.role === 'dm';
   const [condTurns, setCondTurns] = useState(''); // how many of the token's own turns a new condition lasts (empty = until removed)
   if (!token)
@@ -303,7 +306,7 @@ export function TokenPanel({
       <section className="panel states-panel">
         <h3>{token.name}: állapotok</h3>
         {conditions}
-        {extras}
+        {!main && extras}
       </section>
     );
   return (
@@ -316,7 +319,9 @@ export function TokenPanel({
       {hpKnown ? (
         <>
           <div className="hp-row">
-            <span className="muted">HP</span>
+            <span className="muted" title={main?.name}>
+              {main?.short ?? 'HP'}
+            </span>
             {isDm ? <NumInput value={token.hp!} min={0} onCommit={(n) => patch({ hp: n })} /> : <b>{token.hp}</b>}
             <span>/</span>
             {isDm ? <NumInput value={token.maxHp!} min={1} onCommit={(n) => patch({ maxHp: n })} /> : <b>{token.maxHp}</b>}
@@ -325,9 +330,13 @@ export function TokenPanel({
                 +{token.tempHp} ideiglenes
               </span>
             )}
-            <span className="muted">AC</span>
-            {isDm ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
-            {token.ac !== undefined && acOf(token) !== token.ac && (
+            {!main && (
+              <>
+                <span className="muted">AC</span>
+                {isDm ? <NumInput width={46} value={token.ac!} min={0} onCommit={(n) => patch({ ac: n })} /> : <b>{token.ac}</b>}
+              </>
+            )}
+            {!main && token.ac !== undefined && acOf(token) !== token.ac && (
               <span className="chip small" title="A rajta lévő varázslatokkal (Shield of Faith, Mage Armor, Haste …); a mező a saját értéke">
                 → {acOf(token)} varázslattal
               </span>
@@ -347,7 +356,8 @@ export function TokenPanel({
         <p className="muted">{token.down ? 'Földön van.' : token.bloodied ? 'Sebesült.' : 'Egészségesnek tűnik.'}</p>
       )}
 
-      {!part && extras}
+      {/* the other tracks of a system described as data belong to its main one */}
+      {(!part || main) && extras}
 
       {/* a summon (Mage Hand, Find Steed ...): its owner moves it in the caster's turn and can dismiss it */}
       {token.summon && (
@@ -504,7 +514,7 @@ export function GridTools({ view, send, background, generator }: { view: RoomVie
 }
 
 /** DM panel: add a token (an enemy, a hero) to the battle. */
-export function NewTokenTools({ send }: { send: Send }) {
+export function NewTokenTools({ send, system }: { send: Send; system?: SystemDef }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'pc' | 'npc'>('npc');
   const [hp, setHp] = useState(10);
@@ -532,23 +542,27 @@ export function NewTokenTools({ send }: { send: Send }) {
             </select>
           </label>
           <label>
-            HP
+            {system ? mainTrack(system).short : 'HP'}
             <NumInput width={56} value={hp} min={1} onCommit={setHp} />
           </label>
-          <label>
-            AC
-            <NumInput width={56} value={ac} min={0} onCommit={setAc} />
-          </label>
+          {!system && (
+            <label>
+              AC
+              <NumInput width={56} value={ac} min={0} onCommit={setAc} />
+            </label>
+          )}
           <label>
             Seb.
             <NumInput width={56} value={speed} min={0} onCommit={setSpeed} />
           </label>
         </div>
         <div className="btn-row">
-          <label className="inline">
-            Kezd.
-            <NumInput width={50} value={initBonus} onCommit={setInitBonus} />
-          </label>
+          {!system && (
+            <label className="inline">
+              Kezd.
+              <NumInput width={50} value={initBonus} onCommit={setInitBonus} />
+            </label>
+          )}
           <label className="inline">
             <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> rejtett
           </label>
