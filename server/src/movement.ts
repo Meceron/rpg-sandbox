@@ -1,6 +1,19 @@
-import { type Token, inBounds, groundCost, terrainAt, zoneStepCost, hexKey, facingToward, distance, reachable, findPath, wallsOnStep } from '@rpg/shared';
+import {
+  type Token,
+  inBounds,
+  groundCost,
+  terrainAt,
+  zoneStepCost,
+  hexKey,
+  facingToward,
+  distance,
+  reachable,
+  findPath,
+  fogEnabled,
+  wallsOnStep,
+} from '@rpg/shared';
 import { fxMove } from './fx';
-import { type Room, openCells, sightFrom, UserError } from './room-core';
+import { type Room, darkvisionOf, openCells, sightFrom, UserError } from './room-core';
 import { engineFor, tokenAt, discover, nearestFree, DM_WALK_LIMIT } from './rooms';
 
 // ---------- walking and following ----------
@@ -36,14 +49,24 @@ export function walkAlong(room: Room, t: Token, path: { q: number; r: number }[]
 
   // walking reveals what is seen all along the way, not only at the end; on each step the hero looks the way it walks
   let prev = from;
+  const dark = t.kind === 'pc' ? darkvisionOf(room, t) : 0;
   const along = path.map((c) => {
-    const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0) };
+    const here = { q: c.q, r: c.r, facing: facingToward(prev, c, t.facing ?? 0), dark };
     prev = c;
     return here;
   });
-  if (t.kind === 'pc') {
-    discover(room, along);
-    if (b.combat.active) for (const k of openCells(room, sightFrom(room, along))) passed.add(k);
+  if (t.kind === 'pc' && (b.combat.active || fogEnabled(b))) {
+    let seen = new Set<string>();
+    if (t.carries && b.ambient === 'dark') {
+      // its light goes with it: on each step it lights another place
+      for (const at of along) {
+        t.q = at.q;
+        t.r = at.r;
+        for (const k of sightFrom(room, [at])) seen.add(k);
+      }
+    } else seen = sightFrom(room, along);
+    discover(room, along, seen);
+    if (b.combat.active) for (const k of openCells(room, seen)) passed.add(k);
   }
   t.facing = along[along.length - 1]?.facing ?? t.facing;
   t.q = to.q;

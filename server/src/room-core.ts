@@ -28,6 +28,11 @@ import {
   type Character,
   type LitMap,
   furnitureLight,
+  carriedLight,
+  darkSenses,
+  darkvisionIn,
+  deriveStats,
+  type Lamp,
   inTheDark,
   lampLight,
 } from '@rpg/shared';
@@ -150,10 +155,39 @@ export interface Viewpoint {
   q: number;
   r: number;
   facing?: number;
+  /** How far it sees in the dark, in feet. */
+  dark?: number;
 }
 
 /** The heroes (player tokens): where they stand and which way they look. */
-export const heroCells = (room: Room): Viewpoint[] => room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r, facing: t.facing ?? 0 }));
+export const heroCells = (room: Room): Viewpoint[] =>
+  room.battle.tokens.filter((t) => t.kind === 'pc').map((t) => ({ q: t.q, r: t.r, facing: t.facing ?? 0, dark: darkvisionOf(room, t) }));
+
+// asked for every hero at every message: worked out once for a stat block and for a build of a sheet
+const nightEyes = new WeakMap<Catalog, Map<string, number>>();
+/** How far a creature sees in the dark, in feet: what the DM set, else its stat block's senses (also of the shape it took), else its sheet's features. */
+export function darkvisionOf(room: Room, t: Token): number {
+  if (t.darkvision !== undefined) return t.darkvision;
+  const monsterId = t.wild?.monsterId ?? t.monsterId;
+  const c = !monsterId && t.characterId ? getCharacterBook().get(t.characterId) : undefined;
+  if (!monsterId && !c) return 0;
+  const { sources, bookOrder, noSubclasses } = c ? getRuleset(c.rulesetId, c.worldId) : getRuleset(room.rulesetId, room.worldId);
+  const of = JSON.stringify(
+    c
+      ? [c.rulesetId, sources, bookOrder, noSubclasses, c.raceId, c.subraceId, c.classId, c.subclassId, c.level, c.feats, c.backgroundId, c.options]
+      : [monsterId],
+  );
+  const known = nightEyes.get(catalog) ?? new Map<string, number>();
+  nightEyes.set(catalog, known);
+  let feet = known.get(of);
+  if (feet === undefined) {
+    feet = c
+      ? darkvisionIn(deriveStats(c, catalogOf(c.rulesetId, c.worldId)).features.filter((f) => f.source !== 'Háttér'))
+      : darkSenses(catalog.monsters.find((m) => m.id === monsterId)?.senses);
+    known.set(of, feet);
+  }
+  return feet;
+}
 
 /** The field of view of the heroes on this battle map: 360 = all around, 180 / 120 = the cone they face. */
 export const visionArc = (room: Room): VisionArc => cleanArc(room.battle.fog?.arc);
@@ -169,25 +203,40 @@ export function sightFrom(room: Room, origins: Viewpoint[]): Set<string> {
     walls: b.walls,
   };
   const seen = new Set<string>();
-  for (const o of origins) for (const k of visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined)) seen.add(k);
-  return b.ambient === 'dark' ? inTheDark(seen, origins, lampsOf(room)) : seen;
+  const lit = b.ambient === 'dark' ? lampsOf(room) : null;
+  for (const o of origins) {
+    const byDay = visibleFrom(o, radius, opts, arc < 360 ? { facing: o.facing ?? 0, arc } : undefined);
+    for (const k of lit ? inTheDark(byDay, o, Math.floor((o.dark ?? 0) / feetPerHex(room)), lit) : byDay) seen.add(k);
+  }
+  return seen;
 }
 
-const lamps = new WeakMap<Room, { of: string; walls: unknown; lit: Map<string, number> }>();
-/** The cells the lamps of the battle map light up. Asked for every client at every message: worked out again only when something that matters changed. */
+interface Lit {
+  of: string;
+  lit: Map<string, number>;
+}
+const lamps = new WeakMap<Room, Lit & { walls: unknown; carried?: Lit }>();
+/** The cells the lamps of the battle map light up, the standing ones and the carried (a hidden creature's would give it away: it does not count). Asked for every client at every message: worked out again only when something that matters changed. */
 export function lampsOf(room: Room): Map<string, number> {
   const b = room.battle;
   const map = litMap(room);
-  const shining = (b.furniture ?? []).filter(furnitureLight).map((f) => [f.q, f.r, furnitureLight(f)]);
-  if (!shining.length) return new Map();
+  const standing = (b.furniture ?? []).filter(furnitureLight).map((f) => ({ q: f.q, r: f.r, feet: furnitureLight(f) }));
+  const carried = b.tokens.filter((t) => t.carries && !t.hidden).map((t) => ({ q: t.q, r: t.r, feet: carriedLight(t.carries!) }));
+  if (!standing.length && !carried.length) return new Map();
+  const text = (list: Lamp[]) => list.map((l) => `${l.q},${l.r},${l.feet}`).join(';');
   let opaque = '';
   for (const k in b.terrain) if (blocksSight(b.terrain[k])) opaque += `${k};`;
-  const of = `${map.cols}x${map.rows}/${map.feetPerHex}|${shining.join(';')}|${opaque}`;
-  const known = lamps.get(room);
-  if (known?.of === of && known.walls === b.walls) return known.lit;
-  const lit = lampLight(map);
-  lamps.set(room, { of, walls: b.walls, lit });
-  return lit;
+  const of = `${map.cols}x${map.rows}/${map.feetPerHex}|${text(standing)}|${opaque}`;
+  let known = lamps.get(room);
+  if (known?.of !== of || known.walls !== b.walls) lamps.set(room, (known = { of, walls: b.walls, lit: lampLight(map, standing) }));
+  if (!carried.length) return known.lit;
+  // these move at every step: only they are worked out again
+  if (known.carried?.of !== text(carried)) {
+    const lit = new Map(known.lit);
+    for (const [k, level] of lampLight(map, carried)) lit.set(k, Math.max(level, lit.get(k) ?? 0));
+    known.carried = { of: text(carried), lit };
+  }
+  return known.carried!.lit;
 }
 export const litMap = (room: Room): LitMap => ({ ...room.battle, feetPerHex: feetPerHex(room) });
 

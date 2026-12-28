@@ -7,6 +7,7 @@ import { JournalPanel } from './Adventure';
 import { battleImageUrl } from './BattleTools';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { Icon, type IconName, type Plate } from './icons';
+import { LightPanel } from './LightPanel';
 import { Minimap } from './Minimap';
 import { InitiativePanel, LogPanel, TokenPanel, isOwnTurn, mayRollInitiative } from './Panels';
 import { HpBar, PartyFrames, TokenFace } from './Party';
@@ -142,6 +143,14 @@ export function PlayerRoom(p: PlayerRoomProps) {
       node: <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={onSelect} />,
     },
     { id: 'journal', name: 'Útinapló', icon: 'scroll', plate: 'wood', node: <JournalPanel view={view} send={send} /> },
+    // the summon picked on the map, if it is theirs; else the hero
+    {
+      id: 'light',
+      name: 'Fény',
+      icon: 'flame',
+      plate: 'gold',
+      node: <LightPanel view={view} send={send} token={selected?.ownerId === view.you.playerId ? selected : own} />,
+    },
   ];
   const toggle = (id: string) => setTool((t) => (t === id ? null : id));
   const page = view.journal.at(-1);

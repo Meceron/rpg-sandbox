@@ -27,6 +27,7 @@ import { ChestTools } from './Chests';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { FurnitureEdit, FurnitureTools, furnitureName, type Furnishing } from './Furniture';
 import { Icon, type IconName, type Plate } from './icons';
+import { LightPanel } from './LightPanel';
 import { BattleMapGenerator } from './MapGenerator';
 import { PinCommands, PinForm, PinStage, type PinsState } from './MapPins';
 import { Minimap } from './Minimap';
@@ -210,6 +211,7 @@ export function DmRoom(p: DmRoomProps) {
     })),
     { id: 'states', name: 'Állapotok', node: selected && <TokenPanel view={view} send={send} token={selected} part="states" /> },
     { id: 'data', name: 'Adatlap', node: selected && <TokenPanel view={view} send={send} token={selected} monsters={p.monsters} part="data" /> },
+    { id: 'light', name: 'Fény', node: selected && <LightPanel view={view} send={send} token={selected} /> },
     { id: 'initiative', name: 'Sorrend', node: <InitiativePanel view={view} send={send} selectedId={selectedId} onSelect={onSelect} /> },
     { id: 'log', name: 'Napló', node: <LogPanel view={view} send={send} /> },
     {
@@ -276,6 +278,7 @@ export function DmRoom(p: DmRoomProps) {
           title={selected?.characterId ? 'A token lekerül a pályáról, a karakterlap megmarad' : 'A token törlődik a pályáról'}
           onClick={() => selected && confirm(`Leveszed a pályáról: ${selected.name}?`) && send({ type: 'removeToken', id: selected.id })}
         />
+        {panel('light', 'Fény', 'flame', 'gold', { needsToken: true, title: 'Fáklya, lámpás, gyertya a lénynél, és a sötétlátás' })}
         {panel('initiative', 'Sorrend', 'hourglass', 'gold', { title: 'Kezdeményezés: dobás, átírás' })}
         {panel('log', 'Napló', 'log', 'wood', { title: 'Napló és gyors dobások' })}
         {editor && <Command name="Szabályok" icon="find" plate="steel" title="Keresés a szabályokban" onClick={() => p.open('rules')} />}

@@ -54,6 +54,8 @@ const PATHS = {
   wave: 'M3 9c3-3 5 2 9 0s6-2 9 0M3 15c3-3 5 2 9 0s6-2 9 0',
 };
 export type IconName = keyof typeof PATHS;
+/** The strokes of an icon, for a drawing on the map. */
+export const iconPath = (name: IconName): string => PATHS[name];
 /** The colour of the plate an icon stands on. */
 export type Plate = 'steel' | 'fire' | 'arcane' | 'frost' | 'nature' | 'gold' | 'blood' | 'wood' | 'stone';
 

@@ -78,6 +78,27 @@ test('the DM makes it dark: the lights of the file shine, a torch is put down an
   await expect(player.locator('g.furniture.out[data-kind="torch"]')).toHaveCount(1);
   await expect(player.locator(darkness(0.42))).toHaveCount(0);
 
+  // the hero takes a torch: it lights the way, and a flame stands on the token
+  await dmMode(page, 'Játék');
+  await page.locator('g.token circle').first().click({ force: true });
+  await command(page, 'Fény');
+  const light = page.locator('.light-panel:visible');
+  await light.getByRole('button', { name: 'Fáklya' }).click();
+  await expect(light).toContainText('40 lábra világít');
+  await expect(player.locator('.tok-light[data-carries="torch"]')).toHaveCount(1);
+  await expect(player.locator(darkness(0.42)).first()).toBeAttached();
+  if (process.env.HEXA_SHOTS) {
+    await page.screenshot({ path: `${process.env.HEXA_SHOTS}/dm.png` });
+    await player.screenshot({ path: `${process.env.HEXA_SHOTS}/player.png` });
+  }
+  await light.getByRole('button', { name: 'Nincs' }).click();
+  await expect(player.locator(darkness(0.42))).toHaveCount(0);
+  await expect(light).toContainText('Sötétlátás: nincs');
+  await light.getByRole('spinbutton').fill('60');
+  await light.getByRole('spinbutton').press('Enter');
+  await expect(light).toContainText('Sötétlátás: 60 láb');
+  await expect(player.locator(darkness(0.42)).first()).toBeAttached();
+
   await dmMode(page, 'Köd');
   await command(page, 'Nappal');
   await expect(page.locator(darkness(0.62))).toHaveCount(0);
