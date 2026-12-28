@@ -961,6 +961,14 @@ const sceneTables = new SceneTables(
   (code) => !!conns.get(code)?.size,
 );
 
+// The maps of a world by name: the DM of a new adventure chooses its places from them (in the adventure they would see the same list).
+app.get('/api/worlds/:id/maps', heroNamesLimit, (req, res) => {
+  if (!requireUser(req, res)) return;
+  const id = String(req.params.id);
+  if (!worlds.has(id)) return res.status(404).json({ error: 'Nincs ilyen világ.' });
+  res.json({ maps: worlds.atlas(id).maps.map(({ id, name, parentId, kind }) => ({ id, name, parentId, kind })) });
+});
+
 // The DM builds a scene on a table of its own (see scenetable.ts): a new one, or one the adventure has. The code opens a WebSocket for the DM.
 app.post('/api/rooms/:code/scene-table', sceneTableLimit, (req, res) => {
   const room = dmRoom(req, res);

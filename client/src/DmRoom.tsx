@@ -41,7 +41,7 @@ import { setWallTool, useWallTool } from './wallTool';
 import type { Placing } from './RoomScreen';
 
 type Send = (m: ClientMsg) => void;
-export type DmWindow = 'sheets' | 'world' | 'rules' | 'adventure' | 'bestiary' | 'reward' | 'shop';
+export type DmWindow = 'sheets' | 'world' | 'rules' | 'adventure' | 'bestiary' | 'ideas' | 'reward' | 'shop';
 
 type Mode = 'play' | 'terrain' | 'furniture' | 'creatures' | 'fog' | 'treasure' | 'scenes' | 'map' | 'pins';
 const MODES: { id: Mode; name: string; icon: IconName }[] = [
@@ -342,6 +342,9 @@ export function DmRoom(p: DmRoomProps) {
     creatures: () => (
       <>
         <Command name="Bestiary" icon="claw" plate="blood" title="Szörnyek a könyvekből" onClick={() => p.open('bestiary')} />
+        {ui.EncounterIdeas && (
+          <Command name="Ajánlás" icon="star" plate="gold" title="Ellenfelek a csapathoz és a kívánt nehézséghez" onClick={() => p.open('ideas')} />
+        )}
         {panel('newtoken', 'Új token', 'plus', 'gold', { title: 'Lény kézzel megadott számokkal' })}
         <Command
           name="Belépési pont"

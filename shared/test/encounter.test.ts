@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crXp, encounterMultiplier, encounterRuleOf, rateEncounter } from '../src/index';
+import { crToNumber, crXp, encounterMultiplier, encounterRuleOf, rateEncounter, suggestEncounters } from '../src/index';
 
 test('XP by challenge rating, fractions included', () => {
   assert.deepEqual(['0', '1/8', '1/4', '1/2', '1', '5', '17', '30'].map(crXp), [10, 25, 50, 100, 200, 1800, 18000, 155000]);
@@ -54,4 +54,35 @@ test('the edition comes from the rulebook, else from the books', () => {
   assert.equal(encounterRuleOf({ id: 'dnd5e', lexicons: ['phb', 'xphb'] }), '2024');
   assert.equal(encounterRuleOf({ id: 'dnd5e-wow', lexicons: ['wow', 'xphb'] }), '2024');
   assert.equal(encounterRuleOf({ id: 'dnd5e-open', lexicons: ['dnd5e-2014-core'] }), '2014');
+});
+
+const BEASTS = ['0', '1/8', '1/4', '1/2', '1', '2', '3', '4', '5', '8', '20'].flatMap((cr) =>
+  ['beast', 'undead'].map((type) => ({ id: `${type}-${cr}`, name: `${type} ${cr}`, type, cr, crNum: crToNumber(cr) })),
+);
+
+test('suggestions: they have the wanted difficulty by both editions, at every level of a party', () => {
+  for (const rule of ['2014', '2024'] as const)
+    for (const difficulty of ['low', 'moderate', 'high'] as const)
+      for (const levels of [[1, 1, 1, 1], [5, 5, 4], [3]]) {
+        const ideas = suggestEncounters(BEASTS, { rule, levels, difficulty });
+        assert.ok(ideas.length > 0, `${rule} ${difficulty} ${levels}`);
+        for (const i of ideas) {
+          assert.equal(i.rating.difficulty, difficulty);
+          const foes = i.foes.map((f) => ({ cr: BEASTS.find((m) => m.id === f.monsterId)!.cr, count: f.count }));
+          assert.equal(rateEncounter(rule, levels, foes).difficulty, difficulty, 'the list itself says the same');
+        }
+      }
+});
+
+test('suggestions: different creatures in each, of the wanted type, and who stands there already counts', () => {
+  const wish = { rule: '2014' as const, levels: [3, 3, 3, 3], difficulty: 'high' as const, type: 'undead' };
+  const ideas = suggestEncounters(BEASTS, wish);
+  const ids = ideas.flatMap((i) => i.foes.map((f) => f.monsterId));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((id) => id.startsWith('undead')));
+  const already = [{ cr: '3', count: 1 }];
+  for (const i of suggestEncounters(BEASTS, { ...wish, already })) assert.ok(i.rating.xp > 700 && i.rating.difficulty === 'high');
+  assert.deepEqual(suggestEncounters(BEASTS, { ...wish, already: [{ cr: '20', count: 1 }] }), [], 'it is above that already');
+  assert.deepEqual(suggestEncounters(BEASTS, { ...wish, levels: [] }), []);
+  assert.deepEqual(suggestEncounters([], wish), []);
 });

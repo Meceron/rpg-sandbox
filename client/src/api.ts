@@ -2,6 +2,7 @@ import { mergeBase } from '@rpg/shared';
 import type {
   WildForm,
   AtlasMapPatch,
+  AtlasMapBrief,
   AtlasMapView,
   AtlasPin,
   AtlasPinPatch,
@@ -191,6 +192,9 @@ export const api = {
   rulesets: () => call<{ id: string; name: string; description: string }[]>('/api/rulesets', { auth: false }),
   catalog: (rulesetId: string, worldId?: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
   spells: (rulesetId: string, worldId?: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
+
+  /** The maps of a world, for the places of a new adventure. */
+  worldMaps: (worldId: string) => call<{ maps: AtlasMapBrief[] }>(`/api/worlds/${enc(worldId)}/maps`),
 
   // adventures
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
