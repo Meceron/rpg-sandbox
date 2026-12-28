@@ -17,7 +17,7 @@ import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 import type { CoverMark } from './cover';
 import type { ThinKind, ThinWall } from './walls';
-import type { Ambient } from './light';
+import type { Ambient, Carried } from './light';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -227,6 +227,10 @@ export interface Token {
   };
   q: number;
   r: number;
+  /** The light it carries: it goes with the token. */
+  carries?: Carried;
+  /** How far it sees in the dark, in feet, when the DM says otherwise than its sheet or stat block. */
+  darkvision?: number;
   color: string;
   hp: number;
   maxHp: number;
@@ -518,6 +522,8 @@ export interface AttackChoice {
 }
 
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
+  /** A hero: how far it sees in the dark now, in feet (0 = it does not). */
+  darkvisionFt?: number;
   hp?: number;
   maxHp?: number;
   ac?: number;
@@ -849,7 +855,7 @@ export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 
 
 export type TokenPatch = Partial<
   Pick<Token, 'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'>
-> & { follows?: string | null };
+> & { follows?: string | null; carries?: Carried | null; darkvision?: number | null };
 
 export type ClientMsg =
   | { type: 'moveToken'; id: string; q: number; r: number }

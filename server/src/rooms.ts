@@ -4,6 +4,8 @@ import {
   THIN_LIMITS,
   FURNITURE_LIMITS,
   cleanAmbient,
+  cleanCarried,
+  furnitureById,
   sanitizeFurniture,
   type Furniture,
   atThinWall,
@@ -94,6 +96,7 @@ import {
   heroCells,
   openCells,
   sightFrom,
+  type Viewpoint,
   publicName,
   type Actor,
   type Player,
@@ -533,13 +536,13 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
 
 // ---------- fog of war ----------
 
-/** Remember what the heroes at `origins` see (no-op when the fog is off). */
-export function discover(room: Room, origins: { q: number; r: number }[]): void {
+/** Remember what the heroes at `origins` see (`seen`, when it is known already); no-op when the fog is off. */
+export function discover(room: Room, origins: Viewpoint[], seen?: Set<string>): void {
   const b = room.battle;
   if (!fogEnabled(b) || !origins.length) return;
   const explored = rowsToCells(b.fog?.explored, b.cols, b.rows);
   const before = explored.size;
-  for (const k of openCells(room, sightFrom(room, origins))) explored.add(k);
+  for (const k of openCells(room, seen ?? sightFrom(room, origins))) explored.add(k);
   if (explored.size === before && b.fog) return;
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: cellsToRows(explored, b.cols, b.rows) };
 }
@@ -1571,7 +1574,15 @@ function writeSheetStats(room: Room, t: Token, c: Character): void {
 function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   const ruleset = getRuleset(room.rulesetId);
   if (p.follows !== undefined) setFollows(room, t, p.follows, isDm);
-  // players: only the pinning of their own token. HP, max HP and AC change by the rules (hits, spells, rests) or by the DM.
+  if (p.carries !== undefined) {
+    const now = cleanCarried(p.carries);
+    const lamp = now ?? t.carries;
+    if (now !== t.carries && lamp)
+      addLog(room, `🔥 ${publicName(t)} ${now ? 'fényt gyújtott' : 'eloltotta a fényét'}: ${furnitureById(lamp)!.name}`, t.kind === 'npc');
+    if (now) t.carries = now;
+    else delete t.carries;
+  }
+  // players: only the pinning of their own token and the light it carries. HP, max HP and AC change by the rules (hits, spells, rests) or by the DM.
   if (!isDm) return;
   if (p.hp !== undefined) {
     const before = t.hp;
@@ -1596,6 +1607,10 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
   if (p.ownerId !== undefined) t.ownerId = p.ownerId && room.players[p.ownerId] && t.kind === 'pc' ? p.ownerId : null;
   if (p.color !== undefined && isColor(p.color)) t.color = p.color;
+  if (p.darkvision !== undefined) {
+    if (p.darkvision === null) delete t.darkvision;
+    else t.darkvision = clampInt(p.darkvision, 0, 300, 0);
+  }
   if (p.speed !== undefined) t.speed = clampInt(p.speed, 0, 300, t.speed);
   if (p.hidden !== undefined) t.hidden = !!p.hidden;
   if (Array.isArray(p.conditions)) {

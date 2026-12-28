@@ -14,6 +14,11 @@ test('a player’s console: a button opens its panel over the map, what is empty
   await command(page, 'Pihenő');
   await expect(drawer.locator('.spell-panel')).toBeHidden();
   await expect(drawer.locator('.rest-panel')).toBeVisible();
+  // a torch for her own hero, without the DM's say in how far she sees
+  await command(page, 'Fény');
+  await expect(drawer.locator('.light-panel')).toContainText('Lyra Napfény');
+  await expect(drawer.locator('.light-panel').getByRole('button', { name: 'Fáklya' })).toBeEnabled();
+  await expect(drawer.locator('.light-panel').getByRole('spinbutton')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   // a monster's panel and, out of a fight, the turn's have nothing in them

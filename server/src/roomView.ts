@@ -25,6 +25,7 @@ import {
   cellsAlong,
   type Character,
   lightRows,
+  nightSight,
 } from '@rpg/shared';
 import {
   getCatalog,
@@ -40,6 +41,7 @@ import {
   feetPerHex,
   litMap,
   lampsOf,
+  darkvisionOf,
 } from './room-core';
 import { atlasMapById, mapFileOf, atlasMaps, engineFor, atlasImageFile, worldOf, attachedIds } from './rooms';
 import { shopView } from './shop';
@@ -223,10 +225,20 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     if (!dm && v.follows && !shown.some((x) => x.id === v.follows)) delete v.follows; // nothing about a token they do not see
     const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
     if (picture) v.monsterImage = picture;
+    if (t.kind === 'pc') v.darkvisionFt = darkvisionOf(room, t);
+    else if (!dm) delete v.darkvision;
     const own = { ...v, ...engineFor(room).viewToken(room, t) };
     if (!dm && t.ownerId !== actor.playerId) delete own.handItems; // what somebody else carries is on their sheet
     return own;
   });
+  // what the heroes see without light is dim to them; the DM sees the light as it is. A player learns of light only where the heroes look now.
+  const night =
+    hideFromPlayers && b.ambient === 'dark'
+      ? nightSight(
+          visible,
+          heroCells(room).map((h) => ({ ...h, hexes: Math.floor((h.dark ?? 0) / feetPerHex(room)) })),
+        )
+      : undefined;
   let known = b.terrain;
   if (hideFromPlayers) {
     // known cells and the rock right next to them (the walls that bound what the heroes have seen)
@@ -248,7 +260,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     // a player knows the thin walls beside the cells their heroes have seen
     ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
     furniture: (b.furniture ?? []).filter((f) => dm || (f.kind !== 'glow' && (!hideFromPlayers || explored.has(hexKey(f.q, f.r))))),
-    light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? explored : undefined) : null,
+    light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? visible : undefined, night) : null,
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),

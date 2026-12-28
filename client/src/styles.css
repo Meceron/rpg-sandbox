@@ -2248,6 +2248,16 @@ svg.map.has-bg .hex.t-difficult {
   fill: #555;
 }
 
+/* the light a token carries */
+.tok-light circle {
+  fill: #1a0f06;
+  stroke: #ffcf6b;
+  stroke-width: 0.8;
+}
+.tok-light path {
+  fill: #ff9f2e;
+}
+
 /* spells */
 .slot-row {
   display: flex;

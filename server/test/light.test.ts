@@ -1,7 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hexKey, offsetToAxial, readUvtt, sanitizeAdventure, uvttLights, uvttWalls, SQRT3, type Furniture } from '@rpg/shared';
+import {
+  darkSenses,
+  darkvisionIn,
+  emptyCharacter,
+  hexKey,
+  offsetToAxial,
+  readUvtt,
+  sanitizeAdventure,
+  uvttLights,
+  uvttWalls,
+  SQRT3,
+  type Furniture,
+} from '@rpg/shared';
 import { addMap, addPlayer, createRoom, handleMessage, UserError, type Actor, type Room } from '../src/rooms';
+import { getCharacterBook } from '../src/room-core';
 import { snapshotBattle, applySceneBattle } from '../src/scenes';
 import { buildView } from '../src/roomView';
 
@@ -143,4 +156,87 @@ test('a lamp of a VTT file that hangs on a wall shines on its own side', () => {
   assert.equal(lights[0].light, 45);
   const x = k * (lights[0].q + lights[0].r / 2);
   assert.ok(x < walls[0].x1, `${hexKey(lights[0].q, lights[0].r)} is on the lamp's side`);
+});
+
+test('a torch goes with its bearer, lights the way along, and betrays who carries it', () => {
+  const { room, player, view, sees } = table();
+  const [hero, gnoll] = room.battle.tokens;
+  const carry = (who: Actor, id: string, carries: 'torch' | 'candle' | null) => handleMessage(room, who, { type: 'updateToken', id, patch: { carries } });
+  handleMessage(room, dm, { type: 'setAmbient', ambient: 'dark' });
+  handleMessage(room, dm, { type: 'setFog', reveal: 'none' });
+  assert.equal(sees(), false);
+  carry(player, hero.id, 'torch');
+  assert.equal(hero.carries, 'torch');
+  assert.equal(sees(), true, 'the gnoll is 7 cells away, the torch lights 8');
+  carry(player, hero.id, 'candle');
+  assert.equal(sees(), false);
+  assert.throws(() => carry(player, gnoll.id, 'torch'), UserError);
+  handleMessage(room, player, { type: 'updateToken', id: hero.id, patch: { darkvision: 300 } });
+  assert.equal(hero.darkvision, undefined, 'only the DM says how far a hero sees');
+
+  handleMessage(room, dm, { type: 'setFog', reveal: 'none' }); // what the torch showed is forgotten
+  // the candle lights two cells: what it passed is remembered, what was never in its light is not
+  handleMessage(room, player, { type: 'moveToken', id: hero.id, ...at(7) });
+  assert.deepEqual([hero.q, hero.r], [at(7).q, at(7).r]);
+  const row = view().fog!.rows[4];
+  assert.equal(row, '1111122222');
+  assert.equal(view().light![4][0], '0', 'a remembered cell tells nothing of the light there now');
+  assert.equal(view().light![4][7], '4');
+
+  carry(player, hero.id, null);
+  handleMessage(room, dm, { type: 'moveToken', id: hero.id, ...at(1) });
+  assert.equal(sees(), false);
+  carry(dm, gnoll.id, 'candle');
+  assert.equal(sees(), true);
+  handleMessage(room, dm, { type: 'updateToken', id: gnoll.id, patch: { hidden: true } });
+  assert.ok(!view().light![4].slice(8).match(/[1-4]/), 'the light of a hidden creature is not told');
+  assert.equal(view(dm).tokens[1].carries, 'candle');
+});
+
+test('darkvision: the hero sees the unlit cells it reaches, as dim ones', () => {
+  const { room, view, sees } = table();
+  const hero = room.battle.tokens[0];
+  const see = (darkvision: number | null) => handleMessage(room, dm, { type: 'updateToken', id: hero.id, patch: { darkvision } });
+  handleMessage(room, dm, { type: 'setAmbient', ambient: 'dark' });
+  see(30);
+  assert.equal(sees(), false);
+  see(35);
+  assert.equal(sees(), true);
+  assert.equal(view().tokens[0].darkvisionFt, 35);
+  assert.equal(view().light![4], '1111111111');
+  assert.equal(view(dm).light![4], '', 'the DM sees the light as it is');
+  see(null);
+  assert.equal(view().tokens[0].darkvisionFt, 0);
+  assert.equal(sees(), false);
+});
+
+test('darkvision comes from the sheet', () => {
+  const { room, view } = table();
+  getCharacterBook().put({ ...emptyCharacter('c-elf', 'u-arthas'), raceId: 'elf', classId: 'fighter' });
+  room.battle.tokens[0].characterId = 'c-elf';
+  assert.equal(view().tokens[0].darkvisionFt, 60);
+});
+
+test('how far the features and senses let somebody see in the dark', () => {
+  const trait = (feet: number) => ({ name: 'Darkvision', text: `You have Darkvision with a range of ${feet} feet.` });
+  const umbral = {
+    name: 'Umbral Sight',
+    text: 'You gain Darkvision with a range of 60 feet. If you already have Darkvision when you gain this feature, its range increases by 60 feet.',
+  };
+  assert.equal(darkvisionIn([]), 0);
+  assert.equal(darkvisionIn([{ name: 'Sötétlátás' }]), 60);
+  assert.equal(darkvisionIn([{ name: 'Superior Darkvision', text: 'Your darkvision has a radius of 120 feet.' }]), 120);
+  assert.equal(darkvisionIn([trait(60), { name: 'Drow Lineage', text: 'The range of your Darkvision increases to 120 feet.' }]), 120);
+  assert.equal(darkvisionIn([umbral]), 60);
+  assert.equal(darkvisionIn([umbral, trait(60)]), 120);
+  assert.equal(
+    darkvisionIn([{ name: "Devil's Sight", text: 'You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet.' }]),
+    120,
+  );
+  // what lasts only for a while, or is somebody else's, is not the hero's own
+  assert.equal(darkvisionIn([{ name: 'Draught', text: 'As an action you gain Darkvision out to 60 feet for 1 hour.' }]), 0);
+  assert.equal(darkvisionIn([{ name: 'Gift', text: 'A creature you touch has darkvision out to 60 feet.' }]), 0);
+  assert.equal(darkSenses(['Blindsight 10 ft.', 'Darkvision 120 ft.', 'passive Perception 13']), 120);
+  assert.equal(darkSenses(['passive Perception 13']), 0);
+  assert.equal(darkSenses(undefined), 0);
 });
