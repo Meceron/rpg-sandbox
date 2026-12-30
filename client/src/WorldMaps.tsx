@@ -320,7 +320,10 @@ function MapDesk(p: DeskProps) {
           <MapGenerator
             open
             // the grid as it is on the table now, not as it was when the list was read
-            map={{ ...map, battle: map.battle && { ...map.battle, cols: battle.cols, rows: battle.rows, terrain: battle.terrainRows } }}
+            map={{
+              ...map,
+              battle: map.battle && { ...map.battle, cols: battle.cols, rows: battle.rows, terrain: battle.terrainRows, furniture: battle.furniture },
+            }}
             run={run}
             onReload={onReload}
             onCreated={onSelect}

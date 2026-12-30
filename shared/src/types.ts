@@ -1070,6 +1070,8 @@ export type ClientMsg =
   | { type: 'saveFurniture'; item: Partial<Furniture> }
   | { type: 'removeFurniture'; id: string }
   | { type: 'clearFurniture' }
+  /** DM: take these pieces (ids) away and put these down, in one go: the furniture of generated buildings (see furnishAreas). */
+  | { type: 'swapFurniture'; drop: string[]; add: Partial<Furniture>[] }
   /** DM: throw away an uploaded picture, with everything drawn with it. */
   | { type: 'removeFurnitureImage'; file: string }
   /** DM: put a chest on the map or change one; show it to the players; open it (money shared, items rolled for). */

@@ -4,7 +4,7 @@
 import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
 import type { MapThings, SceneToken } from './adventure';
-import type { Furniture, FurnitureImage } from './furniture';
+import type { FurnitureImage } from './furniture';
 import type { VisionArc } from './vision';
 import type { MapGenSettings } from './mapgen/settings';
 
@@ -104,12 +104,7 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
 
 export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & {
   /** What it does not name stays; null takes a thing off the map. */
-  battle?:
-    | (Partial<Omit<AtlasBattle, keyof MapThings>> & { [K in keyof MapThings]?: MapThings[K] | null } & {
-        /** The unseen lights of the fires on a newly painted picture (see withPictureLights): of a new map with `terrain`, else of the same one drawn again. */
-        lights?: Partial<Furniture>[];
-      })
-    | null;
+  battle?: (Partial<Omit<AtlasBattle, keyof MapThings>> & { [K in keyof MapThings]?: MapThings[K] | null }) | null;
   crop?: AtlasCrop | null;
   /** Generator settings to remember; null = forget them. */
   gen?: MapGenSettings | null;

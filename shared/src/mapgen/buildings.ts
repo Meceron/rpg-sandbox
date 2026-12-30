@@ -1,6 +1,6 @@
 // The furnished buildings of the map generator: floor plans on a small rectangular grid (walls, doors, rooms, furniture).
-// A plan is made from its size and seed alone, so the generator and the painter always agree on it. Furniture that is in
-// the way stands on difficult ground (you can climb over a table); walls and doors are the usual terrain characters.
+// A plan is made from its size and seed alone, so the generator and the painter always agree on it. The furniture stands on
+// plain floor: on the battle map it is made of objects the DM can move (areaFurniture), and those slow whoever climbs over.
 import type { BiomeStyle } from './biomes';
 import { hash2, mulberry32 } from './noise';
 
@@ -17,6 +17,8 @@ export interface Prop {
   /** The cell of the map it stands on. */
   col: number;
   row: number;
+  /** Which way it is turned (degrees clockwise; 0 = its front faces south). */
+  rot: number;
   /** The colour (0..1) when neighbours have to match; absent = by the cell. */
   tone?: number;
 }
@@ -170,6 +172,7 @@ class Draft {
   readonly cells: string[];
   readonly floors: FloorKind[];
   readonly props: Prop[] = [];
+  private taken = new Set<number>();
   constructor(
     readonly w: number,
     readonly h: number,
@@ -179,7 +182,10 @@ class Draft {
     this.floors = new Array(w * h).fill(floor);
   }
   set(c: number, r: number, ch: string): void {
-    if (c >= 0 && r >= 0 && c < this.w && r < this.h) this.cells[r * this.w + c] = ch;
+    if (c >= 0 && r >= 0 && c < this.w && r < this.h) {
+      this.cells[r * this.w + c] = ch;
+      this.taken.delete(r * this.w + c);
+    }
   }
   /** A walled room (corner to corner, the walls included) with a floor of its own. */
   room(c0: number, r0: number, c1: number, r1: number, floor: FloorKind): void {
@@ -189,11 +195,12 @@ class Draft {
         this.floors[r * this.w + c] = floor;
       }
   }
-  /** Furniture on a free cell; `flat` things (a rug, a candle) do not slow anybody down. */
+  /** Furniture on a free cell; something may still stand on `flat` things (a rug, a candle). */
   put(kind: PropKind, c: number, r: number, flat = false, tone?: number): void {
-    if (c < 0 || r < 0 || c >= this.w || r >= this.h || this.cells[r * this.w + c] !== '.') return;
-    this.props.push({ kind, col: c, row: r, ...(tone === undefined ? {} : { tone }) });
-    if (!flat) this.set(c, r, ',');
+    const i = r * this.w + c;
+    if (c < 0 || r < 0 || c >= this.w || r >= this.h || this.cells[i] !== '.' || this.taken.has(i)) return;
+    this.props.push({ kind, col: c, row: r, rot: 0, ...(tone === undefined ? {} : { tone }) });
+    if (!flat) this.taken.add(i);
   }
 }
 
@@ -371,6 +378,23 @@ function castle(d: Draft): void {
   }
 }
 
+/** Which way every piece is turned: its back to the wall it stands at, a bar along its row, the pews to the altar. */
+function turned(p: BuildingPlan, flip: boolean): BuildingPlan {
+  const wall = (c: number, r: number) => p.cells[r * p.w + c] === '#';
+  const same = (q: Prop, dc: number, dr: number) => p.props.some((o) => o.kind === q.kind && o.col === q.col + dc && o.row === q.row + dr);
+  const rotOf = (q: Prop): number => {
+    const [above, below] = [wall(q.col, q.row - 1), wall(q.col, q.row + 1)];
+    if (q.kind === 'longtable') return 90;
+    if (q.kind === 'counter') return same(q, 0, -1) || same(q, 0, 1) ? 90 : 0;
+    if (q.kind === 'pew' || q.kind === 'altar' || q.kind === 'throne') return flip ? 180 : 0;
+    if (q.kind === 'bed') return below && !above ? 180 : 0;
+    if (q.kind !== 'shelf' && q.kind !== 'hearth') return 0;
+    if (above) return 0;
+    return wall(q.col - 1, q.row) ? 270 : wall(q.col + 1, q.row) ? 90 : below ? 180 : 0;
+  };
+  return { ...p, props: p.props.map((q) => ({ ...q, rot: rotOf(q) })) };
+}
+
 /** The floor plan of a building; its door looks south, or north when it is flipped. */
 export function planBuilding(kind: BuildingKind, w: number, h: number, seed: number, flip = false): BuildingPlan {
   const d = new Draft(w, h, 'yard');
@@ -381,7 +405,7 @@ export function planBuilding(kind: BuildingKind, w: number, h: number, seed: num
   else if (kind === 'market') market(d);
   else if (kind === 'temple') temple(d);
   else castle(d);
-  if (!flip) return { w, h, cells: d.cells, floors: d.floors, props: d.props };
+  if (!flip) return turned({ w, h, cells: d.cells, floors: d.floors, props: d.props }, false);
   const mirror = <T>(list: T[]): T[] => Array.from({ length: h }, (_, r) => list.slice((h - 1 - r) * w, (h - r) * w)).flat();
-  return { w, h, cells: mirror(d.cells), floors: mirror(d.floors), props: d.props.map((p) => ({ ...p, row: h - 1 - p.row })) };
+  return turned({ w, h, cells: mirror(d.cells), floors: mirror(d.floors), props: d.props.map((p) => ({ ...p, row: h - 1 - p.row })) }, true);
 }

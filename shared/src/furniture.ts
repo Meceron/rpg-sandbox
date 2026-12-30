@@ -8,7 +8,7 @@ import { TERRAINS, terrainAt, type Terrain } from './types';
 export type FurnitureEffect = 'free' | 'difficult' | 'block';
 export const FURNITURE_EFFECTS: Record<FurnitureEffect, string> = { free: 'Szabad az út', difficult: 'Nehéz terep', block: 'Elállja az utat' };
 
-export const FURNITURE_LIMITS = { items: 300, images: 40, imageBytes: 1024 * 1024, minSize: 0.5, maxSize: 3, light: 300 } as const;
+export const FURNITURE_LIMITS = { items: 600, images: 40, imageBytes: 1024 * 1024, minSize: 0.5, maxSize: 3, light: 300 } as const;
 
 /** A picture the DM uploaded for this adventure, usable for any number of things. */
 export interface FurnitureImage {
@@ -23,6 +23,8 @@ export interface Furniture {
   image?: string;
   q: number;
   r: number;
+  /** Its picture stands this much beside the middle of the cell (in cell widths): the buildings are drawn on a straight grid. A move ends it. */
+  dx?: number;
   /** Degrees clockwise, in steps of 30. */
   rot: number;
   /** 1 = about one cell. Only the look: the effect is that of the one cell it stands on. */
@@ -32,8 +34,10 @@ export interface Furniture {
   light?: number;
   /** Put out: it gives no light until it is lit again. */
   out?: boolean;
-  /** An unseen light of something painted on the map's picture (a generated hearth, a lamp of a VTT file): it goes when the picture is drawn again without it. */
+  /** An unseen light of something painted on the map's picture (a lamp of a VTT file, a hearth on an older generated map): it goes when the picture is drawn again without it. */
   painted?: boolean;
+  /** The generated building it came with (see areaFurniture): it goes when that is built again or a new terrain is made. */
+  of?: string;
 }
 
 export interface FurnitureDef {
@@ -78,6 +82,11 @@ export const FURNITURE: FurnitureDef[] = [
     ['statue', 'Szobor', 'block', 1],
     ['well', 'Kút', 'block', 1.25],
     ['cart', 'Szekér', 'block', 2.25],
+    ['counter', 'Pult', 'difficult', 1],
+    ['pew', 'Templomi pad', 'difficult', 1],
+    ['stall', 'Piros stand', 'difficult', 1],
+    ['stallblue', 'Kék stand', 'difficult', 1],
+    ['stallgreen', 'Zöld stand', 'difficult', 1],
   ]),
   ...list('Fények', [
     ['campfire', 'Tábortűz', 'difficult', 1, 40],
@@ -103,6 +112,7 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
   if (!known && !image) return null;
   const rot = typeof f.rot === 'number' && Number.isFinite(f.rot) ? (((Math.round(f.rot / 30) * 30) % 360) + 360) % 360 : 0;
   const light = typeof f.light === 'number' && Number.isFinite(f.light) ? Math.round(Math.min(FURNITURE_LIMITS.light, Math.max(0, f.light))) : undefined;
+  const dx = typeof f.dx === 'number' && Number.isFinite(f.dx) ? Math.round(Math.min(0.5, Math.max(-0.5, f.dx)) * 100) / 100 : 0;
   const size = typeof f.size === 'number' && Number.isFinite(f.size) ? f.size : (known?.size ?? 1);
   return {
     id: typeof f.id === 'string' && /^[\w-]{1,24}$/.test(f.id) ? f.id : makeId(),
@@ -110,12 +120,14 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
     ...(image ? { image } : {}),
     q: f.q as number,
     r: f.r as number,
+    ...(dx ? { dx } : {}),
     rot,
     size: Math.round(Math.min(FURNITURE_LIMITS.maxSize, Math.max(FURNITURE_LIMITS.minSize, size)) * 4) / 4,
     effect: typeof f.effect === 'string' && Object.hasOwn(FURNITURE_EFFECTS, f.effect) ? (f.effect as FurnitureEffect) : (known?.effect ?? 'difficult'),
     ...(light !== undefined && light !== (known?.light ?? 0) ? { light } : {}),
     ...(f.out === true ? { out: true } : {}),
     ...(f.painted === true && known?.id === 'glow' ? { painted: true } : {}),
+    ...(typeof f.of === 'string' && /^[a-z]{1,20}:\d{1,4}:\d{1,4}$/.test(f.of) ? { of: f.of } : {}),
   };
 }
 

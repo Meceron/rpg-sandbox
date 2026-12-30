@@ -172,35 +172,19 @@ test('atlas: a generated map (terrain + entrance from the map generator) is stor
   });
 });
 
-test('atlas: the fires of a generated picture come as unseen lights; the rest of the furniture stays', () => {
+test('atlas: the furniture of a generated building is kept with its place in the cell and its building', () => {
   withStore((a) => {
     const m = a.create({ name: 'Fogadó', kind: 'battle' });
-    const kinds = () => (a.get(m.id)!.battle!.furniture ?? []).map((f) => [f.kind, f.light]);
-    a.update(m.id, {
-      battle: {
-        furniture: [
-          { kind: 'bed', q: 1, r: 1 },
-          { kind: 'glow', q: 2, r: 2 },
-        ] as never,
-      },
-    });
-    a.update(m.id, {
-      battle: {
-        frame: null,
-        lights: [
-          { q: 3, r: 3, light: 40 },
-          { q: 900, r: 3, light: 40 },
-        ],
-      },
-    });
-    assert.deepEqual(kinds(), [
-      ['bed', undefined],
-      ['glow', undefined],
-      ['glow', 40],
-    ]);
-    a.update(m.id, { battle: { feetPerHex: 5 } });
-    assert.equal(kinds().length, 3);
-    a.update(m.id, { battle: { terrain: ['...'], lights: [] } });
-    assert.deepEqual(kinds(), [['bed', undefined]]);
+    const bed = { kind: 'bed', q: 1, r: 1, dx: 0.25, rot: 180, size: 1, effect: 'difficult', of: 'inn:0:0' };
+    const odd = { ...bed, q: 2, dx: 7, of: '<b>' };
+    a.update(m.id, { battle: { furniture: [bed, odd, { ...bed, q: 900 }] as never } });
+    const saved = a.get(m.id)!.battle!.furniture!;
+    assert.deepEqual(
+      saved.map((f) => [f.kind, f.q, f.dx, f.rot, f.of]),
+      [
+        ['bed', 1, 0.25, 180, 'inn:0:0'],
+        ['bed', 2, 0.5, 180, undefined],
+      ],
+    );
   });
 });
