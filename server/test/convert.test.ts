@@ -317,6 +317,7 @@ test('monsters: a recharge keeps its word (the limit reader needs it), the legen
     { name: 'Howl {@recharge}', entries: ['Loud.'] },
   ];
   raw.legendaryActions = 2;
+  raw.environment = ['swamp'];
   const { catalog } = convertCatalog({ races: { race: [] }, classFiles: [], monsterFiles: [{ monster: [raw] }] }, { sources: ['WoW'] });
   const m = catalog.monsters[0];
   assert.deepEqual(
@@ -324,6 +325,7 @@ test('monsters: a recharge keeps its word (the limit reader needs it), the legen
     ['Gloom Breath (Recharge 5–6)', 'Howl (Recharge 6)'],
   );
   assert.equal(m.legendaryUses, 2);
+  assert.deepEqual(m.environment, ['swamp'], 'where it lives');
 });
 
 test('monsters: stats, 2024 initiative, speeds, lists, source filter', () => {

@@ -783,6 +783,7 @@ export function convertMonsters(files: J[], opts: ConvertOptions, report: Conver
       reactions: traitList(m.reaction),
       legendary: traitList(m.legendary),
       ...(lair.length ? { lair } : {}),
+      ...(m.environment?.length ? { environment: m.environment.map(String) } : {}),
       ...(typeof m.legendaryActions === 'number' && m.legendaryActions !== 3 && m.legendary?.length ? { legendaryUses: m.legendaryActions } : {}),
     });
   }

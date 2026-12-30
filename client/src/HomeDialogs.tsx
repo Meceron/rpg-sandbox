@@ -67,7 +67,12 @@ export function NewAdventureDialog({
     onCreate(name, ruleset, world, {
       backstory,
       party,
-      places: places.map(({ title, where, foes }) => ({ title, where: known(where) ? where : '', foes: withFoes ? foes : '' })),
+      places: places.map(({ title, where, foes }) => ({
+        title,
+        where: known(where) ? where : '',
+        foes: withFoes ? foes : '',
+        land: tree.find(({ map }) => `map:${map.id}` === where)?.map.land,
+      })),
     });
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>

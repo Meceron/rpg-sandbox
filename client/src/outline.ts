@@ -14,6 +14,8 @@ export interface OutlinePlace {
   where: string;
   /** '' = nobody to fight. */
   foes: FoeLevel | '';
+  /** The landscape of a generated map of the world. */
+  land?: string;
 }
 
 export interface Outline {
@@ -27,12 +29,12 @@ const rid = () => Math.random().toString(36).slice(2, 10);
 /** The scenes of the outline without their drawn maps; `placed` holds the enemies who go onto a drawn map (the others are on the scene's list). */
 export function outlineScenes(
   places: OutlinePlace[],
-  pick: (difficulty: FoeLevel) => EncounterEntry[],
+  pick: (difficulty: FoeLevel, land?: string) => EncounterEntry[],
 ): { scene: Scene; biome: string; placed: EncounterEntry[] }[] {
   return places.map((p, i) => {
     const [kind, id = ''] = p.where.split(':');
     const biome = kind === 'biome' ? id : '';
-    const foes = p.foes ? pick(p.foes) : [];
+    const foes = p.foes ? pick(p.foes, biome || p.land) : [];
     const scene: Scene = {
       ...emptyScene(rid()),
       title: p.title.trim() || `${i + 1}. jelenet`,
@@ -58,7 +60,7 @@ export async function makeOutline(
     monsters = await loadMonsters(code).catch(() => []);
   }
   const levels = Array<number>(outline.party.heroes).fill(outline.party.level);
-  const scenes = outlineScenes(outline.places, (difficulty) => suggest?.(rulesetId, worldId, levels, difficulty, monsters) ?? []);
+  const scenes = outlineScenes(outline.places, (difficulty, land) => suggest?.(rulesetId, worldId, levels, difficulty, monsters, land) ?? []);
   scenes.forEach((s, i) => {
     if (outline.places[i].foes && !s.placed.length && !s.scene.encounters.length)
       problems.push(`${s.scene.title}: nem volt hozzá illő ellenfél a bestiaryban.`);
