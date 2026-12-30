@@ -1,6 +1,7 @@
 // Shared painting tools of the map renderers: terrain classes, colour helpers, the distance transform and the Paint
 // class (soft-edged shapes over an RGBA buffer, lit from the north-west).
 import type { RGB } from './biomes';
+import { fbm, valueNoise } from './noise';
 
 // terrain classes of the pixel map
 export const FLOOR = 0;
@@ -46,6 +47,19 @@ export function distanceField(w: number, h: number, isEdge: (i: number, right: n
       d[i] = v;
     }
   return d;
+}
+
+/** How much of the ground is inland grass (0 = beach): `d` = distance from the water, x, y = the place, all in hex sizes. */
+export const inlandShare = (d: number, x: number, y: number, seed: number): number =>
+  clamp01((d - 4.5 - 4 * (fbm(x * 0.35, y * 0.35, seed + 61, 3) - 0.5)) / 1.6);
+
+/** The breaking waves of a sea (0..1): two or three wavy lines of foam along the shore, broken here and there. */
+export function surfLine(d: number, x: number, y: number, seed: number): number {
+  if (d > 2.6) return 0;
+  const bent = d + 0.5 * (fbm(x * 0.6, y * 0.6, seed + 62, 2) - 0.5);
+  const phase = bent / 0.8;
+  const line = clamp01(1 - Math.abs(phase - Math.floor(phase) - 0.5) / 0.09);
+  return line * clamp01((valueNoise(x * 1.1, y * 1.1, seed + 63) - 0.3) * 4) * clamp01(1.25 - d / 2.4);
 }
 
 /** Soft-edged shapes painted over the background. Everything is lit from the north-west. */

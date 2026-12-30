@@ -88,6 +88,30 @@ test('the world editor: the water can lie as a river or as lakes, and the choice
   await expect(page.locator('.side-list li', { hasText: 'Vízpróba' })).toHaveCount(0);
 });
 
+test('the world editor: a coast with a snowy patch on it becomes the map', async ({ page }) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByPlaceholder('Neve').fill('Partpróba');
+  await page.locator('.side-list select').last().selectOption('battle');
+  await page.getByRole('button', { name: '+ Térkép' }).click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
+  const gen = page.locator('.map-generator');
+  await gen.getByLabel(/^Biom/).selectOption('coast');
+  await expect(gen).toContainText('Füves dűnék');
+  await gen.getByLabel('Stílus').selectOption('realistic');
+  await gen.getByRole('textbox', { name: 'Seed' }).fill('4');
+  await placeAt(page, /Havas táj/, 0.75, 0.7);
+  await expect(page.locator('.area-list li')).toContainText('Havas táj');
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
+  await expect(gen).toContainText('Kész: ', { timeout: 30_000 });
+  await page.screenshot({ path: test.info().outputPath('coast.png') });
+  await command(page, 'Adatok');
+  await page.getByRole('button', { name: 'Térkép törlése' }).click();
+  await expect(page.locator('.side-list li', { hasText: 'Partpróba' })).toHaveCount(0);
+});
+
 test('an adventure: a house placed on the painted terrain changes only its own surroundings and keeps its doors', async ({ page }) => {
   await login(page, DEMO_DM, env().demoPassword);
   await openAdventure(page, ADVENTURE);
