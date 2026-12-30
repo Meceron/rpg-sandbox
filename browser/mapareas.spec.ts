@@ -54,6 +54,38 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await expect(page.locator('.side-list li', { hasText: 'Területpróba' })).toHaveCount(0);
 });
 
+test('the world editor: a village in one click, laid out anew, taken apart, applied with its fires', async ({ page }) => {
+  await login(page, ADMIN, ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Világszerkesztő/ }).click();
+  await page.getByPlaceholder('Neve').fill('Falupróba');
+  await page.locator('.side-list select').last().selectOption('battle');
+  await page.getByRole('button', { name: '+ Térkép' }).click();
+  await dmMode(page, 'Térkép');
+  await command(page, 'Generátor');
+  const list = page.locator('.area-list li');
+  const picture = () => page.locator('.gen-preview').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  await placeAt(page, /Falu/, 0.5, 0.45);
+  await expect(list).toHaveCount(1);
+  await page.waitForTimeout(800); // the preview is drawn a moment after the choice
+  const first = await picture();
+  await list.getByRole('button', { name: /Másik elrendezés/ }).click();
+  await expect.poll(async () => (await picture()) !== first).toBe(true);
+  await page.locator('.map-generator').screenshot({ path: test.info().outputPath('village.png') });
+  await list.getByRole('button', { name: /Szétszedés/ }).click();
+  for (const part of ['Fogadó', 'Piac', 'Templom', 'Bolt']) await expect(list.filter({ hasText: part })).toHaveCount(1);
+  await expect(list.filter({ hasText: 'Falu' })).toHaveCount(0);
+  await page.locator('.map-generator').screenshot({ path: test.info().outputPath('apart.png') });
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
+  await expect(page.locator('.map-generator')).toContainText('tűz és gyertya világít', { timeout: 30_000 });
+  await dmMode(page, 'Berendezés');
+  await page.screenshot({ path: test.info().outputPath('table.png') });
+  await dmMode(page, 'Térkép');
+  await command(page, 'Adatok');
+  await page.getByRole('button', { name: 'Térkép törlése' }).click();
+  await expect(page.locator('.side-list li', { hasText: 'Falupróba' })).toHaveCount(0);
+});
+
 test('the world editor: the water can lie as a river or as lakes, and the choice is stored with the map', async ({ page }) => {
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
@@ -98,7 +130,7 @@ test('an adventure: a house placed on the painted terrain changes only its own s
     await command(page, 'Pálya, háttér');
   };
   await openTool();
-  await gen.getByText('🏘 Területek és épületek').click();
+  await gen.getByText('🏘 Települések, utak, tájak, épületek').click();
   await placeAt(page, /Ház/, 0.5, 0.5);
   await expect(page.locator('.area-list li')).toHaveCount(1);
   await gen.getByRole('button', { name: /Területek a festett terepre/ }).click();
@@ -112,8 +144,8 @@ test('an adventure: a house placed on the painted terrain changes only its own s
   // remembered in this browser until it is taken off
   await page.reload();
   await openTool();
-  await expect(gen.getByText('🏘 Területek és épületek (1)')).toBeVisible();
-  await gen.getByText('🏘 Területek és épületek (1)').click();
+  await expect(gen.getByText('🏘 Települések, utak, tájak, épületek (1)')).toBeVisible();
+  await gen.getByText('🏘 Települések, utak, tájak, épületek (1)').click();
   await gen.getByRole('button', { name: 'Ház levétele' }).click();
-  await expect(gen.getByText('🏘 Területek és épületek', { exact: true })).toBeVisible();
+  await expect(gen.getByText('🏘 Települések, utak, tájak, épületek', { exact: true })).toBeVisible();
 });

@@ -331,7 +331,7 @@ export function MapGenPanel({
       </div>
       {boxed && (
         <details onToggle={(e) => setAreasOpen(e.currentTarget.open)}>
-          <summary>🏘 Területek és épületek{areas.length ? ` (${areas.length})` : ''}</summary>
+          <summary>🏘 Települések, utak, tájak, épületek{areas.length ? ` (${areas.length})` : ''}</summary>
           {placer}
         </details>
       )}
