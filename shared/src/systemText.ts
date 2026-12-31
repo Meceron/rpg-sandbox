@@ -90,6 +90,12 @@ export interface FormulaPiece {
 
 const PIECE = /\s*(?:(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|(>=|<=|==|!=|[-+*/(),<>]))/iy;
 
+/** Is the next thing after `at` an opening bracket? */
+function opensCall(text: string, at: number): boolean {
+  while (at < text.length && text[at].trim() === '') at++;
+  return text[at] === '(';
+}
+
 /** A stored formula cut into what the editor draws. */
 export function formulaPieces(src: string, names: FormulaName[]): FormulaPiece[] {
   if (isRaw(src)) return [{ kind: 'raw', text: src.slice(RAW.length) }];
@@ -103,9 +109,7 @@ export function formulaPieces(src: string, names: FormulaName[]): FormulaPiece[]
     else if (m[3]) out.push({ kind: 'sign', text: SIGNS[m[3]] ?? m[3] });
     else {
       const id = m[2].toLowerCase();
-      const call = /\s*\(/y;
-      call.lastIndex = PIECE.lastIndex;
-      if (JOINERS.has(id) || (Object.hasOwn(FORMULA_WORDS, id) && call.test(text))) out.push({ kind: 'word', text: FORMULA_WORDS[id] });
+      if (JOINERS.has(id) || (Object.hasOwn(FORMULA_WORDS, id) && opensCall(text, PIECE.lastIndex))) out.push({ kind: 'word', text: FORMULA_WORDS[id] });
       else {
         const name = names.find((n) => n.id === id);
         out.push(name ? { kind: 'name', text: name.label } : { kind: 'lost', text: id });
@@ -136,7 +140,7 @@ export function formulaToText(src: string, names: FormulaName[]): string {
   return pieces.map((p, i) => (gapBefore(pieces, i) ? ' ' : '') + (p.kind === 'name' ? `[${p.text}]` : p.kind === 'lost' ? `[?${p.text}]` : p.text)).join('');
 }
 
-const TYPED = /\s*(?:(\d+(?:[.,]\d+)?)|\[([^\]]*)\]|([\p{L}_][\p{L}\d_]*(?:\.[\p{L}_][\p{L}\d_]*)?)|(>=|<=|==|!=|[-+*/(),<>;=×÷−≥≤≠:]))/uy;
+const TYPED = /\s*(?:(\d+(?:[.,]\d+)?)|\[([^[\]]*)\]|([\p{L}_][\p{L}\d_]*(?:\.[\p{L}_][\p{L}\d_]*)?)|(>=|<=|==|!=|[-+*/(),<>;=×÷−≥≤≠:]))/uy;
 
 /** What was typed as a formula to store; throws a FormulaError that says what is wrong with it. */
 export function textToFormula(text: string, names: FormulaName[]): string {
@@ -158,9 +162,7 @@ export function textToFormula(text: string, names: FormulaName[]): string {
     } else {
       const word = m[3].toLowerCase();
       const known = WORD_IDS.get(word);
-      const call = /\s*\(/y;
-      call.lastIndex = TYPED.lastIndex;
-      const id = known && (JOINERS.has(known) || call.test(src)) ? known : (byLabel(m[3]) ?? names.find((n) => n.id === word)?.id);
+      const id = known && (JOINERS.has(known) || opensCall(src, TYPED.lastIndex)) ? known : (byLabel(m[3]) ?? names.find((n) => n.id === word)?.id);
       if (!id) throw new FormulaError(`Nincs ilyen érték: ${m[3]}. Válaszd ki a listából.`);
       out.push(id);
     }

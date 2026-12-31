@@ -41,7 +41,7 @@ export function systemId(name: string, taken: Iterable<string>, reserved: Set<st
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
+    .replace(/^_|_$/g, '')
     .slice(0, 24);
   if (!/^[a-z]/.test(base)) base = base ? `x_${base}` : 'ertek';
   let id = base;
