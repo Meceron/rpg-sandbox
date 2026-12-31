@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
-import { centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
+import { MAP_CELL, centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
 import { CellLayer, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
-import { FurniturePiece, type Furnishing, draftOf, pieceAt } from './Furniture';
+import { FurniturePiece, type Furnishing, draftOf, pieceAt, pieceCentre } from './Furniture';
 import {
   CRIT_SHAKE,
   FALL,
@@ -68,7 +68,7 @@ import {
 import { iconPath } from './icons';
 import { ThinWalls } from './ThinWalls';
 
-const SIZE = 32;
+const SIZE = MAP_CELL;
 const NOTHING: Timeline = { bursts: [], pulses: [], strikes: [], moves: new Map(), hits: [] };
 
 interface Props {
@@ -543,7 +543,7 @@ export function HexMap({
       const p = pointFromEvent(e);
       const piece = p && pieceAt(battle.furniture, p.x, p.y, SIZE);
       if (p && piece) {
-        const at = hexToPixel(piece.q, piece.r, SIZE);
+        const at = pieceCentre(piece, SIZE);
         grip.current = { dx: at.x - p.x, dy: at.y - p.y };
         drag.current.mode = 'furniture';
         setCarried(piece);
@@ -707,6 +707,7 @@ export function HexMap({
                     url={pictureOf(f)}
                     q={at.q}
                     r={at.r}
+                    dx={at.q === f.q && at.r === f.r ? f.dx : 0}
                     rot={f.rot}
                     size={f.size}
                     out={f.out}

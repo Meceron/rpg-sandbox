@@ -81,7 +81,7 @@ A panel előnézete fölött választható ki, mit raksz le: **tájat** (erdő, 
 ### Terep és elrendezés
 
 - A generátor csak a **terepfajtákat** használja: padló, fal, víz, nehéz terep és (bányában) ajtó. **Zárat, csapdát, titkos ajtót, többszintes pályát** nem készít; zárt ajtó (`L`) és zár nincs.
-- Épület csak **lerakva** kerül a térképre, magától nem; kész város vagy falu sablon, út és emelet nincs. Az épületek téglalap alakúak, a bejáratuk északra vagy délre nézhet. **Barlangnál** nincsenek szobák; **a bánya** csak téglalap alakú szobákat és L-alakú folyosókat ismer.
+- Épület csak **lerakva** kerül a térképre, magától nem; emelet és pince kérhető hozzá, a tájon kívülre, a pálya szélén egy külön sávba kerül. Az épületek téglalap alakúak, a bejáratuk északra vagy délre nézhet. **Barlangnál** nincsenek szobák; **a bánya** csak téglalap alakú szobákat és L-alakú folyosókat ismer.
 - A **listából levett terület** a már lerakott terepet nem állítja vissza, azt a terepecsettel kell átfesteni vagy újragenerálni. A **csúszkák** csak az alapbiomra hatnak, a lerakott tájak a saját alaparányukkal készülnek.
 - A **belépési pont** mindig a legalsó nyílt mezők egyike, nem állítható a generálás előtt (utána a szerkesztőben át lehet tenni).
 - A **folyó** csak az erdőben és a mezőn van, mindig két gázlóval, a rövidebb oldalon átszelve; kikapcsolni nem lehet, csak a víz csúszkát lehet nullára venni.

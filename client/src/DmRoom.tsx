@@ -26,7 +26,7 @@ import { JournalPanel } from './Adventure';
 import { BattleBackgroundTools, battleImageUrl } from './BattleTools';
 import { ChestTools } from './Chests';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
-import { FurnitureEdit, FurnitureTools, furnitureName, type Furnishing } from './Furniture';
+import { FurnitureEdit, FurnitureTools, StairsButton, furnitureName, type Furnishing } from './Furniture';
 import { Icon, type IconName, type Plate } from './icons';
 import { LightPanel } from './LightPanel';
 import { BattleMapGenerator } from './MapGenerator';
@@ -598,6 +598,7 @@ export function DmRoom(p: DmRoomProps) {
           {hint}
         </p>
         <div className="stage-alerts">
+          {!p.free && mode === 'play' && <StairsButton view={view} send={send} token={selected} />}
           {selected?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={selected} canRoll />)}
         </div>
         {world && mode === 'pins' && <PinStage pins={world.pins} />}

@@ -1,24 +1,44 @@
 // The furnished buildings of the map generator: floor plans on a small rectangular grid (walls, doors, rooms, furniture).
-// A plan is made from its size and seed alone, so the generator and the painter always agree on it. Furniture that is in
-// the way stands on difficult ground (you can climb over a table); walls and doors are the usual terrain characters.
+// A plan is made from its size and seed alone, so the generator and the painter always agree on it. The furniture stands on
+// plain floor: on the battle map it is made of objects the DM can move (areaFurniture), and those slow whoever climbs over.
 import type { BiomeStyle } from './biomes';
 import { hash2, mulberry32 } from './noise';
 
 export type BuildingKind = 'house' | 'inn' | 'shop' | 'market' | 'temple' | 'castle';
 
-/** What the floor of a cell is made of: planks, stone slabs, or the cobbles of a yard. */
-export type FloorKind = 'wood' | 'stone' | 'yard';
+/** What the floor of a cell is made of: planks, stone slabs, the cobbles of a yard or street, or the trodden earth of a road. */
+export type FloorKind = 'wood' | 'stone' | 'yard' | 'dirt';
 
 export type PropKind =
-  'table' | 'longtable' | 'bed' | 'counter' | 'shelf' | 'hearth' | 'altar' | 'pew' | 'throne' | 'rug' | 'candle' | 'stall' | 'well' | 'crate' | 'barrel';
+  | 'table'
+  | 'longtable'
+  | 'bed'
+  | 'counter'
+  | 'shelf'
+  | 'hearth'
+  | 'altar'
+  | 'pew'
+  | 'throne'
+  | 'rug'
+  | 'candle'
+  | 'stall'
+  | 'well'
+  | 'crate'
+  | 'barrel'
+  | 'stairsup'
+  | 'stairsdown';
 
 export interface Prop {
   kind: PropKind;
   /** The cell of the map it stands on. */
   col: number;
   row: number;
+  /** Which way it is turned (degrees clockwise; 0 = its front faces south). */
+  rot: number;
   /** The colour (0..1) when neighbours have to match; absent = by the cell. */
   tone?: number;
+  /** Stairs: the same on both ends (see Furniture.link). */
+  link?: string;
 }
 
 export interface BuildingPlan {
@@ -150,6 +170,56 @@ export const FLOOR_STYLES: Record<FloorKind, BiomeStyle> = {
     ],
     waterScatter: [],
   },
+  dirt: {
+    ground: [
+      [142, 116, 80],
+      [164, 136, 96],
+    ],
+    patch: [122, 98, 68],
+    wall: {
+      kind: 'solid',
+      ground: [86, 84, 88],
+      colors: [
+        [44, 42, 46],
+        [150, 146, 146],
+      ],
+      accent: [80, 88, 80],
+    },
+    difficult: {
+      kind: 'rubble',
+      ground: [124, 102, 72],
+      colors: [
+        [84, 78, 68],
+        [170, 158, 136],
+      ],
+    },
+    water: NO_WATER,
+    floorScatter: [
+      { kind: 'pebble', colors: [[136, 124, 106]], density: 0.12 },
+      { kind: 'pebble', colors: [[112, 92, 66]], density: 0.08 },
+    ],
+    waterScatter: [],
+  },
+};
+
+/** The dark around a floor that is not the ground floor: it lies on the same map, but nothing leads there except its stairs. */
+export const VOID_STYLE: BiomeStyle = {
+  ...FLOOR_STYLES.stone,
+  floor: undefined,
+  ground: [
+    [22, 20, 26],
+    [26, 24, 30],
+  ],
+  patch: [24, 22, 28],
+  wall: {
+    kind: 'solid',
+    ground: [22, 20, 26],
+    colors: [
+      [16, 14, 20],
+      [30, 28, 34],
+    ],
+    accent: [24, 22, 28],
+  },
 };
 
 const frac = (v: number): number => v - Math.floor(v);
@@ -170,6 +240,7 @@ class Draft {
   readonly cells: string[];
   readonly floors: FloorKind[];
   readonly props: Prop[] = [];
+  private taken = new Set<number>();
   constructor(
     readonly w: number,
     readonly h: number,
@@ -179,7 +250,10 @@ class Draft {
     this.floors = new Array(w * h).fill(floor);
   }
   set(c: number, r: number, ch: string): void {
-    if (c >= 0 && r >= 0 && c < this.w && r < this.h) this.cells[r * this.w + c] = ch;
+    if (c >= 0 && r >= 0 && c < this.w && r < this.h) {
+      this.cells[r * this.w + c] = ch;
+      this.taken.delete(r * this.w + c);
+    }
   }
   /** A walled room (corner to corner, the walls included) with a floor of its own. */
   room(c0: number, r0: number, c1: number, r1: number, floor: FloorKind): void {
@@ -189,11 +263,12 @@ class Draft {
         this.floors[r * this.w + c] = floor;
       }
   }
-  /** Furniture on a free cell; `flat` things (a rug, a candle) do not slow anybody down. */
+  /** Furniture on a free cell; something may still stand on `flat` things (a rug, a candle). */
   put(kind: PropKind, c: number, r: number, flat = false, tone?: number): void {
-    if (c < 0 || r < 0 || c >= this.w || r >= this.h || this.cells[r * this.w + c] !== '.') return;
-    this.props.push({ kind, col: c, row: r, ...(tone === undefined ? {} : { tone }) });
-    if (!flat) this.set(c, r, ',');
+    const i = r * this.w + c;
+    if (c < 0 || r < 0 || c >= this.w || r >= this.h || this.cells[i] !== '.' || this.taken.has(i)) return;
+    this.props.push({ kind, col: c, row: r, rot: 0, ...(tone === undefined ? {} : { tone }) });
+    if (!flat) this.taken.add(i);
   }
 }
 
@@ -301,6 +376,9 @@ function temple(d: Draft): void {
     }
 }
 
+/** The row of the keep's front wall. */
+export const keepDepth = (h: number): number => Math.max(6, Math.floor(h * 0.45));
+
 function castle(d: Draft): void {
   const { w, h } = d;
   // the curtain wall, a yard inside it
@@ -315,7 +393,7 @@ function castle(d: Draft): void {
       d.put(low ? 'barrel' : 'crate', right ? w - 2 : 1, low ? h - 2 : 1);
     }
   // the keep: great hall with the throne, two chambers beside it in a big one
-  const kb = Math.max(6, Math.floor(h * 0.45));
+  const kb = keepDepth(h);
   const k0 = 5;
   const k1 = w - 6;
   d.room(k0, 0, k1, kb, 'stone');
@@ -371,6 +449,23 @@ function castle(d: Draft): void {
   }
 }
 
+/** Which way every piece is turned: its back to the wall it stands at, a bar along its row, the pews to the altar. */
+function turned(p: BuildingPlan, flip: boolean): BuildingPlan {
+  const wall = (c: number, r: number) => p.cells[r * p.w + c] === '#';
+  const same = (q: Prop, dc: number, dr: number) => p.props.some((o) => o.kind === q.kind && o.col === q.col + dc && o.row === q.row + dr);
+  const rotOf = (q: Prop): number => {
+    const [above, below] = [wall(q.col, q.row - 1), wall(q.col, q.row + 1)];
+    if (q.kind === 'longtable') return 90;
+    if (q.kind === 'counter') return same(q, 0, -1) || same(q, 0, 1) ? 90 : 0;
+    if (q.kind === 'pew' || q.kind === 'altar' || q.kind === 'throne') return flip ? 180 : 0;
+    if (q.kind === 'bed') return below && !above ? 180 : 0;
+    if (q.kind !== 'shelf' && q.kind !== 'hearth') return 0;
+    if (above) return 0;
+    return wall(q.col - 1, q.row) ? 270 : wall(q.col + 1, q.row) ? 90 : below ? 180 : 0;
+  };
+  return { ...p, props: p.props.map((q) => ({ ...q, rot: rotOf(q) })) };
+}
+
 /** The floor plan of a building; its door looks south, or north when it is flipped. */
 export function planBuilding(kind: BuildingKind, w: number, h: number, seed: number, flip = false): BuildingPlan {
   const d = new Draft(w, h, 'yard');
@@ -381,7 +476,7 @@ export function planBuilding(kind: BuildingKind, w: number, h: number, seed: num
   else if (kind === 'market') market(d);
   else if (kind === 'temple') temple(d);
   else castle(d);
-  if (!flip) return { w, h, cells: d.cells, floors: d.floors, props: d.props };
+  if (!flip) return turned({ w, h, cells: d.cells, floors: d.floors, props: d.props }, false);
   const mirror = <T>(list: T[]): T[] => Array.from({ length: h }, (_, r) => list.slice((h - 1 - r) * w, (h - r) * w)).flat();
-  return { w, h, cells: mirror(d.cells), floors: mirror(d.floors), props: d.props.map((p) => ({ ...p, row: h - 1 - p.row })) };
+  return turned({ w, h, cells: mirror(d.cells), floors: mirror(d.floors), props: d.props.map((p) => ({ ...p, row: h - 1 - p.row })) }, true);
 }

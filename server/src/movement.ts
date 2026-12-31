@@ -11,9 +11,12 @@ import {
   findPath,
   fogEnabled,
   wallsOnStep,
+  STAIRS_COST,
+  stairsAt,
+  stairsEnd,
 } from '@rpg/shared';
 import { fxMove } from './fx';
-import { type Room, darkvisionOf, openCells, sightFrom, UserError } from './room-core';
+import { type Room, addLog, darkvisionOf, openCells, publicName, sightFrom, UserError } from './room-core';
 import { engineFor, tokenAt, discover, nearestFree, DM_WALK_LIMIT } from './rooms';
 
 // ---------- walking and following ----------
@@ -124,6 +127,55 @@ export function followLeader(room: Room, leader: Token, byDm: boolean, passed: S
     }
     engine.afterMove(room, t, from, byDm ? undefined : walked);
     followLeader(room, t, byDm, passed, moved);
+  }
+}
+/** The tokens that go where `leader` goes: its followers, theirs, and so on. */
+function trainOf(room: Room, leader: Token): Token[] {
+  const train = [leader];
+  for (const x of train) train.push(...room.battle.tokens.filter((t) => t.follows === x.id && !train.includes(t)));
+  return train.slice(1);
+}
+/**
+ * A token goes over the stairs under it, to their other end or to the nearest free cell there. On a player's turn it costs the height of
+ * the floor (the DM moves for free, as when they drag), and an enemy at the other end holds the stairs. Out of a fight those who follow
+ * it and can walk to the stairs come along.
+ */
+export function goOverStairs(room: Room, t: Token, byDm: boolean): void {
+  const b = room.battle;
+  const engine = engineFor(room);
+  const here = stairsAt(b.furniture, t);
+  if (!here) throw new UserError('Ehhez a lépcsőn kell állni.');
+  const end = stairsEnd(b.furniture, here);
+  if (!end || !inBounds(b.cols, b.rows, end.q, end.r)) throw new UserError('Ez a lépcső nem vezet sehová.');
+  if (!byDm) {
+    const blocked = engine.moveBlock(room, t);
+    if (blocked) throw new UserError(blocked);
+    if (b.combat.active && b.combat.turnTokenId !== t.id && b.combat.turnTokenId !== t.summon?.by) throw new UserError('Nem a te köröd.');
+    if (engine.moveBudget(room, t) < STAIRS_COST) throw new UserError('Nincs elég mozgásod a lépcsőhöz.');
+    const holder = tokenAt(room, end.q, end.r, t.id);
+    if (holder && holder.kind !== t.kind) throw new UserError('Valaki elállja a lépcső másik végét.');
+  }
+  const from = { q: t.q, r: t.r };
+  const party = b.combat.active
+    ? []
+    : trainOf(room, t).filter((x) => !engine.moveBlock(room, x) && reachable(x, Infinity, walkOptions(room, x)).has(hexKey(t.q, t.r)));
+  // the free cells of the other floor, the nearest to the stairs first
+  const spots = [...reachable(end, Infinity, walkOptions(room, t))]
+    .sort((x, y) => x[1] - y[1])
+    .map(([key]) => key.split(',').map(Number))
+    .map(([q, r]) => ({ q, r }));
+  const step = (x: Token): boolean => {
+    const at = spots.find((c) => !tokenAt(room, c.q, c.r, x.id));
+    if (at) Object.assign(x, at);
+    return !!at;
+  };
+  if (!step(t)) throw new UserError('A lépcső másik végén nincs hely.');
+  if (b.combat.active && !byDm) t.movementUsed += STAIRS_COST;
+  addLog(room, `🪜 ${publicName(t)} ${here.kind === 'stairsdown' ? 'lement' : 'felment'} a lépcsőn.`, t.kind === 'npc');
+  engine.afterMove(room, t, from);
+  for (const x of party) {
+    const was = { q: x.q, r: x.r };
+    if (step(x)) engine.afterMove(room, x, was);
   }
 }
 /** Pin a token to another one, or let it go (null). A player pins to the party only: following an enemy would give away where it goes. */

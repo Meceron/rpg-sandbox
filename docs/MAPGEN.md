@@ -1,6 +1,6 @@
 # Térképgenerátor (biomok)
 
-A világszerkesztő **Térképek** fülén egy harci térkép **Térkép** fülének **Generátor** gombja egy kész, játszható pályát készít: **kép + hexa-terep + belépési pont** egyben. A beállítások: biom, **stílus**, oszlop/sor, láb / mező, seed, három csúszka (fa/szikla, aljnövényzet/sás, víz), a **fák mérete** (50–160%) és a **Díszek** kapcsoló sűrűség-csúszkával (25–200%). A seed egy szöveg vagy szám: ugyanaz a seed ugyanazt a térképet adja; a 🎲 gomb újat sorsol. Az **Alkalmaz** a térkép képét és terepét lecseréli (rákérdez; a régi képhez tartozó vékony falak és zárak is eltűnnek, a lények, ládák, bútorok maradnak), utána a megszokott terepszerkesztővel kézzel javítható.
+A világszerkesztő **Térképek** fülén egy harci térkép **Térkép** fülének **Generátor** gombja egy kész, játszható pályát készít: **kép + hexa-terep + belépési pont** egyben. A beállítások: biom, **stílus**, oszlop/sor, láb / mező, seed, három csúszka (fa/szikla, aljnövényzet/sás, víz), a **fák mérete** (50–160%) és a **Díszek** kapcsoló sűrűség-csúszkával (25–200%). A seed egy szöveg vagy szám: ugyanaz a seed ugyanazt a térképet adja; a 🎲 gomb újat sorsol. Az **Alkalmaz** a térkép képét és terepét lecseréli (rákérdez; a régi képhez tartozó vékony falak és zárak is eltűnnek, a lények, a ládák és a DM saját bútorai maradnak), utána a megszokott terepszerkesztővel kézzel javítható.
 
 **A kalandon belül** a **Pálya és háttér** doboz része a **Háttér generálása** (`BattleMapGenerator`; közös `MapGenPanel`, `size` mellett: a méret a rácsé, amit a „Pálya mérete” mezők állítanak, a panelnek nincs külön oszlop/sor mezője). A folyamat: a DM a **Terep festésével** típusokat fest a rácsra, majd a **🖼 Háttér a festett terepből** gombbal háttérképet rajzol belőle (`BattleButtons.fromTerrain`: a kép `POST /api/rooms/:code/maps`-szel a kaland saját térképe lesz, majd `setBattleBackground`; a terep és a rács nem változik). A **🎲 Új terep + háttér** új terepet is generál (`setBattleBackground` méret/láb, `setTerrainRows`, `setEntrance`), ezt rákérdezéssel, mert a festett terepet lecseréli. A kép a kaland egyetlen „Generált háttér" térképének a cseréje (név szerint keresi, `?mapId=`; újratöltés után is ugyanaz). Az azonnali (élő) mód megszűnt: egy csúszka mozdítása nem írhatja felül a festett terepet. Az atlaszhoz nem nyúl.
 
@@ -38,18 +38,40 @@ A barlangban a víz saját medret váj, körben járható parttal, így nem vág
 
 ## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
 
-Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 40): egy másik táj foltja (bármelyik biom) vagy egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**). A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip? }`), minden más ebből következik:
+Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, variant?, roads? }`), minden más ebből következik:
 
 - `areaLayout`: mezőnként a kinézet, az épület-mezők, a bútorok és a hozott terep. A részletek (szobák, a folt széle) a terület **fajtájából és helyéből** jönnek, nem a térkép seedjéből, ezért egy más seeddel újrarajzolt kép is illik a rácson lévő terepre.
 - `stampAreas`: a területeket egy (generált vagy kézzel festett) terepre teszi. Minden épület körül egy mező szabad marad, és ami elzáródna, azt ösvény, gázló, végső esetben ajtó köti a fő területhez. A DM szándékosan elzárt, távoli zsebéhez nem nyúl.
 - `generateMap`: `generateTerrain` + területek + belépési pont (ha lehet, az épületeken kívül). Terület nélkül az eredmény bájtra azonos a `generateTerrain`-ével.
 - `renderMap` (`areas` opció): minden képpontnak saját kinézete van; a tájak egymásba mosódnak, az épületek **egyenes rácson** rajzolódnak (a páratlan sorok fél mezős eltolása nélkül), ezért a falaik egyenesek. A képi fal és a hexa-fal legfeljebb negyed mezőnyit tér el.
 - **Vékony falak** (`wallPainter`): a képen a fal csak egy sáv a falmezők közepén (a fa kb. 20, a kő kb. 30 százaléka egy mezőnek), a padló és a kinti talaj a tövéig ér. A terepben a fal változatlanul egész mező, oda lépni nem lehet. A DM által vastagabbra festett fal tömör marad. Kép fölött a falmezők sötétítése halvány, hogy a vékony fal látsszon; terepfestés közben erősebb. Egy régi térkép képe újrarajzoláskor kapja meg a vékony falakat.
-- **Berendezés:** az útban lévő bútor (asztal, ágy, pult, stand) nehéz terep, a szőnyeg és a gyertya padló.
+- **Berendezés (`areaFurniture`, `furnishAreas`):** az épületek bútorai (ágy, asztal, pult, polc, tűzhely, pad, stand, hordó …) nem a képre kerülnek, hanem **mozgatható tárgyként** a pályára: a DM a Berendezés fülön húzhatja, forgathatja, törölheti őket. Nehéz tereppé teszik a mezőjüket (a gyertya nem), alattuk sima padló van, így az elhúzott bútor helye szabad. Az egyenes rács miatt a rajzuk negyed mezővel a mező közepe mellett áll (`Furniture.dx`), amíg a DM el nem mozdítja őket. A szőnyeg a padló része, a képen marad. Az előnézet mindent megmutat.
+  - **Új terep:** a korábban generált bútorok eltűnnek (`Furniture.of` jelöli, melyik épülettel jöttek), a DM saját tárgyai maradnak.
+  - **Területek a festett terepre:** a lerakott épületek friss berendezést kapnak, a többi bútor marad.
+  - **Újrarajzolás:** minden úgy marad, ahogy a DM elrendezte, a törölt bútor nem jön vissza. Egy régebbi térképen, ahol a bútor még a kép része volt (a mezője nehéz terep), ekkor lesz belőle tárgy.
+  - Egy pályán legfeljebb 600 tárgy lehet; ha több lenne, a generátor kiírja, hány nem fért el.
+- **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít, és a tárggyal együtt mozog; a DM el is olthatja.
 
-- **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít (`areaLights`): a képpel együtt láthatatlan fényként kerül a pályára, a DM a Berendezés fülön el is olthatja. Újrarajzoláskor a DM saját fényei és az eloltott tüzek megmaradnak, a levett épületé eltűnik; új terepnél minden régi láthatatlan fény lecserélődik.
+### Emelet és pince (`floors.ts`)
 
-Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben. A felület az `AreaPlacer.tsx`.
+A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadónál **2. emelet** is) kapcsoló új szintet ad az épülethez; a templomnak kriptája, a várnak tömlöce és a lakótorony fölött emelete lehet, a piacnak nincs szintje.
+
+- **Külön sávban, a tájon kívül:** a szintek ugyanazon a pályán vannak, de a táj mellett, egy sötét sávban a pálya alján vagy jobb szélén (amerre kevesebbet kell nőnie). A táj minden mezője megmarad, a pálya lesz nagyobb: a panel kiírja, mekkora. A harc, a köd, a fény és a bútor ezért minden szinten magától működik. Egy település házai a **🧩 Szétszedés** után kaphatnak szinteket, ezek is ebbe a sávba kerülnek. A pálya a sávval együtt legfeljebb 150 × 150 mező.
+- **A recept:** a sáv is egy terület (`kind: 'annex'`, a felületen nem választható), a szintek helye a `GenArea.floors` (`{ level, col, row }`); mindkettőt a `layOut` számolja ki. A `cols` / `rows` mindenhol az **egész** pálya, a táj méretét a `landOf` adja. A biom generátora, az utak vége, a tenger oldala és a belépési pont csak a tájat nézi. Az alaprajz az épület méretéből és helyéből jön (`planStoreys`). Szintek nélkül a térkép pontosan az, ami eddig volt.
+- **Újrarajzolás a kalandban:** a böngésző megjegyzi, mivel készült a pálya (`rpg:genareas:…:drawn`), ezért a sávot nem veszi tájnak: a „Területek a festett terepre” a régi sáv helyére teszi az újat, és ha már nincs szint, a pálya visszakapja az eredeti méretét. Ha a sáv helyén már nem szikla van (más pálya van betöltve), ezt nem veszi figyelembe (`stillThere`).
+- **Lépcső:** két tárgy (`stairsup`, `stairsdown`) közös `Furniture.link` jelöléssel. Fal mellé, lehetőleg sarokba kerül, a két végén ugyanoda.
+- **Lezárva:** `AreaLayout.sealed` jelöli a sávot és benne a szinteket: `stampAreas` nem tör bele utat, a lépcsőt viszont útnak veszi. A sáv minden terület után kerül a pályára.
+
+Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben (előnézet), a `MOVABLE` táblában és a tárgyak között (`furniture.ts`, `FurnitureIcon.tsx`). A felület az `AreaPlacer.tsx`.
+
+## Utak és települések (`town.ts`)
+
+- **Falu** (legalább 30 × 20 mező, kattintásra 38 × 26) és **Városnegyed** (legalább 34 × 31, kattintásra 56 × 44): egy lépésben utcák, piactér és körülötte fogadó, templom, bolt és házak. A faluban földutak, a negyedben kövezett utcák, sűrűbb házsor és több bolt van; nagyobb méretnél több párhuzamos utca és keresztutca.
+- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak, mert az épületek ajtaja északra vagy délre néz.
+- A település egyetlen bejegyzés a receptben. A listában: **🎲 Másik elrendezés** (`variant`), **🛣 Kivezető utak** (`roads`: a főutca a pálya keleti és nyugati, a keresztutca a déli széléig megy), **🧩 Szétszedés** (a részeire cseréli, ugyanazzal a képpel; utána minden ház külön levehető és megfordítható).
+- **Tisztás** (`clearing`): a terepet szabaddá teszi pár fával, a táj kinézete marad. Ami víz a település alá esik, eltűnik.
+- **Földút** (`road`, hullámos szélű) és **Kövezett utca** (`street`, egyenes szélű): kézzel is húzható, egy mező szélestől. Épületen nem megy át, legfeljebb odáig vezet. Ahol a két oldalán víz van, a kép **hidat** rajzol (`bridges`).
+- Ha út hagyja el a pálya alját, ott a csapat belépési pontja.
 
 ## Stílus: rajzfilmes és realisztikus
 
@@ -81,5 +103,5 @@ Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, p
 ## Korlátok
 
 - A generált kép tiszta, egységes, kissé „festett csempe" stílusú, nem a könyv kézzel festett térképe. Textúrával / sprite-lappal (CC0) a renderer bővíthető.
-- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
+- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
 - A generátor a szerkesztőben fut (böngésző); a szerver csak a kész képet és terepet tárolja.

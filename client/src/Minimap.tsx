@@ -1,9 +1,9 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, pictureBox, hexKey, type BattleView, type GridBox, type Terrain } from '@rpg/shared';
-import { showOnMap, watchView, type MapRect } from './mapView';
+import { MAP_CELL, showOnMap, watchView, type MapRect } from './mapView';
 
 /** The same units as the big map's (the corner radius of a hex). */
-const SIZE = 32;
+const SIZE = MAP_CELL;
 /** The frame of what the big map shows is drawn this often while it moves. */
 const FRAME_MS = 120;
 

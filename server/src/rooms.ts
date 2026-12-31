@@ -112,7 +112,7 @@ import { furnitureMessage } from './furniture';
 import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
 import { snapshotBattle, applySceneBattle, placeEnemies, tidySceneMaps } from './scenes';
-import { followLeader, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
+import { followLeader, goOverStairs, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
 export const engineFor = (room: { rulesetId: string }) => getEngine(getRuleset(room.rulesetId).engine) ?? NO_RULES;
@@ -720,6 +720,13 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (b.combat.active) t.movementUsed += Math.floor(walk.cost);
       engineFor(room).afterMove(room, t, from, walk.path);
       followLeader(room, t, false, passed);
+      return;
+    }
+
+    case 'useStairs': {
+      const t = findToken(room, msg.id);
+      if (actor.role !== 'dm' && t.ownerId !== actor.playerId) throw new UserError('Ez nem a te karaktered.');
+      goOverStairs(room, t, actor.role === 'dm');
       return;
     }
 

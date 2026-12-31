@@ -7,6 +7,7 @@ import { JournalPanel } from './Adventure';
 import { battleImageUrl } from './BattleTools';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { Icon, type IconName, type Plate } from './icons';
+import { StairsButton } from './Furniture';
 import { LightPanel } from './LightPanel';
 import { Minimap } from './Minimap';
 import { InitiativePanel, LogPanel, TokenPanel, isOwnTurn, mayRollInitiative } from './Panels';
@@ -228,7 +229,10 @@ export function PlayerRoom(p: PlayerRoomProps) {
         <p className="stage-hint" aria-live="polite">
           {targeting.picking ? 'Kattints a célpontra. (Esc: mégse)' : ''}
         </p>
-        <div className="stage-alerts">{own?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={own} canRoll />)}</div>
+        <div className="stage-alerts">
+          {!free && <StairsButton view={view} send={send} token={own} />}
+          {own?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={own} canRoll />)}
+        </div>
         <Drawer tools={tools} tool={tool} setTool={setTool} empty={empty} setEmpty={setEmpty} />
       </main>
 

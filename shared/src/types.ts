@@ -1072,10 +1072,14 @@ export type ClientMsg =
   /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */
   | { type: 'money'; from?: string; to?: string; coins: Coins }
   /** The DM's reward: XP and money for each hero, all at once. */
+  /** The token goes over the stairs it stands on, to their other end (another floor of the building). */
+  | { type: 'useStairs'; id: string }
   /** DM: put a piece of furniture on the map, or change one (`id`: what is left out stays). */
   | { type: 'saveFurniture'; item: Partial<Furniture> }
   | { type: 'removeFurniture'; id: string }
   | { type: 'clearFurniture' }
+  /** DM: take these pieces (ids) away and put these down, in one go: the furniture of generated buildings (see furnishAreas). */
+  | { type: 'swapFurniture'; drop: string[]; add: Partial<Furniture>[] }
   /** DM: throw away an uploaded picture, with everything drawn with it. */
   | { type: 'removeFurnitureImage'; file: string }
   /** DM: put a chest on the map or change one; show it to the players; open it (money shared, items rolled for). */

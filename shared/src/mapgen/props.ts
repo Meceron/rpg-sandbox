@@ -115,6 +115,14 @@ export function drawProp(p: Paint, kind: PropKind, x: number, y: number, S: numb
     }
     p.disc(x, y, 0.38 * S, [28, 60, 78]);
     p.stroke(x - 0.55 * S, y, x + 0.55 * S, y, 0.09 * S, 0.09 * S, WOOD);
+  } else if (kind === 'stairsup' || kind === 'stairsdown') {
+    // steps in a frame: they get lighter upwards, darker down into the hole
+    const up = kind === 'stairsup';
+    rect(-0.6, -0.68, 0.6, 0.68, DARK, [48, 32, 22]);
+    for (let k = 0; k < 6; k++) {
+      const t = (up ? 5 - k : k) / 5;
+      rect(-0.48, -0.6 + k * 0.2, 0.48, -0.43 + k * 0.2, up ? mix(WOOD, [236, 204, 150], t) : mix([22, 18, 18], WOOD, t), [48, 32, 22]);
+    }
   } else if (kind === 'crate') {
     rect(-0.38, -0.38, 0.38, 0.38, WOOD, DARK);
     p.stroke(x - 0.36 * S, y - 0.36 * S, x + 0.36 * S, y + 0.36 * S, 0.05 * S, 0.05 * S, DARK, 0.8);

@@ -24,7 +24,6 @@ import {
   type AtlasPinPatch,
   type FurnitureImage,
   type PinKind,
-  withPictureLights,
 } from '@rpg/shared';
 import { openDb, type Db } from './db';
 
@@ -66,9 +65,8 @@ function sanitizeBattle(input: AtlasMapPatch['battle'], base: AtlasBattle): Atla
   const from = { ...base, ...input };
   const inside = (x: { q: number; r: number }) => inBounds(cols, rows, x.q, x.r);
   const { chests, furniture = [], ...things } = cleanMapThings(from, terrain, cols, rows);
-  const lit = input?.lights === undefined ? furniture : withPictureLights(furniture, input.lights, input.terrain === undefined, inside, newId);
   const tokens = cleanSceneTokens(from.tokens, ATLAS_LIMITS.tokens).filter(inside);
-  const kept = { chests: chests?.filter(inside) ?? [], furniture: lit.filter(inside) };
+  const kept = { chests: chests?.filter(inside) ?? [], furniture: furniture.filter(inside) };
   const vision = Number(from.visionFt);
   const opacity = clampNum(from.opacity, 0.2, 1, 1);
   const arc = cleanArc(input && 'arc' in input ? input.arc : base.arc);

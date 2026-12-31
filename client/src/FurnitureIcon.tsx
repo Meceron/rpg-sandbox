@@ -42,6 +42,15 @@ const spokes = (n: number, from: number, to: number) =>
 
 const BOOKS = ['#8f2f2a', '#2f5d8a', '#3c7044', '#b08a2e', '#6d4a86', '#8f2f2a', '#a65a2a', '#2f5d8a', '#3c7044', '#7a3044'];
 
+/** A market stall from above: two side by side make one long awning. */
+const Stall = ({ cloth, dark }: { cloth: string; dark: string }) => (
+  <>
+    <Box x={-51} y={-35} w={102} h={64} fill={cloth} r={0} />
+    <path d="M-43 -34 H-26 V28 H-43 Z M-9 -34 H8 V28 H-9 Z M25 -34 H42 V28 H25 Z" fill="#eee6d4" stroke="none" />
+    <path d="M-51 -3 H51" stroke={dark} strokeWidth={3} />
+  </>
+);
+
 const DRAWINGS: Record<string, ReactNode> = {
   bed: (
     <>
@@ -180,6 +189,24 @@ const DRAWINGS: Record<string, ReactNode> = {
       <path d="M32 -44 L38 -28 L32 -22 L26 -28 Z" fill={STEEL} strokeWidth={1.2} />
     </>
   ),
+  stairsup: (
+    <>
+      <Box x={-36} y={-44} w={72} h={88} fill={DARK} />
+      {['#ecd0a0', '#d8b482', '#c49664', '#ab7f50', '#8f683f', '#745230'].map((c, i) => (
+        <rect key={c} x={-30} y={-39 + i * 13} width={60} height={12} fill={c} strokeWidth={1.4} />
+      ))}
+      <path d="M0 -30 L15 -10 H6 V26 H-6 V-10 H-15 Z" fill="#fff6dc" opacity={0.85} strokeWidth={1.6} />
+    </>
+  ),
+  stairsdown: (
+    <>
+      <Box x={-36} y={-44} w={72} h={88} fill={DARK} />
+      {['#c49664', '#9d7349', '#775534', '#543a24', '#352417', '#1b120c'].map((c, i) => (
+        <rect key={c} x={-30} y={-39 + i * 13} width={60} height={12} fill={c} strokeWidth={1.4} />
+      ))}
+      <path d="M0 30 L15 10 H6 V-26 H-6 V10 H-15 Z" fill="#fff6dc" opacity={0.85} strokeWidth={1.6} />
+    </>
+  ),
   barrel: (
     <>
       <Disc r={42} fill={DARK} />
@@ -272,6 +299,24 @@ const DRAWINGS: Record<string, ReactNode> = {
       <path d="M16 12 H30" stroke={STONE_LIGHT} strokeWidth={4} />
     </>
   ),
+  counter: (
+    <>
+      <Box x={-51} y={-20} w={102} h={40} fill={LIGHT} r={0} />
+      <Lines d="M-51 -11 H51 M-51 11 H51" color={WOOD} />
+      <circle cx={-22} cy={-2} r={7} fill="#dcbe78" strokeWidth={1.4} />
+      <circle cx={18} cy={4} r={5} fill={DARK} strokeWidth={1.4} />
+    </>
+  ),
+  pew: (
+    <>
+      <Box x={-51} y={-9} w={102} h={27} fill={WOOD} r={0} />
+      <Lines d="M-51 -1 H51" />
+      <rect x={-51} y={14} width={102} height={9} fill={DARK} />
+    </>
+  ),
+  stall: <Stall cloth="#b23a32" dark="#6b231e" />,
+  stallblue: <Stall cloth="#3c6896" dark="#243e5a" />,
+  stallgreen: <Stall cloth="#52824a" dark="#314e2c" />,
   well: (
     <>
       <Disc r={45} fill={STONE} />

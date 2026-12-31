@@ -1,6 +1,9 @@
 // What part of the battle map is on the screen. The map says it (on every frame of a pan, without rendering anything), the minimap
 // draws its frame by it and asks the map to show another place.
 
+/** The size of a hex (its corner radius) in map units. */
+export const MAP_CELL = 32;
+
 /** A rectangle of the map, in map units. */
 export interface MapRect {
   x: number;
@@ -83,3 +86,7 @@ export function offerMover(fn: (x: number, y: number) => void): () => void {
   };
 }
 export const showOnMap = (x: number, y: number): void => mover?.(x, y);
+/** The same, but the map stays where it is while the point is on the screen. */
+export const showIfAway = (x: number, y: number): void => {
+  if (rect && (x < rect.x || y < rect.y || x > rect.x + rect.w || y > rect.y + rect.h)) showOnMap(x, y);
+};

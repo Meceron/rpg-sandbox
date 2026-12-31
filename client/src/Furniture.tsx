@@ -6,17 +6,24 @@ import {
   furnitureById,
   furnitureImageUrl,
   furnitureLight,
+  SQRT3,
+  STAIRS_COST,
   hexToPixel,
+  isStairs,
+  stairsAt,
+  stairsEnd,
   pixelToHex,
   type ClientMsg,
   type Furniture,
   type FurnitureDef,
   type FurnitureEffect,
   type RoomView,
+  type TokenView,
 } from '@rpg/shared';
 import { type Session, uploadFurnitureImage } from './api';
 import { FurnitureIcon, FurnitureShape } from './FurnitureIcon';
 import { useImageKey } from './imageKey';
+import { MAP_CELL, showOnMap } from './mapView';
 
 /** What the DM is doing with the furniture: null = nothing (the map works as always); `place` = the next clicks put one down. */
 export interface Furnishing {
@@ -29,12 +36,18 @@ export function draftOf(place: NonNullable<Furnishing['place']>): Pick<Furniture
   return { ...place, rot: 0, size: furnitureById(place.kind)?.size ?? 1 };
 }
 
+/** The middle of a piece's drawing (map units). */
+export function pieceCentre(f: Pick<Furniture, 'q' | 'r' | 'dx'>, cell: number): { x: number; y: number } {
+  const p = hexToPixel(f.q, f.r, cell);
+  return { x: p.x + (f.dx ?? 0) * SQRT3 * cell, y: p.y };
+}
+
 /** The piece under a point of the map (map units): in its cell or on its drawing. The smallest wins, so a chair on a rug can be grabbed. */
 export function pieceAt(list: Furniture[], x: number, y: number, cell: number): Furniture | null {
   let best: Furniture | null = null;
   const at = pixelToHex(x, y, cell);
   for (const f of list) {
-    const p = hexToPixel(f.q, f.r, cell);
+    const p = pieceCentre(f, cell);
     const over = (f.q === at.q && f.r === at.r) || Math.hypot(x - p.x, y - p.y) <= f.size * cell * 0.8;
     if (over && (!best || f.size <= best.size)) best = f;
   }
@@ -47,6 +60,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   url,
   q,
   r,
+  dx,
   rot,
   size,
   cell,
@@ -59,6 +73,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   url?: string;
   q: number;
   r: number;
+  dx?: number;
   rot: number;
   size: number;
   cell: number;
@@ -67,7 +82,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   /** A fire or lamp that was put out: drawn without its flame. */
   out?: boolean;
 }) {
-  const p = hexToPixel(q, r, cell);
+  const p = pieceCentre({ q, r, dx }, cell);
   const scale = (size * cell * 1.7) / 100;
   return (
     <g
@@ -102,6 +117,33 @@ async function shrink(file: File, max = 512): Promise<Blob> {
   return blob;
 }
 
+/** Bring a cell into the middle of the map. */
+const showCell = (at: { q: number; r: number }): void => {
+  const p = hexToPixel(at.q, at.r, MAP_CELL);
+  showOnMap(p.x, p.y);
+};
+
+/** The way to the other floor, offered while the token stands on stairs (to a player in a fight: in their turn). */
+export function StairsButton({ view, send, token }: { view: RoomView; send: (m: ClientMsg) => void; token: TokenView | null }) {
+  const stairs = token ? stairsAt(view.battle.furniture, token) : undefined;
+  const { active, turnTokenId } = view.battle.combat;
+  const dm = view.you.role === 'dm';
+  // (a player may not have seen the other end yet, but a pair always has a link)
+  if (!token || !stairs?.link || (dm ? !stairsEnd(view.battle.furniture, stairs) : token.ownerId !== view.you.playerId)) return null;
+  if (active && !dm && turnTokenId !== token.id && turnTokenId !== token.summon?.by) return null;
+  const feet = STAIRS_COST * (view.battle.feetPerHex ?? 5);
+  return (
+    <button
+      className="stairs-button"
+      title={active && !dm ? `${feet} láb mozgásba kerül` : undefined}
+      onClick={() => send({ type: 'useStairs', id: token.id })}
+    >
+      <FurnitureIcon kind={stairs.kind} size={28} /> {stairs.kind === 'stairsdown' ? 'Le a lépcsőn' : 'Fel a lépcsőn'}
+      {active && !dm && <small>{feet} láb</small>}
+    </button>
+  );
+}
+
 const GROUPS: FurnitureDef['group'][] = ['Lakás', 'Műhely', 'Egyéb', 'Fények'];
 
 /** How far a lamp can shine, in feet: what the DM picks from (a value from elsewhere, like a VTT file, joins the list). */
@@ -115,6 +157,7 @@ export function FurnitureEdit({ view, send, piece, onRemoved }: { view: RoomView
   const imageKey = useImageKey();
   const change = (patch: Partial<Furniture>) => send({ type: 'saveFurniture', item: { id: piece.id, ...patch } });
   const reach = furnitureLight({ ...piece, out: false });
+  const end = stairsEnd(view.battle.furniture, piece);
   return (
     <div className="furniture-edit" role="group" aria-label="A kijelölt tárgy">
       <span className="unit-portrait square">
@@ -149,6 +192,20 @@ export function FurnitureEdit({ view, send, piece, onRemoved }: { view: RoomView
             </button>
           )}
         </label>
+        {isStairs(piece.kind) && (
+          <p className="muted small">
+            {end ? (
+              <>
+                Össze van kötve egy másik lépcsővel.{' '}
+                <button type="button" onClick={() => showCell(end)}>
+                  Mutasd a másik végét
+                </button>
+              </>
+            ) : (
+              'Még nem vezet sehová: tegyél le egy másik lépcsőt, és a kettő összetartozik.'
+            )}
+          </p>
+        )}
         <div className="btn-row">
           <button title="Forgatás balra (Shift + R)" onClick={() => change({ rot: piece.rot - 30 })}>
             ↺
