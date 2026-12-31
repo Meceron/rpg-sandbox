@@ -1,15 +1,16 @@
-// Areas placed on a generated map: a patch of another landscape (a swamp in the forest) or a furnished building (an inn, a
-// castle). They are part of the recipe (MapGenSettings.areas) as plain rectangles; everything else follows from their
+// Areas placed on a generated map: a patch of another landscape (a swamp in the forest), a clearing, a road, a furnished building
+// (an inn, a castle) or a whole settlement (see town.ts; it stands for the list of its parts). They are part of the recipe (MapGenSettings.areas) as plain rectangles; everything else follows from their
 // place, so the generator (stampAreas) and the painter (areaLayout) agree without storing anything more.
 import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, hexKey, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
 import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop, type PropKind } from './buildings';
 import { furnitureById, type Furniture } from '../furniture';
-import { fbm, seedOf } from './noise';
+import { fbm, hash2, seedOf } from './noise';
 import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
+import { TOWNS, planTown, townById, type TownKind } from './town';
 
 export interface GenArea {
-  /** A biome's id (a patch of that landscape) or a building's. */
+  /** The id of an AREA_KINDS entry: a biome (a patch of that landscape), a clearing, a road, a building or a settlement. */
   kind: string;
   /** The top left cell and the size, in columns and rows. */
   col: number;
@@ -18,26 +19,39 @@ export interface GenArea {
   h: number;
   /** A building with its entrance to the north. */
   flip?: boolean;
+  /** A settlement's layout: another number gives another one at the same place (absent = 0). */
+  variant?: number;
+  /** A settlement whose main street goes on to the edges of the map. */
+  roads?: boolean;
 }
 
-export const MAX_AREAS = 40;
+export const MAX_AREAS = 120;
+const MAX_VARIANT = 9999;
 const MIN_PATCH = 4;
 
 export interface AreaKind {
   id: string;
   name: string;
   icon: string;
-  building: boolean;
+  /** Where it is offered: a landscape, a road, a single building, or a settlement made of all of them. */
+  group: 'land' | 'road' | 'building' | 'town';
   minW: number;
   minH: number;
   w: number;
   h: number;
 }
 
-/** Everything that can be placed: the landscapes first, then the buildings. */
+/** The roads: trodden earth with ragged edges, and straight-edged cobbles. Laid west to east, or north to south when they are higher than wide. */
+const ROADS: Record<string, FloorKind> = { road: 'dirt', street: 'yard' };
+
+/** Everything that can be placed: the landscapes first, then the roads, the buildings and the settlements. */
 export const AREA_KINDS: AreaKind[] = [
-  ...BIOMES.map((b) => ({ id: b.id, name: b.name, icon: b.icon, building: false, minW: MIN_PATCH, minH: MIN_PATCH, w: 14, h: 11 })),
-  ...BUILDINGS.map((b) => ({ ...b, building: true })),
+  ...BIOMES.map((b) => ({ id: b.id, name: b.name, icon: b.icon, group: 'land' as const, minW: MIN_PATCH, minH: MIN_PATCH, w: 14, h: 11 })),
+  { id: 'clearing', name: 'Tisztás', icon: '🌿', group: 'land', minW: MIN_PATCH, minH: MIN_PATCH, w: 14, h: 11 },
+  { id: 'road', name: 'Földút', icon: '🟫', group: 'road', minW: 1, minH: 1, w: 14, h: 2 },
+  { id: 'street', name: 'Kövezett utca', icon: '🧱', group: 'road', minW: 1, minH: 1, w: 14, h: 2 },
+  ...BUILDINGS.map((b) => ({ ...b, group: 'building' as const })),
+  ...TOWNS.map((t) => ({ ...t, group: 'town' as const })),
 ];
 export const areaKindById = (id: string): AreaKind | undefined => AREA_KINDS.find((k) => k.id === id);
 
@@ -49,7 +63,17 @@ export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null 
   const h = Math.min(rows, Math.max(k.minH, Math.round(a.h)));
   const col = Math.max(0, Math.min(cols - w, Math.round(a.col)));
   const row = Math.max(0, Math.min(rows - h, Math.round(a.row)));
-  return { kind: a.kind, col, row, w, h, ...(a.flip && k.building ? { flip: true } : {}) };
+  const town = k.group === 'town';
+  return {
+    kind: a.kind,
+    col,
+    row,
+    w,
+    h,
+    ...(a.flip && k.group === 'building' ? { flip: true } : {}),
+    ...(town && a.variant ? { variant: a.variant } : {}),
+    ...(town && a.roads ? { roads: true } : {}),
+  };
 }
 
 /** Clean areas from an untrusted source. */
@@ -60,7 +84,8 @@ export function sanitizeAreas(input: unknown, cols: number, rows: number): GenAr
     if (!v || typeof v !== 'object') continue;
     const a = v as Record<string, unknown>;
     if (typeof a.kind !== 'string' || ![a.col, a.row, a.w, a.h].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
-    const fit = fitArea({ ...(a as unknown as GenArea), flip: a.flip === true }, cols, rows);
+    const variant = typeof a.variant === 'number' && Number.isFinite(a.variant) ? Math.max(0, Math.min(MAX_VARIANT, Math.round(a.variant))) : 0;
+    const fit = fitArea({ ...(a as unknown as GenArea), flip: a.flip === true, variant, roads: a.roads === true }, cols, rows);
     if (fit) out.push(fit);
   }
   return out;
@@ -95,6 +120,26 @@ export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: num
 const areaKey = (a: GenArea): string => `${a.kind}:${a.col}:${a.row}`;
 const areaSeed = (a: GenArea): number => seedOf(areaKey(a));
 
+/** Another layout number for a settlement. */
+export const nextVariant = (a: GenArea): GenArea => ({ ...a, variant: ((a.variant ?? 0) % MAX_VARIANT) + 1 });
+
+/** The parts of a settlement as ordinary areas, in the order they are laid down; any other area is its own only part. */
+export function areaParts(raw: GenArea, cols: number, rows: number): GenArea[] {
+  const a = fitArea(raw, cols, rows);
+  if (!a) return [];
+  const town = townById(a.kind);
+  if (!town) return [a];
+  const { parts, gates } = planTown(town.id as TownKind, a.w, a.h, seedOf(`${a.kind}:${a.col}:${a.row}:${a.variant ?? 0}`));
+  const out: GenArea[] = [];
+  if (a.roads) {
+    const [right, low] = [a.col + a.w, a.row + a.h];
+    if (a.col > 0) out.push({ kind: 'road', col: 0, row: a.row + gates.west, w: a.col, h: 2 });
+    if (right < cols) out.push({ kind: 'road', col: right, row: a.row + gates.east, w: cols - right, h: 2 });
+    if (gates.south !== null && low < rows) out.push({ kind: 'road', col: a.col + gates.south, row: low, w: 2, h: rows - low });
+  }
+  return [...out, ...parts.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row }))];
+}
+
 /** The side of the map a placed coast looks at: the nearest one (of equally near ones the side it lies along). */
 function seaSide(a: GenArea, cols: number, rows: number): Side {
   const sides: [Side, number, number][] = [
@@ -123,7 +168,9 @@ export interface AreaLayout {
   /** 1 = a cell of a building (or of a market square). */
   built: Uint8Array;
   /** Which buildings belong together: 0 = none, the same number = one building, or several placed over each other. */
-  group: Uint8Array;
+  group: Uint16Array;
+  /** The roads: 0 = none, 1 = runs west to east, 2 = north to south. */
+  path: Uint8Array;
   /** `of` = the building it belongs to (areaKey). */
   props: (Prop & { of: string })[];
   /** The terrain the areas bring, '' where the map keeps its own. */
@@ -137,7 +184,8 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     styles: [{ style: biome.style, biome }],
     look: new Uint8Array(N),
     built: new Uint8Array(N),
-    group: new Uint8Array(N),
+    group: new Uint16Array(N),
+    path: new Uint8Array(N),
     props: [],
     cells: new Array<string>(N).fill(''),
   };
@@ -148,15 +196,13 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     ids.push(id);
     return out.styles.push({ style, biome: of }) - 1;
   };
-  for (const [k, raw] of areas.entries()) {
-    const a = fitArea(raw, cols, rows);
-    if (!a) continue;
+  const floorLook = (f: FloorKind) => lookOf(`floor:${f}`, FLOOR_STYLES[f], null);
+  for (const [k, a] of areas.flatMap((x) => areaParts(x, cols, rows)).entries()) {
     const s = areaSeed(a);
     const covered = new Set<number>();
     const b = buildingById(a.kind);
     if (b) {
       const plan = planBuilding(b.id as BuildingKind, a.w, a.h, s, a.flip);
-      const floorLook = (f: FloorKind) => lookOf(`floor:${f}`, FLOOR_STYLES[f], null);
       for (let r = 0; r < a.h; r++)
         for (let c = 0; c < a.w; c++) {
           const i = (a.row + r) * cols + a.col + c;
@@ -166,10 +212,36 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
           out.group[i] = k + 1;
           out.look[i] = floorLook(plan.floors[r * a.w + c]);
           out.built[i] = 1;
+          out.path[i] = 0;
           out.cells[i] = plan.cells[r * a.w + c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
       out.props.push(...plan.props.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row, of: areaKey(a) })));
+    } else if (ROADS[a.kind]) {
+      const look = floorLook(ROADS[a.kind]);
+      for (let r = a.row; r < a.row + a.h; r++)
+        for (let c = a.col; c < a.col + a.w; c++) {
+          const i = r * cols + c;
+          if (out.built[i]) continue; // a road leads up to a building, never through it
+          out.look[i] = look;
+          out.path[i] = a.w >= a.h ? 1 : 2;
+          out.cells[i] = '.';
+        }
+    } else if (a.kind === 'clearing') {
+      for (let r = 0; r < a.h; r++)
+        for (let c = 0; c < a.w; c++) {
+          const [col, row] = [a.col + c, a.row + r];
+          if (!inPatch(a, col, row, s)) continue;
+          const i = row * cols + col;
+          covered.add(i);
+          if (out.built[i] || out.path[i]) out.look[i] = 0; // otherwise the ground stays what it is
+          out.built[i] = 0;
+          out.group[i] = 0;
+          out.path[i] = 0;
+          const v = hash2(col, row, s + 5);
+          out.cells[i] = v < 0.05 ? '#' : v < 0.11 ? ',' : '.'; // a few trees and bushes
+        }
+      out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
     } else {
       const patch = BIOMES.find((x) => x.id === a.kind)!;
       // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
@@ -191,11 +263,31 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
           out.look[i] = look;
           out.built[i] = 0;
           out.group[i] = 0;
+          out.path[i] = 0;
           out.cells[i] = g.terrain[r + odd][c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
     }
   }
+  return out;
+}
+
+/** The road cells that lie over water (it goes on at both sides of the road): the painter draws a bridge there. */
+export function bridges({ path }: AreaLayout, terrain: string[], cols: number, rows: number): Uint8Array {
+  const out = new Uint8Array(cols * rows);
+  const water = (col: number, row: number, dc: number, dr: number): boolean => {
+    while (col >= 0 && row >= 0 && col < cols && row < rows && path[row * cols + col]) {
+      col += dc;
+      row += dr;
+    }
+    return terrain[row]?.[col] === '~';
+  };
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++) {
+      const way = path[row * cols + col];
+      if (way === 1 && water(col, row, 0, -1) && water(col, row, 0, 1)) out[row * cols + col] = 1;
+      if (way === 2 && water(col, row, -1, 0) && water(col, row, 1, 0)) out[row * cols + col] = 1;
+    }
   return out;
 }
 
@@ -298,7 +390,7 @@ export function furnishAreas(
   current: Furniture[],
   how: 'new' | 'place' | 'redraw',
 ): { drop: string[]; add: Piece[]; terrain: string[] } {
-  const keys = new Set(areas.map(areaKey));
+  const keys = new Set(areas.flatMap((a) => areaParts(a, cols, rows)).map(areaKey)); // the houses of a settlement each have their own
   const { cells } = areaLayout(BIOMES[0], areas, cols, rows);
   const covered = (f: Furniture) => {
     const { col, row } = axialToOffset(f.q, f.r);
@@ -424,7 +516,14 @@ export function generateMap(opts: GenOptions & { areas?: GenArea[] }): Generated
   const { cols, rows } = base;
   const biome = typeof opts.biome === 'string' ? (BIOMES.find((b) => b.id === opts.biome) ?? BIOMES[0]) : opts.biome;
   const terrain = stampAreas(base.terrain, cols, rows, opts.areas, biome, true);
-  const { built } = areaLayout(biome, opts.areas, cols, rows);
+  const { built, path } = areaLayout(biome, opts.areas, cols, rows);
+  // a road that leaves the map at the bottom is where the heroes come from
+  const ways = [...path.subarray((rows - 1) * cols)].flatMap((p, col) => (p === 2 && terrain[rows - 1][col] === '.' ? [col] : []));
+  if (ways.length) {
+    const near = ways.reduce((x, y) => (Math.abs(y - cols / 2) < Math.abs(x - cols / 2) ? y : x));
+    const o = offsetToAxial(near, rows - 1);
+    return { cols, rows, terrain, entrance: cellCenterFraction(cols, rows, o.q, o.r) };
+  }
   const cell = fractionToCell(cols, rows, base.entrance.x, base.entrance.y);
   const o = axialToOffset(cell.q, cell.r);
   if (terrain[o.row][o.col] === '.' && !built[o.row * cols + o.col]) return { ...base, terrain };

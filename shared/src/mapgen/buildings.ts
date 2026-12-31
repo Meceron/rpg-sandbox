@@ -6,8 +6,8 @@ import { hash2, mulberry32 } from './noise';
 
 export type BuildingKind = 'house' | 'inn' | 'shop' | 'market' | 'temple' | 'castle';
 
-/** What the floor of a cell is made of: planks, stone slabs, or the cobbles of a yard. */
-export type FloorKind = 'wood' | 'stone' | 'yard';
+/** What the floor of a cell is made of: planks, stone slabs, the cobbles of a yard or street, or the trodden earth of a road. */
+export type FloorKind = 'wood' | 'stone' | 'yard' | 'dirt';
 
 export type PropKind =
   'table' | 'longtable' | 'bed' | 'counter' | 'shelf' | 'hearth' | 'altar' | 'pew' | 'throne' | 'rug' | 'candle' | 'stall' | 'well' | 'crate' | 'barrel';
@@ -149,6 +149,36 @@ export const FLOOR_STYLES: Record<FloorKind, BiomeStyle> = {
         ],
         density: 0.05,
       },
+    ],
+    waterScatter: [],
+  },
+  dirt: {
+    ground: [
+      [142, 116, 80],
+      [164, 136, 96],
+    ],
+    patch: [122, 98, 68],
+    wall: {
+      kind: 'solid',
+      ground: [86, 84, 88],
+      colors: [
+        [44, 42, 46],
+        [150, 146, 146],
+      ],
+      accent: [80, 88, 80],
+    },
+    difficult: {
+      kind: 'rubble',
+      ground: [124, 102, 72],
+      colors: [
+        [84, 78, 68],
+        [170, 158, 136],
+      ],
+    },
+    water: NO_WATER,
+    floorScatter: [
+      { kind: 'pebble', colors: [[136, 124, 106]], density: 0.12 },
+      { kind: 'pebble', colors: [[112, 92, 66]], density: 0.08 },
     ],
     waterScatter: [],
   },

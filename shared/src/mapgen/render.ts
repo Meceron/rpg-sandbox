@@ -3,9 +3,9 @@
 // (see biomes.ts). No DOM, no dependencies: it fills an RGBA pixel buffer, which the browser turns into a picture
 // (canvas) and the tests read directly.
 import { SQRT3, gridBox } from '../hex';
-import { areaLayout, isMovable, straightCell, wallPainter, type GenArea } from './areas';
+import { areaLayout, bridges, isMovable, straightCell, wallPainter, type GenArea } from './areas';
 import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
-import { floorPattern } from './buildings';
+import { FLOOR_STYLES, floorPattern } from './buildings';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
 import { cliffShade, inlandShare, surfLine, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
@@ -54,9 +54,18 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cellClass[r * cols + c] = classOf(terrain[r]?.[c] ?? '.');
   // the placed areas: every cell has a look (0 = the map's biome), buildings are drawn on a straight grid
   const areas = opts.areas?.length ? areaLayout(biome, opts.areas, cols, rows) : null;
-  const looks = areas ? areas.styles : [{ style: biome.style, biome }];
+  const looks: { style: BiomeStyle; biome: BiomeDef | null }[] = areas ? [...areas.styles] : [{ style: biome.style, biome }];
   const look = areas?.look ?? new Uint8Array(cols * rows);
   const built = areas?.built ?? new Uint8Array(cols * rows);
+  const path = areas?.path;
+  const cobbles = areas ? areas.styles.findIndex((l) => l.style === FLOOR_STYLES.yard) : -1;
+  if (areas) {
+    const over = bridges(areas, terrain, cols, rows);
+    if (over.includes(1)) {
+      const planks = looks.push({ style: FLOOR_STYLES.wood, biome: null }) - 1;
+      over.forEach((b, i) => b && (look[i] = planks));
+    }
+  }
   const wallAt = areas && wallPainter(areas, terrain, cols, rows);
   const pieces = (areas?.props ?? []).filter((p) => !opts.bare || !isMovable(p));
   const props = pieces.filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
@@ -123,11 +132,19 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
             continue;
           }
         } else if (built[plain] || built[cell]) cell = plain;
+        // the roads run on the straight grid too: a paved street has a straight edge, a trodden one a wavy edge
+        if (path && !built[plain]) {
+          const w = straightCell(cols, rows, ux + wx * 0.8, uy + wy * 0.8);
+          const wavy = w.row * cols + w.col;
+          if (path[plain] && look[plain] === cobbles) cell = plain;
+          else if (path[wavy] && look[wavy] !== cobbles) cell = wavy;
+          else if (path[cell]) cell = path[plain] && !built[wavy] ? wavy : plain;
+        }
         sty[i] = look[cell];
-        if (!built[cell]) {
+        if (!built[cell] && !path?.[cell]) {
           // two landscapes melt into each other over about a cell
           const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
-          if (!built[near]) sty[i] = look[near];
+          if (!built[near] && !path?.[near]) sty[i] = look[near];
         }
       }
       cls[i] = cellClass[cell];

@@ -38,7 +38,7 @@ A barlangban a víz saját medret váj, körben járható parttal, így nem vág
 
 ## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
 
-Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 40): egy másik táj foltja (bármelyik biom) vagy egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**). A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip? }`), minden más ebből következik:
+Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, variant?, roads? }`), minden más ebből következik:
 
 - `areaLayout`: mezőnként a kinézet, az épület-mezők, a bútorok és a hozott terep. A részletek (szobák, a folt széle) a terület **fajtájából és helyéből** jönnek, nem a térkép seedjéből, ezért egy más seeddel újrarajzolt kép is illik a rácson lévő terepre.
 - `stampAreas`: a területeket egy (generált vagy kézzel festett) terepre teszi. Minden épület körül egy mező szabad marad, és ami elzáródna, azt ösvény, gázló, végső esetben ajtó köti a fő területhez. A DM szándékosan elzárt, távoli zsebéhez nem nyúl.
@@ -53,6 +53,15 @@ Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`,
 - **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít, és a tárggyal együtt mozog; a DM el is olthatja.
 
 Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben (előnézet), a `MOVABLE` táblában és a tárgyak között (`furniture.ts`, `FurnitureIcon.tsx`). A felület az `AreaPlacer.tsx`.
+
+## Utak és települések (`town.ts`)
+
+- **Falu** (legalább 30 × 20 mező, kattintásra 38 × 26) és **Városnegyed** (legalább 34 × 31, kattintásra 56 × 44): egy lépésben utcák, piactér és körülötte fogadó, templom, bolt és házak. A faluban földutak, a negyedben kövezett utcák, sűrűbb házsor és több bolt van; nagyobb méretnél több párhuzamos utca és keresztutca.
+- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak, mert az épületek ajtaja északra vagy délre néz.
+- A település egyetlen bejegyzés a receptben. A listában: **🎲 Másik elrendezés** (`variant`), **🛣 Kivezető utak** (`roads`: a főutca a pálya keleti és nyugati, a keresztutca a déli széléig megy), **🧩 Szétszedés** (a részeire cseréli, ugyanazzal a képpel; utána minden ház külön levehető és megfordítható).
+- **Tisztás** (`clearing`): a terepet szabaddá teszi pár fával, a táj kinézete marad. Ami víz a település alá esik, eltűnik.
+- **Földút** (`road`, hullámos szélű) és **Kövezett utca** (`street`, egyenes szélű): kézzel is húzható, egy mező szélestől. Épületen nem megy át, legfeljebb odáig vezet. Ahol a két oldalán víz van, a kép **hidat** rajzol (`bridges`).
+- Ha út hagyja el a pálya alját, ott a csapat belépési pontja.
 
 ## Stílus: rajzfilmes és realisztikus
 
