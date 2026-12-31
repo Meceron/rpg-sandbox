@@ -4,8 +4,9 @@
 import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
 import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop } from './buildings';
+import { furnitureById, type Furniture } from '../furniture';
 import { fbm, seedOf } from './noise';
-import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain } from './terrain';
+import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
 
 export interface GenArea {
   /** A biome's id (a patch of that landscape) or a building's. */
@@ -93,10 +94,23 @@ export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: num
 /** The place decides the details, not the map's seed: a picture drawn again with another seed still fits the terrain on the grid. */
 const areaSeed = (a: GenArea): number => seedOf(`${a.kind}:${a.col}:${a.row}`);
 
-/** The cells of a landscape patch: an oval with a ragged edge. */
-function inPatch(a: GenArea, col: number, row: number, seed: number): boolean {
-  const dx = (col + 0.5 - a.col - a.w / 2) / (a.w / 2);
-  const dy = (row + 0.5 - a.row - a.h / 2) / (a.h / 2);
+/** The side of the map a placed coast looks at: the nearest one (of equally near ones the side it lies along). */
+function seaSide(a: GenArea, cols: number, rows: number): Side {
+  const sides: [Side, number, number][] = [
+    ['n', a.row, a.w],
+    ['w', a.col, a.h],
+    ['e', cols - a.col - a.w, a.h],
+    ['s', rows - a.row - a.h, a.w],
+  ];
+  return sides.sort((p, q) => p[1] - q[1] || q[2] - p[2])[0][0];
+}
+
+/** The cells of a landscape patch: an oval with a ragged edge. With `open` it runs straight on over the sides of the map it touches. */
+function inPatch(a: GenArea, col: number, row: number, seed: number, open?: { cols: number; rows: number }): boolean {
+  let dx = (col + 0.5 - a.col - a.w / 2) / (a.w / 2);
+  let dy = (row + 0.5 - a.row - a.h / 2) / (a.h / 2);
+  if (open && ((dx < 0 && a.col === 0) || (dx > 0 && a.col + a.w === open.cols))) dx = 0;
+  if (open && ((dy < 0 && a.row === 0) || (dy > 0 && a.row + a.h === open.rows))) dy = 0;
   return Math.pow(Math.abs(dx), 2.6) + Math.pow(Math.abs(dy), 2.6) < 0.62 + 0.7 * fbm(col / 3, row / 3, seed + 3, 2);
 }
 
@@ -107,6 +121,8 @@ export interface AreaLayout {
   look: Uint8Array;
   /** 1 = a cell of a building (or of a market square). */
   built: Uint8Array;
+  /** Which buildings belong together: 0 = none, the same number = one building, or several placed over each other. */
+  group: Uint8Array;
   props: Prop[];
   /** The terrain the areas bring, '' where the map keeps its own. */
   cells: string[];
@@ -119,6 +135,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     styles: [{ style: biome.style, biome }],
     look: new Uint8Array(N),
     built: new Uint8Array(N),
+    group: new Uint8Array(N),
     props: [],
     cells: new Array<string>(N).fill(''),
   };
@@ -129,7 +146,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     ids.push(id);
     return out.styles.push({ style, biome: of }) - 1;
   };
-  for (const raw of areas) {
+  for (const [k, raw] of areas.entries()) {
     const a = fitArea(raw, cols, rows);
     if (!a) continue;
     const s = areaSeed(a);
@@ -142,6 +159,9 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
         for (let c = 0; c < a.w; c++) {
           const i = (a.row + r) * cols + a.col + c;
           covered.add(i);
+          const under = out.group[i];
+          if (under && under !== k + 1) out.group.forEach((g, j) => g === under && (out.group[j] = k + 1));
+          out.group[i] = k + 1;
           out.look[i] = floorLook(plan.floors[r * a.w + c]);
           out.built[i] = 1;
           out.cells[i] = plan.cells[r * a.w + c];
@@ -152,21 +172,82 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
       const patch = BIOMES.find((x) => x.id === a.kind)!;
       // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
       const odd = a.row & 1;
-      const g = generateTerrain({ biome: patch, cols: Math.max(GEN_LIMITS.minCols, a.w), rows: Math.max(GEN_LIMITS.minRows, a.h + odd), seed: s });
+      const sea = patch.gen.sea ? seaSide(a, cols, rows) : undefined;
+      const g = generateTerrain({
+        biome: patch,
+        cols: Math.max(GEN_LIMITS.minCols, a.w),
+        rows: Math.max(GEN_LIMITS.minRows, a.h + odd),
+        seed: s,
+        seaSide: sea,
+      });
       const look = lookOf(patch.id, patch.style, patch);
       for (let r = 0; r < a.h; r++)
         for (let c = 0; c < a.w; c++) {
-          if (!inPatch(a, a.col + c, a.row + r, s)) continue;
+          if (!inPatch(a, a.col + c, a.row + r, s, sea && { cols, rows })) continue;
           const i = (a.row + r) * cols + a.col + c;
           covered.add(i);
           out.look[i] = look;
           out.built[i] = 0;
+          out.group[i] = 0;
           out.cells[i] = g.terrain[r + odd][c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
     }
   }
   return out;
+}
+
+/** Half the thickness of a painted wall in hex sizes (a cell is 1.73 wide and 1.5 high), and half the side of a free-standing column. */
+const WOOD_WALL = 0.17;
+const STONE_WALL = 0.26;
+const COLUMN = 0.45;
+
+/** What the painter puts on a point of a building: its own cell, the wall itself, or the ground of the cell beside the wall. */
+export type WallSpot = 'own' | 'wall' | 'outside' | number;
+
+/**
+ * The walls of the buildings are painted thinner than the cells they take: a band along the middle of the cells, the floor and the
+ * ground outside go on up to it. Only the picture; on the grid a wall still takes whole cells. The answer for a point (hex sizes):
+ * 'own' = the cell as it is, a number = the ground of that cell (a floor, or the landscape outside), 'outside' = the map's own biome.
+ */
+export function wallPainter(layout: AreaLayout, terrain: string[], cols: number, rows: number): (ux: number, uy: number) => WallSpot {
+  const { built, group, look, cells, styles } = layout;
+  const solid = (i: number) => (terrain[Math.floor(i / cols)]?.[i % cols] ?? '.') === '#';
+  // a doorway (also one the DM cut) belongs to the line of the wall: the wall runs up to it, and its floor ends where the wall does
+  const line = Uint8Array.from(built, (b, i) => (b && (solid(i) || cells[i] === '#' || cells[i] === '+') ? 1 : 0));
+  const at = (col: number, row: number) => (col < 0 || row < 0 || col >= cols || row >= rows ? -1 : row * cols + col);
+  const halfOf = (i: number) => (styles[look[i]].style === FLOOR_STYLES.wood ? WOOD_WALL : STONE_WALL);
+  return (ux, uy) => {
+    const { col, row } = straightCell(cols, rows, ux, uy);
+    const i = row * cols + col;
+    if (!line[i]) return 'own';
+    const joins = (j: number) => j >= 0 && line[j] === 1 && group[j] === group[i];
+    const dx = ux - SQRT3 * (col + 0.25);
+    const dy = uy - 1.5 * row;
+    const side = at(col + (dx < 0 ? -1 : 1), row);
+    const above = at(col, row + (dy < 0 ? -1 : 1));
+    const across = at(col + (dx < 0 ? -1 : 1), row + (dy < 0 ? -1 : 1));
+    const alongX = joins(side);
+    const alongY = joins(above);
+    const alone = !alongX && !alongY && !joins(at(col + (dx < 0 ? 1 : -1), row)) && !joins(at(col, row + (dy < 0 ? 1 : -1)));
+    const half = alone ? COLUMN : halfOf(i);
+    const [ax, ay] = [Math.abs(dx), Math.abs(dy)];
+    const block = alongX && alongY && joins(across); // a wall several cells thick stays whole
+    if ((ax <= half && ay <= half) || (alongX && ay <= Math.min(half, halfOf(side))) || (alongY && ax <= Math.min(half, halfOf(above))) || block)
+      return solid(i) ? 'wall' : 'own';
+    const beside = alongX && alongY ? across : alongX ? above : alongY ? side : ax > ay ? side : above;
+    return beside >= 0 && !line[beside] ? beside : 'outside';
+  };
+}
+
+/** The lights of the fires painted in the buildings: unseen ones, since the hearths and candles themselves are on the picture. */
+export function areaLights(terrain: string[], cols: number, rows: number, areas: GenArea[]): Pick<Furniture, 'kind' | 'q' | 'r' | 'light'>[] {
+  return areaLayout(BIOMES[0], areas, cols, rows).props.flatMap((p) => {
+    const light = p.kind === 'hearth' || p.kind === 'candle' ? furnitureById(p.kind)?.light : undefined;
+    // where the DM painted a wall or water, the painter leaves the piece out too (a missing cell is floor)
+    if (!light || !walkable(terrain[p.row]?.[p.col] ?? '.')) return [];
+    return [{ kind: 'glow', ...offsetToAxial(p.col, p.row), light }];
+  });
 }
 
 const walkable = (ch: string): boolean => ch !== '#' && ch !== '~';

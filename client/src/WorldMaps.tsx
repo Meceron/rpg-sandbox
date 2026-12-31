@@ -20,6 +20,8 @@ import { NumInput } from './Panels';
 import { Command, Drawer, useTableKey } from './RoomParts';
 import { RoomScreen } from './RoomScreen';
 
+type MapEditor = Extract<DmEditor, { kind: 'map' }>;
+
 const PICTURES = 'image/png,image/jpeg,image/gif,image/webp';
 
 export function WorldMaps({ auth, onLeave, onLoggedOut }: { auth: AuthState; onLeave: () => void; onLoggedOut: () => void }) {
@@ -311,6 +313,7 @@ function MapDesk(p: DeskProps) {
     <BattleDesk
       {...p}
       editor={{
+        kind: 'map',
         pins,
         info,
         generator: (battle: BattleView) => (
@@ -329,7 +332,7 @@ function MapDesk(p: DeskProps) {
 }
 
 /** A battle map on its table: the DM's own screen, with the editor's modes in place of the scenes. */
-function BattleDesk({ map, auth, editor, onReload, onLeave, onLoggedOut }: DeskProps & { editor: Pick<DmEditor, 'pins' | 'info' | 'generator'> }) {
+function BattleDesk({ map, auth, editor, onReload, onLeave, onLoggedOut }: DeskProps & { editor: MapEditor }) {
   const [code, setCode] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
   const openTable = useCallback(
@@ -380,7 +383,7 @@ function BattleDesk({ map, auth, editor, onReload, onLeave, onLoggedOut }: DeskP
 }
 
 /** A free map: the picture with its pins; what a battle map has besides (grid, fog, creatures) it does not. */
-function FreeDesk({ map, busy, run, onChanged, onReload, pins, info }: DeskProps & Pick<DmEditor, 'pins' | 'info'>) {
+function FreeDesk({ map, busy, run, onChanged, onReload, pins, info }: DeskProps & Pick<MapEditor, 'pins' | 'info'>) {
   const [tool, setTool] = useState<string | null>(null);
   const [empty, setEmpty] = useState<Record<string, boolean>>({});
   useTableKey((e) => {

@@ -529,7 +529,7 @@ test('a demo adventure session, from the first look at the table to the restart 
     assert.ok(saved, 'the scene has its battle now');
     // every enemy, the fallen too (the fight above may have killed one: the scene brings it back whole)
     assert.equal(saved.tokens.length, tokens(dm).filter((x) => x.kind === 'npc').length, 'the enemies are in it');
-    assert.deepEqual(saved.locks[lockKey(door)], { dc: 14, key: 'Rozsdás kulcs' }, 'and the lock');
+    // (the scene's brief in the view has no locks: they show when the scene is started, below)
 
     // the fight goes on, the DM wipes the table (enemies hurt, the door picked), then the scene is started again
     for (const e of enemies()) await dm.do({ type: 'updateToken', id: e.id, patch: { hp: 1 } });
@@ -580,7 +580,11 @@ test('a demo adventure session, from the first look at the table to the restart 
     assert.equal(copy.view.adventure.scenes.length, 7, 'the scenes came along');
     assert.equal(copy.view.battle.tokens.length, 0, 'the table did not');
     assert.equal(copy.view.players.length, 0, 'nor the players');
-    assert.ok(copy.view.adventure.scenes.find((s: Json) => s.id === 'sc-bejarat').battle.locks, 'the saved battle kept its lock');
+    await copy.do({ type: 'startSceneBattle', sceneId: 'sc-bejarat' });
+    assert.ok(
+      Object.values(copy.view.battle.locks).some((l: Json) => l.key === 'Rozsdás kulcs'),
+      'the saved battle kept its lock',
+    );
     copy.close();
     assert.equal((await dm.http(`/api/rooms/${imported.code}`, undefined, 'DELETE')).status, 200, 'the copy is deleted again');
   });

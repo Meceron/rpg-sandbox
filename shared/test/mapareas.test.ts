@@ -20,6 +20,7 @@ import {
   renderOptionsOf,
   sanitizeGenSettings,
   stampAreas,
+  wallPainter,
   type GenArea,
 } from '../src/index';
 
@@ -205,4 +206,71 @@ test('the picture shows the areas in their own look: planks in a house, sand in 
     const tail = Math.round(img.width * 4 * img.height * 0.93);
     assert.deepEqual(img.data.slice(tail), plain.data.slice(tail));
   }
+});
+
+test('the walls of a building are painted thinner than their cells, unbroken from corner to door; the terrain keeps whole wall cells', () => {
+  const cols = 30;
+  const rows = 20;
+  const a: GenArea = { kind: 'temple', col: 5, row: 2, w: 11, h: 15 };
+  const terrain = stampAreas(
+    Array.from({ length: rows }, () => '.'.repeat(cols)),
+    cols,
+    rows,
+    [a],
+    FOREST,
+  );
+  assert.equal(terrain[2].slice(5, 16), '###########');
+  const layout = areaLayout(FOREST, [a], cols, rows);
+  const spot = wallPainter(layout, terrain, cols, rows);
+  /** The point of a cell; dx, dy = -0.5..0.5 from its middle. */
+  const at = (col: number, row: number, dx = 0, dy = 0) => spot(Math.sqrt(3) * (col + 0.25 + dx), 1.5 * (row + dy));
+  for (let c = 5; c < 16; c++)
+    for (const dx of [-0.45, 0, 0.45]) assert.equal(at(c, 2, dx), (c === 5 && dx < 0) || (c === 15 && dx > 0) ? 2 * cols + c + Math.sign(dx) : 'wall');
+  assert.equal(at(8, 2, 0, 0.4), 3 * cols + 8, 'the floor inside');
+  assert.equal(at(8, 2, 0, -0.4), 1 * cols + 8, 'the ground outside');
+  assert.equal(at(5, 2, 0.4, 0.4), 3 * cols + 6, 'the floor in the corner');
+  assert.equal(at(10, 16), 'own', 'the door is open');
+  assert.equal(at(9, 16, 0.49), 'wall', 'the wall runs up to the door');
+  assert.equal(at(10, 16, 0, 0.4), 17 * cols + 10, 'the floor of the door does not stick out');
+  assert.equal(at(7, 6), 'wall', 'a column');
+  assert.equal(at(7, 6, 0.45), 6 * cols + 8, 'with the floor around it');
+  assert.equal(at(9, 9), 'own');
+
+  // a wall the DM painted thicker stays whole; a building at the rim of the map; one built over another joins its walls
+  const thick = terrain.map((l, r) => (r === 3 ? l.slice(0, 6) + '###' + l.slice(9) : l));
+  assert.equal(wallPainter(layout, thick, cols, rows)(Math.sqrt(3) * 7.75, 1.5 * 2.5), 'wall');
+  const pair: GenArea[] = [
+    { kind: 'house', col: 0, row: 0, w: 9, h: 7 },
+    { kind: 'house', col: 4, row: 3, w: 9, h: 7 },
+  ];
+  const two = areaLayout(FOREST, pair, cols, rows);
+  const join = wallPainter(
+    two,
+    stampAreas(
+      terrain.map(() => '.'.repeat(cols)),
+      cols,
+      rows,
+      pair,
+      FOREST,
+    ),
+    cols,
+    rows,
+  );
+  assert.equal(join(Math.sqrt(3) * 3.25, -0.6), 'outside');
+  assert.equal(join(Math.sqrt(3) * 8.25, 1.5 * 2.49), 'wall');
+  assert.equal(two.group[0], two.group[9 * cols + 12]);
+});
+
+test('a placed coast looks at the nearest side of the map, and its sea reaches the rim there', () => {
+  const [cols, rows] = [40, 30];
+  const open = Array.from({ length: rows }, () => '.'.repeat(cols));
+  const put = (a: Omit<GenArea, 'kind'>) => stampAreas(open, cols, rows, [{ kind: 'coast', ...a }], FOREST);
+  const wet = (s: string) => s.split('~').length - 1;
+  assert.equal(wet(put({ col: 0, row: 0, w: cols, h: 10 })[0]), cols, 'the whole north side');
+  assert.equal(wet(put({ col: 0, row: 20, w: cols, h: 10 })[rows - 1]), cols, 'the whole south side');
+  const column = (t: string[], c: number) => wet(t.map((l) => l[c]).join(''));
+  assert.equal(column(put({ col: 0, row: 0, w: 12, h: rows }), 0), rows, 'the west side');
+  assert.equal(column(put({ col: 28, row: 0, w: 12, h: rows }), cols - 1), rows, 'the east side');
+  const bay = put({ col: 4, row: 10, w: 14, h: 11 });
+  assert.ok(wet(bay.join('')) > 5, 'away from the rim it is a bay of its own');
 });

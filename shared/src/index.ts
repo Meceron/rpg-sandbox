@@ -14,6 +14,7 @@ export * from './types';
 export * from './character';
 export * from './catalog';
 export * from './monster';
+export * from './habitat';
 export * from './monsterAbility';
 export * from './exhaustion';
 export * from './wildshape';

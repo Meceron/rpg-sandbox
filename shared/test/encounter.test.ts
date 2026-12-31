@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crXp, encounterMultiplier, encounterRuleOf, rateEncounter } from '../src/index';
+import { BIOMES, TOWN, crToNumber, crXp, encounterMultiplier, encounterRuleOf, environmentsOf, livesIn, rateEncounter, suggestEncounters } from '../src/index';
 
 test('XP by challenge rating, fractions included', () => {
   assert.deepEqual(['0', '1/8', '1/4', '1/2', '1', '5', '17', '30'].map(crXp), [10, 25, 50, 100, 200, 1800, 18000, 155000]);
@@ -54,4 +54,59 @@ test('the edition comes from the rulebook, else from the books', () => {
   assert.equal(encounterRuleOf({ id: 'dnd5e', lexicons: ['phb', 'xphb'] }), '2024');
   assert.equal(encounterRuleOf({ id: 'dnd5e-wow', lexicons: ['wow', 'xphb'] }), '2024');
   assert.equal(encounterRuleOf({ id: 'dnd5e-open', lexicons: ['dnd5e-2014-core'] }), '2014');
+});
+
+const BEASTS = ['0', '1/8', '1/4', '1/2', '1', '2', '3', '4', '5', '8', '20'].flatMap((cr) =>
+  ['beast', 'undead'].map((type) => ({ id: `${type}-${cr}`, name: `${type} ${cr}`, type, cr, crNum: crToNumber(cr) })),
+);
+
+test('suggestions: they have the wanted difficulty by both editions, at every level of a party', () => {
+  for (const rule of ['2014', '2024'] as const)
+    for (const difficulty of ['low', 'moderate', 'high'] as const)
+      for (const levels of [[1, 1, 1, 1], [5, 5, 4], [3]]) {
+        const ideas = suggestEncounters(BEASTS, { rule, levels, difficulty });
+        assert.ok(ideas.length > 0, `${rule} ${difficulty} ${levels}`);
+        for (const i of ideas) {
+          assert.equal(i.rating.difficulty, difficulty);
+          const foes = i.foes.map((f) => ({ cr: BEASTS.find((m) => m.id === f.monsterId)!.cr, count: f.count }));
+          assert.equal(rateEncounter(rule, levels, foes).difficulty, difficulty, 'the list itself says the same');
+        }
+      }
+});
+
+test('suggestions: different creatures in each, of the wanted type, and who stands there already counts', () => {
+  const wish = { rule: '2014' as const, levels: [3, 3, 3, 3], difficulty: 'high' as const, type: 'undead' };
+  const ideas = suggestEncounters(BEASTS, wish);
+  const ids = ideas.flatMap((i) => i.foes.map((f) => f.monsterId));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((id) => id.startsWith('undead')));
+  const already = [{ cr: '3', count: 1 }];
+  for (const i of suggestEncounters(BEASTS, { ...wish, already })) assert.ok(i.rating.xp > 700 && i.rating.difficulty === 'high');
+  assert.deepEqual(suggestEncounters(BEASTS, { ...wish, already: [{ cr: '20', count: 1 }] }), [], 'it is above that already');
+  assert.deepEqual(suggestEncounters(BEASTS, { ...wish, levels: [] }), []);
+  assert.deepEqual(suggestEncounters([], wish), []);
+});
+
+test('a creature lives where its book says, else where its name, type or movement tells', () => {
+  const at = (name: string, type: string, more = {}) => [...BIOMES.map((b) => b.id), 'snow', 'coast', TOWN].filter((l) => livesIn({ name, type, ...more }, l));
+  assert.deepEqual(at('Wolf', 'beast', { environment: ['desert', 'mountain'] }), ['desert'], 'the book is right, whatever the name says');
+  assert.deepEqual(at('Reed Lurker', 'monstrosity', { environment: ['swamp', 'underdark'] }), ['swamp', 'cave', 'mine']);
+  assert.ok(at('Wolf', 'beast').includes('forest') && !at('Wolf', 'beast').includes('desert'));
+  assert.deepEqual(at('Yeti', 'monstrosity'), ['snow']);
+  assert.deepEqual(at('Giant Crab', 'beast'), ['coast']);
+  assert.deepEqual(at('Balor', 'fiend'), [], 'of another plane');
+  assert.deepEqual(at('Balor', 'fiend', { environment: ['any'] }).length, new Set([...BIOMES.map((b) => b.id), 'snow', 'coast', TOWN]).size);
+  assert.deepEqual(environmentsOf({ name: 'Lurking Eel', type: 'beast', speed: 5, speedText: '5 ft., swim 30 ft.' }), ['underwater']);
+  assert.ok(livesIn({ name: 'Balor', type: 'fiend' }, 'moon'), 'a landscape nobody is listed for suits all');
+  for (const b of BIOMES) assert.ok(!livesIn({ name: 'Balor', type: 'fiend' }, b.id), `${b.id} is not in LANDS (habitat.ts)`);
+});
+
+test('suggestions for a landscape: only creatures that live there, none when nobody does', () => {
+  const bog = BEASTS.map((m) => ({ ...m, environment: m.type === 'beast' ? ['swamp'] : ['desert'] }));
+  const wish = { rule: '2014' as const, levels: [3, 3, 3, 3], difficulty: 'moderate' as const };
+  const ideas = suggestEncounters(bog, { ...wish, land: 'swamp' });
+  assert.ok(ideas.length > 0);
+  assert.ok(ideas.every((i) => i.foes.every((f) => f.monsterId.startsWith('beast'))));
+  assert.deepEqual(suggestEncounters(bog, { ...wish, land: 'cave' }), []);
+  assert.deepEqual(suggestEncounters(bog, { ...wish, land: 'swamp', type: 'undead' }), []);
 });

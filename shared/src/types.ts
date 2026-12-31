@@ -7,7 +7,7 @@ import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
 import type { Ability, Character } from './character';
-import type { Adventure, JournalEntry } from './adventure';
+import type { Adventure, Scene, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
 import type { AtlasRoomView } from './atlas';
 import type { DamagePart } from './attack';
@@ -17,7 +17,7 @@ import { exhaustedSpeed, type Exhaustion } from './exhaustion';
 import type { VisionArc } from './vision';
 import type { CoverMark } from './cover';
 import type { ThinKind, ThinWall } from './walls';
-import type { Ambient } from './light';
+import type { Ambient, Carried } from './light';
 
 export type Terrain = 'floor' | 'wall' | 'difficult' | 'water' | 'door' | 'opendoor' | 'lockeddoor';
 
@@ -227,6 +227,10 @@ export interface Token {
   };
   q: number;
   r: number;
+  /** The light it carries: it goes with the token. */
+  carries?: Carried;
+  /** How far it sees in the dark, in feet, when the DM says otherwise than its sheet or stat block. */
+  darkvision?: number;
   color: string;
   hp: number;
   maxHp: number;
@@ -518,6 +522,8 @@ export interface AttackChoice {
 }
 
 export interface TokenView extends Omit<Token, 'hp' | 'maxHp' | 'ac'> {
+  /** A hero: how far it sees in the dark now, in feet (0 = it does not). */
+  darkvisionFt?: number;
   hp?: number;
   maxHp?: number;
   ac?: number;
@@ -577,6 +583,7 @@ export interface BattleState {
     opacity: number;
     /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
     /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
+    /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
@@ -820,6 +827,9 @@ export interface RoomView {
   you: { role: 'dm' | 'player'; playerId: string | null; name: string };
   /** The table of the world editor: an atlas map is being prepared, there is no adventure. `trial`: a fight is tried out, nothing is saved. */
   workshop?: { mapId: string; trial: boolean };
+  /** The table on which the DM builds a scene, apart from the adventure's own table (`adventure` is the real one). `trial`: as above;
+   * `inUse`: the adventure's maps whose picture may not be replaced from here (another scene or the adventure's own table shows them). */
+  scene?: { id: string; trial: boolean; inUse: string[] };
   players: PlayerInfo[];
   /** DM only (empty for players): the accounts the DM removed from this adventure. */
   banned: { id: string; name: string }[];
@@ -851,7 +861,7 @@ export type TurnActionKind = 'dash' | 'disengage' | 'dodge' | 'help' | 'hide' | 
 
 export type TokenPatch = Partial<
   Pick<Token, 'name' | 'kind' | 'ownerId' | 'color' | 'hp' | 'maxHp' | 'ac' | 'speed' | 'initBonus' | 'initiative' | 'conditions' | 'conditionTurns' | 'hidden'>
-> & { follows?: string | null };
+> & { follows?: string | null; carries?: Carried | null; darkvision?: number | null };
 
 export type ClientMsg =
   | { type: 'moveToken'; id: string; q: number; r: number }
@@ -881,6 +891,8 @@ export type ClientMsg =
       feetPerHex?: number;
       opacity?: number;
       frame?: PictureFrame | null;
+      /** The landscape of a generated picture (a biome's id); left out, the same picture keeps its own. */
+      land?: string;
       walls?: ThinWall[];
       /** The unseen lights that belong to the picture: they take the place of the ones there. */
       lights?: Partial<Furniture>[];
@@ -1041,6 +1053,10 @@ export type ClientMsg =
   | { type: 'importAtlasMaps'; atlasIds: string[] }
   /** DM: replace the whole adventure (the editor saves as one document). */
   | { type: 'saveAdventure'; adventure: Adventure }
+  /** DM: change the texts of one scene. */
+  | { type: 'updateScene'; sceneId: string; patch: Partial<Pick<Scene, 'title' | 'story' | 'readAloud'>> }
+  /** DM: throw away the battle saved in a scene (saving the adventure never does that). */
+  | { type: 'dropSceneBattle'; sceneId: string }
   /** DM: add a journal entry for the players; hintId marks that hint as revealed. */
   | { type: 'shareJournal'; title: string; text: string; hintId?: string }
   | { type: 'deleteJournal'; id: string }
@@ -1076,7 +1092,7 @@ export type ClientMsg =
   | { type: 'sellDecision'; saleId: string; accept: boolean }
   | { type: 'reward'; rewards: { characterId: string; xp?: number; coins?: Coins }[] }
   /** DM: put 1..20 bestiary monsters on the map as NPC tokens. */
-  | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean }
+  | { type: 'spawnMonster'; monsterId: string; count?: number; hidden?: boolean; rollHp?: boolean; at?: { q: number; r: number } }
   /** Create (or re-sync) the battle token of a character. */
   | { type: 'spawnCharacter'; id: string };
 

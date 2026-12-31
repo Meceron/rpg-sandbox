@@ -5,3 +5,4 @@ export * from './buildings';
 export * from './areas';
 export * from './render';
 export * from './settings';
+export type { WaterForm } from './water';

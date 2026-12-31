@@ -3,12 +3,12 @@
 // (see biomes.ts). No DOM, no dependencies: it fills an RGBA pixel buffer, which the browser turns into a picture
 // (canvas) and the tests read directly.
 import { SQRT3, gridBox } from '../hex';
-import { areaLayout, straightCell, type GenArea } from './areas';
+import { areaLayout, straightCell, wallPainter, type GenArea } from './areas';
 import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
 import { floorPattern } from './buildings';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
-import { cliffShade, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
+import { cliffShade, inlandShare, surfLine, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
 import { drawProp } from './props';
 
 /** The two looks of the renderer. */
@@ -55,6 +55,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const looks = areas ? areas.styles : [{ style: biome.style, biome }];
   const look = areas?.look ?? new Uint8Array(cols * rows);
   const built = areas?.built ?? new Uint8Array(cols * rows);
+  const wallAt = areas && wallPainter(areas, terrain, cols, rows);
   const props = (areas?.props ?? []).filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
   for (const p of props) cellClass[p.row * cols + p.col] = FLOOR; // the floor goes on under the furniture
 
@@ -110,7 +111,15 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         // buildings have straight walls: inside one (and right at its foot) the plain, unshifted grid decides
         const s = straightCell(cols, rows, ux, uy);
         const plain = s.row * cols + s.col;
-        if (built[plain] || built[cell]) cell = plain;
+        const spot = built[plain] ? wallAt!(ux, uy) : 'own';
+        if (spot === 'outside' || typeof spot === 'number') {
+          // the floor and the ground outside come up to the foot of the thin wall
+          if (built[cell] || (typeof spot === 'number' && built[spot])) {
+            sty[i] = spot === 'outside' ? 0 : look[spot];
+            cls[i] = FLOOR;
+            continue;
+          }
+        } else if (built[plain] || built[cell]) cell = plain;
         sty[i] = look[cell];
         if (!built[cell]) {
           // two landscapes melt into each other over about a cell
@@ -125,6 +134,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   // ---- 2. distances to the borders: to any other terrain (outlines, shade) and to the shore (water depth, foam)
   const dEdge = distanceField(W, H, (i, right, down) => cls[i] !== cls[right] || cls[i] !== cls[down]);
   const dShore = distanceField(W, H, (i, right, down) => (cls[i] === WATER) !== (cls[right] === WATER) || (cls[i] === WATER) !== (cls[down] === WATER));
+
+  /** Is this point on the grass behind a beach? Shells and driftwood stay on the sand, flowers on the grass. */
+  const onGrass = (x: number, y: number) => inlandShare(dShore[Math.floor(y) * W + Math.floor(x)] / S, x / sx, y / sy, seed) > 0.5;
 
   // ---- 3. the ground: texture, water depth, soft shade along every border
   const data = new Uint8ClampedArray(W * H * 4);
@@ -152,7 +164,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         let shade = 1;
         if (c === WATER) {
           const { shallow, deep, foam } = st.water;
-          const depth = Math.pow(clamp01(dShore[i] / depthReach), 0.8);
+          const depth = Math.pow(clamp01(dShore[i] / (st.water.reach ? st.water.reach * S : depthReach)), 0.8);
           const ripple = valueNoise(ux * 2.4, uy * 7.5, seed + 6);
           const light = ripple > 0.64 ? (ripple - 0.64) * 70 : 0;
           r = shallow[0] + (deep[0] - shallow[0]) * depth + light + grain * 0.5;
@@ -162,6 +174,12 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           r += (foam[0] - r) * f * 0.7;
           g += (foam[1] - g) * f * 0.7;
           b += (foam[2] - b) * f * 0.7;
+          if (st.water.surf) {
+            const wave = surfLine(dShore[i] / S, ux, uy, seed) * 0.75;
+            r += (foam[0] - r) * wave;
+            g += (foam[1] - g) * wave;
+            b += (foam[2] - b) * wave;
+          }
         } else if (c === WALL) {
           // solid rock gets cracks and lighter / darker blotches, plain wall ground is just textured
           const crack = solid ? (Math.abs(valueNoise(ux * 7, uy * 7, seed + 9) - 0.5) < 0.03 ? 0.62 : 1) : 1;
@@ -182,7 +200,15 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           r = g0[0] + (g1[0] - g0[0]) * t;
           g = g0[1] + (g1[1] - g0[1]) * t;
           b = g0[2] + (g1[2] - g0[2]) * t;
-          const p = clamp01((n2 - 0.6) * 3.2) * clamp01((n1 - 0.45) * 4);
+          let p = clamp01((n2 - 0.6) * 3.2) * clamp01((n1 - 0.45) * 4);
+          if (st.inland) {
+            const [i0, i1] = st.inland;
+            const w = inlandShare(dShore[i] / S, x / sx, y / sy, seed);
+            r += (i0[0] + (i1[0] - i0[0]) * t - r) * w;
+            g += (i0[1] + (i1[1] - i0[1]) * t - g) * w;
+            b += (i0[2] + (i1[2] - i0[2]) * t - b) * w;
+            p *= 1 - w;
+          }
           r += (st.patch[0] - r) * p * 0.6 + grain;
           g += (st.patch[1] - g) * p * 0.6 + grain;
           b += (st.patch[2] - b) * p * 0.6 + grain;
@@ -194,6 +220,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           }
           shade = 1 - 0.24 * clamp01(1 - dEdge[i] / aoReach);
           if (dShore[i] < 0.1 * S) shade *= 0.82; // wet bank
+          if (st.water.surf) shade *= 1 - 0.16 * clamp01(1.6 - dShore[i] / (0.45 * S) + (n2 - 0.5)); // wet sand
         }
         if (solid && dEdge[i] < 0.55 * S) shade *= cliffShade(cls, W, H, x, y, S);
         if (dEdge[i] < 1.3) shade *= 0.6; // the outline
@@ -235,7 +262,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const st = looks[look[row * cols + col]].style;
       if (st.wall.kind === 'solid' || cellClass[row * cols + col] !== WALL) continue;
       const kind = st.wall.kind;
-      const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : 0.5) * S * ts;
+      const rad = (kind === 'canopy' ? 0.95 : kind === 'rock' ? 0.8 : kind === 'pine' ? 0.86 : 0.5) * S * ts;
       if (real) {
         if (kind !== 'rock')
           for (const t of treesOf(col, row)) paint.shadow(t.x + 0.42 * S * ts, t.y + 0.5 * S * ts, rad * 1.08, kind === 'deadtree' ? 0.22 : 0.42);
@@ -265,7 +292,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
             const ox = (h(40 + n * 7 + k) - 0.5) * 1.1 * S;
             const oy = (h(50 + n * 7 + k) - 0.5) * 0.95 * S;
             if (classAt(p.x + ox, p.y + oy) !== cc) continue;
-            const size = PROPS.has(sc.kind) ? S * 1.35 : S;
+            if (st.inland && cc !== WATER && (sc.kind === 'flower' ? !onGrass(p.x + ox, p.y + oy) : BEACH.has(sc.kind) && onGrass(p.x + ox, p.y + oy)))
+              continue;
+            const size = sc.kind === 'boat' ? S * 1.8 : PROPS.has(sc.kind) ? S * 1.35 : S;
             const hh = (j: number) => h(60 + n * 7 + k * 3 + j);
             if (!(real && scatterReal(paint, sc, p.x + ox, p.y + oy, size, hh))) drawScatter(paint, sc, p.x + ox, p.y + oy, size, hh);
           }
@@ -277,7 +306,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
 }
 
 /** The bigger decorations (fallen trees, bones ...): drawn a little larger than flowers and pebbles so they read at play zoom. */
-const PROPS = new Set(['log', 'stump', 'mushroom', 'fern', 'bones', 'skull', 'crystal', 'stalagmite', 'crate', 'barrel', 'beam', 'ore']);
+const PROPS = new Set(['log', 'stump', 'mushroom', 'fern', 'bones', 'skull', 'crystal', 'stalagmite', 'crate', 'barrel', 'beam', 'ore', 'floe']);
+/** Only on the sand, not on the grass behind it. */
+const BEACH = new Set(['shell', 'starfish', 'boat', 'log']);
 
 function drawWall(paint: Paint, biome: BiomeDef, x: number, y: number, S: number, h: (k: number) => number): void {
   const w = biome.style.wall;
@@ -325,6 +356,37 @@ function drawWall(paint: Paint, biome: BiomeDef, x: number, y: number, S: number
       if (h(50 + k) < 0.4) paint.disc(ex, ey, 0.08 * S + 0.5, w.accent, 0.8);
     }
     paint.ball(x, y, 0.13 * S, mix(trunkD, trunkL, 0.3), trunkL);
+  } else if (w.kind === 'pine') {
+    // a fir from above: tiers of pointed boughs, each smaller and lighter, snow on them
+    const R = (0.88 + 0.2 * h(1)) * S;
+    const turn = h(2) * Math.PI;
+    for (let tier = 0; tier < 4; tier++) {
+      const r = R * (1 - tier * 0.24);
+      const n = 11 - tier * 2;
+      const green = mix(w.colors[0], w.colors[1], tier / 3);
+      for (let k = 0; k < n; k++) {
+        const a = turn + tier * 0.5 + (k / n) * Math.PI * 2;
+        const len = r * (0.88 + 0.16 * h(10 + tier * 12 + k));
+        const [ex, ey] = [x + Math.cos(a) * len, y + Math.sin(a) * len];
+        const half = (Math.PI / n) * 1.15;
+        const [ax, ay] = [x + Math.cos(a - half) * r * 0.62, y + Math.sin(a - half) * r * 0.62];
+        const [bx, by] = [x + Math.cos(a + half) * r * 0.62, y + Math.sin(a + half) * r * 0.62];
+        const lit = 0.5 + 0.5 * Math.cos(a + Math.PI * 0.75);
+        paint.tri(ex, ey, ax, ay, bx, by, mix(green, w.colors[0], 0.5 - 0.5 * lit));
+        paint.stroke(
+          x + Math.cos(a) * r * 0.3,
+          y + Math.sin(a) * r * 0.3,
+          x + Math.cos(a) * len * 0.9,
+          y + Math.sin(a) * len * 0.9,
+          0.24 * r,
+          0.07 * r,
+          w.accent,
+          0.4 + 0.55 * lit,
+        );
+      }
+      paint.disc(x, y, r * 0.5, green);
+    }
+    paint.ball(x, y, 0.2 * R, mix(w.accent, [120, 146, 176], 0.5), w.accent);
   } else {
     const n = 4 + Math.floor(h(1) * 3);
     for (let k = 0; k < n; k++) {
@@ -365,6 +427,34 @@ function drawDifficult(paint: Paint, style: BiomeStyle, x: number, y: number, S:
       paint.stroke(bx + 0.04 * S, by + 0.04 * S, ex + 0.04 * S, ey + 0.04 * S, 0.06 * S, 0.03 * S, [20, 22, 14], 0.3);
       paint.stroke(bx, by, ex, ey, 0.07 * S, 0.035 * S, col);
       if (h(60 + k) < 0.3) paint.stroke(bx + (ex - bx) * 0.78, by + (ey - by) * 0.78, ex, ey, 0.13 * S, 0.1 * S, [104, 70, 44]); // a cattail
+    }
+  } else if (d.kind === 'drift') {
+    // wind-blown snow: rounded swells, blue in the lee (south-east), white on the crest
+    const n = 2 + Math.floor(h(1) * 2);
+    const light = d.colors[d.colors.length - 1];
+    for (let k = 0; k < n; k++) {
+      const cx = x + (h(10 + k) - 0.5) * 0.8 * S;
+      const cy = y + (k - (n - 1) / 2) * 0.5 * S + (h(20 + k) - 0.5) * 0.2 * S;
+      const rx = (0.4 + 0.18 * h(30 + k)) * S;
+      const ry = rx * 0.42;
+      paint.ellipse(cx + 0.08 * S, cy + 0.12 * S, rx, ry, d.colors[0], 0.55);
+      paint.ellipse(cx, cy, rx, ry, mix(d.colors[0], light, 0.72));
+      paint.ellipse(cx - 0.06 * S, cy - 0.05 * S, rx * 0.78, ry * 0.66, light);
+    }
+  } else if (d.kind === 'marram') {
+    // a sand hill with beach grass on it
+    const [shadow, g0, g1, sand] = d.colors;
+    const rx = (0.6 + 0.12 * h(1)) * S;
+    paint.ellipse(x + 0.08 * S, y + 0.16 * S, rx, rx * 0.5, shadow, 0.4);
+    paint.ellipse(x, y + 0.04 * S, rx, rx * 0.48, mix(shadow, sand, 0.7), 0.9);
+    paint.ellipse(x - 0.08 * S, y - 0.02 * S, rx * 0.7, rx * 0.28, sand, 0.8);
+    const n = 9 + Math.floor(h(2) * 5);
+    for (let k = 0; k < n; k++) {
+      const bx = x + (h(10 + k) - 0.5) * 1.0 * S;
+      const by = y + (h(30 + k) - 0.5) * 0.45 * S + 0.12 * S;
+      const len = (0.28 + 0.24 * h(50 + k)) * S;
+      const lean = 0.25 + (h(70 + k) - 0.5) * 0.9; // the wind comes from the sea and the west
+      paint.stroke(bx, by, bx + lean * len, by - len, 0.06 * S, 0.02 * S, mix(g0, g1, h(90 + k)));
     }
   } else if (d.kind === 'dune') {
     // crescent ridges: a dark lee side (south-east) under a lit crest (north-west)
@@ -603,6 +693,80 @@ function drawScatter(paint: Paint, sc: Scatter, x: number, y: number, S: number,
       paint.disc(px, py, 0.09 * S, c2, 0.15);
       paint.disc(px, py, 0.028 * S + 0.3, mix(c2, [255, 255, 255], 0.35));
     }
+  } else if (sc.kind === 'floe') {
+    // a sheet of ice adrift: an uneven slab with a thick, bluish edge
+    const n = 6;
+    const R = (0.22 + 0.16 * h(1)) * S;
+    const pts = Array.from({ length: n }, (_, k) => {
+      const a = (k / n) * Math.PI * 2 + (h(3 + (k % 4)) - 0.5) * 0.6;
+      const r = R * (0.75 + 0.4 * ((h(2) * 7 + k * 0.61) % 1));
+      return [x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8];
+    });
+    for (const [dx, dy, c] of [
+      [0.03, 0.07, mix(col, [40, 84, 116], 0.55)],
+      [0, 0, col],
+    ] as const)
+      pts.forEach(([ax, ay], k) => {
+        const [bx, by] = pts[(k + 1) % n];
+        paint.tri(x + dx * S, y + dy * S, ax + dx * S, ay + dy * S, bx + dx * S, by + dy * S, c);
+      });
+    paint.ellipse(x - 0.2 * R, y - 0.2 * R, 0.4 * R, 0.22 * R, [255, 255, 255], 0.6);
+  } else if (sc.kind === 'shell') {
+    // a scallop: a fan with ribs
+    const r = (0.09 + 0.03 * h(1)) * S;
+    const turn = h(2) * Math.PI * 2;
+    paint.ellipse(x + 0.02 * S, y + 0.04 * S, r * 1.1, r * 0.8, [70, 54, 34], 0.3);
+    for (let k = -2; k <= 2; k++) {
+      const a = turn + k * 0.42;
+      paint.stroke(
+        x - Math.cos(turn) * r * 0.6,
+        y - Math.sin(turn) * r * 0.6,
+        x + Math.cos(a) * r,
+        y + Math.sin(a) * r,
+        0.03 * S,
+        0.055 * S,
+        k % 2 ? mix(col, [120, 80, 70], 0.25) : col,
+      );
+    }
+  } else if (sc.kind === 'starfish') {
+    const r = (0.13 + 0.04 * h(1)) * S;
+    const turn = h(2) * Math.PI * 2;
+    for (const [d, c, al] of [
+      [0.03 * S, [70, 54, 34] as RGB, 0.3],
+      [0, col, 1],
+    ] as const)
+      for (let k = 0; k < 5; k++) {
+        const a = turn + (k / 5) * Math.PI * 2;
+        paint.stroke(x + d, y + d, x + d + Math.cos(a) * r, y + d + Math.sin(a) * r, 0.085 * S, 0.03 * S, c, al);
+      }
+    paint.disc(x, y, 0.03 * S, mix(col, [255, 240, 210], 0.5), 0.8);
+  } else if (sc.kind === 'boat') {
+    // a rowing boat pulled up on the sand
+    const a = h(1) * Math.PI;
+    const [ca, sa] = [Math.cos(a), Math.sin(a)];
+    const wood = sc.colors[0];
+    const plank = sc.colors[1] ?? wood;
+    const hull = (grow: number, dx: number, dy: number, c: RGB, al = 1) => {
+      for (let k = -6; k < 6; k++) {
+        const w0 = (0.2 * Math.sqrt(1 - Math.pow(k / 6.2, 2)) + grow) * S;
+        const u = ((k + 0.5) / 6) * 0.5 * S;
+        paint.stroke(x + dx + u * ca + w0 * -sa, y + dy + u * sa + w0 * ca, x + dx + u * ca + w0 * sa, y + dy + u * sa - w0 * ca, 0.1 * S, 0.1 * S, c, al);
+      }
+    };
+    hull(0.01, 0.07 * S, 0.1 * S, [60, 46, 30], 0.12);
+    hull(0, 0, 0, mix(wood, [20, 12, 8], 0.35));
+    hull(-0.045, 0, 0, plank);
+    paint.stroke(x - 0.42 * S * ca, y - 0.42 * S * sa, x + 0.42 * S * ca, y + 0.42 * S * sa, 0.03 * S, 0.03 * S, wood, 0.8);
+    for (const u of [-0.24, 0, 0.24])
+      paint.stroke(
+        x + u * S * ca - 0.15 * S * sa,
+        y + u * S * sa + 0.15 * S * ca,
+        x + u * S * ca + 0.15 * S * sa,
+        y + u * S * sa - 0.15 * S * ca,
+        0.08 * S,
+        0.08 * S,
+        wood,
+      );
   } else {
     const rx = (0.3 + 0.08 * h(1)) * S;
     paint.ellipse(x + 0.02 * S, y + 0.03 * S, rx, rx * 0.72, [10, 24, 18], 0.3);

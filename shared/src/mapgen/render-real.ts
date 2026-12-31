@@ -6,7 +6,7 @@
 import type { BiomeDef, BiomeStyle, RGB, Scatter } from './biomes';
 import { floorPattern } from './buildings';
 import { fbm, valueNoise, hash2 } from './noise';
-import { DIFF, FLOOR, WALL, WATER, Paint, clamp01, cliffShade, mix } from './paint';
+import { DIFF, FLOOR, WALL, WATER, Paint, clamp01, cliffShade, inlandShare, mix, surfLine } from './paint';
 
 /** Slightly desaturated and darker than the cartoon palette. */
 export const REAL_GRADE = { sat: 0.78, mul: 0.94 };
@@ -53,7 +53,8 @@ export function paintGroundReal(c: GroundCtx): void {
   const rho1 = 0.11 * S;
   const rho2 = 0.26 * S;
   const reach = rho2 * 1.15;
-  const dirt: RGB = [104, 88, 62];
+  const earth: RGB = [104 * 0.8, 88 * 0.8, 62 * 0.8];
+  const beach = styles.some((s) => s.inland || s.water.surf);
   let ux0 = 0;
   let uy0 = 0;
 
@@ -62,6 +63,8 @@ export function paintGroundReal(c: GroundCtx): void {
   let gr = 0;
   let rip = 0;
   let grain = 0;
+  let green = 0; // how far inland (the grass behind a beach)
+  let wave = 0; // the breaking waves
   let sh = 0; // shore distance of the pixel (for the water colour)
 
   /** The colour of terrain class `k` at this pixel (the noise values are those of the pixel). */
@@ -69,7 +72,7 @@ export function paintGroundReal(c: GroundCtx): void {
     const [g0, g1] = st.ground;
     const solid = st.wall.kind === 'solid';
     if (k === WATER) {
-      const depth = Math.pow(clamp01(sh / (1.15 * S)), 0.75);
+      const depth = Math.pow(clamp01(sh / ((st.water.reach ?? 1.15) * S)), 0.75);
       const clear = Math.pow(1 - depth, 2) * 0.6;
       const [sr, sg, sb] = st.water.shallow;
       const [dr, dg, db] = st.water.deep;
@@ -77,14 +80,19 @@ export function paintGroundReal(c: GroundCtx): void {
       let g = sg + (dg - sg) * depth;
       let b = sb + (db - sb) * depth;
       // the bottom shows through at the shore: muddy ground colour
-      r += (g0[0] * 0.62 - r) * clear;
-      g += (g0[1] * 0.58 - g) * clear;
-      b += (g0[2] * 0.45 - b) * clear;
+      const bed = st.bare ?? [g0[0] * 0.62, g0[1] * 0.58, g0[2] * 0.45];
+      r += (bed[0] - r) * clear;
+      g += (bed[1] - g) * clear;
+      b += (bed[2] - b) * clear;
       const glint = clamp01((rip - 0.6) * 5) * (0.35 + 0.65 * (1 - depth * 0.6)) * 30;
       const v = 0.9 + 0.2 * n1;
       o[0] = r * v + glint + grain * 3;
       o[1] = g * v + glint + grain * 3;
       o[2] = b * v + glint * 1.1 + grain * 3;
+      if (st.water.surf) {
+        const f = Math.max(wave * 0.7, clamp01(1 - sh / (0.22 * S)) * (0.3 + 0.6 * n2));
+        for (let q = 0; q < 3; q++) o[q] += (st.water.foam[q] - o[q]) * f;
+      }
     } else if (k === WALL) {
       // solid rock: layered strata, speckle and cracks
       const strata = solid ? 0.8 + 0.4 * valueNoise(ux0 * 1.6, uy0 * 7, seed + 8) : 1;
@@ -103,14 +111,22 @@ export function paintGroundReal(c: GroundCtx): void {
       let r = g0[0] + (g1[0] - g0[0]) * t;
       let g = g0[1] + (g1[1] - g0[1]) * t;
       let b = g0[2] + (g1[2] - g0[2]) * t;
-      const p = clamp01((n2 - 0.56) * 3) * clamp01((n1 - 0.4) * 4); // lighter patches
+      let p = clamp01((n2 - 0.56) * 3) * clamp01((n1 - 0.4) * 4); // lighter patches
+      if (st.inland) {
+        const [i0, i1] = st.inland;
+        r += (i0[0] + (i1[0] - i0[0]) * t - r) * green;
+        g += (i0[1] + (i1[1] - i0[1]) * t - g) * green;
+        b += (i0[2] + (i1[2] - i0[2]) * t - b) * green;
+        p *= 1 - green;
+      }
       r += (st.patch[0] - r) * p * 0.55;
       g += (st.patch[1] - g) * p * 0.55;
       b += (st.patch[2] - b) * p * 0.55;
       const bare = st.floor ? 0 : clamp01((0.34 - n2) * 3.2); // bare earth where the noise is low
-      r += (dirt[0] * 0.8 - r) * bare * 0.45;
-      g += (dirt[1] * 0.8 - g) * bare * 0.45;
-      b += (dirt[2] * 0.8 - b) * bare * 0.45;
+      const [e0, e1, e2] = st.bare ?? earth;
+      r += (e0 - r) * bare * 0.45;
+      g += (e1 - g) * bare * 0.45;
+      b += (e2 - b) * bare * 0.45;
       const v = (0.88 + 0.24 * gr) * (st.floor ? floorPattern(st.floor, ux0, uy0, seed) : 1); // blades / grains
       o[0] = r * v + grain * 10;
       o[1] = g * v + grain * 10;
@@ -132,6 +148,10 @@ export function paintGroundReal(c: GroundCtx): void {
       rip = valueNoise(ux * 3, uy * 9, seed + 6);
       grain = hash2(x, y, seed + 5) - 0.5;
       sh = dShore[i];
+      if (beach) {
+        green = inlandShare(sh / S, x / c.sx, y / c.sy, seed);
+        wave = own === WATER ? surfLine(sh / S, ux, uy, seed) : 0;
+      }
       st = styles[sty[i]];
       const solid = st.wall.kind === 'solid';
       colorOf(own, out);
@@ -180,6 +200,7 @@ export function paintGroundReal(c: GroundCtx): void {
       let shade = own === FLOOR ? 1 - 0.3 * near * near : own === WALL ? 1 - 0.1 * near : own === DIFF ? 1 - 0.16 * near : 1;
       if (solid && dEdge[i] < 0.55 * S) shade *= cliffShade(cls, W, H, x, y, S);
       if (own !== WATER && sh < 0.14 * S) shade *= 0.86 + 0.14 * clamp01(sh / (0.14 * S)); // wet bank
+      if (own === FLOOR && styles[sty[i]].water.surf) shade *= 1 - 0.2 * clamp01(1.6 - sh / (0.45 * S) + (n2 - 0.5)); // wet sand
       if (own === WATER && sh < 0.07 * S) shade *= 1.1; // sheen on the water line
       const o = i * 4;
       data[o] = r * shade;
@@ -245,6 +266,43 @@ export function wallReal(paint: Paint, biome: BiomeDef, x: number, y: number, S:
       if (h(50 + k) < 0.4) paint.ellipse(ex, ey, 0.09 * S, 0.07 * S, w.accent, 0.7); // a tuft of moss / dead leaves
     }
     paint.ball(x, y, 0.16 * S, trunkD, mix(trunkD, trunkL, 0.6));
+  } else if (w.kind === 'pine') {
+    // needled boughs in rings from the rim to the top, snow lying on the side of the light
+    const R = (0.9 + 0.2 * h(1)) * S;
+    const dark = mix(w.colors[0], [0, 0, 0], 0.3);
+    const shade = mix(w.accent, [120, 146, 180], 0.55); // snow in the shadow
+    paint.disc(x, y, R * 0.6, dark);
+    let q = 10;
+    for (let tier = 0; tier < 5; tier++) {
+      const r = R * (1 - tier * 0.19);
+      const n = 15 - tier * 2;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + tier * 0.7 + (h(q++) - 0.5) * 0.3;
+        const len = r * (0.82 + 0.22 * h(q++));
+        const [ca, sa] = [Math.cos(a), Math.sin(a)];
+        const lit = clamp01(0.5 + 0.5 * Math.cos(a - dirAngle) + (h(q++) - 0.5) * 0.35);
+        const green = mix(dark, w.colors[1], 0.2 + 0.5 * lit + tier * 0.06);
+        paint.stroke(x + ca * r * 0.2, y + sa * r * 0.2, x + ca * len, y + sa * len, 0.13 * R, 0.03 * R, green, 0.95);
+        for (const s of [-1, 1])
+          for (const f of [0.45, 0.7]) {
+            const a2 = a + s * 0.75;
+            const [mx, my] = [x + ca * len * f, y + sa * len * f];
+            paint.stroke(mx, my, mx + Math.cos(a2) * 0.17 * R, my + Math.sin(a2) * 0.17 * R, 0.05 * R, 0.015 * R, green, 0.9);
+          }
+        if (h(q++) < 0.8)
+          paint.stroke(
+            x + ca * r * 0.35,
+            y + sa * r * 0.35,
+            x + ca * len * 0.86,
+            y + sa * len * 0.86,
+            0.17 * R,
+            0.05 * R,
+            mix(shade, w.accent, lit),
+            0.45 + 0.45 * lit,
+          );
+      }
+    }
+    paint.ball(x, y, 0.13 * R, shade, w.accent);
   } else {
     const chunks = 2 + Math.floor(h(1) * 2);
     for (let c = 0; c < chunks; c++) {
@@ -309,6 +367,32 @@ export function difficultReal(paint: Paint, style: BiomeStyle, x: number, y: num
       paint.stroke(bx, by, mx, my, 0.045 * S, 0.035 * S, col, 0.95);
       paint.stroke(mx, my, ex, ey, 0.035 * S, 0.012 * S, col, 0.95);
       if (h(190 + k) < 0.22) paint.stroke(mx + (ex - mx) * 0.5, my + (ey - my) * 0.5, ex, ey, 0.1 * S, 0.08 * S, [92, 62, 42]);
+    }
+  } else if (d.kind === 'drift') {
+    // deep snow: soft swells that melt into each other, fine lines left by the wind
+    for (let k = 0; k < 3; k++) {
+      const cx = x + (h(10 + k) - 0.5) * 0.9 * S;
+      const cy = y + (k - 1) * 0.42 * S;
+      const r = (0.34 + 0.16 * h(20 + k)) * S;
+      paint.shadow(cx + 0.14 * S, cy + 0.15 * S, r, 0.32, dark);
+      paint.shadow(cx - 0.06 * S, cy - 0.06 * S, r, 0.8, light);
+    }
+    for (let k = 0; k < 4; k++) {
+      const x0 = x + (h(30 + k) - 0.8) * 0.7 * S;
+      const y0 = y + (k - 1.5) * 0.26 * S;
+      paint.stroke(x0, y0, x0 + (0.4 + 0.3 * h(40 + k)) * S, y0 + 0.06 * S, 0.02 * S, 0.02 * S, dark, 0.35);
+    }
+  } else if (d.kind === 'marram') {
+    const [shadow, g0, g1, sand] = d.colors;
+    paint.shadow(x + 0.14 * S, y + 0.16 * S, 0.6 * S, 0.3, shadow);
+    paint.shadow(x - 0.1 * S, y - 0.05 * S, 0.5 * S, 0.5, sand);
+    const n = 24 + Math.floor(h(1) * 12);
+    for (let k = 0; k < n; k++) {
+      const bx = x + (h(10 + k) - 0.5) * 1.15 * S;
+      const by = y + (h(60 + k) - 0.5) * 0.8 * S + 0.12 * S;
+      const len = (0.2 + 0.25 * h(110 + k)) * S;
+      const lean = 0.35 + (h(160 + k) - 0.5) * 0.9;
+      paint.stroke(bx, by, bx + lean * len, by - len, 0.035 * S, 0.01 * S, mix(g0, g1, h(210 + k)), 0.92);
     }
   } else if (d.kind === 'dune') {
     // a soft drift: light slope to the north-west, shaded lee to the south-east, fine wind ripples

@@ -50,6 +50,18 @@ export class CopyBook implements CharacterBook {
   clear = () => this.copies.clear();
 }
 
+/** Run something with this library in place of the real one. */
+export function withBook<T>(book: CharacterBook, fn: () => T): T {
+  const real = getCharacterBook();
+  if (real === book) return fn();
+  setCharacterBook(book);
+  try {
+    return fn();
+  } finally {
+    setCharacterBook(real);
+  }
+}
+
 /** What is on the table as the atlas keeps it. */
 export function battleOf(room: Room): Partial<AtlasBattle> {
   const b = room.battle;
@@ -203,14 +215,7 @@ export class Workshops {
   within<T>(room: Room, fn: () => T): T {
     const t = room.workshop && this.tables.get(room.code);
     if (!t) return fn();
-    const real = getCharacterBook();
-    if (real === t.book) return fn();
-    setCharacterBook(t.book);
-    try {
-      return fn();
-    } finally {
-      setCharacterBook(real);
-    }
+    return withBook(t.book, fn);
   }
 
   /** One message on a workshop's table; what it changed is written into the atlas, except in a trial fight. */

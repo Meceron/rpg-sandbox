@@ -1,6 +1,7 @@
 // How hard a fight is for the party: the XP budgets of the Dungeon Master's Guide, by its edition.
 // 2014: the monsters' XP, multiplied by how many there are (and by a small or a big party), against four thresholds a hero adds to.
 // 2024: the plain sum of the monsters' XP against three budgets; there is no multiplier.
+import { livesIn, type Dweller } from './habitat';
 import { crToNumber } from './monster';
 import type { Ruleset } from './modules';
 
@@ -120,4 +121,93 @@ export function encounterRuleOf(ruleset: Pick<Ruleset, 'id' | 'lexicons'>): Enco
   if (/2024/.test(ruleset.id)) return '2024';
   const has = (year: RegExp) => ruleset.lexicons.some((l) => year.test(l));
   return has(/2014|^phb$/) && !has(/2024|^xphb$/) ? '2014' : '2024';
+}
+
+/** What the DM wants from a suggested fight. */
+export interface EncounterWish {
+  rule: EncounterRule;
+  /** The levels of the heroes who take part. */
+  levels: number[];
+  /** `deadly` only exists in the 2014 rules. */
+  difficulty: 'low' | 'moderate' | 'high' | 'deadly';
+  /** Who stands there already: the suggestion fills the fight up to the difficulty. */
+  already?: { cr: string | number; count: number }[];
+  /** Only creatures of this type. */
+  type?: string;
+  /** Only creatures that live in this landscape (a biome of the map generator, or TOWN). */
+  land?: string;
+  /** How many suggestions (default 3). */
+  ideas?: number;
+  random?: () => number;
+}
+
+export interface EncounterIdea {
+  foes: { monsterId: string; name: string; count: number }[];
+  /** With the ones who stand there already. */
+  rating: EncounterRating;
+}
+
+const MAX_GROUP = 8;
+
+/** Fights of the wanted difficulty from the bestiary: a lone monster, a pair, a group, a leader with followers of the same type. Empty when nothing fits. */
+export function suggestEncounters(monsters: (Dweller & { id: string; cr: string; crNum: number })[], wish: EncounterWish): EncounterIdea[] {
+  const { rule, levels, difficulty, already = [], ideas = 3, random = Math.random } = wish;
+  if (!levels.length) return [];
+  const shuffled = <T>(list: T[]): T[] => {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  // a monster far above the party can kill a hero with one blow, even where its XP would fit
+  const top = Math.max(...levels) + 3;
+  const pool = shuffled(monsters.filter((m) => (!wish.type || m.type === wish.type) && m.crNum <= top && (!wish.land || livesIn(m, wish.land))));
+  const most = Math.max(2, Math.min(MAX_GROUP, levels.length * 2)); // more would make every round long
+  type Foe = { m: (typeof pool)[number]; count: number };
+
+  const rate = (foes: Foe[]): EncounterRating | null => {
+    const r = rateEncounter(rule, levels, [...already, ...foes.map((f) => ({ cr: f.m.cr, count: f.count }))]);
+    if (r.difficulty !== difficulty) return null;
+    if (rule === '2024' && difficulty === 'low' && r.adjusted * 2 < r.limits[0]) return null; // a rat is no fight
+    if (difficulty === 'deadly' && r.adjusted > r.limits[3] * 1.5) return null;
+    return r;
+  };
+  const range = (from: number, to: number) => shuffled(Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i));
+  const same = (from: number, to: number) =>
+    function* () {
+      for (const m of pool) for (const count of range(from, to)) yield [{ m, count }];
+    };
+  const byType = new Map<string, typeof pool>();
+  for (const m of pool) byType.set(m.type, [...(byType.get(m.type) ?? []), m]);
+  function* led(): Generator<Foe[]> {
+    for (const m of pool.slice(0, 300)) {
+      const followers = byType.get(m.type)!.filter((f) => crXp(f.cr) * 2 <= crXp(m.cr));
+      for (const f of followers.slice(0, 20))
+        for (const count of range(2, most - 1))
+          yield [
+            { m, count: 1 },
+            { m: f, count },
+          ];
+    }
+  }
+  // each shape goes on where it stopped, so the same one never comes twice
+  const shapes = shuffled<Generator<Foe[]>>([same(1, 1)(), same(2, 2)(), same(3, most)(), led()]);
+  const used = new Set<string>();
+  const out: EncounterIdea[] = [];
+  while (shapes.length && out.length < ideas) {
+    const shape = shapes.shift()!;
+    for (let next = shape.next(); !next.done; next = shape.next()) {
+      const foes = next.value;
+      if (foes.some((f) => used.has(f.m.name))) continue;
+      const rating = rate(foes);
+      if (!rating) continue;
+      for (const f of foes) used.add(f.m.name);
+      out.push({ foes: foes.map((f) => ({ monsterId: f.m.id, name: f.m.name, count: f.count })), rating });
+      shapes.push(shape); // the other shapes come first
+      break;
+    }
+  }
+  return out;
 }

@@ -2,6 +2,7 @@ import { mergeBase } from '@rpg/shared';
 import type {
   WildForm,
   AtlasMapPatch,
+  AtlasMapBrief,
   AtlasMapView,
   AtlasPin,
   AtlasPinPatch,
@@ -192,6 +193,9 @@ export const api = {
   catalog: (rulesetId: string, worldId?: string) => call<Catalog>(`/api/catalog?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
   spells: (rulesetId: string, worldId?: string) => call<SpellDef[]>(`/api/spells?ruleset=${enc(rulesetId)}${worldQ(worldId)}`, { auth: false }),
 
+  /** The maps of a world, for the places of a new adventure. */
+  worldMaps: (worldId: string) => call<{ maps: AtlasMapBrief[] }>(`/api/worlds/${enc(worldId)}/maps`),
+
   // adventures
   myRooms: () => call<RoomSummary[]>('/api/me/rooms'),
   wsTicket: (code: string) => call<{ ticket: string }>(`/api/rooms/${enc(code)}/ws-ticket`, { body: {} }),
@@ -326,6 +330,9 @@ export const api = {
     return data as { code: string; name: string; notes: string[] };
   },
   // the DM: remove a player (the invite key no longer admits them) / let one back / add an adventure file to this adventure
+  /** A scene on a table of its own, to be built (see server/src/scenetable.ts): an existing one, or a new one when no `sceneId` is given. */
+  openScene: (code: string, scene: { sceneId?: string; title?: string; atlasMapId?: string }) =>
+    call<{ code: string; sceneId: string }>(`/api/rooms/${enc(code)}/scene-table`, { body: scene }),
   kickPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/kick`, { body: { userId } }),
   unbanPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/unban`, { body: { userId } }),
   mergeRoom: async (code: string, file: File): Promise<{ notes: string[]; added: { scenes: number; maps: number; journal: number } }> => {

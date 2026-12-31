@@ -7,6 +7,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  atlasBrief,
   defaultRulesetId,
   getRuleset,
   hasRuleset,
@@ -31,6 +32,7 @@ import { Store } from './store';
 import { Accounts, AuthError } from './accounts';
 import { DEFAULT_WORLD, type AtlasStore } from './atlas';
 import { Worlds } from './worlds';
+import { SceneTables } from './scenetable';
 import { Workshops } from './workshop';
 import { Roles, setRole } from './roles';
 import { ensureAdmin } from './admin';
@@ -71,6 +73,7 @@ import {
   unbanPlayer,
   setCatalog,
   setMapImage,
+  homeOf,
   usedMapFiles,
   familiarFormsOf,
   formOf,
@@ -171,6 +174,8 @@ const perMinuteLimit = (perMinute: number, error = 'Túl sok kép egyszerre, vá
 const mapUploadLimit = perMinuteLimit(60); // big pictures, and the generator's drawings
 const furnitureUploadLimit = perMinuteLimit(30);
 const furnitureImageLimit = perMinuteLimit(600);
+const mapImageLimit = perMinuteLimit(600);
+const sceneTableLimit = perMinuteLimit(60, 'Túl sok jelenetet nyitsz meg egyszerre, várj egy percet.');
 const heroPictureLimit = perMinuteLimit(30);
 const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
@@ -279,11 +284,19 @@ app.get('/api/auth/me', (req, res) => {
 const actorOf = (room: Room, token: string): Actor | null => actorIn(room, accounts.authenticate(token));
 /** The same for a known account: the table of the world editor is only for an editor (the role may have been taken away meanwhile). */
 const actorIn = (room: Room, user: { id: string; roles: string[] } | null): Actor | null =>
-  room.workshop && !user?.roles.includes('worldEditor') ? null : actorFor(room, user?.id ?? null);
-/** An adventure, or a table of the world editor: what the routes of the playing field work on. The ones about an adventure (join, export ...) ask the store. */
-const tableOf = (code: string): Room | undefined => store.get(code) ?? workshops.get(code);
+  room.workshop && !user?.roles.includes('worldEditor') ? null : dmOnly(room, actorFor(homeOf(room), user?.id ?? null));
+/** The table of a scene being built is for the DM of its adventure alone. */
+const dmOnly = (room: Room, actor: Actor | null): Actor | null => (room.scene && actor?.role !== 'dm' ? null : actor);
+/** An adventure, a table of the world editor, or one where a scene is built: what the routes of the playing field work on. The ones about an adventure (join, export ...) ask the store. */
+const tableOf = (code: string): Room | undefined => store.get(code) ?? workshops.get(code) ?? sceneTables.get(code);
 /** Something changed on the table: save it. */
-const touch = (room: Room): void => (room.workshop ? workshops.save(room) : store.touch(room));
+const touch = (room: Room): void => {
+  if (room.workshop) return workshops.save(room);
+  if (room.scene) sceneTables.save(room);
+  store.touch(homeOf(room));
+};
+/** Run something with the heroes this table sees: the ones where things are prepared have copies, an adventure the real library. */
+const within = <T>(room: Room, fn: () => T): T => (room.scene ? sceneTables.within(room, fn) : workshops.within(room, fn));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: store.size() }));
 // which build runs (the footer of the pages shows it): the commit and when the image was built, nothing secret
@@ -337,7 +350,7 @@ app.get('/api/rooms/:code/tokens/:id/attacks', (req, res) => {
   const actor = room ? authenticate(room, bearerToken(req)) : null;
   if (!room || !actor) return res.status(403).json({ error: 'Nincs jogosultságod.' });
   try {
-    res.json(workshops.within(room, () => attackOptionsForActor(room, actor, req.params.id)));
+    res.json(within(room, () => attackOptionsForActor(room, actor, req.params.id)));
   } catch (e) {
     if (e instanceof UserError) return res.status(400).json({ error: e.message });
     throw e;
@@ -351,7 +364,7 @@ app.get('/api/rooms/:code/summon-options', (req, res) => {
   const cat = catalogOf(room.rulesetId, room.worldId);
   const spell = cat.spells.find((s) => s.id === req.query.spell);
   const caster = typeof req.query.caster === 'string' ? room.battle.tokens.find((t) => t.id === req.query.caster) : undefined;
-  const familiar = caster ? workshops.within(room, () => familiarFormsOf(room, caster)) : { forms: [], only: false };
+  const familiar = caster ? within(room, () => familiarFormsOf(room, caster)) : { forms: [], only: false };
   const choices = spell ? summonChoices(spell, cat.monsters, familiar.forms, familiar.only) : [];
   res.json(
     choices.map((m) => ({
@@ -374,7 +387,7 @@ app.get('/api/rooms/:code/tokens/:id/forms', (req, res) => {
   const actor = room ? authenticate(room, bearerToken(req)) : null;
   const t = room?.battle.tokens.find((x) => x.id === req.params.id);
   if (!room || !actor || !t || (actor.role !== 'dm' && t.ownerId !== actor.playerId)) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  res.json(workshops.within(room, () => wildFormList(room, t)));
+  res.json(within(room, () => wildFormList(room, t)));
 });
 // The stat block of a summoned creature: for the DM and the summon's owner (a bestiary entry stays a spoiler for everything else).
 app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
@@ -386,7 +399,7 @@ app.get('/api/rooms/:code/tokens/:id/statblock', (req, res) => {
   const own = !!t && t.ownerId === actor.playerId;
   const may = t?.wild ? actor.role === 'dm' || own : !!t?.monsterId && (actor.role === 'dm' || (!!t.summon && own));
   if (!t || !may) return res.status(403).json({ error: 'Nincs jogosultságod.' });
-  const m = t.wild ? workshops.within(room, () => formOf(room, t)) : monsterOf(room, t);
+  const m = t.wild ? within(room, () => formOf(room, t)) : monsterOf(room, t);
   if (!m) return res.status(404).json({ error: 'A szörny nincs a katalógusban.' });
   res.json(m);
 });
@@ -814,7 +827,7 @@ app.post('/api/rooms/:code/maps', mapUploadLimit, express.raw({ type: () => true
     return res.json({ id: room.workshop.mapId, file });
   }
   try {
-    const dir = uploadsDir(DATA_DIR, room.code);
+    const dir = uploadsDir(DATA_DIR, homeOf(room).code);
     const file = `${randomBytes(8).toString('hex')}.${img.ext}`;
     writeFileSync(path.join(dir, file), body);
     const mapId = typeof req.query.mapId === 'string' ? req.query.mapId : '';
@@ -823,14 +836,14 @@ app.post('/api/rooms/:code/maps', mapUploadLimit, express.raw({ type: () => true
       setMapImage(room, mapId, file);
       map = room.world.maps.find((m) => m.id === mapId);
     } else {
-      map = addMap(room, typeof req.query.name === 'string' ? req.query.name : '', file);
+      map = addMap(room, typeof req.query.name === 'string' ? req.query.name : '', file, room.scene?.id);
     }
-    pruneUploads(dir, usedMapFiles(room)); // the replaced image is no longer referenced
-    store.touch(room);
+    pruneUploads(dir, usedMapFiles(homeOf(room))); // the replaced image is no longer referenced
+    touch(room);
     broadcast(room);
     res.json({ id: map?.id, file });
   } catch (e) {
-    pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room)); // do not keep a file that ended up unreferenced
+    pruneUploads(uploadsDir(DATA_DIR, homeOf(room).code), usedMapFiles(homeOf(room))); // do not keep a file that ended up unreferenced
     if (e instanceof UserError) return res.status(400).json({ error: e.message });
     console.error('upload failed', e);
     res.status(500).json({ error: 'A feltöltés nem sikerült.' });
@@ -838,9 +851,9 @@ app.post('/api/rooms/:code/maps', mapUploadLimit, express.raw({ type: () => true
 });
 
 // Image download: <img> tags cannot send headers, so the image key may come as ?k=. Players only get shared maps.
-app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
-  const room = store.get(req.params.code);
-  const actor = room ? actorFor(room, imageUser(req)?.id ?? null) : null;
+app.get('/api/rooms/:code/maps/:mapId/image', mapImageLimit, (req, res) => {
+  const room = tableOf(req.params.code);
+  const actor = room ? actorIn(room, imageUser(req)) : null;
   const map = room?.world.maps.find((m) => m.id === req.params.mapId);
   const file = map && room ? mapFileOf(room, map) : null;
   if (!room || !actor || !map || !file || !canSeeMapImage(room, map, actor.role)) return res.status(404).end();
@@ -849,12 +862,12 @@ app.get('/api/rooms/:code/maps/:mapId/image', (req, res) => {
   res.setHeader('Content-Type', MIME_BY_EXT[file.split('.')[1]] ?? 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, max-age=86400'); // the file name changes when the image is replaced (?v=)
-  res.sendFile(path.join(uploadsDir(DATA_DIR, room.code), file));
+  res.sendFile(path.join(uploadsDir(DATA_DIR, homeOf(room).code), file));
 });
 
 /** Where the pictures of a table are, and which of them are in use: an adventure has a folder of its own, a workshop the one of the atlas. */
 function picturesOf(room: Room): { dir: string; used: () => Set<string> } {
-  if (!room.workshop) return { dir: uploadsDir(DATA_DIR, room.code), used: () => usedMapFiles(room) };
+  if (!room.workshop) return { dir: uploadsDir(DATA_DIR, homeOf(room).code), used: () => usedMapFiles(homeOf(room)) };
   const atlas = worlds.atlas(worldOf(room));
   return { dir: atlas.imageDir, used: () => atlas.usedFiles() };
 }
@@ -929,7 +942,7 @@ setPictureSource((room, images) =>
   images.filter((i) => {
     const from = path.join(worlds.atlas(worldOf(room)).imageDir, i.file);
     if (!isSafeImageName(i.file) || !existsSync(from)) return false;
-    copyFileSync(from, path.join(uploadsDir(DATA_DIR, room.code), i.file));
+    copyFileSync(from, path.join(uploadsDir(DATA_DIR, homeOf(room).code), i.file));
     return true;
   }),
 );
@@ -944,6 +957,36 @@ const workshops = new Workshops(
       .map((r) => r.rulesetId),
 );
 
+const sceneTables = new SceneTables(
+  (code) => store.get(code),
+  (code) => !!conns.get(code)?.size,
+);
+
+// The maps of a world by name: the DM of a new adventure chooses its places from them (in the adventure they would see the same list).
+app.get('/api/worlds/:id/maps', heroNamesLimit, (req, res) => {
+  if (!requireUser(req, res)) return;
+  const id = String(req.params.id);
+  if (!worlds.has(id)) return res.status(404).json({ error: 'Nincs ilyen világ.' });
+  res.json({ maps: worlds.atlas(id).maps.map(atlasBrief) });
+});
+
+// The DM builds a scene on a table of its own (see scenetable.ts): a new one, or one the adventure has. The code opens a WebSocket for the DM.
+app.post('/api/rooms/:code/scene-table', sceneTableLimit, (req, res) => {
+  const room = dmRoom(req, res);
+  if (!room) return;
+  const { sceneId, title, atlasMapId } = (req.body ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  try {
+    const table = sceneTables.open(room, text(sceneId), { title: text(title), atlasMapId: text(atlasMapId) });
+    store.touch(room);
+    broadcast(room);
+    res.json({ code: table.code, sceneId: table.scene!.id });
+  } catch (e) {
+    if (e instanceof UserError) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+});
+
 /** The atlas of a world was changed outside the tables: the ones that show its maps follow. */
 function atlasChanged(worldId: string): void {
   const { live, gone } = workshops.changed(worldId);
@@ -951,7 +994,7 @@ function atlasChanged(worldId: string): void {
   for (const room of gone) dropTable(room, 'Ezt a térképet közben törölték vagy szabad térképpé alakították.');
 }
 
-/** Close a table of the world editor: whoever sits at it is told why. */
+/** Close a table where something is prepared: whoever sits at it is told why. */
 function dropTable(room: Room, message: string): void {
   workshops.close(room);
   for (const c of conns.get(room.code) ?? []) {
@@ -1057,6 +1100,7 @@ function dropConnections(userId: string, message: string): void {
 
 /** Delete an adventure for good: the DM's delete route and the removal of an account use it. */
 function dropRoom(room: Room): void {
+  for (const t of sceneTables.dropOf(room)) dropTable(t, 'Ezt a kalandot törölték.');
   store.delete(room.code);
   rmSync(path.join(DATA_DIR, 'uploads', room.code), { recursive: true, force: true });
   // whoever is still in the room is told and let go
@@ -1148,7 +1192,7 @@ setTimeout(backupNow, 15_000).unref();
 setInterval(backupNow, 6 * 3600_000).unref();
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 }); // an adventure is saved in one message, with the texts of up to 60 scenes
 
 interface Conn {
   ws: WebSocket;
@@ -1187,7 +1231,7 @@ function broadcast(room: Room, fx: MapFx[] = []): void {
   if (!set) return;
   const online = onlinePlayers(room.code);
   for (const c of set) {
-    const view = workshops.within(room, () => buildView(room, c.actor, online));
+    const view = within(room, () => buildView(room, c.actor, online));
     send(c.ws, { type: 'state', view, ...(fx.length ? { fx: fxForView(fx, view, c.actor) } : {}) });
   }
 }
@@ -1214,8 +1258,15 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
         if (msg.type === 'removeFurnitureImage') pruneUploads(picturesOf(room).dir, picturesOf(room).used());
         return broadcast(room, fx);
       }
+      if (room.scene) {
+        const fx = sceneTables.handle(room, actor, msg);
+        if (msg.type === 'removeFurnitureImage') pruneUploads(picturesOf(room).dir, picturesOf(room).used());
+        store.touch(room.scene.of);
+        return broadcast(room, fx);
+      }
       const fx = handleMessage(room, actor, msg);
-      if (msg.type === 'deleteMap' || msg.type === 'removeFurnitureImage') pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
+      if (['deleteMap', 'saveAdventure', 'dropSceneBattle', 'removeFurnitureImage'].includes(msg.type))
+        pruneUploads(uploadsDir(DATA_DIR, room.code), usedMapFiles(room));
       // characters are shared between adventures: keep the other tables in sync
       if (msg.type === 'saveCharacter') propagateCharacter(msg.character.id, room);
       if (msg.type === 'awardLoot') propagateCharacter(msg.characterId, room);
@@ -1233,12 +1284,16 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
         send(ws, { type: 'error', message: 'Szerverhiba.' });
       }
       // Re-sync the client so its UI does not drift after a rejected action.
-      send(ws, { type: 'state', view: workshops.within(room, () => buildView(room, actor, onlinePlayers(room.code))) });
+      send(ws, { type: 'state', view: within(room, () => buildView(room, actor, onlinePlayers(room.code))) });
     }
   });
   ws.on('close', () => {
     conns.get(room.code)?.delete(conn);
     if (room.workshop) workshops.idle(room);
+    if (room.scene) {
+      sceneTables.idle(room);
+      broadcast(room.scene.of); // the adventure's window shows the scene as it is now
+    }
     broadcast(room);
   });
   broadcast(room);

@@ -65,6 +65,7 @@ import {
   type SystemDef,
   type ClientMsg,
 } from '@rpg/shared';
+import { iconPath } from './icons';
 import { ThinWalls } from './ThinWalls';
 
 const SIZE = 32;
@@ -312,7 +313,8 @@ export function HexMap({
     show(true);
   };
 
-  // the colours come from the look's style sheets: read when the look changes, or a picture comes under the map
+  // the colours come from the look's style sheets: read when the look changes, a picture comes under the map, or the DM starts painting
+  const paintingTerrain = paintBrush !== null;
   const [inks, setInks] = useState<Inks | null>(null);
   useLayoutEffect(() => {
     const read = () => svgRef.current && setInks(readInks(svgRef.current));
@@ -320,7 +322,7 @@ export function HexMap({
     const watch = new MutationObserver(read);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => watch.disconnect();
-  }, [imageUrl, isDm]);
+  }, [imageUrl, isDm, paintingTerrain]);
   // the picture comes under the map when it can be drawn at once (until then the old one stays)
   const [picture, setPicture] = useState<string | null>(null);
   useEffect(() => {
@@ -943,7 +945,10 @@ export function HexMap({
           </span>
         )}
         {battle.ambient && (
-          <span className="chip" title="A tüzek és lámpák világítanak. Sötétben a játékosok csak azt látják, ami meg van világítva.">
+          <span
+            className="chip"
+            title="A tüzek és lámpák világítanak. Sötétben a játékosok csak azt látják, ami meg van világítva, vagy amit egy kalandozó sötétlátása elér."
+          >
             🌙 {AMBIENTS[battle.ambient].toLowerCase()}
           </span>
         )}
@@ -1193,6 +1198,13 @@ function TokenGlyph({
             {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
             {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
             <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
+          </g>
+        )}
+        {/* the light it carries */}
+        {t.carries && (
+          <g transform={`translate(${-R * 0.86} ${R * 0.5})`} className="tok-light" data-carries={t.carries}>
+            <circle r="7" />
+            <path d={iconPath('flame')} transform="scale(.5) translate(-12 -11.5)" />
           </g>
         )}
         {/* conditions: a badge each in a row above the token, with the turns left when timed */}

@@ -2,7 +2,7 @@
 // selected and what the left button does, the map, and the windows that open over it.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Session } from './api';
-import type { BrushShape, ItemDef, MonsterDef, Terrain, TokenView } from '@rpg/shared';
+import { offsetToAxial, type BrushShape, type ClientMsg, type ItemDef, type MonsterDef, type RoomView, type Terrain, type TokenView } from '@rpg/shared';
 import { loadMonsters } from './monsterStore';
 import { HexMap } from './HexMap';
 import { DmRoom, type DmEditor, type DmWindow } from './DmRoom';
@@ -12,24 +12,31 @@ import { AdventureModal } from './Adventure';
 import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap } from './FreeMap';
-import { BestiaryModal } from './Bestiary';
+import { BestiaryModal, foesOnMap } from './Bestiary';
+import { FoeIdeasDialog, landOf } from './FoeIdeas';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
 import { ShopModal } from './Shop';
 import { LootRollWindow } from './Chests';
 import type { Furnishing } from './Furniture';
+import type { Building } from './SceneBuilder';
 import { WorldMapModal } from './WorldMap';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { useRoom } from './useRoom';
 import { useImageKey } from './imageKey';
 
-export interface TableEditor extends DmEditor {
+export type TableEditor = DmEditor & {
   /** The connection is lost: ask for the table again (it may have a new code). */
   reopen: () => void;
   /** The map's picture as the table has it now. */
   onPicture: (file: string | null) => void;
-}
+  /** The table is there: called with every new state of it. */
+  onOpen?: (view: RoomView, send: (m: ClientMsg) => void) => void;
+};
+
+/** What the DM's next click on the map puts there. */
+export type Placing = 'chest' | 'entrance' | { monsterId: string; name: string; count: number; hidden: boolean; rollHp: boolean } | null;
 
 export function RoomScreen({
   session,
@@ -37,13 +44,19 @@ export function RoomScreen({
   onLeave,
   onLogout,
   editor,
+  onBuild,
+  startScene,
 }: {
   session: Session;
   username: string;
   onLeave: () => void;
   onLogout: () => void;
-  /** The world editor's table (see server/src/workshop.ts) instead of an adventure. */
+  /** A table where something is prepared (the world editor's, or a scene's) instead of an adventure. */
   editor?: TableEditor;
+  /** The DM puts a scene on its own table to build it. */
+  onBuild?: (b: Building) => void;
+  /** The DM comes back from building this scene: the adventure's window opens at it. */
+  startScene?: string | null;
 }) {
   const { view, fx, status, error, send } = useRoom(session);
   const imageKey = useImageKey(); // pictures are asked for with a signed, expiring key, never the session token
@@ -58,11 +71,12 @@ export function RoomScreen({
   const [rewardOpen, setRewardOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [ideasOpen, setIdeasOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [placing, setPlacing] = useState<'chest' | 'entrance' | null>(null); // the DM's next click on the map puts this there
+  const [placing, setPlacing] = useState<Placing>(null); // the DM's next click on the map puts this there
   const [furnishing, setFurnishing] = useState<Furnishing | null>(null); // the DM is arranging the furniture
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
-  const [adventureOpen, setAdventureOpen] = useState(false);
+  const [adventureOpen, setAdventureOpen] = useState(!!startScene);
   const [worldOpen, setWorldOpen] = useState(false);
   const [seenFocus, setSeenFocus] = useState<string | null>(null);
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
@@ -84,6 +98,10 @@ export function RoomScreen({
   useEffect(() => {
     if (picture !== undefined) tell.current?.onPicture(picture);
   }, [picture]);
+
+  useEffect(() => {
+    if (view && status === 'open') tell.current?.onOpen?.(view, send);
+  }, [view, status, send]);
 
   // Item catalog for the pickers (the server filters it by role: players only get mundane gear).
   useEffect(() => {
@@ -154,7 +172,15 @@ export function RoomScreen({
       setSheetOf(null);
       setSheetsOpen(true);
     } else
-      ({ world: setWorldOpen, rules: setRulesOpen, adventure: setAdventureOpen, bestiary: setBestiaryOpen, reward: setRewardOpen, shop: setShopOpen })[w](true);
+      ({
+        world: setWorldOpen,
+        rules: setRulesOpen,
+        adventure: setAdventureOpen,
+        bestiary: setBestiaryOpen,
+        ideas: setIdeasOpen,
+        reward: setRewardOpen,
+        shop: setShopOpen,
+      })[w](true);
   };
 
   const openSheet = (characterId: string) => {
@@ -206,7 +232,17 @@ export function RoomScreen({
                 send({ type: 'setEntrance', cell: { q, r } });
                 setPlacing(null);
               }
-            : null
+            : placing
+              ? (q, r) =>
+                  send({
+                    type: 'spawnMonster',
+                    monsterId: placing.monsterId,
+                    count: placing.count,
+                    hidden: placing.hidden,
+                    rollHp: placing.rollHp,
+                    at: { q, r },
+                  })
+              : null
       }
       roomCode={view.code}
       furnishing={
@@ -279,8 +315,47 @@ export function RoomScreen({
       )}
 
       {worldOpen && <WorldMapModal view={view} send={send} session={session} onClose={() => setWorldOpen(false)} />}
-      {adventureOpen && isDm && <AdventureModal view={view} send={send} monsters={monsters} items={items} onClose={() => setAdventureOpen(false)} />}
-      {bestiaryOpen && <BestiaryModal view={view} monsters={monsters} send={send} onClose={() => setBestiaryOpen(false)} />}
+      {adventureOpen && isDm && (
+        <AdventureModal
+          view={view}
+          send={send}
+          online={status === 'open'}
+          monsters={monsters}
+          items={items}
+          start={startScene}
+          onBuild={onBuild}
+          onClose={() => setAdventureOpen(false)}
+        />
+      )}
+      {ideasOpen && isDm && (
+        <FoeIdeasDialog
+          view={view}
+          monsters={monsters}
+          already={foesOnMap(view.battle.tokens, monsters ?? [])}
+          land={landOf(view, view.battle.background)}
+          action="A pályára"
+          onAccept={(foes) => {
+            const { cols, rows } = view.battle;
+            const at = offsetToAxial(Math.floor(cols / 2), Math.floor(rows / 2)); // the middle: the party comes in at an edge
+            for (const f of foes) send({ type: 'spawnMonster', ...f, at });
+          }}
+          onClose={() => setIdeasOpen(false)}
+        />
+      )}
+      {bestiaryOpen && (
+        <BestiaryModal
+          view={view}
+          monsters={monsters}
+          send={send}
+          onPlace={(p) => {
+            setBrush(null);
+            setFurnishing(null);
+            setPlacing(p);
+            setBestiaryOpen(false);
+          }}
+          onClose={() => setBestiaryOpen(false)}
+        />
+      )}
       {rulesOpen && <RulesSearchModal view={view} items={items} monsters={isDm ? monsters : null} onClose={() => setRulesOpen(false)} />}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}

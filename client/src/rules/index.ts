@@ -2,7 +2,18 @@
 // specific to the rules (attack, turn actions, spells, death saves ...) comes from the UI registered for the system's engine.
 // A rules module adds its UI by calling registerRulesUi(...) from a file imported in rules/all.ts.
 import type { ComponentType, ReactNode } from 'react';
-import { getRuleset, type Catalog, type Character, type ClientMsg, type ItemDef, type RoomView, type SpellDef, type TokenView } from '@rpg/shared';
+import {
+  getRuleset,
+  type Catalog,
+  type Character,
+  type ClientMsg,
+  type EncounterEntry,
+  type ItemDef,
+  type MonsterDef,
+  type RoomView,
+  type SpellDef,
+  type TokenView,
+} from '@rpg/shared';
 import type { Session } from '../api';
 import type { IconName, Plate } from '../icons';
 import { BasicSheet, BasicWizard } from './basic';
@@ -90,6 +101,19 @@ export interface EncounterProps {
   foes: { cr: string; count: number }[];
 }
 
+/** Suggested fights: the DM picks one, and it goes where the window was opened for. */
+export interface EncounterIdeasProps {
+  view: RoomView;
+  monsters: MonsterDef[];
+  /** The enemies who are there already. */
+  already: { cr: string; count: number }[];
+  /** The landscape of the map the fight is on, where it is known. */
+  land?: string;
+  /** What the button of a suggestion says. */
+  action: string;
+  onAccept: (foes: EncounterEntry[]) => void;
+}
+
 export interface RulesUi {
   /** The engine id of the rules module (modules/<folder>/module.json "engine"). */
   engine: string;
@@ -111,6 +135,18 @@ export interface RulesUi {
   SpellEffects?: ComponentType<SpellEffectsProps>;
   /** The DM's: how hard a fight is for the party (scenes and the bestiary show it). */
   Encounter?: ComponentType<EncounterProps>;
+  /** The DM's: enemies suggested for the party and the wanted difficulty. */
+  EncounterIdeas?: ComponentType<EncounterIdeasProps>;
+  /** One such suggestion without a window (the outline of a new adventure); empty when nothing fits. */
+  suggestFoes?: (
+    rulesetId: string,
+    worldId: string | undefined,
+    levels: number[],
+    difficulty: 'low' | 'moderate' | 'high',
+    monsters: MonsterDef[],
+    /** The landscape of the map; where nobody fitting lives there, anybody may come. */
+    land?: string,
+  ) => EncounterEntry[];
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
   CharacterWizard?: ComponentType<WizardProps>;

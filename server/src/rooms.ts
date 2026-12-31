@@ -4,7 +4,9 @@ import {
   THIN_LIMITS,
   FURNITURE_LIMITS,
   cleanAmbient,
-  sanitizeFurniture,
+  cleanCarried,
+  furnitureById,
+  withPictureLights,
   type Furniture,
   atThinWall,
   cleanFrame,
@@ -15,6 +17,7 @@ import {
   neighbors,
   parseTerrainRows,
   WORLD_LIMITS,
+  GENERATED_NAME,
   emptyWorld,
   type PinKind,
   type WorldMap,
@@ -95,6 +98,7 @@ import {
   heroCells,
   openCells,
   sightFrom,
+  type Viewpoint,
   publicName,
   type Actor,
   type Player,
@@ -107,7 +111,7 @@ import { chestMessage, giveItem } from './chests';
 import { furnitureMessage } from './furniture';
 import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
-import { snapshotBattle, applySceneBattle, placeEnemies } from './scenes';
+import { snapshotBattle, applySceneBattle, placeEnemies, tidySceneMaps } from './scenes';
 import { followLeader, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -534,13 +538,13 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
 
 // ---------- fog of war ----------
 
-/** Remember what the heroes at `origins` see (no-op when the fog is off). */
-export function discover(room: Room, origins: { q: number; r: number }[]): void {
+/** Remember what the heroes at `origins` see (`seen`, when it is known already); no-op when the fog is off. */
+export function discover(room: Room, origins: Viewpoint[], seen?: Set<string>): void {
   const b = room.battle;
   if (!fogEnabled(b) || !origins.length) return;
   const explored = rowsToCells(b.fog?.explored, b.cols, b.rows);
   const before = explored.size;
-  for (const k of openCells(room, sightFrom(room, origins))) explored.add(k);
+  for (const k of openCells(room, seen ?? sightFrom(room, origins))) explored.add(k);
   if (explored.size === before && b.fog) return;
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: cellsToRows(explored, b.cols, b.rows) };
 }
@@ -648,6 +652,8 @@ const NOT_ON_A_WORKSHOP = new Set<ClientMsg['type']>([
   'saveAdventure',
   'saveSceneBattle',
   'startSceneBattle',
+  'dropSceneBattle',
+  'awardLoot',
   'spawnEncounter',
   'shareJournal',
   'deleteJournal',
@@ -662,7 +668,10 @@ const NOT_ON_A_WORKSHOP = new Set<ClientMsg['type']>([
 /** `passed` is filled with the cells a walking hero sees on the way (only in a fight, where it decides who joins). */
 function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<string>): void {
   const b = room.battle;
-  if (room.workshop && NOT_ON_A_WORKSHOP.has(msg.type)) throw new UserError('Ez csak egy kalandban használható, a világszerkesztőben nem.');
+  if ((room.workshop || room.scene) && NOT_ON_A_WORKSHOP.has(msg.type))
+    throw new UserError(
+      room.workshop ? 'Ez csak egy kalandban használható, a világszerkesztőben nem.' : 'Ez a jelenet építése közben nem használható, csak a kalandban.',
+    );
   if (chestMessage(room, actor, msg)) return;
   if (furnitureMessage(room, actor, msg)) return;
   if (shopMessage(room, actor, msg)) return;
@@ -863,17 +872,20 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
     case 'setBattleBackground': {
       ensureDm(actor);
       const table = room.workshop;
+      // the picture of an atlas map the table lies on already: only its look changes here
+      const linked = !table && !!b.background?.atlas && b.background.mapId === msg.mapId;
       if (msg.mapId === null) {
         if (table) throw new UserError('A világ térképének a képe csak másikra cserélhető.');
         b.background = null;
         return;
       }
       // on the world editor's table the one picture is that of the atlas map itself
-      const map = table ? atlasMapById(room, table.mapId) : room.world.maps.find((m) => m.id === msg.mapId);
+      const map =
+        table || linked ? atlasMapById(room, msg.mapId === null || table ? table!.mapId : msg.mapId) : room.world.maps.find((m) => m.id === msg.mapId);
       if (!map?.file) throw new UserError('Ehhez a térképhez még nincs kép feltöltve.');
       // the picture keeps its place when only its look or scale changes; another picture or a new grid size starts from a stretched one
       const same =
-        b.background?.mapId === map.id && (table ? table.file === map.file : !b.background.atlas) && msg.cols === undefined && msg.rows === undefined;
+        b.background?.mapId === map.id && (table ? table.file === map.file : linked || !b.background.atlas) && msg.cols === undefined && msg.rows === undefined;
       if (table) table.file = map.file;
       if (msg.walls !== undefined) {
         const walls = cleanWalls(msg.walls);
@@ -881,22 +893,26 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         else delete b.walls;
       } else if (!same) delete b.walls; // they stood on the old picture
       const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
+      const land = msg.land === undefined ? (same ? b.background?.land : undefined) : String(msg.land).slice(0, 40);
       b.background = {
         mapId: map.id,
         opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1),
-        ...(table ? { atlas: true } : {}),
+        ...(table || linked ? { atlas: true } : {}),
         ...(frame ? { frame } : {}),
+        ...(land ? { land } : {}),
       };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
       if (msg.lights !== undefined || !same) {
         // the unseen lights belong to the picture
-        const rest = (b.furniture ?? []).filter((f) => f.kind !== 'glow');
-        const lights = (Array.isArray(msg.lights) ? msg.lights : [])
-          .map((l) => sanitizeFurniture({ ...l, kind: 'glow', id: undefined }, () => randomBytes(4).toString('hex')))
-          .filter((l): l is Furniture => !!l && inBounds(b.cols, b.rows, l.q, l.r))
-          .slice(0, Math.max(0, FURNITURE_LIMITS.items - rest.length));
-        if (rest.length + lights.length) b.furniture = [...rest, ...lights];
+        const furniture = withPictureLights(
+          b.furniture ?? [],
+          msg.lights,
+          same,
+          (l) => inBounds(b.cols, b.rows, l.q, l.r),
+          () => randomBytes(4).toString('hex'),
+        );
+        if (furniture.length) b.furniture = furniture;
         else delete b.furniture;
       }
       return;
@@ -1076,7 +1092,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
 
     case 'spawnMonster': {
       ensureDm(actor);
-      spawnMonsters(room, msg.monsterId, clampInt(msg.count, 1, 20, 1), !!msg.hidden, !!msg.rollHp);
+      spawnMonsters(room, msg.monsterId, clampInt(msg.count, 1, 20, 1), !!msg.hidden, !!msg.rollHp, null, msg.at);
       return;
     }
 
@@ -1182,9 +1198,40 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
 
     case 'saveAdventure': {
       ensureDm(actor);
+      const old = new Map(room.adventure.scenes.map((s) => [s.id, s]));
       room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
+      // what the editor does not write stays as it is here: the saved map of a scene, and what was given out or told meanwhile
+      for (const s of room.adventure.scenes) {
+        const was = old.get(s.id);
+        if (!was) continue;
+        if (was.battle) s.battle = was.battle;
+        else delete s.battle;
+        for (const l of s.loot) l.awardedTo ??= was.loot.find((x) => x.id === l.id)?.awardedTo ?? null;
+        for (const h of s.hints) h.revealed ||= !!was.hints.find((x) => x.id === h.id)?.revealed;
+      }
+      tidySceneMaps(room);
       // a link to a global map that no longer exists is dropped
       for (const s of room.adventure.scenes) if (s.atlasMapId && !atlasMapById(room, s.atlasMapId)) delete s.atlasMapId;
+      return;
+    }
+
+    case 'updateScene': {
+      ensureDm(actor);
+      const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
+      if (!scene) throw new UserError('Nincs ilyen jelenet.');
+      const { title, story, readAloud } = msg.patch ?? {};
+      if (title !== undefined) scene.title = cleanStr(title, 80, scene.title);
+      if (typeof story === 'string') scene.story = story.slice(0, 8000);
+      if (typeof readAloud === 'string') scene.readAloud = readAloud.slice(0, 4000);
+      return;
+    }
+
+    case 'dropSceneBattle': {
+      ensureDm(actor);
+      const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
+      if (!scene) throw new UserError('Nincs ilyen jelenet.');
+      delete scene.battle;
+      tidySceneMaps(room, scene.id);
       return;
     }
 
@@ -1216,7 +1263,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (missing.length) throw new UserError(`Hiányzik a bestiaryból: ${missing.map((e) => e.monsterId).join(', ')}`);
       // a scene with its own battle map: the party is taken there first (nothing happens if they already stand on it)
       const sceneMap = scene.atlasMapId ? atlasMapById(room, scene.atlasMapId) : null;
-      if (sceneMap?.kind === 'battle' && !(b.background?.atlas && b.background.mapId === sceneMap.id)) travel(room, sceneMap.id, false);
+      if (sceneMap?.kind === 'battle' && !(b.background?.atlas && b.background.mapId === sceneMap.id)) {
+        if (scene.battle)
+          applySceneBattle(room, scene.battle); // the scene's own copy of the map
+        else travel(room, sceneMap.id, false);
+      }
       for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false, scene.at);
       return;
     }
@@ -1237,6 +1288,12 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const mapName = b.background.atlas ? atlasMapById(room, b.background.mapId)?.name : room.world.maps.find((m) => m.id === b.background!.mapId)?.name;
       created.title = (mapName ?? 'Új pálya').slice(0, 80);
       created.battle = snapshot;
+      // a generated picture belongs to the scene from now on: the next one generated on the table does not take its place
+      const drawn = b.background.atlas ? undefined : room.world.maps.find((m) => m.id === b.background!.mapId);
+      if (drawn?.name === GENERATED_NAME && !drawn.forScene) {
+        drawn.forScene = created.id;
+        created.title = `${room.adventure.scenes.length + 1}. jelenet`;
+      }
       room.adventure.scenes.push(created);
       addLog(room, `📋 Új jelenet a pályából: „${created.title}” (${snapshot.tokens.length} ellenség).`, true);
       return;
@@ -1247,6 +1304,11 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
       if (!scene?.battle) throw new UserError('Ebben a jelenetben nincs elmentett pálya.');
       applySceneBattle(room, scene.battle);
+      // on a map of the world the party is there on the world's maps too
+      if (scene.battle.atlas) {
+        room.atlas.locationId = scene.battle.mapId;
+        for (const p of atlasPath({ maps: atlasMaps(room) }, scene.battle.mapId)) if (!room.atlas.visited.includes(p.id)) room.atlas.visited.push(p.id);
+      } else room.atlas.locationId = null;
       room.adventure.currentSceneId = scene.id;
       addLog(room, `🎬 Jelenet: ${scene.title}.`);
       return;
@@ -1468,10 +1530,11 @@ function findMap(room: Room, id: unknown): WorldMap {
 }
 
 /** Called by the upload route: a new map entry that owns an already stored image file. */
-export function addMap(room: Room, name: string, file: string | null): WorldMap {
-  if (room.world.maps.filter((m) => !m.atlasId).length >= WORLD_LIMITS.maps)
-    throw new UserError(`Legfeljebb ${WORLD_LIMITS.maps} saját térképkép lehet egy kalandban.`);
-  const map: WorldMap = { id: newId(4), name: cleanStr(name, 60, 'Új térkép'), file, shared: false, pins: [] };
+export function addMap(room: Room, name: string, file: string | null, forScene?: string): WorldMap {
+  const own = room.world.maps.filter((m) => !m.atlasId && !!m.forScene === !!forScene).length;
+  if (own >= (forScene ? WORLD_LIMITS.sceneMaps : WORLD_LIMITS.maps))
+    throw new UserError(forScene ? 'Elfogyott a jelenetek térképképeinek a helye.' : `Legfeljebb ${WORLD_LIMITS.maps} saját térképkép lehet egy kalandban.`);
+  const map: WorldMap = { id: newId(4), name: cleanStr(name, 60, 'Új térkép'), file, shared: false, pins: [], ...(forScene ? { forScene } : {}) };
   room.world.maps.push(map);
   return map;
 }
@@ -1504,7 +1567,15 @@ export const usedMapFiles = (room: Room): Set<string> =>
   new Set([...room.world.maps.map((m) => m.file), ...(room.furnitureImages ?? []).map((i) => i.file)].filter((f): f is string => !!f));
 
 /** Put `count` monsters of a bestiary entry on the map (used by the bestiary and by scene encounters). */
-function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boolean, rollHp: boolean, at?: { x: number; y: number } | null): void {
+function spawnMonsters(
+  room: Room,
+  monsterId: string,
+  count: number,
+  hidden: boolean,
+  rollHp: boolean,
+  at?: { x: number; y: number } | null,
+  cell?: { q: number; r: number },
+): void {
   const b = room.battle;
   const m = catalogOf(room.rulesetId, room.worldId).monsters.find((x) => x.id === monsterId);
   if (!m) throw new UserError('Nincs ilyen szörny a bestiaryban.');
@@ -1515,7 +1586,8 @@ function spawnMonsters(room: Room, monsterId: string, count: number, hidden: boo
   if (total > 1 && existing.length === 1 && existing[0].name === m.name) existing[0].name = `${m.name} 1`;
   const color = TYPE_COLORS[m.type] ?? '#e0524d';
   // With a position the group appears around that point of the picture; otherwise at the party's side of the map.
-  const start = at ? fractionToCell(b.cols, b.rows, at.x, at.y, b.background?.frame) : null;
+  if (cell && !inBounds(b.cols, b.rows, cell.q, cell.r)) throw new UserError('A pályán kívül van.');
+  const start = cell ? { q: cell.q, r: cell.r } : at ? fractionToCell(b.cols, b.rows, at.x, at.y, b.background?.frame) : null;
   const near = start ? nearestFree(room, start.q, start.r, count) : [];
   for (let i = 1; i <= count; i++) {
     const spot = start ? near[i - 1] : freeSpot(room);
@@ -1572,7 +1644,15 @@ function writeSheetStats(room: Room, t: Token, c: Character): void {
 function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   const ruleset = getRuleset(room.rulesetId);
   if (p.follows !== undefined) setFollows(room, t, p.follows, isDm);
-  // players: only the pinning of their own token. HP, max HP and AC change by the rules (hits, spells, rests) or by the DM.
+  if (p.carries !== undefined) {
+    const now = cleanCarried(p.carries);
+    const lamp = now ?? t.carries;
+    if (now !== t.carries && lamp)
+      addLog(room, `🔥 ${publicName(t)} ${now ? 'fényt gyújtott' : 'eloltotta a fényét'}: ${furnitureById(lamp)!.name}`, t.kind === 'npc');
+    if (now) t.carries = now;
+    else delete t.carries;
+  }
+  // players: only the pinning of their own token and the light it carries. HP, max HP and AC change by the rules (hits, spells, rests) or by the DM.
   if (!isDm) return;
   if (p.hp !== undefined) {
     const before = t.hp;
@@ -1597,6 +1677,10 @@ function applyPatch(room: Room, t: Token, p: TokenPatch, isDm: boolean): void {
   }
   if (p.ownerId !== undefined) t.ownerId = p.ownerId && room.players[p.ownerId] && t.kind === 'pc' ? p.ownerId : null;
   if (p.color !== undefined && isColor(p.color)) t.color = p.color;
+  if (p.darkvision !== undefined) {
+    if (p.darkvision === null) delete t.darkvision;
+    else t.darkvision = clampInt(p.darkvision, 0, 300, 0);
+  }
   if (p.speed !== undefined) t.speed = clampInt(p.speed, 0, 300, t.speed);
   if (p.hidden !== undefined) t.hidden = !!p.hidden;
   if (Array.isArray(p.conditions)) {

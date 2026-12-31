@@ -7,6 +7,7 @@ import { BuildFooter } from './BuildFooter';
 import { CharacterLibraryModal } from './CharacterLibrary';
 import { AccountMenu, NewAdventureDialog, type RulesetInfo } from './HomeDialogs';
 import { CampFire, Figure, HomeScene } from './HomeScene';
+import { makeOutline, type Outline } from './outline';
 import { keepChoice, lookOf, pickHero, pickRoom, type HomeChoice } from './homeChoice';
 import { Icon } from './icons';
 import { useImageKey } from './imageKey';
@@ -24,7 +25,7 @@ const lastRoom = (): string | null => {
   }
 };
 
-export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpenRoom: (code: string) => void; onLoggedOut: () => void }) {
+export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpenRoom: (code: string, at?: string) => void; onLoggedOut: () => void }) {
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [characters, setCharacters] = useState<Character[] | null>(null);
   const [names, setNames] = useState<Record<string, { race: string; className: string }>>({});
@@ -33,6 +34,8 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
   const [error, setError] = useState('');
   const [library, setLibrary] = useState<{ id?: string; create?: boolean } | null>(null);
   const [dialog, setDialog] = useState<'adventure' | 'editor' | 'account' | null>(null);
+  const [progress, setProgress] = useState(''); // what a new adventure's outline is doing now
+  const [made, setMade] = useState<{ code: string; problems: string[] } | null>(null); // it is there, but something is missing from it
   const [roles, setRoles] = useState<string[]>(auth.user.roles ?? []);
   const [inviteCode, setInviteCode] = useState('');
   const [legacy, setLegacy] = useState(legacyDmRooms());
@@ -92,17 +95,26 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     }
   };
 
-  const open = (code: string) => {
+  const open = (code: string, at?: string) => {
     try {
       localStorage.setItem(LAST, code);
     } catch {
       /* only the next first choice is lost */
     }
-    onOpenRoom(code);
+    onOpenRoom(code, at);
   };
 
-  const createAdventure = (name: string, rulesetId: string, worldId: string) =>
-    run(async () => open((await api.createRoom(name, rulesetId, worldId || undefined)).code));
+  const createAdventure = (name: string, rulesetId: string, worldId: string, outline: Outline) =>
+    run(async () => {
+      const { code } = await api.createRoom(name, rulesetId, worldId || undefined);
+      if (!outline.places.length && !outline.backstory.trim()) return open(code);
+      const problems = await makeOutline({ code, token: auth.token, title: name, rulesetId, worldId: worldId || undefined }, outline, setProgress).catch(
+        (e: Error) => [`A vázlat nem készült el: ${e.message}`],
+      );
+      setProgress('');
+      if (problems.length) setMade({ code, problems });
+      else open(code, 'backstory');
+    });
 
   /** The key is looked up first, so a mistyped one is told here. */
   const join = () => run(async () => open((await api.roomInfo(inviteCode.trim())).code));
@@ -447,7 +459,16 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
       </section>
 
       {dialog === 'adventure' && (
-        <NewAdventureDialog rulesets={rulesets} busy={busy} error={error} onCreate={(...a) => void createAdventure(...a)} onClose={() => setDialog(null)} />
+        <NewAdventureDialog
+          rulesets={rulesets}
+          busy={busy}
+          progress={progress}
+          error={error}
+          made={made}
+          onOpen={(code) => open(code, 'backstory')}
+          onCreate={(...a) => void createAdventure(...a)}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog === 'account' && <AccountModal username={auth.user.username} onClose={() => setDialog(null)} onDeleted={onLoggedOut} />}
       {library && (

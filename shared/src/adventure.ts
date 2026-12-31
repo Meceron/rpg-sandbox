@@ -8,6 +8,7 @@ import { cleanAmbient, type Ambient } from './light';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { looseSheet, type SystemSheet } from './system';
+import { FOG_LIMITS, cleanArc, type VisionArc } from './vision';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 export interface Hint {
@@ -59,9 +60,11 @@ export interface SceneToken {
  * enemies stand and where the party starts. "Start the scene" puts the table back into exactly this.
  */
 export interface SceneBattle extends MapThings {
-  /** The picture: an adventure map (`atlas` false) or a global atlas map (true). */
+  /** The picture: an adventure map (`atlas` false) or a global atlas map (true); empty = a bare grid without one. */
   mapId: string;
   atlas: boolean;
+  /** The landscape of the generated picture (a biome's id). */
+  land?: string;
   opacity: number;
   cols: number;
   rows: number;
@@ -71,6 +74,10 @@ export interface SceneBattle extends MapThings {
   tokens: SceneToken[];
   /** A cell next to which the heroes are put (the middle of where the party stood when it was saved). */
   party: { q: number; r: number } | null;
+  /** The fog of war as it was prepared (absent in older saves: the table keeps its own). */
+  fog?: boolean;
+  visionFt?: number;
+  arc?: VisionArc;
 }
 
 export const SCENE_BATTLE_LIMITS = { tokens: 100 } as const;
@@ -249,7 +256,7 @@ export const cleanSceneTokens = (input: unknown, limit: number): SceneToken[] =>
 /** A saved battle cleaned up: sizes within the grid limits, terrain rows exactly rows x cols of known characters, at most 100 tokens inside the grid. */
 export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
   const b = (input && typeof input === 'object' ? input : null) as Record<string, any> | null;
-  if (!b || typeof b.mapId !== 'string' || !/^[\w-]{1,40}$/.test(b.mapId)) return null;
+  if (!b || typeof b.mapId !== 'string' || !/^[\w-]{0,40}$/.test(b.mapId)) return null;
   const cols = num(b.cols, GRID_LIMITS.minCols, GRID_LIMITS.maxCols, 0);
   const rows = num(b.rows, GRID_LIMITS.minRows, GRID_LIMITS.maxRows, 0);
   if (!cols || !rows) return null;
@@ -267,7 +274,8 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
       : null;
   return {
     mapId: b.mapId,
-    atlas: !!b.atlas,
+    atlas: !!b.atlas && !!b.mapId,
+    ...(typeof b.land === 'string' && b.land && b.mapId ? { land: b.land.slice(0, 40) } : {}),
     opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
     cols,
     rows,
@@ -275,6 +283,9 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     terrain,
     tokens,
     party,
+    ...(typeof b.fog === 'boolean' ? { fog: b.fog } : {}),
+    ...(b.visionFt !== undefined ? { visionFt: num(b.visionFt, FOG_LIMITS.minFt, FOG_LIMITS.maxFt, FOG_LIMITS.defaultFt) } : {}),
+    ...(b.arc !== undefined ? { arc: cleanArc(b.arc) } : {}),
     ...cleanMapThings(b, terrain, cols, rows),
   };
 }

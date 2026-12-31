@@ -294,3 +294,10 @@ test('an item whose rarity varies stays a magic item: the players do not see it 
   assert.equal(isMundane(item({ category: 'potion', valueCp: 5000 })), true, 'priced by the world editor');
   assert.equal(isMundane(item({ category: 'weapon' })), true);
 });
+
+test('where a creature lives: kept, changed and taken away by the editor', () => {
+  const lives = sanitizeMonsterDef({ name: 'Boglin', environment: ['swamp'] }, null, rand);
+  assert.deepEqual(lives.environment, ['swamp']);
+  assert.deepEqual(sanitizeMonsterDef({ name: 'Boglin' }, lives, rand).environment, ['swamp']);
+  assert.equal(sanitizeMonsterDef({ name: 'Boglin', environment: [] }, lives, rand).environment, undefined);
+});

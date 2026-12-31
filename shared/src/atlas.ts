@@ -4,7 +4,7 @@
 import { GRID_LIMITS } from './hex';
 import type { PinKind } from './world';
 import type { MapThings, SceneToken } from './adventure';
-import type { FurnitureImage } from './furniture';
+import type { Furniture, FurnitureImage } from './furniture';
 import type { VisionArc } from './vision';
 import type { MapGenSettings } from './mapgen/settings';
 
@@ -104,7 +104,12 @@ export interface AtlasMapView extends Omit<AtlasMap, 'file'> {
 
 export type AtlasMapPatch = Partial<Pick<AtlasMap, 'name' | 'parentId' | 'kind' | 'description'>> & {
   /** What it does not name stays; null takes a thing off the map. */
-  battle?: (Partial<Omit<AtlasBattle, keyof MapThings>> & { [K in keyof MapThings]?: MapThings[K] | null }) | null;
+  battle?:
+    | (Partial<Omit<AtlasBattle, keyof MapThings>> & { [K in keyof MapThings]?: MapThings[K] | null } & {
+        /** The unseen lights of the fires on a newly painted picture (see withPictureLights): of a new map with `terrain`, else of the same one drawn again. */
+        lights?: Partial<Furniture>[];
+      })
+    | null;
   crop?: AtlasCrop | null;
   /** Generator settings to remember; null = forget them. */
   gen?: MapGenSettings | null;
@@ -173,7 +178,11 @@ export interface AtlasMapBrief {
   name: string;
   parentId: string | null;
   kind: AtlasKind;
+  /** The landscape of a generated map (a biome's id). */
+  land?: string;
 }
+
+export const atlasBrief = ({ id, name, parentId, kind, gen }: AtlasMap): AtlasMapBrief => ({ id, name, parentId, kind, ...(gen ? { land: gen.biome } : {}) });
 
 export interface AtlasRoomView {
   locationId: string | null;
@@ -184,6 +193,8 @@ export interface AtlasRoomView {
   marks: Record<string, { x: number; y: number }>;
   /** DM only: the pins of the maps the scenes are linked to (imported with the map; read-only, they can only be hidden). */
   scenePins?: Record<string, AtlasPinView[]>;
+  /** DM: the creatures that wait on the battle maps the scenes are linked to, by map (one entry each). */
+  sceneFoes?: Record<string, { monsterId: string | null; name: string }[]>;
   /** DM: every map (to travel anywhere); players: the maps the party has been to. */
   maps: AtlasMapBrief[];
 }

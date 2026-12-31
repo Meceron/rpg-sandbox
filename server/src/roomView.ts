@@ -4,7 +4,7 @@ import {
   type WorldMapView,
   pinKey,
   type AtlasMap,
-  type AtlasMapBrief,
+  atlasBrief,
   type AtlasPinView,
   type AtlasRoomView,
   atlasPath,
@@ -26,6 +26,7 @@ import {
   type Character,
   systemLine,
   lightRows,
+  nightSight,
 } from '@rpg/shared';
 import {
   getCatalog,
@@ -41,8 +42,10 @@ import {
   feetPerHex,
   litMap,
   lampsOf,
+  darkvisionOf,
 } from './room-core';
 import { atlasMapById, mapFileOf, atlasMaps, engineFor, atlasImageFile, worldOf, attachedIds } from './rooms';
+import { mapsInUse, sceneBrief } from './scenes';
 import { shopView } from './shop';
 
 // ---------- per-client views ----------
@@ -117,13 +120,13 @@ function worldView(room: Room, dm: boolean) {
         shared: m.shared,
         image: mapFileOf(room, m),
         ...(m.atlasId ? { atlasId: m.atlasId, ...(linked ? { atlasKind: linked.kind } : {}) } : {}),
+        ...(dm && m.forScene ? { forScene: m.forScene } : {}),
         pins: pins.filter((p) => dm || p.revealed).map((p) => (dm ? p : { id: p.id, x: p.x, y: p.y, kind: p.kind, title: p.title, publicNote: p.publicNote })),
       };
     });
   const focus = room.world.focusMapId;
   return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
 }
-const brief = (m: AtlasMap): AtlasMapBrief => ({ id: m.id, name: m.name, parentId: m.parentId, kind: m.kind });
 /** The pins of a map as one side sees them: players do not get the hidden ones, the DM gets all (the links too) and which are hidden. */
 function pinViews(room: Room, map: AtlasMap, dm: boolean): AtlasPinView[] {
   const hidden = new Set(room.atlas.hiddenPins);
@@ -148,6 +151,13 @@ function scenePins(room: Room): Record<string, AtlasPinView[]> {
   }
   return out;
 }
+/** DM: who was put on those maps in the world editor. */
+function sceneFoes(room: Room): Record<string, { monsterId: string | null; name: string }[]> {
+  const maps = room.adventure.scenes.map((s) => (s.atlasMapId ? atlasMapById(room, s.atlasMapId) : null));
+  return Object.fromEntries(
+    maps.flatMap((m) => (m?.battle?.tokens?.length ? [[m.id, m.battle.tokens.map((t) => ({ monsterId: t.monsterId, name: t.name }))]] : [])),
+  );
+}
 /** The atlas as this adventure sees it: the DM every map, players the maps the party has been to (all pins are public, links DM-only). */
 function atlasView(room: Room, dm: boolean): AtlasRoomView {
   const all = atlasMaps(room);
@@ -167,10 +177,10 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
           pins: pinViews(room, loc, dm),
         }
       : null,
-    path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
+    path: loc ? atlasPath({ maps: all }, loc.id).map(atlasBrief) : [],
     marks: room.atlas.marks,
-    ...(dm ? { scenePins: scenePins(room) } : {}),
-    maps: all.filter(known).map(brief),
+    ...(dm ? { scenePins: scenePins(room), sceneFoes: sceneFoes(room) } : {}),
+    maps: all.filter(known).map(atlasBrief),
   };
 }
 /** The open need / greed rolls; a player only those one of their heroes takes part in. */
@@ -230,10 +240,20 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     if (!dm && v.follows && !shown.some((x) => x.id === v.follows)) delete v.follows; // nothing about a token they do not see
     const picture = t.monsterId && !t.portrait ? monsterImageOf(t.monsterId) : undefined;
     if (picture) v.monsterImage = picture;
+    if (t.kind === 'pc') v.darkvisionFt = darkvisionOf(room, t);
+    else if (!dm) delete v.darkvision;
     const own = { ...v, ...engineFor(room).viewToken(room, t) };
     if (!dm && t.ownerId !== actor.playerId) delete own.handItems; // what somebody else carries is on their sheet
     return own;
   });
+  // what the heroes see without light is dim to them; the DM sees the light as it is. A player learns of light only where the heroes look now.
+  const night =
+    hideFromPlayers && b.ambient === 'dark'
+      ? nightSight(
+          visible,
+          heroCells(room).map((h) => ({ ...h, hexes: Math.floor((h.dark ?? 0) / feetPerHex(room)) })),
+        )
+      : undefined;
   let known = b.terrain;
   if (hideFromPlayers) {
     // known cells and the rock right next to them (the walls that bound what the heroes have seen)
@@ -255,7 +275,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     // a player knows the thin walls beside the cells their heroes have seen
     ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
     furniture: (b.furniture ?? []).filter((f) => dm || (f.kind !== 'glow' && (!hideFromPlayers || explored.has(hexKey(f.q, f.r))))),
-    light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? explored : undefined) : null,
+    light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? visible : undefined, night) : null,
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
     terrainRows: terrainToRows(known, b.cols, b.rows).map((l) => l.replace(/\.+$/, '')),
@@ -310,6 +330,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       playerId: actor.playerId,
       name: dm ? 'DM' : (room.players[actor.playerId ?? '']?.name ?? ''),
     },
+    ...(room.scene ? { scene: { id: room.scene.id, trial: b.combat.active, inUse: mapsInUse(room.scene.of, room.scene.id) } } : {}),
     ...(room.workshop ? { workshop: { mapId: room.workshop.mapId, trial: b.combat.active } } : {}),
     players: Object.values(room.players).map((p) => ({ id: p.id, name: p.name, online: online.has(p.id) })),
     banned: dm ? (room.banned ?? []) : [],
@@ -322,7 +343,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       .map((id) => getCharacterBook().get(id))
       .filter((c): c is Character => !!c),
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
-    adventure: dm ? room.adventure : null,
+    adventure: dm ? { ...room.adventure, scenes: room.adventure.scenes.map(sceneBrief) } : null,
     journal: room.journal,
     world: worldView(room, dm),
     atlas: atlasView(room, dm),
