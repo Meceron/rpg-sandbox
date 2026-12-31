@@ -4,7 +4,7 @@ import {
   type WorldMapView,
   pinKey,
   type AtlasMap,
-  type AtlasMapBrief,
+  atlasBrief,
   type AtlasPinView,
   type AtlasRoomView,
   atlasPath,
@@ -121,7 +121,6 @@ function worldView(room: Room, dm: boolean) {
   const focus = room.world.focusMapId;
   return { maps, focusMapId: focus && maps.some((m) => m.id === focus) ? focus : null };
 }
-const brief = (m: AtlasMap): AtlasMapBrief => ({ id: m.id, name: m.name, parentId: m.parentId, kind: m.kind });
 /** The pins of a map as one side sees them: players do not get the hidden ones, the DM gets all (the links too) and which are hidden. */
 function pinViews(room: Room, map: AtlasMap, dm: boolean): AtlasPinView[] {
   const hidden = new Set(room.atlas.hiddenPins);
@@ -172,10 +171,10 @@ function atlasView(room: Room, dm: boolean): AtlasRoomView {
           pins: pinViews(room, loc, dm),
         }
       : null,
-    path: loc ? atlasPath({ maps: all }, loc.id).map(brief) : [],
+    path: loc ? atlasPath({ maps: all }, loc.id).map(atlasBrief) : [],
     marks: room.atlas.marks,
     ...(dm ? { scenePins: scenePins(room), sceneFoes: sceneFoes(room) } : {}),
-    maps: all.filter(known).map(brief),
+    maps: all.filter(known).map(atlasBrief),
   };
 }
 /** The open need / greed rolls; a player only those one of their heroes takes part in. */

@@ -7,6 +7,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  atlasBrief,
   defaultRulesetId,
   getRuleset,
   hasRuleset,
@@ -966,7 +967,7 @@ app.get('/api/worlds/:id/maps', heroNamesLimit, (req, res) => {
   if (!requireUser(req, res)) return;
   const id = String(req.params.id);
   if (!worlds.has(id)) return res.status(404).json({ error: 'Nincs ilyen világ.' });
-  res.json({ maps: worlds.atlas(id).maps.map(({ id, name, parentId, kind }) => ({ id, name, parentId, kind })) });
+  res.json({ maps: worlds.atlas(id).maps.map(atlasBrief) });
 });
 
 // The DM builds a scene on a table of its own (see scenetable.ts): a new one, or one the adventure has. The code opens a WebSocket for the DM.

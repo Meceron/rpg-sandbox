@@ -6,9 +6,9 @@
 export type RGB = [number, number, number];
 
 /** What a wall cell is drawn as. */
-export type WallKind = 'canopy' | 'deadtree' | 'rock' | 'solid';
+export type WallKind = 'canopy' | 'deadtree' | 'rock' | 'solid' | 'pine';
 /** What a difficult-ground cell is drawn as. */
-export type DifficultKind = 'bush' | 'reeds' | 'rubble' | 'dune';
+export type DifficultKind = 'bush' | 'reeds' | 'rubble' | 'dune' | 'drift' | 'marram';
 /** The little things scattered over open ground (and water). */
 export type ScatterKind =
   | 'flower'
@@ -27,7 +27,11 @@ export type ScatterKind =
   | 'crate'
   | 'barrel'
   | 'beam'
-  | 'ore';
+  | 'ore'
+  | 'floe'
+  | 'shell'
+  | 'starfish'
+  | 'boat';
 
 export interface Scatter {
   kind: ScatterKind;
@@ -44,6 +48,10 @@ export interface BiomeStyle {
   /** Open ground: two tones the texture blends between, and the colour of the lighter patches. */
   ground: [RGB, RGB];
   patch: RGB;
+  /** What shows through where the ground is thin (realistic style); absent = brown earth. */
+  bare?: RGB;
+  /** Two tones the open ground turns into a few hexes away from the water (the grass behind a beach). */
+  inland?: [RGB, RGB];
   wall: {
     kind: WallKind;
     /** The ground under the walls (seen between the sprites). */
@@ -54,7 +62,15 @@ export interface BiomeStyle {
     accent: RGB;
   };
   difficult: { kind: DifficultKind; ground: RGB; colors: RGB[] };
-  water: { shallow: RGB; deep: RGB; foam: RGB };
+  water: {
+    shallow: RGB;
+    deep: RGB;
+    foam: RGB;
+    /** How far from the shore the water is fully deep (hex sizes); absent = about one, a pond. */
+    reach?: number;
+    /** Waves break on the shore: lines of foam in the water, a wide strip of wet sand on land. */
+    surf?: boolean;
+  };
   /** Scattered over open ground. */
   floorScatter: Scatter[];
   /** Scattered over water. */
@@ -75,11 +91,13 @@ export interface BiomeGen {
   water: number;
   /** A river running across the map with a few fords (a ford is a crossing: open ground). */
   river: boolean;
+  /** The water is a sea along one side of the map (the seed picks which; never the south, where the party arrives). */
+  sea?: boolean;
   /** What the map edge leans to: a dense tree line, a flooded margin, nothing. */
   edge: 'wall' | 'water' | 'none';
   /** What a pocket of ground the party could never reach (cut off by walls / water) turns into. */
   pocket: 'wall' | 'water';
-  /** How strongly difficult ground gathers around walls / around water (0..1). */
+  /** How strongly difficult ground gathers around walls / around water (0..1; below 0 = it stays away). */
   nearWall: number;
   nearWater: number;
 }
@@ -448,6 +466,183 @@ export const DESERT: BiomeDef = {
   },
 };
 
+export const SNOW: BiomeDef = {
+  id: 'snow',
+  name: 'Havas táj',
+  icon: '❄️',
+  description: 'Hófödte táj havas fenyőkkel, mély hóval és hófúvásokkal, jeges tavakkal és patakkal.',
+  labels: { wall: 'Fenyők', difficult: 'Mély hó', water: 'Jeges víz' },
+  gen: { scale: 5, wall: 0.18, difficult: 0.22, water: 0.06, river: true, edge: 'wall', pocket: 'wall', nearWall: 0.45, nearWater: 0.1 },
+  style: {
+    ground: [
+      [206, 217, 229],
+      [228, 236, 243],
+    ],
+    patch: [244, 248, 251],
+    bare: [158, 172, 188],
+    wall: {
+      kind: 'pine',
+      ground: [146, 164, 178],
+      colors: [
+        [24, 54, 48],
+        [72, 112, 84],
+      ],
+      accent: [238, 245, 250],
+    },
+    difficult: {
+      kind: 'drift',
+      ground: [190, 205, 222],
+      colors: [
+        [138, 160, 190],
+        [248, 251, 254],
+      ],
+    },
+    water: { shallow: [168, 206, 220], deep: [44, 92, 124], foam: [236, 246, 250] },
+    floorScatter: [
+      { kind: 'pebble', colors: [[128, 134, 142]], density: 0.05 },
+      {
+        kind: 'tuft',
+        colors: [
+          [142, 126, 88],
+          [178, 164, 122],
+        ],
+        density: 0.08,
+      },
+      {
+        kind: 'log',
+        colors: [
+          [92, 74, 60],
+          [206, 212, 216],
+        ],
+        density: 0.008,
+      },
+      {
+        kind: 'stump',
+        colors: [
+          [84, 66, 52],
+          [226, 232, 238],
+        ],
+        density: 0.012,
+      },
+      {
+        kind: 'crystal',
+        colors: [
+          [150, 206, 238],
+          [186, 226, 246],
+        ],
+        density: 0.01,
+      },
+      { kind: 'bones', colors: [[222, 212, 188]], density: 0.01 },
+    ],
+    waterScatter: [
+      {
+        kind: 'floe',
+        colors: [
+          [226, 240, 247],
+          [202, 226, 238],
+        ],
+        density: 0.3,
+      },
+    ],
+  },
+};
+
+export const COAST: BiomeDef = {
+  id: 'coast',
+  name: 'Tengerpart',
+  icon: '🏖️',
+  description: 'Tenger a pálya egyik oldalán hullámveréssel, homokos part, füves dűnék, sziklák, beljebb zöld rét.',
+  labels: { wall: 'Sziklák', difficult: 'Füves dűnék', water: 'Tenger' },
+  gen: { scale: 5, wall: 0.08, difficult: 0.14, water: 0.3, river: false, sea: true, edge: 'none', pocket: 'wall', nearWall: 0.2, nearWater: -0.4 },
+  style: {
+    ground: [
+      [216, 196, 146],
+      [232, 214, 168],
+    ],
+    patch: [242, 228, 188],
+    bare: [186, 164, 118],
+    inland: [
+      [112, 142, 74],
+      [138, 164, 86],
+    ],
+    wall: {
+      kind: 'rock',
+      ground: [150, 142, 118],
+      colors: [
+        [82, 84, 88],
+        [180, 178, 170],
+      ],
+      accent: [108, 122, 92],
+    },
+    difficult: {
+      kind: 'marram',
+      ground: [208, 188, 136],
+      colors: [
+        [160, 134, 90],
+        [96, 128, 66],
+        [156, 170, 96],
+        [246, 232, 190],
+      ],
+    },
+    water: { shallow: [108, 190, 192], deep: [24, 84, 128], foam: [240, 248, 246], reach: 3.2, surf: true },
+    floorScatter: [
+      { kind: 'pebble', colors: [[150, 146, 138]], density: 0.06 },
+      {
+        kind: 'tuft',
+        colors: [
+          [104, 136, 68],
+          [160, 172, 98],
+        ],
+        density: 0.12,
+      },
+      {
+        kind: 'shell',
+        colors: [
+          [246, 236, 220],
+          [234, 190, 172],
+          [214, 196, 222],
+        ],
+        density: 0.08,
+      },
+      {
+        kind: 'starfish',
+        colors: [
+          [226, 112, 72],
+          [214, 84, 92],
+        ],
+        density: 0.025,
+      },
+      {
+        kind: 'log',
+        colors: [
+          [138, 122, 102],
+          [208, 196, 174],
+        ],
+        density: 0.014,
+      },
+      {
+        kind: 'boat',
+        colors: [
+          [128, 84, 50],
+          [188, 142, 92],
+        ],
+        density: 0.004,
+      },
+      {
+        kind: 'flower',
+        colors: [
+          [238, 226, 120],
+          [238, 238, 244],
+          [214, 132, 170],
+        ],
+        density: 0.14,
+      },
+      { kind: 'bones', colors: [[238, 230, 210]], density: 0.008 },
+    ],
+    waterScatter: [],
+  },
+};
+
 export const CAVE: BiomeDef = {
   id: 'cave',
   name: 'Barlang',
@@ -585,6 +780,6 @@ export const MINE: BiomeDef = {
 };
 
 /** Every biome; a new one is one more entry (data), the renderer and the generator need no change. */
-export const BIOMES: BiomeDef[] = [FOREST, SWAMP, MEADOW, DESERT, CAVE, MINE];
+export const BIOMES: BiomeDef[] = [FOREST, SWAMP, MEADOW, DESERT, SNOW, COAST, CAVE, MINE];
 
 export const biomeById = (id: string): BiomeDef | undefined => BIOMES.find((b) => b.id === id);

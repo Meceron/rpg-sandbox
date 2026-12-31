@@ -486,7 +486,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const setPicture = async (file: File, terrain: string[], grid?: { cols: number; rows: number }): Promise<string> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
     const lights = areaLights(terrain, grid?.cols ?? b.cols, grid?.rows ?? b.rows, areas);
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, lights });
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, lights, land: biome.id });
     return litNote(lights);
   };
 

@@ -49,6 +49,8 @@ export interface MonsterDef {
   lair?: Trait[];
   /** Legendary actions a round, when the book says another number than 3 (see legendaryOf). */
   legendaryUses?: number;
+  /** Where it lives, as the books list it ("forest", "underdark" ...). Absent in older imports and where the book has no list (see habitat.ts). */
+  environment?: string[];
   /** A picture uploaded by a world editor (stored file name, see catalogImageUrl). */
   image?: string;
 }

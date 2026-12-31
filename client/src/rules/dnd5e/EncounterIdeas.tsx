@@ -1,14 +1,17 @@
 // Suggested fights for the party: the DM says how hard it should be, and picks one of three.
 import { useMemo, useState } from 'react';
-import { suggestEncounters, type EncounterEntry, type EncounterWish } from '@rpg/shared';
+import { BIOMES, TOWN, suggestEncounters, type EncounterEntry, type EncounterWish } from '@rpg/shared';
 import type { EncounterIdeasProps } from '..';
 import { PartySize } from '../../PartySize';
 import { DIFFICULTY_LABEL, useEncounterParty } from './useEncounterParty';
 
-export function EncounterIdeas({ view, monsters, already, action, onAccept }: EncounterIdeasProps) {
+const LANDS = [...BIOMES.map(({ id, icon, name }) => ({ id, icon, name })), { id: TOWN, icon: '🏘', name: 'Település' }];
+
+export function EncounterIdeas({ view, monsters, already, land: mapLand, action, onAccept }: EncounterIdeasProps) {
   const { rule, levels, ruleSelect, heroes } = useEncounterParty(view);
   const [wanted, setWanted] = useState<EncounterWish['difficulty']>('moderate');
   const [type, setType] = useState('');
+  const [land, setLand] = useState(LANDS.some((l) => l.id === mapLand) ? mapLand! : '');
   const [size, setSize] = useState({ heroes: 4, level: 1 }); // while nobody has joined yet
   const [turn, setTurn] = useState(0); // another three
   const types = useMemo(() => [...new Set(monsters.map((m) => m.type))].sort((a, b) => a.localeCompare(b)), [monsters]);
@@ -17,9 +20,9 @@ export function EncounterIdeas({ view, monsters, already, action, onAccept }: En
   const party = view.characters.length ? levels : Array<number>(size.heroes).fill(size.level);
   const key = JSON.stringify([party, already]);
   const ideas = useMemo(
-    () => suggestEncounters(monsters, { rule, levels: party, difficulty, already, type }),
+    () => suggestEncounters(monsters, { rule, levels: party, difficulty, already, type, land }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the party and the ones already there; `turn` asks for another three
-    [monsters, rule, difficulty, type, key, turn],
+    [monsters, rule, difficulty, type, land, key, turn],
   );
 
   return (
@@ -30,6 +33,15 @@ export function EncounterIdeas({ view, monsters, already, action, onAccept }: En
             {DIFFICULTY_LABEL[rule][d]}
           </button>
         ))}
+        <select aria-label="Milyen tájon" value={land} onChange={(e) => setLand(e.target.value)}>
+          <option value="">Bármilyen táj</option>
+          {LANDS.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.icon} {l.name}
+              {l.id === mapLand ? ' (ez a pálya)' : ''}
+            </option>
+          ))}
+        </select>
         <select aria-label="Milyen lények" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">Minden típus</option>
           {types.map((t) => (
@@ -60,7 +72,7 @@ export function EncounterIdeas({ view, monsters, already, action, onAccept }: En
       </ul>
       {!ideas.length && (
         <p className="muted">
-          {party.length ? 'Ilyen nehézségű harc nem jön ki ezekből a lényekből. Próbálj más nehézséget vagy típust.' : 'Nincs hős, akihez mérni lehet.'}
+          {party.length ? 'Ilyen nehézségű harc nem jön ki ezekből a lényekből. Próbálj más nehézséget, tájat vagy típust.' : 'Nincs hős, akihez mérni lehet.'}
         </p>
       )}
       <button disabled={!ideas.length} onClick={() => setTurn(turn + 1)}>

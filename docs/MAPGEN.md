@@ -19,6 +19,13 @@ Két biom nem szabadtér, hanem **tömör sziklából kifaragott** pálya (`gen.
 - **Tömör szikla** (`wall.kind: 'solid'`): a sziklafalat nem sprite-ok, hanem a talajréteg festi (repedések, rétegek), a falszéleken peremfény (a fény felé néző perem világos, a másik sötét), és a fal **vetett árnyékot** ad a mellette lévő padlóra. Mindkét stílusban működik. A „fák mérete" csúszka itt nem jelenik meg.
 - A csúszkák: **Kőzet** (a szikla aránya, a barlangban a padló is ebből számolódik), **Törmelék**, **Tó / Víz**. A belépő a legalsó nyílt mezőn áll.
 
+## Havas táj és tengerpart
+
+- **Havas táj** (`snow`): havas fenyők (`pine`) a szélek felé, **mély hó** (`drift`) a nehéz terep, jeges patak és tavak úszó jégtáblákkal (`floe`). A jeges víz a terepben ugyanolyan víz, mint a többi: rálépni nem lehet. Díszek: száraz fű, kidőlt fa, tuskó, jégkristály, csont.
+- **Tengerpart** (`coast`, `gen.sea`): a víz a pálya **egyik oldalán** végigfutó tenger. Az oldalt a seed választja: észak, kelet vagy nyugat, dél soha, mert ott érkezik a csapat. A víz csúszkája a tenger szélessége. A part mentén szabad homok, mögötte szakadozott **füves dűnék** (`marram`, nehéz terep), beljebb a homok zöld rétbe vált (`style.inland`, csak a képen). Díszek: kagyló, tengeri csillag, uszadékfa, partra húzott csónak a homokon, virág a füvön; a parton hullámvonalak (`water.surf`).
+- **Folyó vagy tavak a tengerparton:** a víz kb. kétharmada marad tenger, a többi a kért forma; a folyó a tengerbe ömlik.
+- **Lerakott tengerpart-folt:** a tenger a pálya legközelebbi széle felé néz, és ha a folt a pálya széléig ér, ott a széléig kifut. A pálya közepén saját öblöt kap.
+
 ## Folyó vagy tavak (`water.ts`)
 
 A **Víz elrendezése** választó (`waterForm`) mondja meg, hogyan feküdjenek a vizes mezők; a mennyiségüket továbbra is a víz csúszkája adja, és minden biomban működik.
@@ -63,7 +70,7 @@ A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra
 ## Fák mérete és díszek
 
 - **Fák mérete:** csak a képet érinti, a terepet nem. A kisebb fák több is jut egy mezőre (50–60%-nál három), így a kis fás erdő sűrű marad; a nagyobbak ráléphetnek a szomszéd mezőre is (a járhatóságot mindig a terep adja, nem a kép).
-- **Díszek:** biomspecifikus apróságok és kellékek, csak díszek (a járhatóságot nem érintik). Erdő: virág, páfrány, gomba, kidőlt fa, tuskó, ritkán csont; mocsár: gomba, kidőlt fa, tuskó, páfrány, csontváz; mező: sok virág, ritkán tuskó, rönk, csont; sivatag: kaktusz, csontváz, szarvas koponya, száraz rönk. A kapcsoló kikapcsolva egyetlen díszt sem rajzol (a kép ettől tisztább), a sűrűség-csúszka a biom alapgyakoriságát szorozza. A díszek helye a seedből jön: ugyanaz a seed ugyanoda teszi őket.
+- **Díszek:** biomspecifikus apróságok és kellékek, csak díszek (a járhatóságot nem érintik). Erdő: virág, páfrány, gomba, kidőlt fa, tuskó, ritkán csont; mocsár: gomba, kidőlt fa, tuskó, páfrány, csontváz; mező: sok virág, ritkán tuskó, rönk, csont; sivatag: kaktusz, csontváz, szarvas koponya, száraz rönk; havas táj és tengerpart: lásd fent. A kapcsoló kikapcsolva egyetlen díszt sem rajzol (a kép ettől tisztább), a sűrűség-csúszka a biom alapgyakoriságát szorozza. A díszek helye a seedből jön: ugyanaz a seed ugyanoda teszi őket.
 
 ## Hogyan működik
 
@@ -75,10 +82,10 @@ A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra
 A biom **adat** (`shared/src/mapgen/biomes.ts`, `BiomeDef`), a `BIOMES` listába kerül, a renderer és a generátor nem változik:
 
 - `labels`: a három csúszka neve a szerkesztőben.
-- `gen`: elrendezés (`layout`: `open`, `cave`, `rooms`), blobméret, a fal / nehéz terep / víz alaparánya, van-e folyó, mire hajlik a térkép széle (`wall` / `water` / `none`), mivé váljanak az elérhetetlen zsebek.
-- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`, `solid`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`, `dune`) és színei, víz (sekély, mély, hab), díszek a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`, `crystal`, `stalagmite`, `crate`, `barrel`, `beam`, `ore`), mindegyik saját gyakorisággal (`density`), így biomonként más a kínálat.
+- `gen`: elrendezés (`layout`: `open`, `cave`, `rooms`), blobméret, a fal / nehéz terep / víz alaparánya, van-e folyó, tenger-e a víz (`sea`), mire hajlik a térkép széle (`wall` / `water` / `none`), mivé váljanak az elérhetetlen zsebek.
+- `style`: a talaj két árnyalata, a fal fajtája (`canopy`, `deadtree`, `rock`, `solid`, `pine`) és színei, a nehéz terep fajtája (`bush`, `reeds`, `rubble`, `dune`, `drift`, `marram`) és színei, víz (sekély, mély, hab, hullámverés), díszek a talajon és a vízen (`flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`, `crystal`, `stalagmite`, `crate`, `barrel`, `beam`, `ore`, `floe`, `shell`, `starfish`, `boat`), mindegyik saját gyakorisággal (`density`), így biomonként más a kínálat.
 
-Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, patak), **sivatag** (dűnék, vörös sziklák, kaktuszok, oázis), **barlang** és **bánya**. Egy új biom a meglévő sprite-fajtákból (`canopy`, `deadtree`, `rock`, `bush`, `reeds`, `rubble`, `dune`; fal: `solid` (tömör szikla); díszek: `flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`) csak adat; új sprite-fajta (pl. pálma, hó, jég) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
+Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, patak), **sivatag** (dűnék, vörös sziklák, kaktuszok, oázis), **havas táj**, **tengerpart**, **barlang** és **bánya**. Egy új biom a meglévő sprite-fajtákból (`canopy`, `pine`, `deadtree`, `rock`, `bush`, `reeds`, `rubble`, `dune`, `drift`, `marram`; fal: `solid` (tömör szikla); díszek: `flower`, `pebble`, `tuft`, `lily`, `cactus`, `log`, `stump`, `mushroom`, `fern`, `bones`, `skull`) csak adat; új sprite-fajta (pl. pálma) a `render.ts` `drawWall` / `drawDifficult` / `drawScatter` függvényeibe kerül.
 
 ## Korlátok
 

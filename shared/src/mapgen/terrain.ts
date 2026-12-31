@@ -20,7 +20,11 @@ export interface GenOptions {
   water?: number;
   /** How the water lies: rivers or lakes; absent = the biome's own mix. */
   waterForm?: WaterForm;
+  /** Which side the sea of a coast lies on; absent = the seed picks one. */
+  seaSide?: Side;
 }
+
+export type Side = 'n' | 'e' | 's' | 'w';
 
 export interface GeneratedTerrain {
   cols: number;
@@ -96,6 +100,35 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   const free = (i: number) => grid[i] === '.' && !locked[i];
   const countAround = (c: number, r: number, ch: string) => offsetNeighbors(c, r, cols, rows).filter(([cc, rr]) => grid[at(cc, rr)] === ch).length;
 
+  // 0a. the sea: a wavy strip along one side. It takes the whole water share, or two thirds of it when rivers or lakes are asked for too.
+  const seaDist = new Float32Array(N).fill(1e9); // how far a cell lies inland (cells)
+  let seaCells = 0;
+  if (g.sea && wantWater > 0) {
+    // a river runs into the sea, so with one the sea lies at an end of it (rivers cross the shorter side)
+    const sides: Side[] = opts.waterForm === 'river' ? (cols >= rows ? ['n'] : ['w', 'e']) : ['n', 'e', 'w'];
+    const side = opts.seaSide ?? sides[Math.floor(rnd() * sides.length)];
+    const off = (c: number, r: number) =>
+      side === 'n' ? r * 0.866 : side === 's' ? (rows - 1 - r) * 0.866 : side === 'w' ? c + (r & 1) * 0.5 : cols - 1 - c - (r & 1) * 0.5;
+    const line = (c: number, r: number) => off(c, r) - 7 * (fbm(px(c, r) * 0.7, py(r) * 0.7, seed + 53, 3) - 0.5);
+    pick(wantWater * (opts.waterForm ? 0.65 : 1), (c, r) => -line(c, r), free, '~');
+    const queue: number[] = [];
+    for (let i = 0; i < N; i++)
+      if (grid[i] === '~') {
+        seaDist[i] = 0;
+        queue.push(i);
+      }
+    seaCells = queue.length;
+    for (let k = 0; k < queue.length; k++) {
+      const i = queue[k];
+      for (const [cc, rr] of offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows)) {
+        const j = at(cc, rr);
+        if (seaDist[j] < 1e9) continue;
+        seaDist[j] = seaDist[i] + 1;
+        queue.push(j);
+      }
+    }
+  }
+
   // 0. the water in the shape the user asked for. In solid rock it digs its own bed with a walkable bank around it, so it never
   // cuts a cave in two; in a mine the walkways between the rooms cross a river as fords, and lakes stay in the rooms.
   const form = wantWater > 0 ? opts.waterForm : undefined;
@@ -109,9 +142,9 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
       seed,
       rnd,
       neighbors: around,
-      ok: (i) => inside(i, edge) && (form === 'river' || !only || (only[i] === 1 && !keepOut?.[i])),
+      ok: (i) => inside(i, edge) && seaDist[i] > 0 && (form === 'river' || !only || (only[i] === 1 && !keepOut?.[i])),
     };
-    const want = Math.max(1, Math.round(wantWater * N));
+    const want = Math.max(1, Math.round(wantWater * N) - seaCells);
     const river = form === 'river' ? riverWater(wg, want) : null;
     const wet = river?.water ?? lakeWater(wg, want);
     for (const i of wet) {
@@ -282,7 +315,7 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   const waterLeft = Math.max(0, wantWater - riverCells / N);
   // in a mine only the rooms flood (a flooded corridor would cut the mine in two)
   const pondOk = (i: number) => free(i) && (layout !== 'rooms' || (inRoom[i] === 1 && !spine[i]));
-  if (!form && waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), pondOk, '~');
+  if (!form && !g.sea && waterLeft > 0) pick(waterLeft, (c, r) => fbm(px(c, r), py(r), seed + 11, 4) + edgeBonus(c, r, 'water'), pondOk, '~');
 
   // 3. walls (trees, dead trees, rocks)
   if (layout === 'open') pick(wantWall, (c, r) => fbm(px(c, r) * 1.15, py(r) * 1.15, seed + 23, 4) + edgeBonus(c, r, 'wall'), free, '#');
@@ -290,9 +323,20 @@ export function generateTerrain(opts: GenOptions): GeneratedTerrain {
   // 4. difficult ground gathers around walls and water
   const nw = g.nearWall;
   const nWat = g.nearWater;
+  // the dunes of a coast lie in a broken belt behind an open beach
+  const belt = (c: number, r: number) => {
+    if (!seaCells) return 0;
+    const d = seaDist[at(c, r)];
+    return (d < 3 ? -0.7 : 0.4 * clamp(1.8 - d / 5, 0, 1)) + 1.1 * fbm(px(c, r) * 1.2, py(r) * 1.2, seed + 59, 2);
+  };
   pick(
     wantDifficult,
-    (c, r) => 0.45 * fbm(px(c, r) * 1.3, py(r) * 1.3, seed + 37, 3) + nw * (countAround(c, r, '#') / 6) + nWat * (countAround(c, r, '~') / 6) + 0.05 * rnd(),
+    (c, r) =>
+      0.45 * fbm(px(c, r) * 1.3, py(r) * 1.3, seed + 37, 3) +
+      nw * (countAround(c, r, '#') / 6) +
+      nWat * (countAround(c, r, '~') / 6) +
+      belt(c, r) +
+      0.05 * rnd(),
     free,
     ',',
   );

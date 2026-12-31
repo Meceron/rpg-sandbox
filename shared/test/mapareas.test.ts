@@ -260,3 +260,17 @@ test('the walls of a building are painted thinner than their cells, unbroken fro
   assert.equal(join(Math.sqrt(3) * 8.25, 1.5 * 2.49), 'wall');
   assert.equal(two.group[0], two.group[9 * cols + 12]);
 });
+
+test('a placed coast looks at the nearest side of the map, and its sea reaches the rim there', () => {
+  const [cols, rows] = [40, 30];
+  const open = Array.from({ length: rows }, () => '.'.repeat(cols));
+  const put = (a: Omit<GenArea, 'kind'>) => stampAreas(open, cols, rows, [{ kind: 'coast', ...a }], FOREST);
+  const wet = (s: string) => s.split('~').length - 1;
+  assert.equal(wet(put({ col: 0, row: 0, w: cols, h: 10 })[0]), cols, 'the whole north side');
+  assert.equal(wet(put({ col: 0, row: 20, w: cols, h: 10 })[rows - 1]), cols, 'the whole south side');
+  const column = (t: string[], c: number) => wet(t.map((l) => l[c]).join(''));
+  assert.equal(column(put({ col: 0, row: 0, w: 12, h: rows }), 0), rows, 'the west side');
+  assert.equal(column(put({ col: 28, row: 0, w: 12, h: rows }), cols - 1), rows, 'the east side');
+  const bay = put({ col: 4, row: 10, w: 14, h: 11 });
+  assert.ok(wet(bay.join('')) > 5, 'away from the rim it is a bay of its own');
+});

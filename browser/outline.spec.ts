@@ -50,6 +50,7 @@ test('the places of a new adventure become scenes, and enemies are suggested for
   await page.getByRole('button', { name: 'Pálya szerkesztése' }).click();
   await dmMode(page, 'Lények');
   await command(page, 'Ajánlás');
+  await expect(ideas.getByLabel('Milyen tájon')).toHaveValue('desert'); // as the map was drawn
   await ideas.getByRole('button', { name: 'A pályára' }).first().click();
   await expect(page.locator('g.token').first()).toBeVisible();
 });

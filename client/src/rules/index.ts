@@ -107,6 +107,8 @@ export interface EncounterIdeasProps {
   monsters: MonsterDef[];
   /** The enemies who are there already. */
   already: { cr: string; count: number }[];
+  /** The landscape of the map the fight is on, where it is known. */
+  land?: string;
   /** What the button of a suggestion says. */
   action: string;
   onAccept: (foes: EncounterEntry[]) => void;
@@ -142,6 +144,8 @@ export interface RulesUi {
     levels: number[],
     difficulty: 'low' | 'moderate' | 'high',
     monsters: MonsterDef[],
+    /** The landscape of the map; where nobody fitting lives there, anybody may come. */
+    land?: string,
   ) => EncounterEntry[];
   /** The character sheet and the creation wizard; without them the basic ones (name, notes, the system's own data) are used. */
   CharacterSheet?: ComponentType<SheetProps>;
