@@ -30,7 +30,8 @@ export function namesAt(def: SystemDef, place: FormulaPlace): FormulaName[] {
   const columns = new Map<string, FormulaName>();
   for (const l of def.lists)
     for (const c of l.columns)
-      if (c.type === 'number' && !columns.has(c.id)) columns.set(c.id, { id: `item.${c.id}`, label: whose(`${l.name}: ${c.name}`), group: 'Ami a kezében van' });
+      if (c.type === 'number' && !columns.has(c.id))
+        columns.set(c.id, { id: `item.${c.id}`, label: whose(`${l.name}: ${c.name}`), group: 'Ami a kezében van' });
   const counted = def.derived
     .slice(0, place.at === 'derived' ? place.index : undefined)
     .map((d) => ({ id: d.id, label: whose(d.name), group: 'Számolt értékek' }));
@@ -119,7 +120,8 @@ export function gapBefore(pieces: FormulaPiece[], i: number): boolean {
   if (i === 0) return false;
   const [now, last] = [pieces[i], pieces[i - 1]];
   if (now.text === ')' || now.text === ';' || last.text === '(') return false;
-  if (now.text === '(') return last.kind === 'sign' ? !isSignOfValue(pieces, i - 1) : [FORMULA_WORDS.and, FORMULA_WORDS.or, FORMULA_WORDS.not].includes(last.text);
+  if (now.text === '(')
+    return last.kind === 'sign' ? !isSignOfValue(pieces, i - 1) : [FORMULA_WORDS.and, FORMULA_WORDS.or, FORMULA_WORDS.not].includes(last.text);
   return !isSignOfValue(pieces, i - 1);
 }
 function isSignOfValue(pieces: FormulaPiece[], i: number): boolean {
@@ -131,9 +133,7 @@ function isSignOfValue(pieces: FormulaPiece[], i: number): boolean {
 /** A stored formula as the editor's text box shows it. */
 export function formulaToText(src: string, names: FormulaName[]): string {
   const pieces = formulaPieces(src, names);
-  return pieces
-    .map((p, i) => (gapBefore(pieces, i) ? ' ' : '') + (p.kind === 'name' ? `[${p.text}]` : p.kind === 'lost' ? `[?${p.text}]` : p.text))
-    .join('');
+  return pieces.map((p, i) => (gapBefore(pieces, i) ? ' ' : '') + (p.kind === 'name' ? `[${p.text}]` : p.kind === 'lost' ? `[?${p.text}]` : p.text)).join('');
 }
 
 const TYPED = /\s*(?:(\d+(?:[.,]\d+)?)|\[([^\]]*)\]|([\p{L}_][\p{L}\d_]*(?:\.[\p{L}_][\p{L}\d_]*)?)|(>=|<=|==|!=|[-+*/(),<>;=×÷−≥≤≠:]))/uy;
@@ -165,7 +165,12 @@ export function textToFormula(text: string, names: FormulaName[]): string {
       out.push(id);
     }
   }
-  const formula = out.join(' ').replace(/ ,/g, ',').replace(/\( /g, '(').replace(/ \)/g, ')').replace(/\b(min|max|if|floor|ceil|round|abs) \(/g, '$1(');
+  const formula = out
+    .join(' ')
+    .replace(/ ,/g, ',')
+    .replace(/\( /g, '(')
+    .replace(/ \)/g, ')')
+    .replace(/\b(min|max|if|floor|ceil|round|abs) \(/g, '$1(');
   formulaNames(formula); // is it a formula at all?
   return formula;
 }

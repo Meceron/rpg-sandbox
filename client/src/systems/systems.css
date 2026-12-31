@@ -1,0 +1,316 @@
+/* The rules editor (systems/): pages at the left, the chosen one in the middle, the trial at the right. */
+.sysed {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 390px;
+}
+.sysed-nav,
+.sysed-trial {
+  background: var(--bg2);
+  padding: 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sysed-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-right: 1px solid var(--line);
+}
+.sysed-nav h2 {
+  margin: 8px 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.sysed-trial {
+  border-left: 1px solid var(--line);
+}
+.sysed-page {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  font-weight: 600;
+  text-align: left;
+}
+:root .sysed-page.on {
+  background: var(--accent-1);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.sysed-count {
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--red);
+  color: #1a0a06;
+  text-align: center;
+  text-shadow: none;
+}
+.sysed-save {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sysed-save p {
+  margin: 0;
+}
+.sysed-main {
+  overflow-y: auto;
+  /* room for the values offered under the last formula */
+  padding: 14px 18px 320px;
+}
+.sysed-main > *,
+.sysed-list > * {
+  max-width: 1100px;
+}
+.sysed-part + .sysed-part {
+  margin-top: 26px;
+}
+.sysed-part > h3,
+.sysed-list > h3 {
+  margin: 0 0 6px;
+}
+.sysed-list > h3:not(:first-child) {
+  margin-top: 26px;
+}
+.sysed-part h4 {
+  margin: 18px 0 6px;
+}
+.sysed-part > label {
+  max-width: 640px;
+}
+.sysed-line,
+.sysed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 8px 0;
+}
+.sysed-row > .row-tools,
+.sysed-row > button {
+  margin-left: auto;
+}
+.sysed-plus {
+  padding-bottom: 8px;
+  color: var(--muted);
+}
+:is(.sysed-line, .sysed-row) > :is(label.inline) {
+  padding-bottom: 7px;
+}
+:is(.sysed-line, .sysed-row) > .fx {
+  flex: 1 1 200px;
+}
+.row-tools {
+  display: inline-flex;
+  gap: 3px;
+  padding-bottom: 3px;
+}
+.sysed-table {
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+.sysed-table th {
+  text-align: left;
+  font-weight: normal;
+  color: var(--muted);
+}
+.sysed-table :is(th, td) {
+  padding: 3px 8px 3px 0;
+}
+.sysed-card {
+  margin-bottom: 14px;
+}
+.sysed-card input[type='color'] {
+  width: 48px;
+  height: 32px;
+  padding: 2px;
+}
+.sysed-card.outcome {
+  border-left: 4px solid var(--line);
+}
+.sysed-card.outcome.hit {
+  border-left-color: var(--gold);
+}
+.sysed input.wrong {
+  border-color: var(--red);
+}
+.sysed-problems {
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--red);
+  background: var(--bg2);
+}
+.sysed-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.sysed-problems .btn-link {
+  padding: 1px 0;
+  text-align: left;
+}
+
+/* a new action or page part stands apart from the last one */
+.sysed-main > button {
+  margin-top: 22px;
+}
+
+/* a formula: drawn in pieces, a text box with what can be put in it while it is written */
+.fx {
+  min-width: 0;
+  position: relative;
+}
+.fx-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 14px;
+}
+:root .fx-view {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px;
+  text-align: left;
+  font-weight: normal;
+  line-height: 1.7;
+  background: var(--bg);
+  border: 1px solid var(--accent-line, var(--line));
+  color: var(--text);
+  text-shadow: none;
+  box-shadow: none;
+  cursor: text;
+}
+:root .fx.wrong .fx-view {
+  border-color: var(--red);
+}
+.fx-view .fx-name,
+.fx-lost {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg3);
+  white-space: nowrap;
+}
+.fx-lost {
+  border-color: var(--red);
+  color: var(--danger-text);
+}
+.fx-word {
+  color: var(--gold);
+}
+.fx-example {
+  flex: none;
+  color: var(--muted);
+}
+.fx > .error {
+  margin: 3px 0 0;
+}
+.fx-edit textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 34px;
+  field-sizing: content;
+  resize: none;
+}
+.fx-palette {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  left: 0;
+  width: max(100%, 460px);
+  max-height: 300px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--bg2);
+  border: 1px solid var(--gold);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+}
+.sysed-line > .fx:last-child:not(:first-child, :nth-child(2)) .fx-palette {
+  left: auto;
+  right: 0;
+}
+.fx-state {
+  margin: 0 0 6px;
+}
+.fx-tools,
+.fx-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+.fx-names > span {
+  flex-basis: 100%;
+}
+:is(.fx-tools, .fx-names) button {
+  padding: 2px 8px;
+}
+
+/* the trial */
+.sysed-trial > h3 {
+  margin: 0;
+}
+.trial-shares {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.trial-shares li {
+  display: contents;
+}
+.trial-shares b {
+  text-align: right;
+}
+.trial-bar {
+  height: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.trial-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+}
+.trial-bar > .hit {
+  background: var(--gold);
+}
+
+/* the list of the systems */
+.sysed-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+.sysed-systems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sysed-systems li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sysed-systems p {
+  margin: 2px 0 0;
+}
+.sysed-systems .chip {
+  margin-left: 8px;
+}

@@ -5,6 +5,7 @@ import {
   RESERVED,
   cleanSheet,
   columnId,
+  diceOdds,
   formulaProblem,
   formulaToText,
   isRaw,
@@ -142,9 +143,10 @@ test('the trial: how often an outcome comes and what is lost on the average', ()
     r.shares.map((s) => s.name),
     ['találat', 'mellé'],
   );
-  assert.ok(Math.abs(r.shares[0].share - 0.6) < 0.03, String(r.shares[0].share));
-  assert.ok(Math.abs(r.losses[0].amount - 4.5) < 0.3, String(r.losses[0].amount));
-  assert.deepEqual(tryAction(d, d.actions[0], { sheet, item: sword }, { sheet, item: sword }), r, 'the same every time');
+  assert.ok(Math.abs(r.shares[0].share - 0.6) < 1e-9, String(r.shares[0].share));
+  assert.ok(Math.abs(r.losses[0].amount - 4.5) < 1e-9, String(r.losses[0].amount));
+  const two = new Map(diceOdds({ count: 2, sides: 6, plus: 1 }));
+  assert.ok(Math.abs(two.get(8)! - 6 / 36) < 1e-9 && two.size === 11);
   // no outcome fits: it is told
   d.actions[0].outcomes.pop();
   assert.equal(tryAction(d, d.actions[0], { sheet, item: sword }, { sheet, item: sword }, -100).shares.at(-1)!.name, 'nincs hatása');

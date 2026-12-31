@@ -9,7 +9,7 @@ test('the world editor puts a world together from books; the character form then
   await login(page, ADMIN, ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
   await page.getByTitle(/Melyik világot szerkeszted/).selectOption('sandbox');
-  await page.getByRole('button', { name: 'Szabályok', exact: true }).click();
+  await page.getByRole('button', { name: 'Könyvek', exact: true }).click();
   const tab = page.locator('.world-rules');
   await expect(tab.getByRole('heading', { name: /Üres homokozó: szabálykönyvek/ })).toBeVisible();
   await expect(tab.getByText('Nincs saját lista')).toBeVisible();
@@ -25,7 +25,7 @@ test('the world editor puts a world together from books; the character form then
   await page.reload();
   await page.getByRole('button', { name: /Világszerkesztő/ }).click();
   await page.getByTitle(/Melyik világot szerkeszted/).selectOption('sandbox');
-  await page.getByRole('button', { name: 'Szabályok', exact: true }).click();
+  await page.getByRole('button', { name: 'Könyvek', exact: true }).click();
   await expect(tab.getByRole('heading', { name: 'A világ könyvei (2)' })).toBeVisible();
 
   // back to how it was, so the other tests find the world untouched

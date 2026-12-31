@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import {
   GENERIC_ENGINE,
   cleanSheet,
+  formulaToText,
   getRuleset,
   heldItem,
+  namesAt,
   readDice,
   sheetNumbers,
   tokenTracks,
@@ -13,6 +15,7 @@ import {
   type RoomView,
   type SystemDef,
   type SystemItem,
+  type SystemList,
   type SystemSheet,
   type SystemTokenExt,
   type TokenView,
@@ -23,6 +26,8 @@ import { NumInput } from '../../Panels';
 import { PortraitEditor } from '../../Portrait';
 import { diceOf, thrownFor } from './dice';
 
+/** How a value is counted, with the names of the sheet. */
+const readable = (def: SystemDef, formula: string): string => formulaToText(formula, namesAt(def, { at: 'sheet' })).replace(/[[\]]/g, '');
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 /** The fields, the counted values and the lists of a creature, all from the description. */
@@ -62,88 +67,91 @@ export function SheetFields({ def, sheet, onChange }: { def: SystemDef; sheet: S
         <legend>Számolt értékek{first ? ` (${first.name})` : ''}</legend>
         <div className="sys-stats">
           {def.derived.map((d) => (
-            <span key={d.id} className="chip" title={d.formula}>
+            <span key={d.id} className="chip" title={readable(def, d.formula)}>
               {d.name} <b>{round(numbers[d.id])}</b>
             </span>
           ))}
           {def.tracks.map((t) => (
-            <span key={t.id} className="chip" title={`${t.name}: ${t.max}`}>
+            <span key={t.id} className="chip" title={`${t.name}: ${readable(def, t.max)}`}>
               {t.short} <b>{trackMax(t, numbers)}</b>
             </span>
           ))}
         </div>
       </fieldset>
-      {def.lists.map((list) => {
-        const items = sheet.items[list.id] ?? [];
-        const patch = (id: string, p: Partial<SystemItem>) =>
-          setItems(
-            list.id,
-            items.map((i) => (i.id === id ? ({ ...i, ...p } as SystemItem) : i)),
-          );
-        return (
-          <fieldset key={list.id} className="sys-group">
-            <legend>{list.name}</legend>
-            {!!items.length && (
-              <div className="sys-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Név</th>
-                      {list.columns.map((c) => (
-                        <th key={c.id}>{c.name}</th>
-                      ))}
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((i) => (
-                      <tr key={i.id}>
-                        <td>
-                          <input aria-label={`${list.name}: név`} value={i.name} maxLength={40} onChange={(e) => patch(i.id, { name: e.target.value })} />
-                        </td>
-                        {list.columns.map((c) => (
-                          <td key={c.id}>
-                            {c.type === 'dice' ? (
-                              <DiceInput label={`${i.name}: ${c.name}`} value={String(i[c.id])} onCommit={(v) => patch(i.id, { [c.id]: v })} />
-                            ) : (
-                              <NumInput value={Number(i[c.id])} width={56} onCommit={(n) => patch(i.id, { [c.id]: n })} />
-                            )}
-                          </td>
-                        ))}
-                        <td>
-                          <button
-                            className="btn-mini danger"
-                            title={`${i.name} törlése`}
-                            onClick={() =>
-                              setItems(
-                                list.id,
-                                items.filter((x) => x.id !== i.id),
-                              )
-                            }
-                          >
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <button
-              disabled={items.length >= 20}
-              onClick={() =>
-                setItems(list.id, [
-                  ...items,
-                  { id: Math.random().toString(36).slice(2, 10), name: 'Új', ...Object.fromEntries(list.columns.map((c) => [c.id, c.default])) } as SystemItem,
-                ])
-              }
-            >
-              + Új sor
-            </button>
-          </fieldset>
-        );
-      })}
+      {def.lists.map((list) => (
+        <fieldset key={list.id} className="sys-group">
+          <legend>{list.name}</legend>
+          <ItemRows list={list} items={sheet.items[list.id] ?? []} onChange={(items) => setItems(list.id, items)} />
+        </fieldset>
+      ))}
+    </>
+  );
+}
+
+/** The rows of a list of the sheet (weapons): the name and the columns of the description. */
+export function ItemRows({
+  list,
+  items,
+  onChange,
+  max = 20,
+}: {
+  list: SystemList;
+  items: SystemItem[];
+  onChange: (items: SystemItem[]) => void;
+  max?: number;
+}) {
+  const patch = (id: string, p: Partial<SystemItem>) => onChange(items.map((i) => (i.id === id ? ({ ...i, ...p } as SystemItem) : i)));
+  return (
+    <>
+      {!!items.length && (
+        <div className="sys-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Név</th>
+                {list.columns.map((c) => (
+                  <th key={c.id}>{c.name}</th>
+                ))}
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    <input aria-label={`${list.name}: név`} value={i.name} maxLength={40} onChange={(e) => patch(i.id, { name: e.target.value })} />
+                  </td>
+                  {list.columns.map((c) => (
+                    <td key={c.id}>
+                      {c.type === 'dice' ? (
+                        <DiceInput label={`${i.name}: ${c.name}`} value={String(i[c.id])} onCommit={(v) => patch(i.id, { [c.id]: v })} />
+                      ) : (
+                        <NumInput value={Number(i[c.id])} width={56} onCommit={(n) => patch(i.id, { [c.id]: n })} />
+                      )}
+                    </td>
+                  ))}
+                  <td>
+                    <button className="btn-mini danger" title={`${i.name} törlése`} onClick={() => onChange(items.filter((x) => x.id !== i.id))}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <button
+        disabled={items.length >= max}
+        onClick={() =>
+          onChange([
+            ...items,
+            { id: Math.random().toString(36).slice(2, 10), name: 'Új', ...Object.fromEntries(list.columns.map((c) => [c.id, c.default])) } as SystemItem,
+          ])
+        }
+      >
+        + Új sor
+      </button>
     </>
   );
 }
@@ -294,7 +302,7 @@ function ActionPanel({ view, send, token, targeting }: RulesPanelProps) {
       <h3>⚔ Harc</h3>
       <div className="sys-stats">
         {def.derived.map((d) => (
-          <span key={d.id} className="chip small" title={d.formula}>
+          <span key={d.id} className="chip small" title={readable(def, d.formula)}>
             {d.name} <b>{round(numbers[d.id])}</b>
           </span>
         ))}

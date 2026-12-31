@@ -13,7 +13,7 @@ docker compose exec server npm run roles -w server -- revoke <felhasználónév>
 
 A szerepek az adatbázis `roles` táblájában vannak (a parancssori kiadás újraindítás nélkül, azonnal érvényesül); a szerepet így az adhatja ki, aki a szerver adatmappájához fér.
 
-A szerkesztő saját, teljes képernyős felület: fent a világ választója és a részek (Térképek, Szabályok, Tárgyak, Bestiary, Varázslatok, Faj / háttér / feat, Csomagok), a **Térképek** részben balra a térképek fája (kereshető, összecsukható, a ◂ gombbal elrejthető), mellette a kiválasztott térkép és alatta a parancspanel.
+A szerkesztő saját, teljes képernyős felület: fent a világ választója és a részek (Térképek, Szabályrendszer, Könyvek, Tárgyak, Bestiary, Varázslatok, Faj / háttér / feat, Csomagok), a **Térképek** részben balra a térképek fája (kereshető, összecsukható, a ◂ gombbal elrejthető), mellette a kiválasztott térkép és alatta a parancspanel.
 
 - **Harci térkép szerkesztése a DM eszközeivel**: a térkép ugyanazon az asztalon fekszik, mint a kalandban, ugyanazzal a parancspanellel: terep, vékony falak, zárak (Alt + jobb kattintás az ajtóra), berendezés és saját képei, lények a bestiaryból vagy kézzel, ládák, köd, látótáv, fény, dobások, varázslatok. A **Jelenetek** helyén két másik fül van: **Térkép** (kép és rács, VTT-fájl, generátor, a térkép adatai és törlése) és **Pinek**. Minden változás azonnal a térképre kerül, mentés gomb nincs.
 - **Mi várja a csapatot**: amit itt előkészítesz (lények, ládák, bútorok, fény, köd), az a kaland pályáján a csapat **első érkezésekor** (vagy **↺ Elölről** után) jelenik meg. Ahol a csapat már járt, ott a kaland saját állása marad. Egy lény rejtve is várhat: hozzáadáskor a **rejtett** jelölővel, vagy később a **Játék** fül **Elrejtés** gombjával.
@@ -53,7 +53,23 @@ Az `import:dungeons` a hat új dungeont (a Halottbánya mellé) **harci térkép
 
 ## Új világ
 
-(🌍 Világszerkesztő → **Új világ**): név, leírás, szabályrendszer. A világ üres atlasszal indul, és a **Szabályok** fül nyílik meg, ahol a könyveit kapja. Telepített csomagként él (`DATA_DIR`, lásd [PACKS.md](PACKS.md)): a **Csomagok** fülön kivihető zipbe (a könyvlistájával együtt) és eltávolítható, ha nem játszik benne kaland. Az azonosítója a nevéből készül; két világnak nem lehet azonos neve.
+(🌍 Világszerkesztő → **Új világ**): név, leírás, szabályrendszer. A világ üres atlasszal indul, és a **Könyvek** fül nyílik meg, ahol a könyveit kapja. Telepített csomagként él (`DATA_DIR`, lásd [PACKS.md](PACKS.md)): a **Csomagok** fülön kivihető zipbe (a könyvlistájával együtt) és eltávolítható, ha nem játszik benne kaland. Az azonosítója a nevéből készül; két világnak nem lehet azonos neve.
+
+## Saját szabályrendszer (szabályszerkesztő)
+
+(🌍 Világszerkesztő → **Szabályrendszer**, csak világszerkesztő/admin): egy játék szabályai kód nélkül. Új rendszer egy egyszerű mintából vagy egy másik, adatból leírt rendszer (például a M.A.G.U.S. próbaváltozat) másolatából indul. A D&D 5e szabályai programkódban vannak, ezek itt nem szerkeszthetők.
+
+- **Alapok:** név, leírás, kezdeményezés, mozgás, méretarány.
+- **Karakterlap:** a beírható mezők csoportokban.
+- **Számolt értékek:** képletek a lap mezőiből és a kézben tartott eszközből.
+- **Sávok:** ami fogy és gyógyul; a fő sáv látszik a térképen.
+- **Felszerelés:** listák (fegyverek) saját oszlopokkal.
+- **Akciók:** kocka + valami a célpont egyik értéke ellen, sebzéskocka, és sorban a kimenetelek a feltételeikkel.
+- **Állapotok:** a tokenre tehető jelek és a szabálykereső magyarázatai.
+
+A képletek a lap neveivel íródnak (`legnagyobb(0; [Erő] − 10)`); kattintásra a mező alatt megjelenik minden, ami ott használható. A hibás képlet mellett ott az oka, és amíg van hiba, menteni nem lehet. Jobbra a **Próba** két lénnyel megmutatja a lapot és azt, melyik kimenetel milyen gyakori. A mentetlen munka a böngészőben megmarad.
+
+**A mentés azonnal érvényes** minden kalandban, amelyik a rendszert játssza: a nyitott asztalok frissülnek, a hősök és az ellenfelek életereje az új képletet követi (kivéve, amit a DM kézzel írt át). Egy mező átnevezése nem töröl adatot. Használatban lévő rendszer nem törölhető.
 
 ## Saját faj, háttér és feat
 
@@ -67,7 +83,7 @@ Az új bejegyzés a világ egyik könyvébe (telepített csomagéba is, pl. PHB2
 
 ## Világ több szabálykönyvből
 
-(🌍 Világszerkesztő → fent válaszd ki a világot → **Szabályok**, csak világszerkesztő/admin): pipáld be, mely könyvekből (lexikonokból, telepített csomagokból) álljon össze a világ, könyvenként fajtára szűkítve is (pl. csak a varázslatai). A világ asztalai és karakterei **pontosan ezeket** látják, a „Szabálykönyv” saját listája helyett; ha két könyvben azonos nevű bejegyzés van, a **listában lejjebb álló** könyvé marad (↑ ↓). „Alaphelyzet”: a világ úgy játszik, mint eddig. Új kalandnál és **új karakternél először a világot** választod; ha a világ saját könyvekből áll, szabálykönyvet nem kell választani (a választó eltűnik), különben a világhoz illő szabálykönyvek közül lehet. Ilyen világban az ott készült karakter a világ bármelyik asztalához csatlakozhat. Figyelem: a világ listája azokra az asztalokra is érvényes, amelyeknek a szabálykönyve ezt a világot adja alapul (pl. az „Üres homokozó” a keretrendszer presetjeinek).
+(🌍 Világszerkesztő → fent válaszd ki a világot → **Könyvek**, csak világszerkesztő/admin): pipáld be, mely könyvekből (lexikonokból, telepített csomagokból) álljon össze a világ, könyvenként fajtára szűkítve is (pl. csak a varázslatai). A világ asztalai és karakterei **pontosan ezeket** látják, a „Szabálykönyv” saját listája helyett; ha két könyvben azonos nevű bejegyzés van, a **listában lejjebb álló** könyvé marad (↑ ↓). „Alaphelyzet”: a világ úgy játszik, mint eddig. Új kalandnál és **új karakternél először a világot** választod; ha a világ saját könyvekből áll, szabálykönyvet nem kell választani (a választó eltűnik), különben a világhoz illő szabálykönyvek közül lehet. Ilyen világban az ott készült karakter a világ bármelyik asztalához csatlakozhat. Figyelem: a világ listája azokra az asztalokra is érvényes, amelyeknek a szabálykönyve ezt a világot adja alapul (pl. az „Üres homokozó” a keretrendszer presetjeinek).
 
 ### Játék a térkép képén
 

@@ -233,20 +233,30 @@ export interface TrialResult {
   losses: { track: string; amount: number }[];
 }
 
-/** A small random source of its own: the same system shows the same numbers. */
-function seeded(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Every sum some dice can give, with its chance. */
+export function diceOdds(d: DiceSpec): [sum: number, chance: number][] {
+  let odds = new Map([[d.plus, 1]]);
+  for (let i = 0; i < d.count; i++) {
+    const next = new Map<number, number>();
+    for (const [sum, p] of odds) for (let k = 1; k <= d.sides; k++) next.set(sum + k, (next.get(sum + k) ?? 0) + p / d.sides);
+    odds = next;
+  }
+  return [...odds];
+}
+/** The most sums of one throw that are looked at one by one; of more (a handful of d100) every few are taken together. */
+const MOST_SUMS = 150;
+function thinned(odds: [number, number][]): [number, number][] {
+  const step = Math.ceil(odds.length / MOST_SUMS);
+  if (step === 1) return odds;
+  const out: [number, number][] = [];
+  for (let i = 0; i < odds.length; i += step) {
+    const part = odds.slice(i, i + step);
+    out.push([part[Math.floor(part.length / 2)][0], part.reduce((sum, [, p]) => sum + p, 0)]);
+  }
+  return out;
 }
 
-const TRIALS = 4000;
-
-/** Try an action many times: who does it with what, against whom. The system must be free of problems. */
+/** The chances of an action: who does it with what, against whom. The system must be free of problems. */
 export function tryAction(
   def: SystemDef,
   action: SystemAction,
@@ -254,29 +264,24 @@ export function tryAction(
   target: { sheet: SystemSheet; item?: SystemItem },
   mod = 0,
 ): TrialResult {
-  const rng = seeded(7);
-  const thrown = (d: DiceSpec) => {
-    let sum = d.plus;
-    for (let i = 0; i < d.count; i++) sum += 1 + Math.floor(rng() * d.sides);
-    return sum;
-  };
   const mine = sheetNumbers(def, who.sheet, who.item);
   const theirs = sheetNumbers(def, target.sheet, target.item);
-  const roll = readDice(action.dice)!;
-  const damage = damageDice(action, who.item);
+  const harm = damageDice(action, who.item);
+  const damages: [number | undefined, number][] = harm ? thinned(diceOdds(harm)) : [[undefined, 1]];
   const came = new Map<unknown, number>();
   const lost = new Map<string, number>();
-  for (let i = 0; i < TRIALS; i++) {
-    const r = resolveAction(action, mine, theirs, { roll: thrown(roll), damage: damage ? thrown(damage) : undefined, mod });
-    came.set(r.outcome, (came.get(r.outcome) ?? 0) + 1);
-    for (const l of r.losses) lost.set(l.track, (lost.get(l.track) ?? 0) + l.amount);
-  }
+  for (const [roll, p] of thinned(diceOdds(readDice(action.dice)!)))
+    for (const [damage, q] of damages) {
+      const r = resolveAction(action, mine, theirs, { roll, damage, mod });
+      came.set(r.outcome, (came.get(r.outcome) ?? 0) + p * q);
+      for (const l of r.losses) lost.set(l.track, (lost.get(l.track) ?? 0) + l.amount * p * q);
+    }
   const none = came.get(undefined) ?? 0;
   return {
     shares: [
-      ...action.outcomes.map((o) => ({ name: o.name, hit: o.hit, share: (came.get(o) ?? 0) / TRIALS })),
-      ...(none ? [{ name: 'nincs hatása', hit: false, share: none / TRIALS }] : []),
+      ...action.outcomes.map((o) => ({ name: o.name, hit: o.hit, share: came.get(o) ?? 0 })),
+      ...(none ? [{ name: 'nincs hatása', hit: false, share: none }] : []),
     ],
-    losses: [...lost].map(([track, sum]) => ({ track, amount: sum / TRIALS })),
+    losses: [...lost].map(([track, amount]) => ({ track, amount })),
   };
 }

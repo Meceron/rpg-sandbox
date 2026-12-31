@@ -80,9 +80,10 @@ export class RuleSystems {
 
   /** Put the saved systems into the registry (at start, after the modules of the repository, before the worlds that name them). */
   load(): string[] {
-    const saved = openDb(this.dataDir)
-      .prepare('SELECT key, value FROM meta WHERE substr(key, 1, ?) = ? ORDER BY key')
-      .all(KEY.length, KEY) as { key: string; value: string }[];
+    const saved = openDb(this.dataDir).prepare('SELECT key, value FROM meta WHERE substr(key, 1, ?) = ? ORDER BY key').all(KEY.length, KEY) as {
+      key: string;
+      value: string;
+    }[];
     for (const { key, value } of saved) {
       const id = key.slice(KEY.length);
       try {
@@ -143,7 +144,11 @@ export class RuleSystems {
       base = from;
     }
     const taken = (id: string) =>
-      !!modules.get('rules', id) || !!modules.get('preset', id) || !!openDb(this.dataDir).prepare('SELECT 1 FROM meta WHERE key = ?').get(KEY + id);
+      !!modules.get('rules', id) ||
+      !!modules.get('preset', id) ||
+      !!openDb(this.dataDir)
+        .prepare('SELECT 1 FROM meta WHERE key = ?')
+        .get(KEY + id);
     const root = slug(name) || 'rendszer';
     let id = root;
     for (let n = 2; taken(id); n++) id = `${root}-${n}`;

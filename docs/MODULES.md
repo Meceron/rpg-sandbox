@@ -27,7 +27,7 @@ Az azonosító (`id`) kisbetű, szám és kötőjel, fajtánként egyedi. A hib�
 
 Kód nélkül is megy: a világszerkesztő **Új világ** gombja ugyanezt a `DATA_DIR`-be teszi ([WORLD.md](WORLD.md)).
 
-A `rules` listája szűkíti, mely szabályrendszerrel játszható (üres vagy hiányzó = bármelyikkel). A világ a **saját könyveit** is megnevezheti (`"lexicons": [{ "id": "wow" }, { "id": "xphb", "only": ["spells"] }]`, a világ-csomag `pack.json`-ja is); a világszerkesztő **Szabályok** füle ezt a listát felülírja (az adatbázisban tárolva). Ha egy világnak van listája, az asztalai pontosan azokat a könyveket látják (a preset listája és a telepített csomagok helyett), azonos nevű bejegyzésnél a listában későbbi könyv nyer. A világ atlasza külön tárolódik (`DATA_DIR/worlds/<id>/`, az `azeroth` a régi helyén). A világszerkesztő (🌍) fejlécében világválasztó jelenik meg, ha több világ van; az atlasz-API-k `?world=<id>`-t vesznek. Hogy valaki játsszon vele, kell hozzá egy preset (lásd lent), vagy új kalandnál a világválasztó.
+A `rules` listája szűkíti, mely szabályrendszerrel játszható (üres vagy hiányzó = bármelyikkel). A világ a **saját könyveit** is megnevezheti (`"lexicons": [{ "id": "wow" }, { "id": "xphb", "only": ["spells"] }]`, a világ-csomag `pack.json`-ja is); a világszerkesztő **Könyvek** füle ezt a listát felülírja (az adatbázisban tárolva). Ha egy világnak van listája, az asztalai pontosan azokat a könyveket látják (a preset listája és a telepített csomagok helyett), azonos nevű bejegyzésnél a listában későbbi könyv nyer. A világ atlasza külön tárolódik (`DATA_DIR/worlds/<id>/`, az `azeroth` a régi helyén). A világszerkesztő (🌍) fejlécében világválasztó jelenik meg, ha több világ van; az atlasz-API-k `?world=<id>`-t vesznek. Hogy valaki játsszon vele, kell hozzá egy preset (lásd lent), vagy új kalandnál a világválasztó.
 
 ## Új lexikon (könyv)
 
@@ -57,7 +57,7 @@ A preset `packPrefix` mezője (nem kötelező, pl. `"dnd5e-2014-"`) azt mondja, 
 
 ## Új szabályrendszer kód nélkül (a közös motor)
 
-Ha a `module.json`-ban `"engine": "generic"` áll, a rendszert a `system` blokk írja le, és kód nem kell hozzá: a karakterlapot, a harci panelt és a sávokat a kliens ebből rajzolja ki, a szerver ebből számol. Minta: `modules/rules-magus` (M.A.G.U.S. próbaváltozat). A leírás formátuma és ellenőrzése: `shared/src/system.ts`, a motor: `server/src/rules/generic.ts`.
+Ha a `module.json`-ban `"engine": "generic"` áll, a rendszert a `system` blokk írja le, és kód nem kell hozzá: a karakterlapot, a harci panelt és a sávokat a kliens ebből rajzolja ki, a szerver ebből számol. Ugyanez a leírás a világszerkesztő **Szabályrendszer** fülén kód nélkül is elkészíthető ([WORLD.md](WORLD.md)): az ott készült rendszerek az adatbázisban vannak (`meta`, `rule_system:<id>`, `server/src/systems.ts`), és mindegyikhez azonos azonosítójú preset tartozik. Minta: `modules/rules-magus` (M.A.G.U.S. próbaváltozat). A leírás formátuma és ellenőrzése: `shared/src/system.ts`, a motor: `server/src/rules/generic.ts`.
 
 | rész | mi ez |
 |---|---|

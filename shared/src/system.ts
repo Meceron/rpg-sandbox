@@ -328,7 +328,7 @@ export interface SystemSheet {
 const MAX_ITEMS = 20;
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
 
-function cleanItems(list: SystemList, raw: unknown): SystemItem[] {
+export function cleanItems(list: SystemList, raw: unknown): SystemItem[] {
   const seen = new Set<string>();
   return (Array.isArray(raw) ? raw : []).slice(0, MAX_ITEMS).flatMap((x, i) => {
     if (!x || typeof x !== 'object') return [];
