@@ -22,7 +22,7 @@ Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs
 
 ## Mit tud
 
-### Biomok (hat darab)
+### Biomok (nyolc darab)
 
 | Biom | Jellemzők |
 |---|---|
@@ -30,12 +30,14 @@ Az atlaszt a kalandból nem módosítja: az a világszerkesztő dolga. Itt nincs
 | 🐸 Mocsár | sötét víz, iszapos sás, száraz fák, a szárazabb föld szigetek |
 | 🌾 Mező | nyílt virágos rét, magas fű, szikla-kibúvások, patak és tavak |
 | 🏜️ Sivatag | homok, dűnék (nehéz terep), vörös sziklák, kaktuszok, oázisok |
+| ❄️ Havas táj | havas fenyők, mély hó (nehéz terep), jeges patak és tavak jégtáblákkal |
+| 🏖️ Tengerpart | tenger a pálya egyik oldalán, homokos part csónakokkal, füves dűnék (nehéz terep), sziklák, beljebb zöld rét |
 | 🕳️ Barlang | kanyargó járatok és termek tömör sziklában, föld alatti tavak, cseppkövek, kristályok |
 | ⛏️ Bánya | szobák és folyosók **ajtókkal**, fatámaszok, ládák, hordók, érc, elárasztott szobák |
 
 ### Területek és épületek egy térképen
 
-A panel előnézete fölött választható ki, mit raksz le: **tájat** (erdő, mocsár, mező, sivatag, barlang, bánya) vagy **épületet**. Kattintásra a szokásos méretben, húzásra a kihúzott méretben kerül a képre; a lista soraiban levehető, az épület bejárata északra vagy délre fordítható. A külső és a belső rész egy pályán van:
+A panel előnézete fölött választható ki, mit raksz le: **tájat** (erdő, mocsár, mező, sivatag, havas táj, tengerpart, barlang, bánya) vagy **épületet**. Kattintásra a szokásos méretben, húzásra a kihúzott méretben kerül a képre; a lista soraiban levehető, az épület bejárata északra vagy délre fordítható. A külső és a belső rész egy pályán van:
 
 | Épület | Legkisebb méret | Mi van benne |
 |---|---|---|
@@ -53,7 +55,7 @@ A panel előnézete fölött választható ki, mit raksz le: **tájat** (erdő, 
 
 - **Biom**, **stílus**, **oszlopok / sorok** (12–100 × 10–80 hexa), **láb / mező** (alap 5), **seed**.
 - **Seed:** szám vagy szöveg (pl. „Elveszett erdő"). Ugyanaz a seed + ugyanazok a beállítások = ugyanaz a térkép. A 🎲 gomb újat sorsol.
-- **Három csúszka** (biomonként más felirattal): fák / szikla / kőzet, aljnövényzet / sás / dűne / törmelék, víz / tó / oázis. A térkép tényleg ennyi százalékban lesz az adott terep (a rétegek arányra készülnek, nem küszöbre).
+- **Három csúszka** (biomonként más felirattal): fák / szikla / kőzet, aljnövényzet / sás / dűne / mély hó / törmelék, víz / tó / oázis / tenger. A térkép tényleg ennyi százalékban lesz az adott terep (a rétegek arányra készülnek, nem küszöbre).
 - **Fák mérete** (50–160%): csak a képet érinti. Kisebb fából több jut egy mezőre, a nagyobb a szomszéd mezőre is ráléphet. A szikla biomoknál (barlang, bánya) nem jelenik meg.
 - **Díszek** kapcsoló + sűrűség (25–200%): virág, gomba, páfrány, kidőlt fa, tuskó, csont, koponya, kaktusz, kristály, cseppkő, láda, hordó, fatámasz, érc. Biomonként más a kínálat, kikapcsolva egyet sem rajzol.
 - **Stílus:** 🎨 **Rajzfilmes** (kontúr, lapos, gömbszerűen árnyalt sprite-ok) és 🌿 **Realisztikus** (puha átmenetek, textúrás talaj, lombfoltokból álló fák, lágy árnyékok, fakított színek).
