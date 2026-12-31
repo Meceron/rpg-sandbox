@@ -37,10 +37,10 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await page.screenshot({ path: test.info().outputPath('editor.png') });
   page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();
-  await expect(page.locator('.map-generator')).toContainText('1 tűz és gyertya világít', { timeout: 30_000 });
+  await expect(page.locator('.map-generator')).toContainText('2 tűz és gyertya világít', { timeout: 30_000 }); // the common room and the parlour in the wing
   // the furniture of the inn are objects: a bed can be dragged away and deleted, and a redraw does not bring it back
   await dmMode(page, 'Berendezés');
-  await expect(page.locator('g.furniture[data-kind="hearth"]')).toHaveCount(1);
+  await expect(page.locator('g.furniture[data-kind="hearth"]')).toHaveCount(2);
   await expect(page.locator('g.furniture[data-kind="counter"]').first()).toBeVisible();
   const beds = page.locator('g.furniture[data-kind="bed"]');
   const count = await beds.count();
