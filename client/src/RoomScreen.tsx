@@ -2,7 +2,17 @@
 // selected and what the left button does, the map, and the windows that open over it.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Session } from './api';
-import { offsetToAxial, type BrushShape, type ClientMsg, type ItemDef, type MonsterDef, type RoomView, type Terrain, type TokenView } from '@rpg/shared';
+import {
+  hexToPixel,
+  offsetToAxial,
+  type BrushShape,
+  type ClientMsg,
+  type ItemDef,
+  type MonsterDef,
+  type RoomView,
+  type Terrain,
+  type TokenView,
+} from '@rpg/shared';
 import { loadMonsters } from './monsterStore';
 import { HexMap } from './HexMap';
 import { DmRoom, type DmEditor, type DmWindow } from './DmRoom';
@@ -23,6 +33,7 @@ import type { Furnishing } from './Furniture';
 import type { Building } from './SceneBuilder';
 import { WorldMapModal } from './WorldMap';
 import { DiceToasts, DiceTray } from './DiceTray';
+import { MAP_CELL, showIfAway } from './mapView';
 import { useRoom } from './useRoom';
 import { useImageKey } from './imageKey';
 
@@ -133,6 +144,17 @@ export function RoomScreen({
     autoPicked.current = ownHeroId;
     if (selectedId === null) setSelectedId(ownHeroId);
   }, [ownHeroId, selectedId]);
+
+  // whoever is thrown far (over the stairs to another floor) is not lost from sight: the map goes after a player's hero, the DM's selected creature
+  const watched = role === 'dm' ? selectedId : ownHeroId;
+  useEffect(() => {
+    const jump = fx.list.find((f) => f.type === 'move' && f.kind === 'teleport' && f.id === watched);
+    const to = jump?.type === 'move' ? jump.path.at(-1) : undefined;
+    if (!to) return;
+    const p = hexToPixel(to.q, to.r, MAP_CELL);
+    showIfAway(p.x, p.y);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: once for a message, not when another creature is picked later
+  }, [fx]);
 
   if (status === 'denied')
     return (

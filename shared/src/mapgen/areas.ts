@@ -3,7 +3,8 @@
 // place, so the generator (stampAreas) and the painter (areaLayout) agree without storing anything more.
 import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, hexKey, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
-import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop, type PropKind } from './buildings';
+import { BUILDINGS, FLOOR_STYLES, VOID_STYLE, buildingById, type BuildingKind, type BuildingPlan, type FloorKind, type Prop, type PropKind } from './buildings';
+import { apart, fitFloors, floorFrame, floorSpot, planStoreys, type GenFloor, type Level } from './floors';
 import { furnitureById, type Furniture } from '../furniture';
 import { fbm, seedOf } from './noise';
 import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
@@ -18,6 +19,8 @@ export interface GenArea {
   h: number;
   /** A building with its entrance to the north. */
   flip?: boolean;
+  /** A building's cellar and upper floors: where each lies on the map (see floors.ts). */
+  floors?: GenFloor[];
 }
 
 export const MAX_AREAS = 40;
@@ -49,7 +52,8 @@ export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null 
   const h = Math.min(rows, Math.max(k.minH, Math.round(a.h)));
   const col = Math.max(0, Math.min(cols - w, Math.round(a.col)));
   const row = Math.max(0, Math.min(rows - h, Math.round(a.row)));
-  return { kind: a.kind, col, row, w, h, ...(a.flip && k.building ? { flip: true } : {}) };
+  const floors = fitFloors(a.kind, { col, row, w, h }, a.floors, cols, rows);
+  return { kind: a.kind, col, row, w, h, ...(a.flip && k.building ? { flip: true } : {}), ...(floors.length ? { floors } : {}) };
 }
 
 /** Clean areas from an untrusted source. */
@@ -124,6 +128,8 @@ export interface AreaLayout {
   built: Uint8Array;
   /** Which buildings belong together: 0 = none, the same number = one building, or several placed over each other. */
   group: Uint8Array;
+  /** The other floors of the buildings, reached only by their stairs: 1 = the dark frame around one, 2 = the floor itself. */
+  sealed: Uint8Array;
   /** `of` = the building it belongs to (areaKey). */
   props: (Prop & { of: string })[];
   /** The terrain the areas bring, '' where the map keeps its own. */
@@ -138,6 +144,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     look: new Uint8Array(N),
     built: new Uint8Array(N),
     group: new Uint8Array(N),
+    sealed: new Uint8Array(N),
     props: [],
     cells: new Array<string>(N).fill(''),
   };
@@ -148,6 +155,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     ids.push(id);
     return out.styles.push({ style, biome: of }) - 1;
   };
+  const upstairs: (() => void)[] = []; // the other floors are laid last: no landscape covers them
   for (const [k, raw] of areas.entries()) {
     const a = fitArea(raw, cols, rows);
     if (!a) continue;
@@ -155,21 +163,43 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
     const covered = new Set<number>();
     const b = buildingById(a.kind);
     if (b) {
-      const plan = planBuilding(b.id as BuildingKind, a.w, a.h, s, a.flip);
       const floorLook = (f: FloorKind) => lookOf(`floor:${f}`, FLOOR_STYLES[f], null);
-      for (let r = 0; r < a.h; r++)
-        for (let c = 0; c < a.w; c++) {
-          const i = (a.row + r) * cols + a.col + c;
-          covered.add(i);
-          const under = out.group[i];
-          if (under && under !== k + 1) out.group.forEach((g, j) => g === under && (out.group[j] = k + 1));
-          out.group[i] = k + 1;
-          out.look[i] = floorLook(plan.floors[r * a.w + c]);
-          out.built[i] = 1;
-          out.cells[i] = plan.cells[r * a.w + c];
-        }
-      out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
-      out.props.push(...plan.props.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row, of: areaKey(a) })));
+      const lay = (plan: BuildingPlan, col: number, row: number, sealed: 0 | 2) => {
+        const covered = new Set<number>();
+        for (let r = 0; r < plan.h; r++)
+          for (let c = 0; c < plan.w; c++) {
+            const i = (row + r) * cols + col + c;
+            covered.add(i);
+            const under = out.group[i];
+            if (under && under !== k + 1) out.group.forEach((g, j) => g === under && (out.group[j] = k + 1));
+            out.group[i] = k + 1;
+            out.look[i] = floorLook(plan.floors[r * plan.w + c]);
+            out.built[i] = 1;
+            out.sealed[i] = sealed;
+            out.cells[i] = plan.cells[r * plan.w + c];
+          }
+        out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
+        out.props.push(...plan.props.map((p) => ({ ...p, col: col + p.col, row: row + p.row, of: areaKey(a) })));
+      };
+      const { ground, floors } = planStoreys(b.id as BuildingKind, a.w, a.h, s, a.flip, a.floors ?? [], areaKey(a));
+      lay(ground, a.col, a.row, 0);
+      const layFloor = ({ floor, plan }: (typeof floors)[number]) => {
+        const frame = floorFrame(a.kind, a);
+        const dark = lookOf('void', VOID_STYLE, null);
+        for (let r = floor.row; r < floor.row + frame.h; r++)
+          for (let c = floor.col; c < floor.col + frame.w; c++) {
+            const i = r * cols + c;
+            out.look[i] = dark;
+            out.built[i] = 0;
+            out.group[i] = 0;
+            out.sealed[i] = 1;
+            out.cells[i] = '#';
+          }
+        const inFrame = (p: Prop) => p.col >= floor.col && p.row >= floor.row && p.col < floor.col + frame.w && p.row < floor.row + frame.h;
+        out.props = out.props.filter((p) => !inFrame(p));
+        lay(plan, floor.col + 1, floor.row + 1, 2);
+      };
+      upstairs.push(...floors.map((f) => () => layFloor(f)));
     } else {
       const patch = BIOMES.find((x) => x.id === a.kind)!;
       // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
@@ -191,13 +221,47 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
           out.look[i] = look;
           out.built[i] = 0;
           out.group[i] = 0;
+          out.sealed[i] = 0;
           out.cells[i] = g.terrain[r + odd][c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
     }
   }
+  for (const layFloor of upstairs) layFloor();
   return out;
 }
+
+const framesOf = (a: GenArea) => (a.floors ?? []).map((f) => ({ ...f, ...floorFrame(a.kind, a) }));
+/** What a floor must not cover: the buildings and the other floors. */
+const standing = (areas: GenArea[]) => areas.filter((a) => areaKindById(a.kind)?.building).flatMap((a) => [a, ...framesOf(a)]);
+
+/** The area with one more floor on a free part of the map; null when there is no room for it. `others`: the rest of the areas. */
+export function withFloor(a: GenArea, level: Level, others: GenArea[], cols: number, rows: number): GenArea | null {
+  const fit = fitArea({ ...a, floors: [...(a.floors ?? []), ...placeFor(a, level, others, cols, rows)] }, cols, rows);
+  return fit?.floors?.some((f) => f.level === level) ? fit : null;
+}
+
+/** The areas with their floors moved out of the way of a building that was put on them; a floor with no other place is left out. */
+export function settleFloors(areas: GenArea[], cols: number, rows: number): GenArea[] {
+  const out = [...areas];
+  for (const [i, a] of areas.entries()) {
+    if (!a.floors) continue;
+    const others = out.filter((_, j) => j !== i);
+    const blocks = [a, ...standing(others)];
+    const clear = (f: GenFloor) => blocks.every((b) => apart({ ...f, ...floorFrame(a.kind, a) }, b, 0));
+    if (a.floors.every(clear)) continue;
+    const { floors, ...bare } = a;
+    // the free ones stay where they are, then the others look for a new place
+    let now: GenArea = { ...bare, floors: floors.filter(clear) };
+    for (const f of floors) if (!clear(f)) now = { ...now, floors: [...now.floors!, ...placeFor(now, f.level, others, cols, rows)] };
+    out[i] = fitArea(now, cols, rows) ?? bare;
+  }
+  return out;
+}
+const placeFor = (a: GenArea, level: Level, others: GenArea[], cols: number, rows: number): GenFloor[] => {
+  const spot = floorSpot(a.kind, a, [...standing(others), ...framesOf(a)], cols, rows);
+  return spot ? [{ level, ...spot }] : [];
+};
 
 /** Half the thickness of a painted wall in hex sizes (a cell is 1.73 wide and 1.5 high), and half the side of a free-standing column. */
 const WOOD_WALL = 0.17;
@@ -257,7 +321,10 @@ const MOVABLE: Record<Exclude<PropKind, 'rug' | 'stall'>, number> = {
   well: 1,
   crate: 0.75,
   barrel: 0.75,
+  stairsup: 1.25,
+  stairsdown: 1.25,
 };
+const FREE = new Set<PropKind>(['candle', 'stairsup', 'stairsdown']);
 const STALLS = ['stall', 'stallblue', 'stallgreen'];
 
 /** Does the painter leave this piece to the objects on the map? */
@@ -277,8 +344,9 @@ export function areaFurniture(terrain: string[], cols: number, rows: number, are
         dx: p.row & 1 ? -0.25 : 0.25, // on the straight grid of the buildings
         rot: p.rot,
         size: p.kind === 'stall' ? 1 : MOVABLE[p.kind],
-        effect: p.kind === 'candle' ? 'free' : 'difficult',
+        effect: FREE.has(p.kind) ? 'free' : 'difficult',
         of: p.of,
+        ...(p.link ? { link: p.link } : {}),
       },
     ];
   });
@@ -339,14 +407,22 @@ const walkable = (ch: string): boolean => ch !== '#' && ch !== '~';
 export function stampAreas(terrain: string[], cols: number, rows: number, areas: GenArea[], biome: BiomeDef, joinAll = false): string[] {
   if (!areas.length) return terrain;
   const N = cols * rows;
-  const { cells, built } = areaLayout(biome, areas, cols, rows);
+  const { cells, built, sealed, props } = areaLayout(biome, areas, cols, rows);
   const grid = Array.from({ length: N }, (_, i) => cells[i] || terrain[Math.floor(i / cols)]?.[i % cols] || '.');
-  const around = (i: number): number[] => offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows).map(([c, r]) => r * cols + c);
+  const beside = (i: number): number[] => offsetNeighbors(i % cols, Math.floor(i / cols), cols, rows).map(([c, r]) => r * cols + c);
+  // stairs lead on to their other end
+  const stairs = new Map<number, number>();
+  for (const p of props) {
+    const other = p.link && props.find((x) => x.link === p.link && x !== p);
+    if (other) stairs.set(p.row * cols + p.col, other.row * cols + other.col);
+  }
+  const around = (i: number): number[] => (stairs.has(i) ? [...beside(i), stairs.get(i)!] : beside(i));
   const touched = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     if (cells[i]) touched[i] = 1;
-    if (!built[i]) continue;
-    for (const j of around(i)) {
+    if (!built[i] || sealed[i]) continue;
+    for (const j of beside(i)) {
+      if (sealed[j]) continue;
       touched[j] = 1;
       if (!built[j] && !walkable(grid[j])) grid[j] = '.';
     }
@@ -401,6 +477,7 @@ export function stampAreas(terrain: string[], cols: number, rows: number, areas:
           break;
         }
         for (const j of around(i)) {
+          if (sealed[j] && !walkable(grid[j])) continue; // no way is broken into another floor
           const nd = d + (walkable(grid[j]) ? 1 : built[j] ? 60 : 2);
           if (nd >= dist[j]) continue;
           dist[j] = nd;

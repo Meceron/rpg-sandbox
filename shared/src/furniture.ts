@@ -38,6 +38,8 @@ export interface Furniture {
   painted?: boolean;
   /** The generated building it came with (see areaFurniture): it goes when that is built again or a new terrain is made. */
   of?: string;
+  /** Stairs: the other end is the piece with the same link; a creature on one end can go over to the other (see useStairs). */
+  link?: string;
 }
 
 export interface FurnitureDef {
@@ -81,6 +83,8 @@ export const FURNITURE: FurnitureDef[] = [
     ['throne', 'Trón', 'difficult', 1],
     ['statue', 'Szobor', 'block', 1],
     ['well', 'Kút', 'block', 1.25],
+    ['stairsup', 'Lépcső fel', 'free', 1.25],
+    ['stairsdown', 'Lépcső le', 'free', 1.25],
     ['cart', 'Szekér', 'block', 2.25],
     ['counter', 'Pult', 'difficult', 1],
     ['pew', 'Templomi pad', 'difficult', 1],
@@ -128,8 +132,19 @@ export function sanitizeFurniture(input: unknown, makeId: () => string): Furnitu
     ...(f.out === true ? { out: true } : {}),
     ...(f.painted === true && known?.id === 'glow' ? { painted: true } : {}),
     ...(typeof f.of === 'string' && /^[a-z]{1,20}:\d{1,4}:\d{1,4}$/.test(f.of) ? { of: f.of } : {}),
+    ...(isStairs(f.kind) && typeof f.link === 'string' && /^[\w:-]{1,40}$/.test(f.link) ? { link: f.link } : {}),
   };
 }
+
+/** Stairs lead to another floor: a second pair of stairs somewhere else on the same map. */
+export const isStairs = (kind: unknown): boolean => kind === 'stairsup' || kind === 'stairsdown';
+export const stairsAt = (list: Furniture[] | undefined, at: { q: number; r: number }): Furniture | undefined =>
+  list?.find((f) => isStairs(f.kind) && f.q === at.q && f.r === at.r);
+/** The other end of stairs; undefined while there is none. */
+export const stairsEnd = (list: Furniture[] | undefined, f: Furniture): Furniture | undefined =>
+  f.link ? list?.find((x) => x.link === f.link && x.id !== f.id && isStairs(x.kind)) : undefined;
+/** What going over costs in a fight, in cells: the height of a floor. */
+export const STAIRS_COST = 2;
 
 /**
  * The furniture with the unseen lights of the map's picture. A new picture takes every unseen light there was with it; the same map drawn

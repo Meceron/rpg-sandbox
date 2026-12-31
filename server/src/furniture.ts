@@ -1,6 +1,6 @@
 // The furniture of the battle map: the DM's messages, and the pictures of their own the DM uploads for it.
 import { randomBytes } from 'node:crypto';
-import { FURNITURE_LIMITS, inBounds, sanitizeFurniture, type ClientMsg, type FurnitureImage } from '@rpg/shared';
+import { FURNITURE_LIMITS, inBounds, isStairs, sanitizeFurniture, stairsEnd, type ClientMsg, type FurnitureImage } from '@rpg/shared';
 import { type Actor, type Room, UserError, heroCells } from './room-core';
 import { discover } from './rooms';
 
@@ -27,6 +27,8 @@ export function furnitureMessage(room: Room, actor: Actor, msg: ClientMsg): bool
       const moved = was && ((msg.item.q ?? was.q) !== was.q || (msg.item.r ?? was.r) !== was.r);
       const item = sanitizeFurniture(was ? { ...was, ...(moved ? { dx: 0 } : {}), ...msg.item } : { ...msg.item, id: undefined }, newId);
       if (!item) throw new UserError('Ismeretlen tárgy.');
+      // stairs the DM puts down join the last ones that lead nowhere yet
+      if (!was && isStairs(item.kind)) item.link = list.filter((f) => isStairs(f.kind) && f.link && !stairsEnd(list, f)).at(-1)?.link ?? `s-${newId()}`;
       if (!inBounds(b.cols, b.rows, item.q, item.r)) throw new UserError('A pályán kívül van.');
       if (item.image && !room.furnitureImages?.some((i) => i.file === item.image)) throw new UserError('Nincs ilyen saját kép.');
       if (old >= 0) list[old] = item;

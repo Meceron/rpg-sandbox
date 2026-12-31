@@ -52,6 +52,15 @@ Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`,
   - Egy pályán legfeljebb 600 tárgy lehet; ha több lenne, a generátor kiírja, hány nem fért el.
 - **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít, és a tárggyal együtt mozog; a DM el is olthatja.
 
+### Emelet és pince (`floors.ts`)
+
+A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadónál **2. emelet** is) kapcsoló új szintet ad az épülethez; a templomnak kriptája, a várnak tömlöce és a lakótorony fölött emelete lehet, a piacnak nincs szintje.
+
+- **Egymás mellett, egy pályán:** a szint alaprajza ugyanannak a pályának egy szabad részére kerül, sötét keretben, az épülethez a lehető legközelebb (a bejárat elé csak akkor, ha máshol nincs hely). A harc, a köd, a fény és a bútor ezért minden szinten magától működik. Ha nincs elég szabad hely, a panel kiírja, mekkora kellene.
+- **A recept** csak a szint helyét tárolja (`GenArea.floors`: `{ level, col, row }`). Az alaprajz az épület méretéből és helyéből jön (`planStoreys`). Szintek nélkül az épület pontosan az, ami eddig volt.
+- **Lépcső:** két tárgy (`stairsup`, `stairsdown`) közös `Furniture.link` jelöléssel. Fal mellé, lehetőleg sarokba kerül, a két végén ugyanoda.
+- **Lezárva:** `AreaLayout.sealed` jelöli a szinteket: `stampAreas` nem tör bele utat, a lépcsőt viszont útnak veszi. A szintek minden terület után kerülnek a pályára, így egy ráhúzott táj nem takarja el őket; ha épület kerül egy szintre, a szint odébb költözik (`settleFloors`).
+
 Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben (előnézet), a `MOVABLE` táblában és a tárgyak között (`furniture.ts`, `FurnitureIcon.tsx`). A felület az `AreaPlacer.tsx`.
 
 ## Stílus: rajzfilmes és realisztikus
@@ -84,5 +93,5 @@ Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, p
 ## Korlátok
 
 - A generált kép tiszta, egységes, kissé „festett csempe" stílusú, nem a könyv kézzel festett térképe. Textúrával / sprite-lappal (CC0) a renderer bővíthető.
-- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
+- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
 - A generátor a szerkesztőben fut (böngésző); a szerver csak a kész képet és terepet tárolja.

@@ -57,6 +57,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const looks = areas ? areas.styles : [{ style: biome.style, biome }];
   const look = areas?.look ?? new Uint8Array(cols * rows);
   const built = areas?.built ?? new Uint8Array(cols * rows);
+  const sealed = areas?.sealed ?? new Uint8Array(cols * rows); // the other floors, their dark frame too, are cut out straight
   const wallAt = areas && wallPainter(areas, terrain, cols, rows);
   const pieces = (areas?.props ?? []).filter((p) => !opts.bare || !isMovable(p));
   const props = pieces.filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
@@ -122,12 +123,12 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
             cls[i] = FLOOR;
             continue;
           }
-        } else if (built[plain] || built[cell]) cell = plain;
+        } else if (built[plain] || built[cell] || sealed[plain] || sealed[cell]) cell = plain;
         sty[i] = look[cell];
-        if (!built[cell]) {
+        if (!built[cell] && !sealed[cell]) {
           // two landscapes melt into each other over about a cell
           const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
-          if (!built[near]) sty[i] = look[near];
+          if (!built[near] && !sealed[near]) sty[i] = look[near];
         }
       }
       cls[i] = cellClass[cell];

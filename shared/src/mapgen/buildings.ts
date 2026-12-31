@@ -10,7 +10,23 @@ export type BuildingKind = 'house' | 'inn' | 'shop' | 'market' | 'temple' | 'cas
 export type FloorKind = 'wood' | 'stone' | 'yard';
 
 export type PropKind =
-  'table' | 'longtable' | 'bed' | 'counter' | 'shelf' | 'hearth' | 'altar' | 'pew' | 'throne' | 'rug' | 'candle' | 'stall' | 'well' | 'crate' | 'barrel';
+  | 'table'
+  | 'longtable'
+  | 'bed'
+  | 'counter'
+  | 'shelf'
+  | 'hearth'
+  | 'altar'
+  | 'pew'
+  | 'throne'
+  | 'rug'
+  | 'candle'
+  | 'stall'
+  | 'well'
+  | 'crate'
+  | 'barrel'
+  | 'stairsup'
+  | 'stairsdown';
 
 export interface Prop {
   kind: PropKind;
@@ -21,6 +37,8 @@ export interface Prop {
   rot: number;
   /** The colour (0..1) when neighbours have to match; absent = by the cell. */
   tone?: number;
+  /** Stairs: the same on both ends (see Furniture.link). */
+  link?: string;
 }
 
 export interface BuildingPlan {
@@ -151,6 +169,26 @@ export const FLOOR_STYLES: Record<FloorKind, BiomeStyle> = {
       },
     ],
     waterScatter: [],
+  },
+};
+
+/** The dark around a floor that is not the ground floor: it lies on the same map, but nothing leads there except its stairs. */
+export const VOID_STYLE: BiomeStyle = {
+  ...FLOOR_STYLES.stone,
+  floor: undefined,
+  ground: [
+    [22, 20, 26],
+    [26, 24, 30],
+  ],
+  patch: [24, 22, 28],
+  wall: {
+    kind: 'solid',
+    ground: [22, 20, 26],
+    colors: [
+      [16, 14, 20],
+      [30, 28, 34],
+    ],
+    accent: [24, 22, 28],
   },
 };
 
@@ -308,6 +346,9 @@ function temple(d: Draft): void {
     }
 }
 
+/** The row of the keep's front wall. */
+export const keepDepth = (h: number): number => Math.max(6, Math.floor(h * 0.45));
+
 function castle(d: Draft): void {
   const { w, h } = d;
   // the curtain wall, a yard inside it
@@ -322,7 +363,7 @@ function castle(d: Draft): void {
       d.put(low ? 'barrel' : 'crate', right ? w - 2 : 1, low ? h - 2 : 1);
     }
   // the keep: great hall with the throne, two chambers beside it in a big one
-  const kb = Math.max(6, Math.floor(h * 0.45));
+  const kb = keepDepth(h);
   const k0 = 5;
   const k1 = w - 6;
   d.room(k0, 0, k1, kb, 'stone');
