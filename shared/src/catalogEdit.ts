@@ -168,6 +168,8 @@ export function sanitizeMonsterDef(input: Partial<MonsterDef>, base: MonsterDef 
   // the lair actions (the 5e.tools legendary groups): kept only when there are some
   const lair = traits(input.lair);
   if (lair.length) out.lair = lair;
+  const environment = input.environment === undefined ? (base?.environment ?? []) : strList(input.environment, 20, 40);
+  if (environment.length) out.environment = environment;
   if (base?.image) out.image = base.image;
   return out;
 }

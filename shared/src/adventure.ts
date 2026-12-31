@@ -60,6 +60,8 @@ export interface SceneBattle extends MapThings {
   /** The picture: an adventure map (`atlas` false) or a global atlas map (true); empty = a bare grid without one. */
   mapId: string;
   atlas: boolean;
+  /** The landscape of the generated picture (a biome's id). */
+  land?: string;
   opacity: number;
   cols: number;
   rows: number;
@@ -268,6 +270,7 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
   return {
     mapId: b.mapId,
     atlas: !!b.atlas && !!b.mapId,
+    ...(typeof b.land === 'string' && b.land && b.mapId ? { land: b.land.slice(0, 40) } : {}),
     opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
     cols,
     rows,

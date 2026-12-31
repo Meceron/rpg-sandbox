@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ABILITIES,
+  ENVIRONMENT_NAMES,
   editableSources,
   heroSources,
   ITEM_CATEGORIES,
@@ -467,6 +468,26 @@ function MonsterForm({ d, patch }: { d: MonsterDef; patch: Patch }) {
       <ListField label="Képzettségek" value={d.skills} onChange={(v) => patch({ skills: v })} />
       <ListField label="Érzékek" value={d.senses} onChange={(v) => patch({ senses: v })} />
       <ListField label="Nyelvek" value={d.languages} onChange={(v) => patch({ languages: v })} />
+      <div>
+        <span className="muted small">Hol él? (ha üres, a nevéből és a típusából derül ki)</span>
+        <div className="btn-row">
+          {Object.entries(ENVIRONMENT_NAMES).map(([id, name]) => {
+            const at = d.environment ?? [];
+            const on = at.includes(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`chip ${on ? 'on' : ''}`}
+                aria-pressed={on}
+                onClick={() => patch({ environment: on ? at.filter((x) => x !== id) : [...at, id] })}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <ListField label="Ellenállás" value={d.resist} onChange={(v) => patch({ resist: v })} />
       <ListField label="Immunitás" value={d.immune} onChange={(v) => patch({ immune: v })} />
       <ListField label="Sebezhetőség" value={d.vulnerable} onChange={(v) => patch({ vulnerable: v })} />

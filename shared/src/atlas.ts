@@ -178,7 +178,11 @@ export interface AtlasMapBrief {
   name: string;
   parentId: string | null;
   kind: AtlasKind;
+  /** The landscape of a generated map (a biome's id). */
+  land?: string;
 }
+
+export const atlasBrief = ({ id, name, parentId, kind, gen }: AtlasMap): AtlasMapBrief => ({ id, name, parentId, kind, ...(gen ? { land: gen.biome } : {}) });
 
 export interface AtlasRoomView {
   locationId: string | null;
