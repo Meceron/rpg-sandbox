@@ -1,6 +1,7 @@
 // The settlements and the roads of the map generator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   FOREST,
   FURNITURE_LIMITS,
@@ -14,6 +15,7 @@ import {
   fractionToCell,
   furnishAreas,
   generateMap,
+  leastSize,
   nextVariant,
   offsetNeighbors,
   planTown,
@@ -44,9 +46,12 @@ test('a settlement of any size has a square, an inn, a shop, a temple and houses
   for (const t of TOWNS)
     for (let w = t.minW; w <= 100; w += w < t.minW + 12 ? 1 : 5)
       for (let h = t.minH; h <= 80; h += h < t.minH + 14 ? 1 : 5)
-        for (let seed = 0; seed < 4; seed++) {
-          const what = `${t.id} ${w}x${h} #${seed}`;
-          const { parts } = planTown(t.id, w, h, seed * 7919 + 1);
+        for (let n = 0; n < 8; n++) {
+          const now = n >= 4;
+          const seed = n % 4;
+          const what = `${t.id} ${w}x${h} #${seed}${now ? ' now' : ''}`;
+          const { parts } = planTown(t.id, w, h, seed * 7919 + 1, now);
+          if (now && w >= t.w && h >= t.h) assert.equal(parts.filter((p) => p.kind === 'smithy').length, 1, `${what}: smithy`);
           const count = (kind: string) => parts.filter((p) => p.kind === kind).length;
           for (const kind of ['market', 'inn', 'temple']) assert.equal(count(kind), 1, `${what}: ${kind}`);
           assert.ok(count('shop') >= 1, `${what}: shop`);
@@ -56,7 +61,8 @@ test('a settlement of any size has a square, an inn, a shop, a temple and houses
             if (p.kind === 'clearing') continue;
             assert.ok(p.col >= 0 && p.row >= 0 && p.col + p.w <= w && p.row + p.h <= h, `${what}: ${p.kind} inside`);
             const def = buildingById(p.kind);
-            if (def) assert.ok(p.w >= def.minW && p.h >= def.minH, `${what}: ${p.kind} is big enough`);
+            const least = def && leastSize(def, p);
+            if (least) assert.ok(p.w >= least.w && p.h >= least.h, `${what}: ${p.kind} is big enough`);
             for (let r = p.row; r < p.row + p.h; r++)
               for (let c = p.col; c < p.col + p.w; c++) {
                 const was = taken.get(r * w + c);
@@ -73,7 +79,7 @@ test('from the entrance every door of the settlement can be reached, in every la
       for (const variant of [0, 1, 2]) {
         const cols = 64;
         const rows = 50;
-        const a: GenArea = { kind: t.id, col: 5, row: 3, w: t.w, h: t.h, variant, roads: true };
+        const a: GenArea = { kind: t.id, col: 5, row: 3, w: t.w, h: t.h, variant, roads: true, ...(variant ? { plan: 2 } : {}) };
         const g = generateMap({ biome, cols, rows, seed: 3, areas: [a] });
         const o = axialToOffset(...(Object.values(fractionToCell(cols, rows, g.entrance.x, g.entrance.y)) as [number, number]));
         assert.equal(o.row, rows - 1, 'the heroes come on the road from the south');
@@ -88,7 +94,7 @@ test('from the entrance every door of the settlement can be reached, in every la
 
 test('taken apart, a settlement is the same map; another variant is another one', () => {
   const [cols, rows] = [60, 44];
-  const a: GenArea = { kind: 'village', col: 9, row: 6, w: 40, h: 30, roads: true };
+  const a: GenArea = { kind: 'village', col: 9, row: 6, w: 40, h: 30, roads: true, plan: 2 };
   const parts = areaParts(a, cols, rows);
   assert.ok(parts.length > 8 && parts.every((p) => p.kind !== 'village'));
   assert.deepEqual(areaLayout(FOREST, parts, cols, rows), areaLayout(FOREST, [a], cols, rows));
@@ -96,6 +102,29 @@ test('taken apart, a settlement is the same map; another variant is another one'
   assert.deepEqual(areaLayout(FOREST, s.areas!, cols, rows).cells, areaLayout(FOREST, [a], cols, rows).cells, 'also when stored');
   assert.notDeepEqual(areaParts(nextVariant(a), cols, rows), parts);
   assert.equal(parts.filter((p) => p.kind === 'road' && (p.col === 0 || p.col + p.w === cols || p.row + p.h === rows)).length, 3, 'roads to the edges');
+});
+
+test('an old recipe keeps its settlement; a new one has a smithy, houses with wings and doors to the lanes', () => {
+  // the first plan, number by number: what is stored must give the same map for ever
+  const digest = (now: boolean) =>
+    TOWNS.map((t) =>
+      createHash('sha1')
+        .update(JSON.stringify([1, 2, 3].map((seed) => planTown(t.id, t.w, t.h, seed, now))))
+        .digest('hex')
+        .slice(0, 10),
+    );
+  assert.deepEqual(digest(false), ['fba9c5c3a7', 'fecf007451']);
+  assert.notDeepEqual(digest(true), digest(false));
+  const parts = TOWNS.flatMap((t) => [1, 2, 3, 4, 5].flatMap((seed) => planTown(t.id, t.w, t.h, seed, true).parts));
+  for (const door of ['e', 'w']) assert.ok(parts.some((p) => p.door === door));
+  for (const shape of ['l', 'j', 'cross'])
+    assert.ok(
+      parts.some((p) => p.shape === shape),
+      shape,
+    );
+  const old: GenArea = { kind: 'village', col: 2, row: 2, w: 40, h: 30 };
+  assert.equal(sanitizeGenSettings({ biome: 'forest', cols: 60, rows: 40, areas: [{ ...old, plan: 7 }] })!.areas![0].plan, undefined);
+  assert.equal(sanitizeGenSettings({ biome: 'forest', cols: 60, rows: 40, areas: [nextVariant(old)] })!.areas![0].plan, 2);
 });
 
 test('the fields of a settlement are cleaned and stay off everything else', () => {
@@ -150,7 +179,7 @@ test('a road is open ground up to a building and never through it; over a river 
 test('the furniture of the houses in a settlement are objects of their own; built again, only the fresh ones stand there', () => {
   const [cols, rows] = [64, 50];
   for (const t of TOWNS) {
-    const a: GenArea = { kind: t.id, col: 4, row: 3, w: t.w, h: t.h, roads: true };
+    const a: GenArea = { kind: t.id, col: 4, row: 3, w: t.w, h: t.h, roads: true, plan: 2 };
     const g = generateMap({ biome: 'forest', cols, rows, seed: 2, areas: [a] });
     const pieces = areaFurniture(g.terrain, cols, rows, [a]);
     for (const kind of ['bed', 'hearth', 'table', 'counter', 'altar', 'stall'])
