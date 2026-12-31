@@ -3,7 +3,7 @@
 // (see biomes.ts). No DOM, no dependencies: it fills an RGBA pixel buffer, which the browser turns into a picture
 // (canvas) and the tests read directly.
 import { SQRT3, gridBox } from '../hex';
-import { areaLayout, bridges, straightCell, wallPainter, type GenArea } from './areas';
+import { areaLayout, bridges, isMovable, straightCell, wallPainter, type GenArea } from './areas';
 import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
 import { FLOOR_STYLES, floorPattern } from './buildings';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
@@ -28,6 +28,8 @@ export interface RenderOptions {
   style?: MapStyle;
   /** The placed areas of the map: other landscapes and buildings, painted in their own look over the terrain given. */
   areas?: GenArea[];
+  /** Leave the movable furniture of the buildings off: on the battle map they are objects (see areaFurniture). */
+  bare?: boolean;
 }
 
 export interface RenderedMap {
@@ -65,7 +67,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
     }
   }
   const wallAt = areas && wallPainter(areas, terrain, cols, rows);
-  const props = (areas?.props ?? []).filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
+  const pieces = (areas?.props ?? []).filter((p) => !opts.bare || !isMovable(p));
+  const props = pieces.filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
   for (const p of props) cellClass[p.row * cols + p.col] = FLOOR; // the floor goes on under the furniture
 
   const warp = biome.style.warp ?? 0.95;

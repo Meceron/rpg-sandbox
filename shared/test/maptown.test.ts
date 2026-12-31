@@ -3,13 +3,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FOREST,
+  FURNITURE_LIMITS,
   TOWNS,
+  areaFurniture,
   areaLayout,
   areaParts,
   axialToOffset,
   bridges,
   buildingById,
   fractionToCell,
+  furnishAreas,
   generateMap,
   nextVariant,
   offsetNeighbors,
@@ -141,5 +144,28 @@ test('a road is open ground up to a building and never through it; over a river 
     for (const col of [2, 6, 30]) assert.ok(at(col, 10)[0] > at(col, 10)[1], `${style}: brown at ${col}`);
     assert.ok(at(30, 14)[1] > at(30, 14)[0], `${style}: the field stays green`);
     assert.ok(at(6, 14)[2] > at(6, 14)[0], `${style}: the river stays blue`);
+  }
+});
+
+test('the furniture of the houses in a settlement are objects of their own; built again, only the fresh ones stand there', () => {
+  const [cols, rows] = [64, 50];
+  for (const t of TOWNS) {
+    const a: GenArea = { kind: t.id, col: 4, row: 3, w: t.w, h: t.h, roads: true };
+    const g = generateMap({ biome: 'forest', cols, rows, seed: 2, areas: [a] });
+    const pieces = areaFurniture(g.terrain, cols, rows, [a]);
+    for (const kind of ['bed', 'hearth', 'table', 'counter', 'altar', 'stall'])
+      assert.ok(
+        pieces.some((p) => p.kind.startsWith(kind)),
+        `${t.id}: ${kind}`,
+      );
+    assert.ok(pieces.length < FURNITURE_LIMITS.items, `${t.id}: ${pieces.length} pieces fit on the map`);
+    const own = { id: 'mine', kind: 'bed', q: 0, r: 0, rot: 0, size: 1, effect: 'free' as const };
+    // one was dragged out of the settlement
+    const standing = [own, ...pieces.map((p, i) => ({ ...p, id: `f${i}`, ...(i ? {} : { q: 1, r: 0 }) }))];
+    const again = furnishAreas(g.terrain, cols, rows, [a], standing, 'place');
+    assert.equal(again.drop.length, pieces.length);
+    assert.ok(!again.drop.includes('mine'));
+    assert.deepEqual(furnishAreas(g.terrain, cols, rows, [a], standing, 'redraw').add, [], 'a redraw brings nothing back');
+    assert.deepEqual(furnishAreas(g.terrain, cols, rows, areaParts(a, cols, rows), standing, 'place').drop, again.drop, 'also when taken apart');
   }
 });

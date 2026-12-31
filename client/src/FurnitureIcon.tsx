@@ -42,6 +42,15 @@ const spokes = (n: number, from: number, to: number) =>
 
 const BOOKS = ['#8f2f2a', '#2f5d8a', '#3c7044', '#b08a2e', '#6d4a86', '#8f2f2a', '#a65a2a', '#2f5d8a', '#3c7044', '#7a3044'];
 
+/** A market stall from above: two side by side make one long awning. */
+const Stall = ({ cloth, dark }: { cloth: string; dark: string }) => (
+  <>
+    <Box x={-51} y={-35} w={102} h={64} fill={cloth} r={0} />
+    <path d="M-43 -34 H-26 V28 H-43 Z M-9 -34 H8 V28 H-9 Z M25 -34 H42 V28 H25 Z" fill="#eee6d4" stroke="none" />
+    <path d="M-51 -3 H51" stroke={dark} strokeWidth={3} />
+  </>
+);
+
 const DRAWINGS: Record<string, ReactNode> = {
   bed: (
     <>
@@ -272,6 +281,24 @@ const DRAWINGS: Record<string, ReactNode> = {
       <path d="M16 12 H30" stroke={STONE_LIGHT} strokeWidth={4} />
     </>
   ),
+  counter: (
+    <>
+      <Box x={-51} y={-20} w={102} h={40} fill={LIGHT} r={0} />
+      <Lines d="M-51 -11 H51 M-51 11 H51" color={WOOD} />
+      <circle cx={-22} cy={-2} r={7} fill="#dcbe78" strokeWidth={1.4} />
+      <circle cx={18} cy={4} r={5} fill={DARK} strokeWidth={1.4} />
+    </>
+  ),
+  pew: (
+    <>
+      <Box x={-51} y={-9} w={102} h={27} fill={WOOD} r={0} />
+      <Lines d="M-51 -1 H51" />
+      <rect x={-51} y={14} width={102} height={9} fill={DARK} />
+    </>
+  ),
+  stall: <Stall cloth="#b23a32" dark="#6b231e" />,
+  stallblue: <Stall cloth="#3c6896" dark="#243e5a" />,
+  stallgreen: <Stall cloth="#52824a" dark="#314e2c" />,
   well: (
     <>
       <Disc r={45} fill={STONE} />

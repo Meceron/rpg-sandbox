@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  areaLights,
+  areaFurniture,
+  furnishAreas,
+  groundCost,
   axialToOffset,
   generateMap,
   darkSenses,
@@ -244,40 +246,77 @@ test('how far the features and senses let somebody see in the dark', () => {
   assert.equal(darkSenses(undefined), 0);
 });
 
-test('the fires of a generated building shine; drawn again, the DM’s own lights and what they put out stay', () => {
+test('the furniture of a generated building stands on the map: its fires shine, it moves, and a redraw keeps the DM’s order', () => {
   const { room, map, view } = table();
   const areas = [
     { kind: 'house', col: 1, row: 1, w: 9, h: 7 },
     { kind: 'temple', col: 11, row: 0, w: 7, h: 9 },
   ];
   const { terrain } = generateMap({ biome: 'plains', cols: 20, rows: 9, seed: 'x', areas });
-  const lights = areaLights(terrain, 20, 9, areas);
-  assert.deepEqual(lights.map((l) => l.light).sort(), [10, 10, 40]);
-  const [hearth] = lights.filter((l) => l.light === 40);
-  const wall = terrain.map((row, r) => [...row].map((ch, c) => (at(c, r).q === hearth.q && at(c, r).r === hearth.r ? '#' : ch)).join(''));
-  assert.equal(areaLights(wall, 20, 9, areas).length, 2, 'no fire where the DM painted a wall');
-
-  const draw = (list: typeof lights, grid = {}) => handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, lights: list, ...grid });
-  const glows = () => (room.battle.furniture ?? []).map((f) => [f.kind, f.light ?? 30, !!f.out]);
-  draw(lights, { cols: 20, rows: 9 });
+  const list = () => room.battle.furniture ?? [];
+  const run = (how: 'new' | 'place' | 'redraw', ground = terrain, put = areas) => {
+    const made = furnishAreas(ground, 20, 9, put, list(), how);
+    handleMessage(room, dm, { type: 'swapFurniture', drop: made.drop, add: made.add });
+    return made;
+  };
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, cols: 20, rows: 9 });
   handleMessage(room, dm, { type: 'setTerrainRows', rows: terrain });
+  handleMessage(room, dm, { type: 'saveFurniture', item: { kind: 'anvil', ...at(0, 8) } });
+  run('new');
   handleMessage(room, dm, { type: 'setAmbient', ambient: 'dark' });
-  const fire = room.battle.furniture!.find((f) => f.light === 40)!;
+  const fire = list().find((f) => f.kind === 'hearth')!;
   const place = axialToOffset(fire.q, fire.r);
   assert.equal(view(dm).light![place.row][place.col], '4');
   assert.equal(view(dm).light![8]?.[0] ?? '0', '0', 'the walls of the house keep the light in');
 
-  handleMessage(room, dm, { type: 'saveFurniture', item: { id: fire.id, out: true } });
-  handleMessage(room, dm, { type: 'saveFurniture', item: { kind: 'glow', ...at(0, 8) } });
-  draw([hearth]); // the temple was taken off
-  assert.deepEqual(glows(), [
-    ['glow', 40, true],
-    ['glow', 30, false],
-  ]);
-  draw(lights, { cols: 20, rows: 9 });
+  // a bed is hard to cross; moved away it leaves free floor, and stands in the middle of its new cell
+  const bed = list().find((f) => f.kind === 'bed')!;
+  assert.ok(bed.dx);
+  assert.equal(groundCost(room.battle)(bed.q, bed.r), 2);
+  handleMessage(room, dm, { type: 'saveFurniture', item: { id: bed.id, rot: 90 } });
+  assert.ok(list().find((f) => f.id === bed.id)!.dx, 'turned in its place');
+  handleMessage(room, dm, { type: 'saveFurniture', item: { id: bed.id, ...at(0, 0) } });
+  assert.equal(list().find((f) => f.id === bed.id)!.dx, undefined);
+  assert.equal(groundCost(room.battle)(bed.q, bed.r), 1);
+
+  handleMessage(room, dm, { type: 'removeFurniture', id: fire.id });
+  const before = structuredClone(list());
+  assert.equal(run('redraw').terrain, terrain);
+  assert.deepEqual(list(), before, 'drawn again: moved and removed things stay so');
+  handleMessage(room, dm, { type: 'clearFurniture' });
+  run('redraw');
+  assert.equal(list().length, 0, 'an emptied house stays empty');
+
+  handleMessage(room, dm, { type: 'saveFurniture', item: { kind: 'anvil', ...at(0, 8) } });
+  run('place');
+  const n = list().length;
+  run('place');
+  assert.equal(list().length, n, 'built again: nothing twice');
+  run('place', terrain, [areas[0]]);
+  assert.equal(list().length, n, 'what is not built again keeps its furniture');
+  run('new', terrain, []);
   assert.deepEqual(
-    glows().map((g) => g[2]),
-    [false, false, false],
-    'a new map: everything unseen is that of the new picture',
+    list().map((f) => f.kind),
+    ['anvil'],
+    'another terrain: only the things of the DM stay',
   );
+  assert.throws(() => handleMessage(room, { ...dm, role: 'player' }, { type: 'swapFurniture', drop: [], add: [] }));
+  handleMessage(room, dm, { type: 'swapFurniture', drop: [], add: [{ kind: 'bed', ...at(99) }, { kind: 'nincs', ...at(1) }, null as never] });
+  assert.equal(list().length, 1, 'only known things inside the grid');
+});
+
+test('a map from the time when the furniture was a part of the picture: a redraw makes objects of it', () => {
+  const areas = [{ kind: 'house', col: 1, row: 1, w: 9, h: 7 }];
+  const { terrain } = generateMap({ biome: 'plains', cols: 20, rows: 9, seed: 'x', areas });
+  const pieces = areaFurniture(terrain, 20, 9, areas);
+  const rubble = new Set(pieces.filter((p) => p.effect !== 'free').map((p) => hexKey(p.q, p.r)));
+  const old = terrain.map((line, r) => [...line].map((ch, c) => (rubble.has(hexKey(at(c, r).q, at(c, r).r)) ? ',' : ch)).join(''));
+  const hearth = pieces.find((p) => p.kind === 'hearth')!;
+  const glow = { id: 'g', kind: 'glow', q: hearth.q, r: hearth.r, rot: 0, size: 0.5, effect: 'free' as const, light: 40, out: true, painted: true };
+  const own = { id: 'o', kind: 'glow', ...at(0, 0), rot: 0, size: 0.5, effect: 'free' as const };
+  const made = furnishAreas(old, 20, 9, areas, [glow, own], 'redraw');
+  assert.deepEqual(made.terrain, terrain, 'free floor under them');
+  assert.deepEqual(made.drop, ['g']);
+  assert.equal(made.add.length, pieces.length);
+  assert.equal(made.add.find((p) => p.kind === 'hearth')!.out, true, 'the fire the DM put out stays out');
 });

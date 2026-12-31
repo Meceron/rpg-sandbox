@@ -6,6 +6,7 @@ import {
   furnitureById,
   furnitureImageUrl,
   furnitureLight,
+  SQRT3,
   hexToPixel,
   pixelToHex,
   type ClientMsg,
@@ -29,12 +30,18 @@ export function draftOf(place: NonNullable<Furnishing['place']>): Pick<Furniture
   return { ...place, rot: 0, size: furnitureById(place.kind)?.size ?? 1 };
 }
 
+/** The middle of a piece's drawing (map units). */
+export function pieceCentre(f: Pick<Furniture, 'q' | 'r' | 'dx'>, cell: number): { x: number; y: number } {
+  const p = hexToPixel(f.q, f.r, cell);
+  return { x: p.x + (f.dx ?? 0) * SQRT3 * cell, y: p.y };
+}
+
 /** The piece under a point of the map (map units): in its cell or on its drawing. The smallest wins, so a chair on a rug can be grabbed. */
 export function pieceAt(list: Furniture[], x: number, y: number, cell: number): Furniture | null {
   let best: Furniture | null = null;
   const at = pixelToHex(x, y, cell);
   for (const f of list) {
-    const p = hexToPixel(f.q, f.r, cell);
+    const p = pieceCentre(f, cell);
     const over = (f.q === at.q && f.r === at.r) || Math.hypot(x - p.x, y - p.y) <= f.size * cell * 0.8;
     if (over && (!best || f.size <= best.size)) best = f;
   }
@@ -47,6 +54,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   url,
   q,
   r,
+  dx,
   rot,
   size,
   cell,
@@ -59,6 +67,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   url?: string;
   q: number;
   r: number;
+  dx?: number;
   rot: number;
   size: number;
   cell: number;
@@ -67,7 +76,7 @@ export const FurniturePiece = memo(function FurniturePiece({
   /** A fire or lamp that was put out: drawn without its flame. */
   out?: boolean;
 }) {
-  const p = hexToPixel(q, r, cell);
+  const p = pieceCentre({ q, r, dx }, cell);
   const scale = (size * cell * 1.7) / 100;
   return (
     <g

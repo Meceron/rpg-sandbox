@@ -6,10 +6,13 @@ import {
   FOREST,
   MAX_AREAS,
   areaFrame,
+  areaFurniture,
   areaLayout,
   axialToOffset,
   fitArea,
   fractionToCell,
+  furnitureById,
+  sanitizeFurniture,
   generateMap,
   generateTerrain,
   genOptionsOf,
@@ -259,6 +262,42 @@ test('the walls of a building are painted thinner than their cells, unbroken fro
   assert.equal(join(Math.sqrt(3) * 3.25, -0.6), 'outside');
   assert.equal(join(Math.sqrt(3) * 8.25, 1.5 * 2.49), 'wall');
   assert.equal(two.group[0], two.group[9 * cols + 12]);
+});
+
+test('the furniture of the buildings: known pieces on free floor, off the playing picture, their backs to the wall', () => {
+  const t = generateMap({ biome: 'forest', cols: 60, rows: 40, seed: 5, areas: town });
+  const list = areaFurniture(t.terrain, 60, 40, town);
+  assert.ok(list.length > 60 && list.length < 300, `${list.length} pieces in a town`);
+  assert.equal(new Set(list.map((f) => `${f.q},${f.r}`)).size, list.length, 'one on a cell');
+  for (const f of list) {
+    const { col, row } = axialToOffset(f.q, f.r);
+    assert.equal(t.terrain[row][col], '.', `${f.kind} at ${col},${row}`);
+    assert.ok(furnitureById(f.kind), f.kind);
+    assert.notEqual(f.effect, 'block');
+    assert.deepEqual(
+      sanitizeFurniture({ ...f, id: 'a' }, () => 'b'),
+      { ...f, id: 'a' },
+      'the server takes it as it is',
+    );
+  }
+  const house: GenArea = { kind: 'house', col: 2, row: 3, w: 9, h: 7 };
+  const beds = (flip: boolean) => areaFurniture([], 30, 20, [{ ...house, flip }]).filter((f) => f.kind === 'bed');
+  assert.equal(beds(false)[0].rot, 0);
+  assert.equal(beds(true)[0].rot, 180);
+
+  const open = Array.from({ length: 20 }, () => '.'.repeat(30));
+  const draw = (bare: boolean, terrain = open) => renderMap(terrain, 30, 20, { biome: 'forest', seed: 1, hexPx: 10, decor: 0, areas: [house], bare }).data;
+  assert.notDeepEqual(draw(true), draw(false));
+  assert.equal(
+    areaFurniture(
+      open.map((l) => l.replace(/./g, '#')),
+      30,
+      20,
+      [house],
+    ).length,
+    0,
+    'nothing in a wall',
+  );
 });
 
 test('a placed coast looks at the nearest side of the map, and its sea reaches the rim there', () => {
