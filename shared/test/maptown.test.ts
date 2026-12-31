@@ -6,6 +6,7 @@ import {
   FOREST,
   FURNITURE_LIMITS,
   TOWNS,
+  TOWN_EXTRAS,
   areaFurniture,
   areaLayout,
   areaParts,
@@ -22,7 +23,10 @@ import {
   renderMap,
   sanitizeGenSettings,
   stampAreas,
+  switchExtra,
+  townLeast,
   type GenArea,
+  type TownExtras,
 } from '../src/index';
 
 const walkable = (ch: string) => ch !== '#' && ch !== '~';
@@ -114,7 +118,7 @@ test('an old recipe keeps its settlement; a new one has a smithy, houses with wi
         .slice(0, 10),
     );
   assert.deepEqual(digest(false), ['fba9c5c3a7', 'fecf007451']);
-  assert.notDeepEqual(digest(true), digest(false));
+  assert.deepEqual(digest(true), ['723d74f1b7', '39b74a1a25'], 'nor does the second one change, without any extras');
   const parts = TOWNS.flatMap((t) => [1, 2, 3, 4, 5].flatMap((seed) => planTown(t.id, t.w, t.h, seed, true).parts));
   for (const door of ['e', 'w']) assert.ok(parts.some((p) => p.door === door));
   for (const shape of ['l', 'j', 'cross'])
@@ -197,4 +201,128 @@ test('the furniture of the houses in a settlement are objects of their own; buil
     assert.deepEqual(furnishAreas(g.terrain, cols, rows, [a], standing, 'redraw').add, [], 'a redraw brings nothing back');
     assert.deepEqual(furnishAreas(g.terrain, cols, rows, areaParts(a, cols, rows), standing, 'place').drop, again.drop, 'also when taken apart');
   }
+});
+
+/** Every choice of the extras: none, each alone, ... all together. */
+const CHOICES: TownExtras[] = Array.from({ length: 16 }, (_, m) => Object.fromEntries(TOWN_EXTRAS.filter((_, k) => (m >> k) & 1).map((x) => [x, true])));
+
+test('with winding streets, a river, a wall and fields a settlement still has everything, and nothing stands in the way of another', () => {
+  for (const t of TOWNS)
+    for (const x of CHOICES.slice(1)) {
+      const least = townLeast(t, x);
+      for (const [dw, dh, seed] of [0, 1, 2, 3, 5, 8, 13, 21, 34].flatMap((d, k) => [
+        [d, d, k],
+        [d, 0, k + 1],
+        [0, d, k + 2],
+      ])) {
+        const [w, h] = [least.w + dw, least.h + dh];
+        const what = `${t.id} ${Object.keys(x)} ${w}x${h} #${seed}`;
+        const { parts } = planTown(t.id, w, h, seed * 7919 + 1, true, x, { above: 0, below: 0 });
+        const count = (kind: string) => parts.filter((p) => p.kind === kind).length;
+        for (const kind of ['market', 'inn', 'temple']) assert.equal(count(kind), 1, `${what}: ${kind}`);
+        assert.ok(count('shop') >= 1 && count('house') >= 2, `${what}: a shop and houses`);
+        assert.equal(count('river'), x.river ? 1 : 0, what);
+        assert.equal(count('palisade') + count('townwall'), x.wall ? 1 : 0, what);
+        assert.equal(count('field') > 5, !!x.fields, `${what}: fields`);
+        const ground = areaLayout(
+          FOREST,
+          parts.filter((p) => !buildingById(p.kind) && p.kind !== 'field'),
+          w,
+          h,
+        );
+        const taken = new Set<number>();
+        for (const p of parts) {
+          const def = buildingById(p.kind);
+          if (!def && p.kind !== 'field') continue;
+          assert.ok(p.col >= 0 && p.row >= 0 && p.col + p.w <= w && p.row + p.h <= h, `${what}: ${p.kind} inside`);
+          if (def) assert.ok(p.w >= leastSize(def, p).w && p.h >= leastSize(def, p).h, `${what}: ${p.kind} is big enough`);
+          for (let r = p.row; r < p.row + p.h; r++)
+            for (let c = p.col; c < p.col + p.w; c++) {
+              const i = r * w + c;
+              assert.ok(!taken.has(i) && !ground.path[i] && !ground.ring[i] && ground.cells[i] !== '~', `${what}: ${p.kind} at ${c},${r}`);
+              taken.add(i);
+            }
+        }
+      }
+    }
+});
+
+test('through gates and over bridges every door can be reached; the wall has no other hole, the river reaches both edges', () => {
+  const [cols, rows] = [84, 70];
+  for (const t of TOWNS)
+    for (const [n, x] of CHOICES.entries()) {
+      const { w, h } = townLeast(t, x);
+      const a: GenArea = { kind: t.id, col: 5, row: 4, w: w + 9, h: h + 6, variant: n, roads: true, plan: 2, ...x };
+      const what = `${t.id} ${Object.keys(x)}`;
+      const g = generateMap({ biome: 'meadow', cols, rows, seed: 3, areas: [a] });
+      const o = axialToOffset(...(Object.values(fractionToCell(cols, rows, g.entrance.x, g.entrance.y)) as [number, number]));
+      const seen = reach(g.terrain, o.col, o.row);
+      const lay = areaLayout(FOREST, [a], cols, rows);
+      let gates = 0;
+      lay.cells.forEach((ch, i) => {
+        const [c, r] = [i % cols, Math.floor(i / cols)];
+        if (ch === '+') assert.ok(seen.has(`${c},${r}`), `${what}: the door at ${c},${r}`);
+        if (lay.ring[i]) assert.equal(g.terrain[r][c], ch, `${what}: the wall at ${c},${r}`);
+        if (lay.ring[i] && ch === '+') gates++;
+      });
+      const south = lay.cells.some((_, i) => lay.ring[i] && i >= (a.row + a.h - 8) * cols && lay.cells[i] === '+'); // a small village has no lane
+      assert.equal(gates, !x.wall ? 0 : (t.id === 'village' ? 4 : 6) + (south ? 2 : 0), `${what}: gates in the west, east and south`);
+      if (x.river) {
+        for (const line of [g.terrain[0], g.terrain[rows - 1]]) assert.ok(line.includes('~~~'), `${what}: the river at the edge`);
+        assert.ok(bridges(lay, g.terrain, cols, rows).includes(1), `${what}: a bridge`);
+        // the water is in one piece but for the bridges
+        for (let r = 0; r < rows; r++)
+          assert.ok(
+            [...g.terrain[r]].some((ch, c) => (ch === '~' && lay.cells[r * cols + c] === '~') || lay.path[r * cols + c]),
+            `${what}: water in row ${r}`,
+          );
+      }
+    }
+});
+
+test('taken apart and stored, a settlement with everything is the same map', () => {
+  const [cols, rows] = [84, 70];
+  for (const t of TOWNS) {
+    const a = switchExtra({ kind: t.id, col: 8, row: 8, w: t.w, h: t.h, roads: true, plan: 2, winding: true, river: true, wall: true }, 'fields', cols, rows)!;
+    const parts = areaParts(a, cols, rows);
+    const s = sanitizeGenSettings(JSON.parse(JSON.stringify({ biome: 'forest', cols, rows, areas: parts })))!;
+    assert.deepEqual(areaLayout(FOREST, s.areas!, cols, rows), areaLayout(FOREST, [a], cols, rows));
+    assert.deepEqual(sanitizeGenSettings({ biome: 'forest', cols, rows, areas: [a] })!.areas, [a]);
+  }
+});
+
+test('a wall and fields go around the houses and leave them where they are; without space nothing is switched', () => {
+  const a: GenArea = { kind: 'village', col: 20, row: 16, w: 38, h: 26, roads: true, plan: 2, winding: true };
+  const houses = (x: GenArea) => areaParts(x, 80, 60).filter((p) => buildingById(p.kind));
+  const walled = switchExtra(a, 'wall', 80, 60)!;
+  assert.deepEqual([walled.col, walled.row, walled.w, walled.h], [18, 14, 42, 30]);
+  const both = switchExtra(walled, 'fields', 80, 60)!;
+  assert.deepEqual([both.col, both.row, both.w, both.h], [11, 7, 56, 44]);
+  assert.deepEqual(switchExtra(switchExtra(both, 'wall', 80, 60)!, 'fields', 80, 60), a);
+  for (const x of [walled, both]) assert.equal(houses(x).length, houses(a).length);
+  assert.deepEqual(
+    houses(both).map((p) => [p.kind, p.w, p.h]),
+    houses(a).map((p) => [p.kind, p.w, p.h]),
+  );
+  assert.ok(switchExtra({ ...a, col: 0, row: 0 }, 'fields', 40, 30), 'on the usual map the village makes room for them');
+  assert.equal(switchExtra({ kind: 'quarter', col: 0, row: 0, w: 34, h: 31, plan: 2 }, 'fields', 40, 34), null);
+});
+
+test('a town wall leaves a gate to the roads, also to one laid later, and one in the south without any', () => {
+  const [cols, rows] = [40, 30];
+  const wall: GenArea = { kind: 'townwall', col: 8, row: 6, w: 20, h: 16 };
+  const road: GenArea = { kind: 'road', col: 0, row: 12, w: 40, h: 2 };
+  const gates = (areas: GenArea[]) =>
+    areaLayout(FOREST, areas, cols, rows).cells.flatMap((ch, i) => (ch === '+' ? [`${i % cols},${Math.floor(i / cols)}`] : []));
+  assert.deepEqual(gates([road, wall]), ['8,12', '27,12', '8,13', '27,13']);
+  assert.deepEqual(gates([wall, road]), [...gates([road, wall]), '17,21', '18,21'], 'a road laid later breaks its own gates');
+  assert.deepEqual(gates([wall]), ['17,21', '18,21']);
+});
+
+test('the bends of a road are cleaned', () => {
+  const clean = (x: object) =>
+    sanitizeGenSettings({ biome: 'forest', cols: 60, rows: 40, areas: [{ kind: 'road', col: 2, row: 2, w: 9, h: 4, ...x }] })!.areas![0].bend;
+  assert.deepEqual(clean({ bend: [0, 1.4, 99, -5, 2] }), [0, 1, 3]);
+  for (const bend of ['x', [0, 0], [1, null], {}, []]) assert.equal(clean({ bend }), undefined);
+  assert.equal(clean({ kind: 'field', bend: [0, 2] }), undefined);
 });

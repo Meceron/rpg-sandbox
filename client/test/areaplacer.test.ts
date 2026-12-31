@@ -22,6 +22,7 @@ test('a settlement is placed with its roads, a road as a strip of the drag', () 
     h: 26,
     plan: 2,
     roads: true,
+    winding: true,
   });
   expect(areaOf('road', { col: 3, row: 8 }, { col: 20, row: 9 }, 40, 30)).toEqual({ kind: 'road', col: 3, row: 8, w: 18, h: 2 });
   expect(areaOf('street', { col: 7, row: 2 }, { col: 7, row: 20 }, 40, 30)).toEqual({ kind: 'street', col: 7, row: 2, w: 1, h: 19 });
