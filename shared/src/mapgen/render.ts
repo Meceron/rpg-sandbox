@@ -300,7 +300,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const prop = propAt.get(row * cols + col);
       if (prop) {
         const x = (SQRT3 * (col + 0.25) - box.minX) * sx; // on the straight grid of the buildings
-        drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)));
+        drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)), prop.across);
       } else if (cc === WALL) {
         if (st.wall.kind !== 'solid') for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, own ?? biome, t.x, t.y, S * ts, t.h);
       } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, st, p.x, p.y, S, h);

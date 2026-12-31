@@ -30,11 +30,10 @@ test('the world editor: an inn and a swamp placed on a forest are drawn, saved w
   await placeAt(page, /Mocsár/, 0.75, 0.65);
   const list = page.locator('.area-list li');
   await expect(list).toHaveCount(2);
-  await list
-    .first()
-    .getByRole('button', { name: /Bejárat délen/ })
-    .click();
-  await expect(list.first()).toContainText('északon');
+  await list.first().getByLabel('Fogadó: bejárat').selectOption({ label: 'Bejárat keleten' });
+  await list.first().getByLabel('Fogadó: alaprajz').selectOption({ label: 'L alak' });
+  await expect(list.first().getByLabel('Fogadó: bejárat')).toHaveValue('e');
+  await expect(list.first().getByLabel('Fogadó: alaprajz')).toHaveValue('l');
   await page.screenshot({ path: test.info().outputPath('editor.png') });
   page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: /Alkalmaz erre a térképre/ }).click();

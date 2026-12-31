@@ -3,14 +3,27 @@
 // place, so the generator (stampAreas) and the painter (areaLayout) agree without storing anything more.
 import { GRID_LIMITS, SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, hexKey, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
-import { BUILDINGS, FLOOR_STYLES, VOID_STYLE, buildingById, type BuildingKind, type BuildingPlan, type FloorKind, type Prop, type PropKind } from './buildings';
+import {
+  BUILDINGS,
+  FLOOR_STYLES,
+  VOID_STYLE,
+  buildingById,
+  leastSize,
+  shapesOf,
+  type BuildingForm,
+  type BuildingKind,
+  type BuildingPlan,
+  type FloorKind,
+  type Prop,
+  type PropKind,
+} from './buildings';
 import { fitFloors, floorFrame, packFloors, planStoreys, within, type GenFloor, type Rect } from './floors';
 import { furnitureById, type Furniture } from '../furniture';
 import { fbm, hash2, seedOf } from './noise';
 import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
 import { TOWNS, planTown, townById, type TownKind } from './town';
 
-export interface GenArea {
+export interface GenArea extends BuildingForm {
   /** The id of an AREA_KINDS entry: a biome (a patch of that landscape), a clearing, a road, a building or a settlement. */
   kind: string;
   /** The top left cell and the size, in columns and rows. */
@@ -18,12 +31,12 @@ export interface GenArea {
   row: number;
   w: number;
   h: number;
-  /** A building with its entrance to the north. */
-  flip?: boolean;
   /** A building's cellar and upper floors: where each lies in the strip of the map kept for them (see floors.ts). */
   floors?: GenFloor[];
   /** A settlement's layout: another number gives another one at the same place (absent = 0). */
   variant?: number;
+  /** How a settlement is laid out: 2 = with a smithy, houses of other shapes and doors to the lanes; absent = as before those, so an old recipe gives the same map. */
+  plan?: 2;
   /** A settlement whose main street goes on to the edges of the map. */
   roads?: boolean;
 }
@@ -61,9 +74,17 @@ export const areaKindById = (id: string): AreaKind | undefined => AREA_KINDS.fin
 /** An area pushed inside the grid, at least as big as its kind needs; null when the grid is too small for it. */
 export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null {
   const k = areaKindById(a.kind);
-  if (!k || cols < k.minW || rows < k.minH) return null;
-  const w = Math.min(cols, Math.max(k.minW, Math.round(a.w)));
-  const h = Math.min(rows, Math.max(k.minH, Math.round(a.h)));
+  if (!k) return null;
+  const form: BuildingForm = {};
+  if (k.group === 'building') {
+    if (a.kind !== 'market' && (a.door === 'e' || a.door === 'w')) form.door = a.door;
+    else if (a.flip) form.flip = true;
+    if (a.shape && shapesOf(a.kind).includes(a.shape)) form.shape = a.shape;
+  }
+  const least = leastSize(k, form);
+  if (cols < least.w || rows < least.h) return null;
+  const w = Math.min(cols, Math.max(least.w, Math.round(a.w)));
+  const h = Math.min(rows, Math.max(least.h, Math.round(a.h)));
   const col = Math.max(0, Math.min(cols - w, Math.round(a.col)));
   const row = Math.max(0, Math.min(rows - h, Math.round(a.row)));
   const floors = fitFloors(a.kind, a.floors);
@@ -74,9 +95,10 @@ export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null 
     row,
     w,
     h,
-    ...(a.flip && k.group === 'building' ? { flip: true } : {}),
+    ...form,
     ...(floors.length ? { floors } : {}),
     ...(town && a.variant ? { variant: a.variant } : {}),
+    ...(town && a.plan === 2 ? { plan: 2 as const } : {}),
     ...(town && a.roads ? { roads: true } : {}),
   };
 }
@@ -121,7 +143,7 @@ export const groundOnly = (areas: GenArea[], land: Size): LaidOut => ({
  */
 export function layOut(areas: GenArea[], land: Size): LaidOut | null {
   const own = areas.filter((a) => a.kind !== ANNEX);
-  const frames = own.flatMap((a) => (a.floors ?? []).map(() => floorFrame(a.kind, a)));
+  const frames = own.flatMap((a) => (a.floors ?? []).map(() => floorFrame(a)));
   if (!frames.length) return { ...land, areas: own };
   const below = packFloors(frames, land.cols);
   const beside = packFloors(
@@ -169,7 +191,10 @@ export function stillThere(drawn: LaidOut | null, terrain: string[]): LaidOut | 
 export function onGround(now: LaidOut, drawn: LaidOut | null, terrain: string[]): GenArea[] {
   const [cols, rows] = [terrain[0]?.length ?? 0, terrain.length];
   const strip = (areas: GenArea[]) =>
-    JSON.stringify([annexOf(areas, cols, rows), areas.flatMap((a) => (a.floors ? [[a.kind, a.col, a.row, a.w, a.h, !!a.flip, a.floors]] : []))]);
+    JSON.stringify([
+      annexOf(areas, cols, rows),
+      areas.flatMap((a) => (a.floors ? [[a.kind, a.col, a.row, a.w, a.h, !!a.flip, a.door, a.shape, a.floors]] : [])),
+    ]);
   const was = stillThere(drawn, terrain);
   if (was) return strip(was.areas) === strip(now.areas) ? now.areas : was.areas;
   return groundOnly(now.areas, { cols, rows }).areas;
@@ -220,8 +245,8 @@ export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: num
 const areaKey = (a: GenArea): string => `${a.kind}:${a.col}:${a.row}`;
 const areaSeed = (a: GenArea): number => seedOf(areaKey(a));
 
-/** Another layout number for a settlement. */
-export const nextVariant = (a: GenArea): GenArea => ({ ...a, variant: ((a.variant ?? 0) % MAX_VARIANT) + 1 });
+/** Another layout number for a settlement; an old one gets today's kind of layout with it. */
+export const nextVariant = (a: GenArea): GenArea => ({ ...a, plan: 2, variant: ((a.variant ?? 0) % MAX_VARIANT) + 1 });
 
 /** The parts of a settlement as ordinary areas, in the order they are laid down; any other area is its own only part. */
 export function areaParts(raw: GenArea, cols: number, rows: number): GenArea[] {
@@ -229,7 +254,7 @@ export function areaParts(raw: GenArea, cols: number, rows: number): GenArea[] {
   if (!a) return [];
   const town = townById(a.kind);
   if (!town) return [a];
-  const { parts, gates } = planTown(town.id as TownKind, a.w, a.h, seedOf(`${a.kind}:${a.col}:${a.row}:${a.variant ?? 0}`));
+  const { parts, gates } = planTown(town.id as TownKind, a.w, a.h, seedOf(`${a.kind}:${a.col}:${a.row}:${a.variant ?? 0}`), a.plan === 2);
   const out: GenArea[] = [];
   if (a.roads) {
     const [right, low] = [a.col + a.w, a.row + a.h];
@@ -312,6 +337,8 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
         const covered = new Set<number>();
         for (let r = 0; r < plan.h; r++)
           for (let c = 0; c < plan.w; c++) {
+            const ch = plan.cells[r * plan.w + c];
+            if (!ch) continue; // the ground beside a wing stays what it is
             const i = (row + r) * cols + col + c;
             covered.add(i);
             const under = out.group[i];
@@ -321,14 +348,14 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
             out.built[i] = 1;
             out.path[i] = 0;
             out.sealed[i] = sealed;
-            out.cells[i] = plan.cells[r * plan.w + c];
+            out.cells[i] = ch;
           }
         out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
         out.props.push(...plan.props.map((p) => ({ ...p, col: col + p.col, row: row + p.row, of: areaKey(a) })));
       };
-      const frame = floorFrame(a.kind, a);
+      const frame = floorFrame(a);
       const known = annex ? (a.floors ?? []).filter((f) => within({ ...f, ...frame }, annex)) : [];
-      const { ground, floors } = planStoreys(b.id as BuildingKind, a.w, a.h, s, a.flip, known, areaKey(a));
+      const { ground, floors } = planStoreys(b.id as BuildingKind, a.w, a.h, s, a, known, areaKey(a));
       lay(ground, a.col, a.row, 0);
       upstairs.push(
         ...floors.map(
@@ -483,6 +510,14 @@ const MOVABLE: Record<Exclude<PropKind, 'rug' | 'stall'>, number> = {
   well: 1,
   crate: 0.75,
   barrel: 0.75,
+  forge: 1.25,
+  anvil: 1,
+  grindstone: 1,
+  workbench: 1.25,
+  weaponrack: 1,
+  sacks: 1,
+  cart: 1.75,
+  statue: 1,
   stairsup: 1.25,
   stairsdown: 1.25,
 };
