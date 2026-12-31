@@ -169,7 +169,7 @@ test('areas are fitted into the grid and cleaned from anything', () => {
   assert.deepEqual(sanitizeGenSettings(s), s, 'cleaning is idempotent');
   assert.deepEqual(genOptionsOf(s).areas, s.areas);
   assert.deepEqual(renderOptionsOf(s, 9).areas, s.areas);
-  const many = Array.from({ length: 99 }, () => ({ kind: 'house', col: 1, row: 1, w: 9, h: 7 }));
+  const many = Array.from({ length: 200 }, () => ({ kind: 'house', col: 1, row: 1, w: 9, h: 7 }));
   assert.equal(sanitizeGenSettings({ biome: 'forest', areas: many })!.areas!.length, MAX_AREAS);
   assert.equal(sanitizeGenSettings({ biome: 'forest', areas: 'x' })!.areas, undefined);
 });

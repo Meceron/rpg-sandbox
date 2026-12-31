@@ -3,6 +3,7 @@ export * from './biomes';
 export * from './terrain';
 export * from './buildings';
 export * from './floors';
+export * from './town';
 export * from './areas';
 export * from './render';
 export * from './settings';

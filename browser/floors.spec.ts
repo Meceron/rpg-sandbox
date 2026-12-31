@@ -30,12 +30,12 @@ const table = (page: Page) =>
     const res = await fetch(`/api/rooms/${code}/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
     const { ticket } = (await res.json()) as { ticket: string };
     const ws = new WebSocket(`ws://${location.host}/ws?code=${code}&ticket=${ticket}`);
-    const view = await new Promise<{ battle: { furniture: unknown[] }; players: { id: string }[] }>(
+    const view = await new Promise<{ battle: { furniture: unknown[]; cols: number; rows: number }; players: { id: string }[] }>(
       (ok) => (ws.onmessage = (e) => ok(JSON.parse(e.data as string).view)),
     );
     ws.close();
-    return { furniture: view.battle.furniture as Piece[], players: view.players };
-  }) as Promise<{ furniture: Piece[]; players: { id: string }[] }>;
+    return { furniture: view.battle.furniture as Piece[], players: view.players, size: `${view.battle.cols}x${view.battle.rows}` };
+  }) as Promise<{ furniture: Piece[]; players: { id: string }[]; size: string }>;
 
 test('an inn gets an upper floor and a cellar; a hero goes up the stairs and the map goes after them', async ({ page, browser }) => {
   await login(page, DEMO_DM, env().demoPassword);
@@ -47,7 +47,7 @@ test('an inn gets an upper floor and a cellar; a hero goes up the stairs and the
   page.on('dialog', (d) => void d.accept());
   await dmMode(page, 'Terep');
   await command(page, 'Pálya, háttér');
-  await page.locator('.map-generator:visible summary', { hasText: 'Területek és épületek' }).click();
+  await page.locator('.map-generator:visible summary', { hasText: 'épületek' }).click();
   const placer = page.locator('.area-placer:visible');
   await placer
     .getByRole('button', { name: /Fogadó/ })
@@ -69,6 +69,35 @@ test('an inn gets an upper floor and a cellar; a hero goes up the stairs and the
   await expect(page.locator('.map-generator:visible')).toContainText('Új terep és háttér kész', { timeout: 30_000 });
   await expect(page.locator('g.furniture[data-kind="stairsup"]')).toHaveCount(3);
   await expect(page.locator('g.furniture[data-kind="stairsdown"]')).toHaveCount(3);
+
+  // the landscape is still 60 x 45, the floors lie in a strip on its right; built again, the strip takes the place of the old one
+  await expect(placer).toContainText('a táj 60 × 45 mező marad');
+  expect((await table(page)).size).toBe('77x45');
+  const place = async () => {
+    await page.getByRole('button', { name: /Területek a festett terepre/ }).click();
+    await expect(page.locator('.map-generator:visible')).toContainText('A területek a pályán vannak', { timeout: 30_000 });
+  };
+  await place();
+  expect((await table(page)).size).toBe('77x45');
+  await expect(page.locator('g.furniture[data-kind="stairsup"]')).toHaveCount(3);
+  await row
+    .getByRole('button', { name: /Emelet/ })
+    .first()
+    .click();
+  await row.getByRole('button', { name: /Pince/ }).click();
+  await expect(placer.locator('.area-frame.floor')).toHaveCount(0);
+  await place();
+  await expect.poll(async () => (await table(page)).size).toBe('60x45');
+  await expect(page.locator('g.furniture[data-kind="stairsup"]')).toHaveCount(0);
+  await row.getByRole('button', { name: /Pince/ }).click();
+  await row
+    .getByRole('button', { name: /Emelet/ })
+    .first()
+    .click();
+  await row.getByRole('button', { name: /2\. emelet/ }).click();
+  await place();
+  await expect.poll(async () => (await table(page)).size).toBe('77x45');
+  await expect(page.locator('g.furniture[data-kind="stairsup"]')).toHaveCount(3);
 
   // a player's hero on the way up, with a follower of theirs
   const player = await otherPerson(browser);

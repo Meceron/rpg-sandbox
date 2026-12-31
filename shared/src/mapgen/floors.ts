@@ -1,6 +1,7 @@
 // The other floors of a generated building: a cellar, one or two floors above. Everything that happens on a battle map happens on
-// one grid, so a floor lies on a free part of the same map, in a dark frame of its own, and stairs (a pair of pieces of furniture
-// with the same `link`) join it to the building. Fights, fog, light and furniture work on every floor without knowing of floors.
+// one grid, so the floors lie on the same map too, but outside of the landscape: in a dark strip along its edge (layOut in areas.ts),
+// and stairs (a pair of pieces of furniture with the same `link`) join them to the building. Fights, fog, light and furniture work
+// on every floor without knowing of floors, and the ground around the building stays free.
 //
 // Like the ground floor, a floor is a plan made from its size, the stairs and a seed; the recipe only stores where it lies.
 import { buildingById, keepDepth, planBuilding, type BuildingKind, type BuildingPlan, type FloorKind, type Prop, type PropKind } from './buildings';
@@ -35,7 +36,7 @@ export const levelsOf = (kind: string): { level: Level; name: string }[] => {
 const below = (level: Level): Level | 0 => (level === 2 ? 1 : 0);
 
 type Size = { w: number; h: number };
-type Rect = Size & { col: number; row: number };
+export type Rect = Size & { col: number; row: number };
 
 /** The part of a building that has other floors, counted from its corner: all of it, of a castle the keep. */
 function core(kind: string, { w, h }: Size, flip?: boolean): Rect {
@@ -50,53 +51,52 @@ export function floorFrame(kind: string, size: Size): Size {
   return { w: c.w + 2, h: c.h + 2 };
 }
 
-/** The floors of an area cleaned up: known ones, each once, in order, inside the grid, clear of the building, none without the one below it. */
-export function fitFloors(kind: string, at: Rect, input: unknown, cols: number, rows: number): GenFloor[] {
+/** The floors of an area cleaned up: known ones, each once, in order, none without the one below it. (Only a place in the map's strip counts, see areaLayout.) */
+export function fitFloors(kind: string, input: unknown): GenFloor[] {
   if (!Array.isArray(input)) return [];
-  const size = floorFrame(kind, at);
   const out: GenFloor[] = [];
   for (const { level } of levelsOf(kind)) {
     const f = input.find((x) => x && typeof x === 'object' && x.level === level) as GenFloor | undefined;
-    if (!f || !Number.isFinite(f.col) || !Number.isFinite(f.row) || size.w > cols || size.h > rows) continue;
+    if (!f || !Number.isInteger(f.col) || !Number.isInteger(f.row)) continue;
     if (below(level) && !out.some((x) => x.level === below(level))) continue;
-    const spot = {
-      col: Math.max(0, Math.min(cols - size.w, Math.round(f.col))),
-      row: Math.max(0, Math.min(rows - size.h, Math.round(f.row))),
-    };
-    if (!apart({ ...spot, ...size }, at, 0)) continue;
-    out.push({ level, ...spot });
+    out.push({ level, col: f.col, row: f.row });
   }
   return out;
 }
 
-/** Do two rectangles keep `gap` free cells between them? */
-export const apart = (a: Rect, b: Rect, gap: number): boolean =>
-  a.col + a.w + gap <= b.col || b.col + b.w + gap <= a.col || a.row + a.h + gap <= b.row || b.row + b.h + gap <= a.row;
+/** A building with a floor put on or taken off (the second goes with the first); its place comes from layOut. */
+export function switchFloor<T extends { kind: string; floors?: GenFloor[] }>(a: T, level: Level): T {
+  const { floors = [], ...rest } = a;
+  const next = floors.some((f) => f.level === level) ? floors.filter((f) => f.level !== level) : [...floors, { level, col: 0, row: 0 }];
+  const fit = fitFloors(a.kind, next);
+  return { ...rest, ...(fit.length ? { floors: fit } : {}) } as T;
+}
+
+/** Does the rectangle `a` lie inside `b`? */
+export const within = (a: Rect, b: Rect): boolean => a.col >= b.col && a.row >= b.row && a.col + a.w <= b.col + b.w && a.row + a.h <= b.row + b.h;
 
 /**
- * A free place for a floor, as near to its building as there is one, but not before its door; null when the map is full. `taken`: what
- * must stay clear, the building itself too (a cell is left free around everything, so nothing is walled in).
+ * The floors side by side in a strip `long` cells long: row after row, each on the first row that has room for it. The answer: where each
+ * lies along the strip and how deep in it, and the depth of the strip; null when one is longer than the strip.
  */
-export function floorSpot(kind: string, at: Rect & { flip?: boolean }, taken: Rect[], cols: number, rows: number): { col: number; row: number } | null {
-  const size = floorFrame(kind, at);
-  const all = [at, ...taken];
-  let best: { col: number; row: number } | null = null;
-  let least = Infinity;
-  for (let row = 0; row <= rows - size.h; row++)
-    for (let col = 0; col <= cols - size.w; col++) {
-      const r = { col, row, ...size };
-      if (!all.every((t) => apart(r, t, 1))) continue;
-      const dx = Math.max(at.col - (col + size.w), col - (at.col + at.w), 0);
-      const dy = Math.max(at.row - (row + size.h), row - (at.row + at.h), 0);
-      const before = at.flip ? row < at.row : row >= at.row + at.h;
-      const askew = Math.abs(col + size.w / 2 - at.col - at.w / 2) + Math.abs(row + size.h / 2 - at.row - at.h / 2);
-      const far = dx + dy + askew / 100 + (before && dx === 0 ? 8 : 0);
-      if (far < least) {
-        least = far;
-        best = { col, row };
-      }
+export function packFloors(frames: Size[], long: number): { spots: { at: number; deep: number }[]; deep: number } | null {
+  if (frames.some((f) => f.w > long)) return null;
+  const spots = frames.map(() => ({ at: 0, deep: 0 }));
+  const lines: { used: number; deep: number; h: number }[] = [];
+  let deep = 0;
+  // the deepest first, so the rows are filled well; those of the same depth (the floors of one building) stay side by side
+  const order = frames.map((_, i) => i).sort((a, b) => frames[b].h - frames[a].h || a - b);
+  for (const i of order) {
+    const { w, h } = frames[i];
+    let line = lines.find((l) => l.used + w <= long);
+    if (!line) {
+      lines.push((line = { used: 0, deep, h }));
+      deep += h;
     }
-  return best;
+    spots[i] = { at: line.used, deep: line.deep };
+    line.used += w;
+  }
+  return { spots, deep };
 }
 
 type Cell = { col: number; row: number };

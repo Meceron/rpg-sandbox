@@ -3,12 +3,19 @@ import {
   BIOMES,
   type MapStyle,
   type MapGenSettings,
+  ANNEX,
   GEN_LIMITS,
   SQRT3,
   biomeById,
   generateMap,
+  groundOnly,
+  landOf,
+  layOut,
+  onGround,
+  regrid,
   sanitizeAreas,
   stampAreas,
+  stillThere,
   FURNITURE_LIMITS,
   furnishAreas,
   furnitureLight,
@@ -21,6 +28,7 @@ import {
   type ClientMsg,
   type Furniture,
   type GenArea,
+  type LaidOut,
   type GeneratedTerrain,
   type RoomView,
   type WaterForm,
@@ -83,23 +91,38 @@ const furnitureAfter = ({ drop, add }: Furnished, current: Furniture[]): Furnitu
   ...(add as Furniture[]),
 ];
 
-/** The placed areas of an adventure, kept in this browser (they only matter while its background is being made). */
-const readAreas = (key: string): GenArea[] => {
+/** What an adventure keeps in this browser of its generated background (it stores no recipe); cleaned before use. */
+const readStored = (key: string): unknown => {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
-    return Array.isArray(list) ? (list as GenArea[]) : []; // cleaned by sanitizeAreas before use
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
   } catch {
-    return [];
+    return null;
   }
 };
-const writeAreas = (key: string, list: GenArea[]): void => {
+const store = (key: string, value: unknown): void => {
   try {
-    if (list.length) localStorage.setItem(key, JSON.stringify(list));
+    if (value) localStorage.setItem(key, JSON.stringify(value));
     else localStorage.removeItem(key);
   } catch {
-    /* a full or blocked storage: the areas live as long as the panel */
+    /* a full or blocked storage: it lives as long as the panel */
   }
 };
+const drawnKey = (key: string): string => `${key}:drawn`;
+const readDrawn = (key: string): LaidOut | null => {
+  const v = readStored(drawnKey(key)) as Partial<LaidOut> | null;
+  return v && Number.isInteger(v.cols) && Number.isInteger(v.rows) ? { cols: v.cols!, rows: v.rows!, areas: sanitizeAreas(v.areas, v.cols!, v.rows!) } : null;
+};
+const ownAreas = (areas: GenArea[]): GenArea[] => areas.filter((a) => a.kind !== ANNEX);
+
+/** The landscape's part of the grid: without the strip the last drawing put beside it, when that is still there. */
+export function landOnGrid(drawn: LaidOut | null, cols: number, rows: number, terrain?: string[]): { cols: number; rows: number } {
+  const was = terrain && stillThere(drawn, terrain);
+  return was ? landOf(was.areas, cols, rows) : { cols, rows };
+}
+
+/** The areas put onto a hand-painted terrain: the landscape as it is, with the strip of the floors beside it. */
+const placeAreas = (terrain: string[], on: GenKit['onGrid'], biome: BiomeDef): string[] =>
+  stampAreas(regrid(terrain, on.land, on.cols, on.rows), on.cols, on.rows, on.areas, biome);
 
 /** What the panel hands to its buttons: the layout it made, its recipe, and the way to paint and run a drawing job. */
 export interface GenKit {
@@ -107,10 +130,14 @@ export interface GenKit {
   settings: MapGenSettings;
   biome: BiomeDef;
   busy: boolean;
-  /** The placed landscapes and buildings. */
-  areas: GenArea[];
-  /** Paint `terrain` in the panel's biome / style / seed at the playing size and encode it as a JPEG file (under the upload limit). */
-  paint: (terrain: string[], cols: number, rows: number) => Promise<{ file: File; size: string }>;
+  /** The placed landscapes and buildings; the size with the strip of their floors: for a new terrain, and for the one on the grid. */
+  fresh: LaidOut;
+  onGrid: LaidOut & { land: { cols: number; rows: number } };
+  /** What the terrain on the grid was last made with (an adventure's), and the way to note it. */
+  drawn: LaidOut | null;
+  drew: (made: LaidOut) => void;
+  /** Paint `terrain` with the areas `on` it in the panel's biome / style / seed at the playing size and encode it as a JPEG file (under the upload limit). */
+  paint: (terrain: string[], on: LaidOut) => Promise<{ file: File; size: string }>;
   /** Run a drawing job with the busy flag and a note; `job` returns the closing note. */
   work: (job: () => Promise<string>) => void;
   setNote: (note: string) => void;
@@ -153,10 +180,14 @@ export function MapGenPanel({
   const { saved } = initial;
   const [biomeId, setBiomeId] = useState(saved?.biome ?? BIOMES[0].id);
   const biome: BiomeDef = biomeById(biomeId) ?? BIOMES[0];
-  const [ownCols, setCols] = useState(saved?.cols ?? initial.cols);
-  const [ownRows, setRows] = useState(saved?.rows ?? initial.rows);
-  const cols = size ? Math.min(GEN_LIMITS.maxCols, Math.max(GEN_LIMITS.minCols, size.cols)) : ownCols;
-  const rows = size ? Math.min(GEN_LIMITS.maxRows, Math.max(GEN_LIMITS.minRows, size.rows)) : ownRows;
+  // the size here is the landscape's; the strip of the floors comes on top (see layOut)
+  const start = saved ? landOf(saved.areas ?? [], saved.cols, saved.rows) : initial;
+  const [ownCols, setCols] = useState(start.cols);
+  const [ownRows, setRows] = useState(start.rows);
+  const [drawn, setDrawn] = useState<LaidOut | null>(() => (areaKey ? readDrawn(areaKey) : null));
+  const { cols: gridCols, rows: gridRows } = size ? landOnGrid(drawn, size.cols, size.rows, painted) : { cols: ownCols, rows: ownRows };
+  const cols = size ? Math.min(GEN_LIMITS.maxCols, Math.max(GEN_LIMITS.minCols, gridCols)) : ownCols;
+  const rows = size ? Math.min(GEN_LIMITS.maxRows, Math.max(GEN_LIMITS.minRows, gridRows)) : ownRows;
   const [feet, setFeet] = useState(saved?.feetPerHex ?? initial.feet);
   const [seed, setSeed] = useState(saved?.seed ?? randomSeed());
   const [wall, setWall] = useState<number | null>(saved?.wall ?? null); // null = the biome's default
@@ -167,12 +198,29 @@ export function MapGenPanel({
   const [treeScale, setTreeScale] = useState(saved?.treeScale ?? 1); // size of the trees / rocks
   const [decorOn, setDecorOn] = useState(saved?.decorOn ?? true); // flowers, fallen trees, bones ...
   const [decorDensity, setDecorDensity] = useState(saved?.decorDensity ?? 1);
-  const grid = size ?? { cols, rows }; // an adventure's grid may be bigger than a generated map
-  const [rawAreas, setRawAreas] = useState<GenArea[]>(() => saved?.areas ?? (areaKey ? readAreas(areaKey) : []));
-  const areas = useMemo(() => sanitizeAreas(rawAreas, grid.cols, grid.rows), [rawAreas, grid.cols, grid.rows]);
+  const [rawAreas, setRawAreas] = useState<GenArea[]>(() => {
+    const list = saved?.areas ?? (areaKey ? readStored(areaKey) : []);
+    return Array.isArray(list) ? ownAreas(list as GenArea[]) : [];
+  });
+  // an adventure's grid may be bigger than a generated map: the areas on it, and on a new terrain
+  const onGrid = useMemo(() => {
+    const land = { cols: gridCols, rows: gridRows };
+    const areas = sanitizeAreas(rawAreas, gridCols, gridRows);
+    return { ...(layOut(areas, land) ?? groundOnly(areas, land)), land };
+  }, [rawAreas, gridCols, gridRows]);
+  const fresh = useMemo(() => {
+    const areas = sanitizeAreas(rawAreas, cols, rows);
+    return layOut(areas, { cols, rows }) ?? groundOnly(areas, { cols, rows });
+  }, [rawAreas, cols, rows]);
+  const areas = useMemo(() => ownAreas(onGrid.areas), [onGrid]);
   const setAreas = (list: GenArea[]) => {
     setRawAreas(list);
-    if (areaKey) writeAreas(areaKey, list);
+    if (areaKey) store(areaKey, list.length ? list : null);
+  };
+  const drew = (made: LaidOut) => {
+    const { cols, rows, areas } = made;
+    setDrawn({ cols, rows, areas });
+    if (areaKey) store(drawnKey(areaKey), areas.some((a) => a.kind === ANNEX) ? { cols, rows, areas } : null);
   };
   const [areasOpen, setAreasOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -184,15 +232,15 @@ export function MapGenPanel({
   const shares = { wall: wall ?? biome.gen.wall, difficult: difficult ?? biome.gen.difficult, water: water ?? biome.gen.water };
   const { wall: wallShare, difficult: difficultShare, water: waterShare } = shares;
   const layout = useMemo(
-    () => generateMap({ biome, cols, rows, seed, wall: wallShare, difficult: difficultShare, water: waterShare, waterForm, areas }),
-    [biome, cols, rows, seed, wallShare, difficultShare, waterShare, waterForm, areas],
+    () => generateMap({ biome, seed, wall: wallShare, difficult: difficultShare, water: waterShare, waterForm, ...fresh }),
+    [biome, seed, wallShare, difficultShare, waterShare, waterForm, fresh],
   );
   const showPreview = !boxed || areasOpen;
   const paintedText = painted?.join('\n'); // the table's state arrives anew with every message: only a real change draws again
   const shown = useMemo(() => {
-    if (paintedText === undefined) return layout;
-    return { cols: grid.cols, rows: grid.rows, terrain: stampAreas(paintedText.split('\n'), grid.cols, grid.rows, areas, biome) };
-  }, [paintedText, layout, grid.cols, grid.rows, areas, biome]);
+    if (paintedText === undefined) return { ...layout, areas: fresh.areas, land: { cols, rows } };
+    return { ...onGrid, terrain: placeAreas(paintedText.split('\n'), onGrid, biome) };
+  }, [paintedText, layout, fresh, onGrid, cols, rows, biome]);
 
   // the preview: the very same renderer at a small hex size (debounced while a slider moves)
   useEffect(() => {
@@ -200,13 +248,13 @@ export function MapGenPanel({
     const t = setTimeout(() => {
       const el = canvas.current;
       if (!el) return;
-      const img = renderMap(shown.terrain, shown.cols, shown.rows, { biome, seed, hexPx: 7, treeScale, decor, style, areas });
+      const img = renderMap(shown.terrain, shown.cols, shown.rows, { biome, seed, hexPx: 7, treeScale, decor, style, areas: shown.areas });
       el.width = img.width;
       el.height = img.height;
       el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
     }, 120);
     return () => clearTimeout(t);
-  }, [showPreview, shown, biome, seed, treeScale, decor, style, areas]);
+  }, [showPreview, shown, biome, seed, treeScale, decor, style]);
 
   /** The recipe as the panel holds it now (stored with the map). */
   const settings: MapGenSettings = {
@@ -223,10 +271,10 @@ export function MapGenPanel({
     treeScale,
     decorOn,
     decorDensity,
-    ...(areas.length ? { areas } : {}),
+    ...(fresh.areas.length ? { areas: fresh.areas } : {}),
   };
 
-  const paint: GenKit['paint'] = (terrain, c, r) => paintMap(terrain, c, r, { biome, seed, treeScale, decor, style, areas });
+  const paint: GenKit['paint'] = (terrain, on) => paintMap(terrain, on.cols, on.rows, { biome, seed, treeScale, decor, style, areas: on.areas });
 
   const work = (job: () => Promise<string>) => {
     const body = async () => {
@@ -280,7 +328,7 @@ export function MapGenPanel({
   );
 
   const placer = (
-    <AreaPlacer cols={shown.cols} rows={shown.rows} areas={areas} onChange={setAreas}>
+    <AreaPlacer cols={shown.cols} rows={shown.rows} land={shown.land} areas={ownAreas(shown.areas)} onChange={setAreas}>
       <canvas ref={canvas} className="gen-preview" />
     </AreaPlacer>
   );
@@ -351,12 +399,12 @@ export function MapGenPanel({
       </div>
       {boxed && (
         <details onToggle={(e) => setAreasOpen(e.currentTarget.open)}>
-          <summary>🏘 Területek és épületek{areas.length ? ` (${areas.length})` : ''}</summary>
+          <summary>🏘 Települések, utak, tájak, épületek{areas.length ? ` (${areas.length})` : ''}</summary>
           {placer}
         </details>
       )}
       <div className="btn-row">
-        {children({ layout, settings, biome, busy, areas, paint, work, setNote })}
+        {children({ layout, settings, biome, busy, fresh, onGrid, drawn, drew, paint, work, setNote })}
         {note && <span className="muted small">{note}</span>}
       </div>
       {error && <p className="error small">{error}</p>}
@@ -408,9 +456,9 @@ export function MapGenerator({
       initial={{ saved, cols: map.battle?.cols ?? 40, rows: map.battle?.rows ?? 30, feet: map.battle?.feetPerHex ?? 5 }}
       run={run}
     >
-      {({ layout, settings, biome, busy, areas, paint, work }) => {
+      {({ layout, settings, biome, busy, fresh: plan, paint, work }) => {
         const standing = map.battle?.furniture ?? [];
-        const fresh = furnishAreas(layout.terrain, layout.cols, layout.rows, areas, standing, 'new');
+        const fresh = furnishAreas(layout.terrain, layout.cols, layout.rows, plan.areas, standing, 'new');
         // (what belonged to the old picture goes with it; the creatures, the DM's furniture and the chests stay)
         const bare = { frame: null, walls: null, locks: null };
         const battle = {
@@ -425,7 +473,7 @@ export function MapGenerator({
         const apply = () => {
           if ((!!map.image || hasTerrain) && !confirm('A térkép képe és terepe lecserélődik a generáltra. Folytatod?')) return;
           work(async () => {
-            const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
+            const { file, size } = await paint(layout.terrain, plan);
             await api.uploadAtlasImage(map.id, file);
             await api.updateAtlasMap(map.id, { kind: 'battle', battle: { ...battle, furniture: furnitureAfter(fresh, standing) }, gen: settings });
             await onReload();
@@ -439,12 +487,14 @@ export function MapGenerator({
           if (!confirm('A kép újrarajzolódik a térkép mostani terepéből a kiválasztott biom, stílus és seed szerint (a terep nem változik). Folytatod?'))
             return;
           work(async () => {
-            const made = furnishAreas(b.terrain, b.cols, b.rows, areas, standing, 'redraw');
-            const { file, size } = await paint(made.terrain, b.cols, b.rows);
+            const was = saved && { cols: saved.cols, rows: saved.rows, areas: saved.areas ?? [] };
+            const on = { cols: b.cols, rows: b.rows, areas: onGround(plan, was, b.terrain) };
+            const made = furnishAreas(b.terrain, b.cols, b.rows, on.areas, standing, 'redraw');
+            const { file, size } = await paint(made.terrain, on);
             await api.uploadAtlasImage(map.id, file);
             await api.updateAtlasMap(map.id, {
               battle: { frame: null, terrain: made.terrain, furniture: furnitureAfter(made, standing) },
-              gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex },
+              gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex, areas: on.areas },
             });
             await onReload();
             return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.${furnitureNote(made, standing)}`;
@@ -458,7 +508,7 @@ export function MapGenerator({
               parentId: map.parentId,
               kind: 'battle',
             });
-            const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
+            const { file, size } = await paint(layout.terrain, plan);
             await api.uploadAtlasImage(created.id, file);
             await api.updateAtlasMap(created.id, { battle: { ...battle, furniture: furnitureAfter(fresh, []) }, gen: settings });
             await onReload();
@@ -494,7 +544,8 @@ export function MapGenerator({
  * maps does not fill up; but a picture that a saved scene shows is never replaced from another place.
  */
 function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomView; send: (m: ClientMsg) => void; session: Session }) {
-  const { layout, settings, biome, areas, busy, paint, work } = kit;
+  const { layout, settings, biome, fresh, onGrid, drawn, drew, busy, paint, work } = kit;
+  const placed = ownAreas(onGrid.areas).length;
   const b = view.battle;
   // the table keeps ONE generated map, found by its name, and every drawing replaces its picture (nothing piles up in the list)
   const inUse = view.scene?.inUse ?? (view.adventure?.scenes ?? []).flatMap((s) => (s.battle && !s.battle.atlas ? [s.battle.mapId] : []));
@@ -517,8 +568,9 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const fromTerrain = () => {
     if (b.background && !ours && !confirm('A harci pálya mostani háttere lecserélődik az újrarajzolttal. Folytatod?')) return;
     work(async () => {
-      const made = furnishAreas(b.terrainRows, b.cols, b.rows, areas, b.furniture, 'redraw');
-      const { file, size } = await paint(made.terrain, b.cols, b.rows);
+      const on = { cols: b.cols, rows: b.rows, areas: onGround(onGrid, drawn, b.terrainRows) };
+      const made = furnishAreas(b.terrainRows, b.cols, b.rows, on.areas, b.furniture, 'redraw');
+      const { file, size } = await paint(made.terrain, on);
       await setPicture(file);
       if (made.terrain !== b.terrainRows) send({ type: 'setTerrainRows', rows: made.terrain }); // (the ground under the furniture of an older map)
       return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.${furnish(made)}`;
@@ -529,12 +581,14 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const place = () => {
     if (!confirm('A kijelölt területek felülírják alattuk a festett terepet, és a háttér újrarajzolódik. Folytatod?')) return;
     work(async () => {
-      const terrain = stampAreas(b.terrainRows, b.cols, b.rows, areas, biome);
-      const { file, size } = await paint(terrain, b.cols, b.rows);
-      await setPicture(file);
+      const { cols, rows } = onGrid;
+      const terrain = placeAreas(b.terrainRows, onGrid, biome);
+      const { file, size } = await paint(terrain, onGrid);
+      await setPicture(file, cols === b.cols && rows === b.rows ? undefined : { cols, rows });
       send({ type: 'setTerrainRows', rows: terrain });
-      const made = furnish(furnishAreas(terrain, b.cols, b.rows, areas, b.furniture, 'place'));
-      return `A területek a pályán vannak: ${areas.length} darab, ${size}.${made}`;
+      const made = furnish(furnishAreas(terrain, cols, rows, onGrid.areas, b.furniture, 'place'));
+      drew(onGrid);
+      return `A területek a pályán vannak: ${placed} darab, ${size}.${made}`;
     });
   };
 
@@ -542,11 +596,12 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const generate = () => {
     if ((painted || b.background) && !ours && !confirm('A harci pálya terepe és háttere lecserélődik a generáltra. Folytatod?')) return;
     work(async () => {
-      const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
+      const { file, size } = await paint(layout.terrain, fresh);
       await setPicture(file, { cols: layout.cols, rows: layout.rows });
       send({ type: 'setTerrainRows', rows: layout.terrain });
       send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
-      const made = furnish(furnishAreas(layout.terrain, layout.cols, layout.rows, areas, b.furniture, 'new'));
+      const made = furnish(furnishAreas(layout.terrain, layout.cols, layout.rows, fresh.areas, b.furniture, 'new'));
+      drew(fresh);
       return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${made}`;
     });
   };
@@ -561,7 +616,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       >
         🖼 Háttér a festett terepből
       </button>
-      {areas.length > 0 && painted && (
+      {placed > 0 && painted && (
         <button
           disabled={busy}
           title="A kijelölt területek és épületek (falakkal, ajtókkal) a rács mostani terepére kerülnek, a többi mező nem változik; a háttér újrarajzolódik"
