@@ -1,6 +1,7 @@
 // How hard a fight is for the party: the XP budgets of the Dungeon Master's Guide, by its edition.
 // 2014: the monsters' XP, multiplied by how many there are (and by a small or a big party), against four thresholds a hero adds to.
 // 2024: the plain sum of the monsters' XP against three budgets; there is no multiplier.
+import { livesIn, type Dweller } from './habitat';
 import { crToNumber } from './monster';
 import type { Ruleset } from './modules';
 
@@ -133,6 +134,8 @@ export interface EncounterWish {
   already?: { cr: string | number; count: number }[];
   /** Only creatures of this type. */
   type?: string;
+  /** Only creatures that live in this landscape (a biome of the map generator, or TOWN). */
+  land?: string;
   /** How many suggestions (default 3). */
   ideas?: number;
   random?: () => number;
@@ -147,7 +150,7 @@ export interface EncounterIdea {
 const MAX_GROUP = 8;
 
 /** Fights of the wanted difficulty from the bestiary: a lone monster, a pair, a group, a leader with followers of the same type. Empty when nothing fits. */
-export function suggestEncounters(monsters: { id: string; name: string; type: string; cr: string; crNum: number }[], wish: EncounterWish): EncounterIdea[] {
+export function suggestEncounters(monsters: (Dweller & { id: string; cr: string; crNum: number })[], wish: EncounterWish): EncounterIdea[] {
   const { rule, levels, difficulty, already = [], ideas = 3, random = Math.random } = wish;
   if (!levels.length) return [];
   const shuffled = <T>(list: T[]): T[] => {
@@ -160,7 +163,7 @@ export function suggestEncounters(monsters: { id: string; name: string; type: st
   };
   // a monster far above the party can kill a hero with one blow, even where its XP would fit
   const top = Math.max(...levels) + 3;
-  const pool = shuffled(monsters.filter((m) => (!wish.type || m.type === wish.type) && m.crNum <= top));
+  const pool = shuffled(monsters.filter((m) => (!wish.type || m.type === wish.type) && m.crNum <= top && (!wish.land || livesIn(m, wish.land))));
   const most = Math.max(2, Math.min(MAX_GROUP, levels.length * 2)); // more would make every round long
   type Foe = { m: (typeof pool)[number]; count: number };
 

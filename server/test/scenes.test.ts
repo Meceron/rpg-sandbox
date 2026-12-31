@@ -200,3 +200,22 @@ test('the adventure editor keeps the saved battle; bad data is cleaned: sizes, u
   assert.equal(adv.scenes[0].battle, undefined);
   assert.equal(terrainToRows({}, 2, 2).length, 2);
 });
+
+test('the landscape of a generated picture stays with it: another look, a saved and started scene; another picture forgets it', () => {
+  const { room, map, done } = table();
+  try {
+    handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, land: 'swamp' });
+    handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.5 });
+    assert.equal(room.battle.background?.land, 'swamp');
+    handleMessage(room, dm, { type: 'saveSceneBattle' });
+    const scene = room.adventure.scenes[0];
+    assert.equal(scene.battle?.land, 'swamp');
+    const other = addMap(room, 'Másik', 'masik.jpg');
+    handleMessage(room, dm, { type: 'setBattleBackground', mapId: other.id });
+    assert.equal(room.battle.background?.land, undefined);
+    handleMessage(room, dm, { type: 'startSceneBattle', sceneId: scene.id });
+    assert.equal(room.battle.background?.land, 'swamp');
+  } finally {
+    done();
+  }
+});

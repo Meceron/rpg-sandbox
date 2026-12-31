@@ -13,7 +13,7 @@ import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap } from './FreeMap';
 import { BestiaryModal, foesOnMap } from './Bestiary';
-import { FoeIdeasDialog } from './FoeIdeas';
+import { FoeIdeasDialog, landOf } from './FoeIdeas';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
@@ -332,6 +332,7 @@ export function RoomScreen({
           view={view}
           monsters={monsters}
           already={foesOnMap(view.battle.tokens, monsters ?? [])}
+          land={landOf(view, view.battle.background)}
           action="A pályára"
           onAccept={(foes) => {
             const { cols, rows } = view.battle;

@@ -2,10 +2,15 @@
 import type { EncounterEntry, MonsterDef, RoomView } from '@rpg/shared';
 import { rulesUiFor } from './rules';
 
+/** The landscape of a generated picture: a map of the world tells its own, the others carry it. */
+export const landOf = (view: RoomView, on: { mapId: string; atlas?: boolean; land?: string } | null | undefined): string | undefined =>
+  on?.atlas ? view.atlas.maps.find((m) => m.id === on.mapId)?.land : on?.land;
+
 export function FoeIdeasDialog({
   view,
   monsters,
   already,
+  land,
   action,
   onAccept,
   onClose,
@@ -14,6 +19,8 @@ export function FoeIdeasDialog({
   monsters: MonsterDef[] | null;
   /** The enemies who are there already. */
   already: { cr: string; count: number }[];
+  /** The landscape of the map, where it is known (see landOf). */
+  land?: string;
   /** What the button of a suggestion says. */
   action: string;
   onAccept: (foes: EncounterEntry[]) => void;
@@ -40,6 +47,7 @@ export function FoeIdeasDialog({
               view={view}
               monsters={monsters}
               already={already}
+              land={land}
               action={action}
               onAccept={(foes) => {
                 onAccept(foes);

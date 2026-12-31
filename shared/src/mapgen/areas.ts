@@ -6,7 +6,7 @@ import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
 import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop, type PropKind } from './buildings';
 import { furnitureById, type Furniture } from '../furniture';
 import { fbm, seedOf } from './noise';
-import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain } from './terrain';
+import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
 
 export interface GenArea {
   /** A biome's id (a patch of that landscape) or a building's. */
@@ -95,10 +95,23 @@ export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: num
 const areaKey = (a: GenArea): string => `${a.kind}:${a.col}:${a.row}`;
 const areaSeed = (a: GenArea): number => seedOf(areaKey(a));
 
-/** The cells of a landscape patch: an oval with a ragged edge. */
-function inPatch(a: GenArea, col: number, row: number, seed: number): boolean {
-  const dx = (col + 0.5 - a.col - a.w / 2) / (a.w / 2);
-  const dy = (row + 0.5 - a.row - a.h / 2) / (a.h / 2);
+/** The side of the map a placed coast looks at: the nearest one (of equally near ones the side it lies along). */
+function seaSide(a: GenArea, cols: number, rows: number): Side {
+  const sides: [Side, number, number][] = [
+    ['n', a.row, a.w],
+    ['w', a.col, a.h],
+    ['e', cols - a.col - a.w, a.h],
+    ['s', rows - a.row - a.h, a.w],
+  ];
+  return sides.sort((p, q) => p[1] - q[1] || q[2] - p[2])[0][0];
+}
+
+/** The cells of a landscape patch: an oval with a ragged edge. With `open` it runs straight on over the sides of the map it touches. */
+function inPatch(a: GenArea, col: number, row: number, seed: number, open?: { cols: number; rows: number }): boolean {
+  let dx = (col + 0.5 - a.col - a.w / 2) / (a.w / 2);
+  let dy = (row + 0.5 - a.row - a.h / 2) / (a.h / 2);
+  if (open && ((dx < 0 && a.col === 0) || (dx > 0 && a.col + a.w === open.cols))) dx = 0;
+  if (open && ((dy < 0 && a.row === 0) || (dy > 0 && a.row + a.h === open.rows))) dy = 0;
   return Math.pow(Math.abs(dx), 2.6) + Math.pow(Math.abs(dy), 2.6) < 0.62 + 0.7 * fbm(col / 3, row / 3, seed + 3, 2);
 }
 
@@ -161,11 +174,18 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
       const patch = BIOMES.find((x) => x.id === a.kind)!;
       // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
       const odd = a.row & 1;
-      const g = generateTerrain({ biome: patch, cols: Math.max(GEN_LIMITS.minCols, a.w), rows: Math.max(GEN_LIMITS.minRows, a.h + odd), seed: s });
+      const sea = patch.gen.sea ? seaSide(a, cols, rows) : undefined;
+      const g = generateTerrain({
+        biome: patch,
+        cols: Math.max(GEN_LIMITS.minCols, a.w),
+        rows: Math.max(GEN_LIMITS.minRows, a.h + odd),
+        seed: s,
+        seaSide: sea,
+      });
       const look = lookOf(patch.id, patch.style, patch);
       for (let r = 0; r < a.h; r++)
         for (let c = 0; c < a.w; c++) {
-          if (!inPatch(a, a.col + c, a.row + r, s)) continue;
+          if (!inPatch(a, a.col + c, a.row + r, s, sea && { cols, rows })) continue;
           const i = (a.row + r) * cols + a.col + c;
           covered.add(i);
           out.look[i] = look;

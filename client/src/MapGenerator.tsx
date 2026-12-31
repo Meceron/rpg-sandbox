@@ -505,7 +505,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
   const setPicture = async (file: File, grid?: { cols: number; rows: number }): Promise<void> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid });
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, land: biome.id });
   };
   /** The furniture of the buildings onto the grid, after its picture and terrain. */
   const furnish = (made: Furnished): string => {

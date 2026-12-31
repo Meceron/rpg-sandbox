@@ -78,12 +78,11 @@ registerRulesUi({
   SpellEffects: SpellEffectsForm,
   Encounter: EncounterMeter,
   EncounterIdeas,
-  suggestFoes: (rulesetId, worldId, levels, difficulty, monsters) =>
-    suggestEncounters(monsters, { rule: encounterRuleOf(getRuleset(rulesetId, worldId)), levels, difficulty, ideas: 1 })[0]?.foes.map((f) => ({
-      monsterId: f.monsterId,
-      count: f.count,
-      hidden: false,
-    })) ?? [],
+  suggestFoes: (rulesetId, worldId, levels, difficulty, monsters, land) => {
+    const wish = { rule: encounterRuleOf(getRuleset(rulesetId, worldId)), levels, difficulty, ideas: 1 };
+    const idea = suggestEncounters(monsters, { ...wish, land })[0] ?? suggestEncounters(monsters, wish)[0];
+    return idea?.foes.map((f) => ({ monsterId: f.monsterId, count: f.count, hidden: false })) ?? [];
+  },
   CharacterSheet,
   CharacterWizard,
   useDiceChecks,

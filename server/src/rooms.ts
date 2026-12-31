@@ -892,11 +892,13 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         else delete b.walls;
       } else if (!same) delete b.walls; // they stood on the old picture
       const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
+      const land = msg.land === undefined ? (same ? b.background?.land : undefined) : String(msg.land).slice(0, 40);
       b.background = {
         mapId: map.id,
         opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1),
         ...(table || linked ? { atlas: true } : {}),
         ...(frame ? { frame } : {}),
+        ...(land ? { land } : {}),
       };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);

@@ -133,10 +133,10 @@ test('the picture shows the terrain: water is blue, open ground is green', () =>
   assert.ok(water.floor[1] > water.floor[2], 'open ground is green');
 });
 
-test('the biomes: forest, swamp, meadow, desert, cave and mine, each with its own id, slider names and look', () => {
+test('the biomes: forest, swamp, meadow, desert, snow, coast, cave and mine, each with its own id, slider names and look', () => {
   assert.deepEqual(
     BIOMES.map((b) => b.id),
-    ['forest', 'swamp', 'meadow', 'desert', 'cave', 'mine'],
+    ['forest', 'swamp', 'meadow', 'desert', 'snow', 'coast', 'cave', 'mine'],
   );
   const looks = new Set<string>();
   for (const b of BIOMES) {
@@ -364,4 +364,69 @@ test('the water form in the settings: kept when known, dropped when not, absent 
     false,
     'no water asked, no lake',
   );
+});
+
+test('a coast: the sea lies along one side that is not the south, the seed picks it, and the dunes leave the beach free', () => {
+  const [cols, rows] = [44, 32];
+  const sides = new Set<string>();
+  for (let seed = 1; seed <= 16; seed++) {
+    const { terrain } = generateTerrain({ biome: 'coast', cols, rows, seed });
+    const wet = (cells: string[]) => cells.filter((ch) => ch === '~').length / cells.length;
+    const side = {
+      n: wet([...terrain[0]]),
+      s: wet([...terrain[rows - 1]]),
+      w: wet(terrain.map((l) => l[0])),
+      e: wet(terrain.map((l) => l[cols - 1])),
+    };
+    const sea = (['n', 'e', 'w'] as const).filter((k) => side[k] > 0.95);
+    assert.equal(sea.length, 1, `${seed}: one side is all sea ${JSON.stringify(side)}`);
+    sides.add(sea[0]);
+    const bodies = watersOf(terrain);
+    assert.ok(bodies[0].length > 0.95 * bodies.flat().length, `${seed}: one sea, not ponds`);
+    let shore = 0;
+    let dunes = 0;
+    terrain.forEach((line, r) =>
+      [...line].forEach((ch, c) => {
+        if ((ch !== '.' && ch !== ',') || !offsetNeighbors(c, r, cols, rows).some(([cc, rr]) => terrain[rr][cc] === '~')) return;
+        shore++;
+        if (ch === ',') dunes++;
+      }),
+    );
+    assert.ok(dunes < 0.2 * shore, `${seed}: ${dunes} dunes on ${shore} shore cells`);
+  }
+  assert.deepEqual([...sides].sort(), ['e', 'n', 'w']);
+});
+
+test('a river on a coast runs into the sea', () => {
+  for (const [cols, rows] of [
+    [44, 30],
+    [30, 44],
+  ])
+    for (let seed = 1; seed <= 8; seed++) {
+      const { terrain } = generateTerrain({ biome: 'coast', cols, rows, seed, waterForm: 'river', difficult: 0 });
+      const sea = watersOf(terrain, true)[0];
+      const along = new Set(sea.map((i) => (cols >= rows ? Math.floor(i / cols) : i % cols)));
+      assert.equal(along.size, Math.min(cols, rows), `${cols}x${rows}/${seed}: from the sea to the far side`);
+    }
+});
+
+test('the look of snow and coast: white ground with a cold cast, sand at the sea and grass farther inland', () => {
+  const [cols, rows] = [24, 20];
+  const rowsTxt = Array.from({ length: rows }, (_, r) => (r < 4 ? '~' : '.').repeat(cols));
+  for (const style of ['cartoon', 'realistic'] as const) {
+    const mean = (biome: string, y0: number, y1: number) => {
+      const img = renderMap(rowsTxt, cols, rows, { biome, seed: 1, hexPx: 10, style, decor: 0 });
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let i = Math.floor(img.height * y0) * img.width; i < Math.floor(img.height * y1) * img.width; i++, n++)
+        for (const k of [0, 1, 2]) sum[k] += img.data[i * 4 + k];
+      return sum.map((v) => v / n);
+    };
+    const [sr, , sb] = mean('snow', 0.5, 0.9);
+    assert.ok(sr > 180 && sb > sr, `${style}: snow`);
+    const [br, bg, bb] = mean('coast', 0.25, 0.33);
+    assert.ok(br > bg && bg > bb, `${style}: sand`);
+    const [ir, ig] = mean('coast', 0.75, 0.95);
+    assert.ok(ig > ir, `${style}: grass`);
+  }
 });

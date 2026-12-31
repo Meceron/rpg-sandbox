@@ -583,6 +583,7 @@ export interface BattleState {
     opacity: number;
     /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
     /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
+    /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
@@ -888,6 +889,8 @@ export type ClientMsg =
       feetPerHex?: number;
       opacity?: number;
       frame?: PictureFrame | null;
+      /** The landscape of a generated picture (a biome's id); left out, the same picture keeps its own. */
+      land?: string;
       walls?: ThinWall[];
       /** The unseen lights that belong to the picture: they take the place of the ones there. */
       lights?: Partial<Furniture>[];
