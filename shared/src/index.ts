@@ -9,6 +9,8 @@ export * from './dice';
 export * from './formula';
 export * from './system';
 export * from './modules';
+export * from './systemText';
+export * from './systemDraft';
 export * from './rulesets';
 export * from './types';
 export * from './character';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMsg, RoomView, ServerMsg } from '@rpg/shared';
+import { modules, type ClientMsg, type RoomView, type ServerMsg } from '@rpg/shared';
 import { api, type Session } from './api';
 import type { FxBatch } from './mapfx';
 
@@ -50,7 +50,9 @@ export function useRoom(session: Session) {
           seen.current = true;
           setView(msg.view);
           setFx({ n: ++messages.current, list: msg.fx ?? [] });
-        } else setError(msg.message);
+        } else if (msg.type === 'system')
+          for (const m of msg.modules) modules.register(m); // the state that follows is drawn with them
+        else setError(msg.message);
       };
       ws.onclose = retry;
     };

@@ -3,6 +3,7 @@
 import {
   GENERIC_ENGINE,
   cleanSheet,
+  damageDice,
   diceText,
   distance,
   evalFormula,
@@ -10,6 +11,7 @@ import {
   heldItem,
   mainTrack,
   readDice,
+  resolveAction,
   sanitizeBasicCharacter,
   sheetNumbers,
   tokenTracks,
@@ -125,19 +127,15 @@ function act(room: Room, actor: Actor, payload: unknown): void {
   const theirs = numbersOf(def, tgt);
   const spec = readDice(action.dice)!;
   const roll = dice(spec, p.dice?.roll);
-  const bonus = evalFormula(action.bonus, mine) + mod;
-  const total = roll.total + bonus;
-  const scope: Record<string, number> = { ...mine, roll: roll.total, margin: total - evalFormula(action.against, theirs) };
-  for (const [k, v] of Object.entries(theirs)) scope[`target.${k}`] = v; // the target's own item is `target.item.x`: not a name of the formulas
   let damageText = '';
-  const damageDice = action.damage?.startsWith('item.') ? readDice(item?.[action.damage.slice(5)]) : readDice(action.damage);
-  if (damageDice) {
-    const d = dice(damageDice, p.dice?.damage);
-    scope.damage = d.total;
-    damageText = `${diceText(damageDice)} [${d.rolls.join(', ')}]`;
+  let damage: number | undefined;
+  const harmDice = damageDice(action, item);
+  if (harmDice) {
+    const d = dice(harmDice, p.dice?.damage);
+    damage = d.total;
+    damageText = `${diceText(harmDice)} [${d.rolls.join(', ')}]`;
   }
-  for (const v of action.values) scope[v.id] = evalFormula(v.formula, scope);
-  const outcome = action.outcomes.find((o) => !o.when || evalFormula(o.when, scope));
+  const { bonus, total, outcome, losses: amounts } = resolveAction(action, mine, theirs, { roll: roll.total, damage, mod });
   const hit = !!outcome?.hit;
 
   const A = publicName(att);
@@ -145,10 +143,9 @@ function act(room: Room, actor: Actor, payload: unknown): void {
   const secret = att.hidden || tgt.hidden;
   const line = `${action.label} ${bonus} + ${action.dice} [${roll.rolls.join(', ')}] = ${total}`;
   const result = outcome?.name ?? 'nincs hatása';
-  const amounts = (outcome?.effects ?? []).map((e) => ({ ...e, n: Math.max(0, Math.round(evalFormula(e.amount, scope))) }));
   const after: string[] = []; // the log tells the blow before what comes of it (falling, dying)
   const lost: Record<string, number> = {};
-  for (const e of amounts) lose(def, tgt, e.track, e.n, e.spill !== false, lost, (s) => after.push(s));
+  for (const e of amounts) lose(def, tgt, e.track, e.amount, e.spill, lost, (s) => after.push(s));
   const losses = def.tracks.filter((t) => lost[t.id]).map((t) => `−${lost[t.id]} ${t.short}`);
   const harm = hit ? ` – ${damageText ? `sebzés ${damageText}, ` : ''}${losses.join(', ') || 'a páncél felfogja'}` : '';
   addLog(room, `⚔ ${A} → ${T}: ${action.name}${item ? ` (${item.name})` : ''}, ${line} – ${result}${harm}`, secret);
@@ -182,6 +179,29 @@ function setSheet(room: Room, actor: Actor, payload: unknown): void {
   t.maxHp = Math.max(1, trackMax(mainTrack(def), n));
   t.hp = whole ? t.maxHp : Math.min(t.hp, t.maxHp);
   t.speed = clampInt(evalFormula(def.speed, n), 0, 300, 30);
+}
+
+/**
+ * The description of the system was edited while creatures stood on the table: the enemies whose hit points and speed were still the ones
+ * their sheet gave under the old rules (`before`) get the new ones; what the DM typed by hand stays.
+ */
+export function systemEdited(room: Room, before: SystemDef): void {
+  const def = defOf(room.rulesetId);
+  const counted = (d: SystemDef, t: Token) => {
+    const n = numbersOf(d, t);
+    return { maxHp: Math.max(1, trackMax(mainTrack(d), n)), speed: clampInt(evalFormula(d.speed, n), 0, 300, 30) };
+  };
+  for (const t of room.battle.tokens) {
+    if (t.characterId || !extOf(t).sheet) continue;
+    const old = counted(before, t);
+    const now = counted(def, t);
+    if (t.maxHp === old.maxHp) {
+      const whole = t.hp >= t.maxHp;
+      t.maxHp = now.maxHp;
+      t.hp = whole ? t.maxHp : Math.min(t.hp, t.maxHp);
+    }
+    if (t.speed === old.speed) t.speed = now.speed;
+  }
 }
 
 const engine: RulesEngine = {

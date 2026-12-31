@@ -126,8 +126,9 @@ export const diceText = (d: DiceSpec): string => `${d.count}d${d.sides}${d.plus 
 // ---------- validation ----------
 
 const ID = /^[a-z_][a-z0-9_]{0,29}$/;
-const RESERVED = new Set(['item', 'target', 'roll', 'margin', 'damage', 'mod', 'and', 'or', 'not', '__proto__', 'constructor']);
-const ITEM_RESERVED = new Set(['id', 'name', '__proto__', 'constructor']);
+/** Names of the formulas themselves: no field, value or track may take them. */
+export const RESERVED = new Set(['item', 'target', 'roll', 'margin', 'damage', 'mod', 'and', 'or', 'not', '__proto__', 'constructor']);
+export const ITEM_RESERVED = new Set(['id', 'name', '__proto__', 'constructor']);
 
 const obj = (v: unknown, what: string): Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new SystemError(`${what}: objektum kell`);
@@ -438,4 +439,49 @@ export function tokenTracks(def: SystemDef, t: { hp?: number; maxHp?: number; ex
     const max = trackMax(track, numbers);
     return { track, max, value: clamp(num(ext.tracks?.[track.id], max), 0, max) };
   });
+}
+
+// ---------- an action ----------
+
+export interface ActionResult {
+  /** What was added to the dice (the situation included). */
+  bonus: number;
+  total: number;
+  outcome?: SystemOutcome;
+  /** What the target loses, before its tracks are looked at. */
+  losses: { track: string; amount: number; spill: boolean }[];
+}
+
+/** The dice an action's damage is rolled with (null: it has none): its own, or the ones of the item in hand. */
+export const damageDice = (action: SystemAction, item?: SystemItem): DiceSpec | null =>
+  readDice(action.damage?.startsWith('item.') ? item?.[action.damage.slice(5)] : action.damage);
+
+/**
+ * What comes of an action once the dice are thrown: the table (generic engine) and the trial of the rules editor count it the same way.
+ * `mine` and `theirs` are the numbers of the two creatures, `mod` is what the situation gives, `damage` the damage thrown (if any).
+ */
+export function resolveAction(
+  action: SystemAction,
+  mine: Record<string, number>,
+  theirs: Record<string, number>,
+  thrown: { roll: number; damage?: number; mod: number },
+): ActionResult {
+  const scope: Record<string, number> = { ...mine, mod: thrown.mod, roll: thrown.roll };
+  const bonus = evalFormula(action.bonus, scope) + thrown.mod;
+  const total = thrown.roll + bonus;
+  scope.margin = total - evalFormula(action.against, theirs);
+  for (const [k, v] of Object.entries(theirs)) scope[`target.${k}`] = v; // the target's own item is `target.item.x`: not a name of the formulas
+  if (thrown.damage !== undefined) scope.damage = thrown.damage;
+  for (const v of action.values) scope[v.id] = evalFormula(v.formula, scope);
+  const outcome = action.outcomes.find((o) => !o.when || evalFormula(o.when, scope));
+  return {
+    bonus,
+    total,
+    ...(outcome ? { outcome } : {}),
+    losses: (outcome?.effects ?? []).map((e) => ({
+      track: e.track,
+      amount: Math.max(0, Math.round(evalFormula(e.amount, scope))),
+      spill: e.spill !== false,
+    })),
+  };
 }

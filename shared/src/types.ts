@@ -1,4 +1,5 @@
 import type { AskKind } from './asks';
+import type { Module } from './modules';
 import type { HeroAbility } from './heroAbility';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
@@ -1129,7 +1130,11 @@ export type BattleFx =
   /** A creature an area reached with no attack of its own: a zone struck it (`hit`), or it saved against everything (`saved`). */
   | { type: 'pulse'; id: string; result: 'hit' | 'saved'; damageType?: string };
 
-export type ServerMsg = { type: 'state'; view: RoomView; fx?: BattleFx[] } | { type: 'error'; message: string };
+export type ServerMsg =
+  | { type: 'state'; view: RoomView; fx?: BattleFx[] }
+  | { type: 'error'; message: string }
+  /** The table's rule system, made in the rules editor: it may have changed since the page was loaded (sent before the state). */
+  | { type: 'system'; modules: Module[] };
 
 /** Initiative order: highest first; ties broken by bonus, then name. Only tokens with an initiative value take part. */
 export function initiativeOrder<T extends { id: string; name: string; initiative: number | null; initBonus: number }>(tokens: T[]): T[] {

@@ -22,7 +22,7 @@ export async function openLink(session: Session): Promise<TableLink> {
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data as string) as ServerMsg;
     if (msg.type === 'state') view = msg.view;
-    else failed ??= new Error(msg.message);
+    else if (msg.type === 'error') failed ??= new Error(msg.message);
     check();
   };
   ws.onclose = () => {
