@@ -1,7 +1,8 @@
 // The settings of a generated map, as the editor panel holds them and as they are stored with the map (AtlasMap.gen), so
 // a map can be re-opened, tweaked and drawn again later. The picture and the terrain are stored as usual; these are only
 // the recipe.
-import { sanitizeAreas, type GenArea } from './areas';
+import { ANNEX, landOf, sanitizeAreas, type GenArea } from './areas';
+import { GRID_LIMITS } from '../hex';
 import { biomeById } from './biomes';
 import type { RenderOptions, MapStyle } from './render';
 import { GEN_LIMITS, type GenOptions } from './terrain';
@@ -12,6 +13,7 @@ export interface MapGenSettings {
   style: MapStyle;
   /** Any text; the same seed and settings give the same map. */
   seed: string;
+  /** The whole map, with the strip of the buildings' other floors when there is one (see layOut). */
   cols: number;
   rows: number;
   feetPerHex: number;
@@ -58,12 +60,25 @@ export function sanitizeGenSettings(input: unknown): MapGenSettings | null {
   const s = input as Record<string, unknown>;
   if (typeof s.biome !== 'string' || !biomeById(s.biome)) return null;
   const seed = (typeof s.seed === 'string' ? s.seed : typeof s.seed === 'number' ? String(s.seed) : '').trim().slice(0, GEN_SEED_MAX);
+  const size = (maxCols: number, maxRows: number) => ({
+    cols: Math.round(num(s.cols, GEN_LIMITS.minCols, maxCols, 40)),
+    rows: Math.round(num(s.rows, GEN_LIMITS.minRows, maxRows, 30)),
+  });
+  // the generator's limits are for the landscape; the strip of the floors beside it comes on top
+  let grid = size(GRID_LIMITS.maxCols, GRID_LIMITS.maxRows);
+  let areas = sanitizeAreas(s.areas, grid.cols, grid.rows);
+  const land = landOf(areas, grid.cols, grid.rows);
+  const small = land.cols < GEN_LIMITS.minCols || land.rows < GEN_LIMITS.minRows;
+  if (small || land.cols > GEN_LIMITS.maxCols || land.rows > GEN_LIMITS.maxRows) {
+    grid = size(GEN_LIMITS.maxCols, GEN_LIMITS.maxRows);
+    const own = Array.isArray(s.areas) ? s.areas.filter((a) => (a as GenArea | null)?.kind !== ANNEX) : [];
+    areas = sanitizeAreas(own, grid.cols, grid.rows);
+  }
   const out: MapGenSettings = {
     biome: s.biome,
     style: s.style === 'realistic' ? 'realistic' : 'cartoon',
     seed: seed || '1',
-    cols: Math.round(num(s.cols, GEN_LIMITS.minCols, GEN_LIMITS.maxCols, 40)),
-    rows: Math.round(num(s.rows, GEN_LIMITS.minRows, GEN_LIMITS.maxRows, 30)),
+    ...grid,
     feetPerHex: Math.round(num(s.feetPerHex, 1, 100, 5)),
     treeScale: num(s.treeScale, 0.5, 1.6, 1),
     decorOn: s.decorOn !== false,
@@ -74,7 +89,6 @@ export function sanitizeGenSettings(input: unknown): MapGenSettings | null {
     if (v !== undefined) out[k] = v;
   }
   if (s.waterForm === 'river' || s.waterForm === 'lake') out.waterForm = s.waterForm;
-  const areas = sanitizeAreas(s.areas, out.cols, out.rows);
   if (areas.length) out.areas = areas;
   return out;
 }

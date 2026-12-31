@@ -189,6 +189,24 @@ const DRAWINGS: Record<string, ReactNode> = {
       <path d="M32 -44 L38 -28 L32 -22 L26 -28 Z" fill={STEEL} strokeWidth={1.2} />
     </>
   ),
+  stairsup: (
+    <>
+      <Box x={-36} y={-44} w={72} h={88} fill={DARK} />
+      {['#ecd0a0', '#d8b482', '#c49664', '#ab7f50', '#8f683f', '#745230'].map((c, i) => (
+        <rect key={c} x={-30} y={-39 + i * 13} width={60} height={12} fill={c} strokeWidth={1.4} />
+      ))}
+      <path d="M0 -30 L15 -10 H6 V26 H-6 V-10 H-15 Z" fill="#fff6dc" opacity={0.85} strokeWidth={1.6} />
+    </>
+  ),
+  stairsdown: (
+    <>
+      <Box x={-36} y={-44} w={72} h={88} fill={DARK} />
+      {['#c49664', '#9d7349', '#775534', '#543a24', '#352417', '#1b120c'].map((c, i) => (
+        <rect key={c} x={-30} y={-39 + i * 13} width={60} height={12} fill={c} strokeWidth={1.4} />
+      ))}
+      <path d="M0 30 L15 10 H6 V-26 H-6 V10 H-15 Z" fill="#fff6dc" opacity={0.85} strokeWidth={1.6} />
+    </>
+  ),
   barrel: (
     <>
       <Disc r={42} fill={DARK} />

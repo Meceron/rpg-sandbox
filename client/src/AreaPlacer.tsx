@@ -1,5 +1,21 @@
 import { useState, type PointerEvent, type ReactNode } from 'react';
-import { AREA_KINDS, MAX_AREAS, areaFrame, areaKindById, areaParts, fitArea, nextVariant, pictureCell, type AreaKind, type GenArea } from '@rpg/shared';
+import {
+  AREA_KINDS,
+  GRID_LIMITS,
+  MAX_AREAS,
+  areaFrame,
+  areaKindById,
+  areaParts,
+  fitArea,
+  floorFrame,
+  layOut,
+  levelsOf,
+  nextVariant,
+  pictureCell,
+  switchFloor,
+  type AreaKind,
+  type GenArea,
+} from '@rpg/shared';
 
 type Cell = { col: number; row: number };
 
@@ -36,12 +52,15 @@ function hintOf(k: AreaKind, cols: number, rows: number): string {
 export function AreaPlacer({
   cols,
   rows,
+  land,
   areas,
   onChange,
   children,
 }: {
+  /** The size of the whole picture, and the landscape's part of it: the rest is the strip of the floors, nothing is placed there. */
   cols: number;
   rows: number;
+  land: { cols: number; rows: number };
   areas: GenArea[];
   onChange: (areas: GenArea[]) => void;
   children: ReactNode;
@@ -49,9 +68,10 @@ export function AreaPlacer({
   const [kind, setKind] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ from: Cell; to: Cell } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [noRoom, setNoRoom] = useState(''); // why the last floor asked for was not made
   const full = areas.length >= MAX_AREAS;
   const picked = kind ? areaKindById(kind) : null;
-  const ghost = kind && drag ? areaOf(kind, drag.from, drag.to, cols, rows) : null;
+  const ghost = kind && drag ? areaOf(kind, drag.from, drag.to, land.cols, land.rows) : null;
 
   const cellOf = (e: PointerEvent<HTMLElement>): Cell => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -61,7 +81,7 @@ export function AreaPlacer({
     const f = areaFrame(a, cols, rows);
     return { left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` };
   };
-  const parts = (a: GenArea) => areaParts(a, cols, rows);
+  const parts = (a: GenArea) => areaParts(a, land.cols, land.rows);
   const replace = (i: number, by: GenArea[]) => onChange([...areas.slice(0, i), ...by, ...areas.slice(i + 1)]);
 
   return (
@@ -85,16 +105,17 @@ export function AreaPlacer({
         {full
           ? `Legfeljebb ${MAX_AREAS} terület rakható le.`
           : picked
-            ? hintOf(picked, cols, rows)
+            ? hintOf(picked, land.cols, land.rows)
             : 'Válassz egy települést, tájat, utat vagy épületet, és rakd le a képen.'}
       </p>
       <div
         className={`area-canvas ${picked && !full ? 'placing' : ''}`}
         onPointerDown={(e) => {
           if (!picked || full || e.button !== 0) return;
+          const c = cellOf(e);
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
-          const c = cellOf(e);
+          if (c.col >= land.cols || c.row >= land.rows) return;
           setDrag({ from: c, to: c });
         }}
         onPointerMove={(e) => drag && setDrag({ from: drag.from, to: cellOf(e) })}
@@ -108,8 +129,25 @@ export function AreaPlacer({
         {areas.map((a, i) => (
           <span key={i} className={`area-frame ${hover === i ? 'on' : ''}`} style={frame(a)} />
         ))}
+        {areas.flatMap((a, i) =>
+          (a.floors ?? []).map((f) => (
+            <span key={`${i}:${f.level}`} className={`area-frame floor ${hover === i ? 'on' : ''}`} style={frame({ ...a, ...f, ...floorFrame(a.kind, a) })}>
+              <b>{levelsOf(a.kind).find((l) => l.level === f.level)?.name}</b>
+            </span>
+          )),
+        )}
         {ghost && <span className="area-frame on" style={frame(ghost)} />}
       </div>
+      {(cols > land.cols || rows > land.rows) && (
+        <p className="muted small">
+          A szintek a tájon kívül, külön sávban vannak: a táj {land.cols} × {land.rows} mező marad, a pálya vele együtt {cols} × {rows}.
+        </p>
+      )}
+      {noRoom && (
+        <p className="error small" role="status">
+          {noRoom}
+        </p>
+      )}
       {areas.length > 0 && (
         <ul className="list area-list">
           {areas.map((a, i) => {
@@ -131,6 +169,30 @@ export function AreaPlacer({
                     ↕ Bejárat {a.flip ? 'északon' : 'délen'}
                   </button>
                 )}
+                {levelsOf(a.kind).map(({ level, name }) => {
+                  const on = !!a.floors?.some((f) => f.level === level);
+                  if (level === 2 && !on && !a.floors?.some((f) => f.level === 1)) return null; // first the floor below it
+                  return (
+                    <button
+                      key={level}
+                      className={`small chip ${on ? 'on' : ''}`}
+                      aria-pressed={on}
+                      title="A szint alaprajza a tájon kívülre, a pálya szélén egy külön sávba kerül, lépcső köti össze az épülettel"
+                      onClick={() => {
+                        const next = areas.map((x, j) => (j === i ? switchFloor(x, level) : x));
+                        const room = !!layOut(next, land);
+                        setNoRoom(
+                          room
+                            ? ''
+                            : `${k.name}, ${name.toLowerCase()}: nem fér el, a pálya legfeljebb ${GRID_LIMITS.maxCols} × ${GRID_LIMITS.maxRows} mezős lehet.`,
+                        );
+                        if (room) onChange(next);
+                      }}
+                    >
+                      {level < 0 ? '⬇' : '⬆'} {name}
+                    </button>
+                  );
+                })}
                 {k.group === 'town' && (
                   <>
                     <button
@@ -151,7 +213,7 @@ export function AreaPlacer({
                     <button
                       className="small"
                       disabled={areas.length - 1 + parts(a).length > MAX_AREAS}
-                      title="A település külön utcákra és épületekre esik szét: egyenként levehetők, megfordíthatók"
+                      title="A település külön utcákra és épületekre esik szét: egyenként levehetők, megfordíthatók, és pincét, emeletet kaphatnak"
                       onClick={() => {
                         setHover(null);
                         replace(i, parts(a));

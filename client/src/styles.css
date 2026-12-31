@@ -2753,6 +2753,18 @@ details[open] > summary.feature-head::before {
 .area-frame.on {
   border: 2px solid var(--gold);
 }
+.area-frame.floor {
+  border-style: dotted;
+}
+.area-frame.floor b {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 4px;
+  font-size: 11px;
+  background: #000b;
+  color: #fff;
+}
 .area-list {
   max-width: 760px;
   max-height: 320px;
@@ -2760,6 +2772,19 @@ details[open] > summary.feature-head::before {
 }
 .area-list li {
   flex-wrap: wrap;
+}
+.area-list li {
+  flex-wrap: wrap;
+}
+
+/* the way to another floor, offered to whoever stands on stairs */
+.stairs-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 16px;
 }
 
 /* the generator as a box of the adventure screen: the narrow column holds it, so the rows wrap and the fields shrink */

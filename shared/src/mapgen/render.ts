@@ -57,6 +57,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const looks: { style: BiomeStyle; biome: BiomeDef | null }[] = areas ? [...areas.styles] : [{ style: biome.style, biome }];
   const look = areas?.look ?? new Uint8Array(cols * rows);
   const built = areas?.built ?? new Uint8Array(cols * rows);
+  const sealed = areas?.sealed ?? new Uint8Array(cols * rows); // the other floors, their dark frame too, are cut out straight
   const path = areas?.path;
   const cobbles = areas ? areas.styles.findIndex((l) => l.style === FLOOR_STYLES.yard) : -1;
   if (areas) {
@@ -131,20 +132,20 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
             cls[i] = FLOOR;
             continue;
           }
-        } else if (built[plain] || built[cell]) cell = plain;
+        } else if (built[plain] || built[cell] || sealed[plain] || sealed[cell]) cell = plain;
         // the roads run on the straight grid too: a paved street has a straight edge, a trodden one a wavy edge
-        if (path && !built[plain]) {
+        if (path && !built[plain] && !sealed[plain]) {
           const w = straightCell(cols, rows, ux + wx * 0.8, uy + wy * 0.8);
           const wavy = w.row * cols + w.col;
           if (path[plain] && look[plain] === cobbles) cell = plain;
           else if (path[wavy] && look[wavy] !== cobbles) cell = wavy;
-          else if (path[cell]) cell = path[plain] && !built[wavy] ? wavy : plain;
+          else if (path[cell]) cell = path[plain] && !built[wavy] && !sealed[wavy] ? wavy : plain;
         }
         sty[i] = look[cell];
-        if (!built[cell] && !path?.[cell]) {
+        if (!built[cell] && !sealed[cell] && !path?.[cell]) {
           // two landscapes melt into each other over about a cell
           const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
-          if (!built[near] && !path?.[near]) sty[i] = look[near];
+          if (!built[near] && !sealed[near] && !path?.[near]) sty[i] = look[near];
         }
       }
       cls[i] = cellClass[cell];

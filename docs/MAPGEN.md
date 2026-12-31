@@ -52,6 +52,16 @@ Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`,
   - Egy pályán legfeljebb 600 tárgy lehet; ha több lenne, a generátor kiírja, hány nem fért el.
 - **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít, és a tárggyal együtt mozog; a DM el is olthatja.
 
+### Emelet és pince (`floors.ts`)
+
+A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadónál **2. emelet** is) kapcsoló új szintet ad az épülethez; a templomnak kriptája, a várnak tömlöce és a lakótorony fölött emelete lehet, a piacnak nincs szintje.
+
+- **Külön sávban, a tájon kívül:** a szintek ugyanazon a pályán vannak, de a táj mellett, egy sötét sávban a pálya alján vagy jobb szélén (amerre kevesebbet kell nőnie). A táj minden mezője megmarad, a pálya lesz nagyobb: a panel kiírja, mekkora. A harc, a köd, a fény és a bútor ezért minden szinten magától működik. Egy település házai a **🧩 Szétszedés** után kaphatnak szinteket, ezek is ebbe a sávba kerülnek. A pálya a sávval együtt legfeljebb 150 × 150 mező.
+- **A recept:** a sáv is egy terület (`kind: 'annex'`, a felületen nem választható), a szintek helye a `GenArea.floors` (`{ level, col, row }`); mindkettőt a `layOut` számolja ki. A `cols` / `rows` mindenhol az **egész** pálya, a táj méretét a `landOf` adja. A biom generátora, az utak vége, a tenger oldala és a belépési pont csak a tájat nézi. Az alaprajz az épület méretéből és helyéből jön (`planStoreys`). Szintek nélkül a térkép pontosan az, ami eddig volt.
+- **Újrarajzolás a kalandban:** a böngésző megjegyzi, mivel készült a pálya (`rpg:genareas:…:drawn`), ezért a sávot nem veszi tájnak: a „Területek a festett terepre” a régi sáv helyére teszi az újat, és ha már nincs szint, a pálya visszakapja az eredeti méretét. Ha a sáv helyén már nem szikla van (más pálya van betöltve), ezt nem veszi figyelembe (`stillThere`).
+- **Lépcső:** két tárgy (`stairsup`, `stairsdown`) közös `Furniture.link` jelöléssel. Fal mellé, lehetőleg sarokba kerül, a két végén ugyanoda.
+- **Lezárva:** `AreaLayout.sealed` jelöli a sávot és benne a szinteket: `stampAreas` nem tör bele utat, a lépcsőt viszont útnak veszi. A sáv minden terület után kerül a pályára.
+
 Új épület: egy bejegyzés a `BUILDINGS`-ben és egy alaprajz-függvény a `buildings.ts`-ben; új bútor a `props.ts`-ben (előnézet), a `MOVABLE` táblában és a tárgyak között (`furniture.ts`, `FurnitureIcon.tsx`). A felület az `AreaPlacer.tsx`.
 
 ## Utak és települések (`town.ts`)
@@ -93,5 +103,5 @@ Jelenleg: **erdő**, **mocsár**, **mező** (virágos rét, sziklakibúvások, p
 ## Korlátok
 
 - A generált kép tiszta, egységes, kissé „festett csempe" stílusú, nem a könyv kézzel festett térképe. Textúrával / sprite-lappal (CC0) a renderer bővíthető.
-- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Többszintes pályát, titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
+- Az ajtók a terepben vannak (a játék rajzolja őket), a generált képen csak a nyílás látszik. Titkos ajtót, csapdát a generátor nem készít; épületbelső a lerakott épületekben van.
 - A generátor a szerkesztőben fut (böngésző); a szerver csak a kész képet és terepet tárolja.
