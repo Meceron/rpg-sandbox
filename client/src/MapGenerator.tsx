@@ -9,7 +9,9 @@ import {
   generateMap,
   sanitizeAreas,
   stampAreas,
-  areaLights,
+  FURNITURE_LIMITS,
+  furnishAreas,
+  furnitureLight,
   renderMap,
   fractionToCell,
   sanitizeGenSettings,
@@ -17,6 +19,7 @@ import {
   type AtlasMapView,
   type BiomeDef,
   type ClientMsg,
+  type Furniture,
   type GenArea,
   type GeneratedTerrain,
   type RoomView,
@@ -41,7 +44,7 @@ function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A kép nem menthető.'))), 'image/jpeg', quality));
 }
 
-/** Paint a terrain at the playing size as a JPEG file under the upload limit. */
+/** Paint a terrain at the playing size as a JPEG file under the upload limit. The furniture of the buildings is left to the objects on the map. */
 export async function paintMap(
   terrain: string[],
   cols: number,
@@ -49,7 +52,7 @@ export async function paintMap(
   look: { biome: BiomeDef; seed: string; treeScale: number; decor: number; style: MapStyle; areas: GenArea[] },
 ): Promise<{ file: File; size: string }> {
   await new Promise((res) => setTimeout(res, 30)); // let the "drawing" note appear before the heavy work
-  const img = renderMap(terrain, cols, rows, { ...look, hexPx: playHexPx(cols, rows) });
+  const img = renderMap(terrain, cols, rows, { ...look, bare: true, hexPx: playHexPx(cols, rows) });
   const el = document.createElement('canvas');
   el.width = img.width;
   el.height = img.height;
@@ -59,9 +62,26 @@ export async function paintMap(
   return { file: new File([blob], 'generalt.jpg', { type: 'image/jpeg' }), size: `${img.width} × ${img.height} képpont` };
 }
 
-/** What to tell the DM of the fires on a new picture. */
-const litNote = (lights: unknown[]): string =>
-  lights.length ? ` ${lights.length} tűz és gyertya világít rajta: félhomályban és sötétben látszik (Köd fül).` : '';
+type Furnished = ReturnType<typeof furnishAreas>;
+
+/** What to tell the DM of the furniture that came with the buildings; `current` is what stood on the map before. */
+function furnitureNote({ drop, add }: Furnished, current: Furniture[]): string {
+  if (!add.length) return '';
+  const free = Math.max(0, FURNITURE_LIMITS.items - (current.length - drop.length));
+  const put = add.slice(0, free);
+  const fires = put.filter(furnitureLight).length;
+  return (
+    ` ${put.length} bútor került a pályára, a Berendezés fülön mozgatható és törölhető.` +
+    (fires ? ` ${fires} tűz és gyertya világít: félhomályban és sötétben látszik (Köd fül).` : '') +
+    (put.length < add.length ? ` ${add.length - put.length} bútor nem fért el (legfeljebb ${FURNITURE_LIMITS.items} tárgy lehet egy pályán).` : '')
+  );
+}
+
+/** The furniture of an atlas map after a drawing (the server gives the new pieces their ids). */
+const furnitureAfter = ({ drop, add }: Furnished, current: Furniture[]): Furniture[] => [
+  ...current.filter((f) => !drop.includes(f.id)),
+  ...(add as Furniture[]),
+];
 
 /** The placed areas of an adventure, kept in this browser (they only matter while its background is being made). */
 const readAreas = (key: string): GenArea[] => {
@@ -389,8 +409,9 @@ export function MapGenerator({
       run={run}
     >
       {({ layout, settings, biome, busy, areas, paint, work }) => {
-        const lights = areaLights(layout.terrain, layout.cols, layout.rows, areas);
-        // (what belonged to the old picture goes with it; the creatures, the furniture and the chests stay)
+        const standing = map.battle?.furniture ?? [];
+        const fresh = furnishAreas(layout.terrain, layout.cols, layout.rows, areas, standing, 'new');
+        // (what belonged to the old picture goes with it; the creatures, the DM's furniture and the chests stay)
         const bare = { frame: null, walls: null, locks: null };
         const battle = {
           cols: layout.cols,
@@ -398,7 +419,6 @@ export function MapGenerator({
           feetPerHex: settings.feetPerHex,
           terrain: layout.terrain,
           entrance: layout.entrance,
-          lights,
           ...bare,
         };
         // new layout + picture on this map
@@ -407,9 +427,9 @@ export function MapGenerator({
           work(async () => {
             const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
             await api.uploadAtlasImage(map.id, file);
-            await api.updateAtlasMap(map.id, { kind: 'battle', battle, gen: settings });
+            await api.updateAtlasMap(map.id, { kind: 'battle', battle: { ...battle, furniture: furnitureAfter(fresh, standing) }, gen: settings });
             await onReload();
-            return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${litNote(lights)}`;
+            return `Kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${furnitureNote(fresh, standing)}`;
           });
         };
         // the same layout (as it is on the map now, with every hand edit), painted again in the chosen style
@@ -419,15 +439,15 @@ export function MapGenerator({
           if (!confirm('A kép újrarajzolódik a térkép mostani terepéből a kiválasztott biom, stílus és seed szerint (a terep nem változik). Folytatod?'))
             return;
           work(async () => {
-            const { file, size } = await paint(b.terrain, b.cols, b.rows);
+            const made = furnishAreas(b.terrain, b.cols, b.rows, areas, standing, 'redraw');
+            const { file, size } = await paint(made.terrain, b.cols, b.rows);
             await api.uploadAtlasImage(map.id, file);
-            const fires = areaLights(b.terrain, b.cols, b.rows, areas);
             await api.updateAtlasMap(map.id, {
-              battle: { frame: null, lights: fires },
+              battle: { frame: null, terrain: made.terrain, furniture: furnitureAfter(made, standing) },
               gen: { ...settings, cols: b.cols, rows: b.rows, feetPerHex: b.feetPerHex },
             });
             await onReload();
-            return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.${litNote(fires)}`;
+            return `Újrarajzolva a mostani terepből: ${b.cols} × ${b.rows} hexa, ${size}.${furnitureNote(made, standing)}`;
           });
         };
         // a new map next to this one from the panel's settings; this map stays as it is
@@ -440,10 +460,10 @@ export function MapGenerator({
             });
             const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
             await api.uploadAtlasImage(created.id, file);
-            await api.updateAtlasMap(created.id, { battle, gen: settings });
+            await api.updateAtlasMap(created.id, { battle: { ...battle, furniture: furnitureAfter(fresh, []) }, gen: settings });
             await onReload();
             onCreated?.(created.id);
-            return `Új térkép kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${litNote(lights)}`;
+            return `Új térkép kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${furnitureNote(fresh, [])}`;
           });
         return (
           <>
@@ -483,20 +503,25 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const ours = !!mine && b.background?.mapId === mine.id;
 
   /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
-  const setPicture = async (file: File, terrain: string[], grid?: { cols: number; rows: number }): Promise<string> => {
+  const setPicture = async (file: File, grid?: { cols: number; rows: number }): Promise<void> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
-    const lights = areaLights(terrain, grid?.cols ?? b.cols, grid?.rows ?? b.rows, areas);
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, lights, land: biome.id });
-    return litNote(lights);
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, land: biome.id });
+  };
+  /** The furniture of the buildings onto the grid, after its picture and terrain. */
+  const furnish = (made: Furnished): string => {
+    if (made.drop.length || made.add.length) send({ type: 'swapFurniture', drop: made.drop, add: made.add });
+    return furnitureNote(made, b.furniture);
   };
 
   // the background from the terrain as it is on the grid now (every hand-painted cell, doors ...); the terrain stays
   const fromTerrain = () => {
     if (b.background && !ours && !confirm('A harci pálya mostani háttere lecserélődik az újrarajzolttal. Folytatod?')) return;
     work(async () => {
-      const { file, size } = await paint(b.terrainRows, b.cols, b.rows);
-      const lit = await setPicture(file, b.terrainRows);
-      return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.${lit}`;
+      const made = furnishAreas(b.terrainRows, b.cols, b.rows, areas, b.furniture, 'redraw');
+      const { file, size } = await paint(made.terrain, b.cols, b.rows);
+      await setPicture(file);
+      if (made.terrain !== b.terrainRows) send({ type: 'setTerrainRows', rows: made.terrain }); // (the ground under the furniture of an older map)
+      return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.${furnish(made)}`;
     });
   };
 
@@ -506,9 +531,10 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     work(async () => {
       const terrain = stampAreas(b.terrainRows, b.cols, b.rows, areas, biome);
       const { file, size } = await paint(terrain, b.cols, b.rows);
-      const lit = await setPicture(file, terrain);
+      await setPicture(file);
       send({ type: 'setTerrainRows', rows: terrain });
-      return `A területek a pályán vannak: ${areas.length} darab, ${size}.${lit}`;
+      const made = furnish(furnishAreas(terrain, b.cols, b.rows, areas, b.furniture, 'place'));
+      return `A területek a pályán vannak: ${areas.length} darab, ${size}.${made}`;
     });
   };
 
@@ -517,10 +543,11 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     if ((painted || b.background) && !ours && !confirm('A harci pálya terepe és háttere lecserélődik a generáltra. Folytatod?')) return;
     work(async () => {
       const { file, size } = await paint(layout.terrain, layout.cols, layout.rows);
-      const lit = await setPicture(file, layout.terrain, { cols: layout.cols, rows: layout.rows });
+      await setPicture(file, { cols: layout.cols, rows: layout.rows });
       send({ type: 'setTerrainRows', rows: layout.terrain });
       send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
-      return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${lit}`;
+      const made = furnish(furnishAreas(layout.terrain, layout.cols, layout.rows, areas, b.furniture, 'new'));
+      return `Új terep és háttér kész: ${layout.cols} × ${layout.rows} hexa, ${size}.${made}`;
     });
   };
 

@@ -88,14 +88,14 @@ test('suggestions: different creatures in each, of the wanted type, and who stan
 });
 
 test('a creature lives where its book says, else where its name, type or movement tells', () => {
-  const at = (name: string, type: string, more = {}) => [...BIOMES.map((b) => b.id), 'snow', 'coast', TOWN].filter((l) => livesIn({ name, type, ...more }, l));
+  const at = (name: string, type: string, more = {}) => [...BIOMES.map((b) => b.id), TOWN].filter((l) => livesIn({ name, type, ...more }, l));
   assert.deepEqual(at('Wolf', 'beast', { environment: ['desert', 'mountain'] }), ['desert'], 'the book is right, whatever the name says');
   assert.deepEqual(at('Reed Lurker', 'monstrosity', { environment: ['swamp', 'underdark'] }), ['swamp', 'cave', 'mine']);
   assert.ok(at('Wolf', 'beast').includes('forest') && !at('Wolf', 'beast').includes('desert'));
   assert.deepEqual(at('Yeti', 'monstrosity'), ['snow']);
   assert.deepEqual(at('Giant Crab', 'beast'), ['coast']);
   assert.deepEqual(at('Balor', 'fiend'), [], 'of another plane');
-  assert.deepEqual(at('Balor', 'fiend', { environment: ['any'] }).length, new Set([...BIOMES.map((b) => b.id), 'snow', 'coast', TOWN]).size);
+  assert.deepEqual(at('Balor', 'fiend', { environment: ['any'] }).length, new Set([...BIOMES.map((b) => b.id), TOWN]).size);
   assert.deepEqual(environmentsOf({ name: 'Lurking Eel', type: 'beast', speed: 5, speedText: '5 ft., swim 30 ft.' }), ['underwater']);
   assert.ok(livesIn({ name: 'Balor', type: 'fiend' }, 'moon'), 'a landscape nobody is listed for suits all');
   for (const b of BIOMES) assert.ok(!livesIn({ name: 'Balor', type: 'fiend' }, b.id), `${b.id} is not in LANDS (habitat.ts)`);

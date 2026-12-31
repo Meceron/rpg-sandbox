@@ -1,9 +1,9 @@
 // Areas placed on a generated map: a patch of another landscape (a swamp in the forest) or a furnished building (an inn, a
 // castle). They are part of the recipe (MapGenSettings.areas) as plain rectangles; everything else follows from their
 // place, so the generator (stampAreas) and the painter (areaLayout) agree without storing anything more.
-import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, offsetToAxial } from '../hex';
+import { SQRT3, axialToOffset, cellCenterFraction, fractionToCell, gridBox, hexKey, offsetToAxial } from '../hex';
 import { BIOMES, type BiomeDef, type BiomeStyle } from './biomes';
-import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop } from './buildings';
+import { BUILDINGS, FLOOR_STYLES, buildingById, planBuilding, type BuildingKind, type FloorKind, type Prop, type PropKind } from './buildings';
 import { furnitureById, type Furniture } from '../furniture';
 import { fbm, seedOf } from './noise';
 import { GEN_LIMITS, generateTerrain, offsetNeighbors, type GenOptions, type GeneratedTerrain, type Side } from './terrain';
@@ -92,7 +92,8 @@ export function areaFrame(a: Pick<GenArea, 'col' | 'row' | 'w' | 'h'>, cols: num
 }
 
 /** The place decides the details, not the map's seed: a picture drawn again with another seed still fits the terrain on the grid. */
-const areaSeed = (a: GenArea): number => seedOf(`${a.kind}:${a.col}:${a.row}`);
+const areaKey = (a: GenArea): string => `${a.kind}:${a.col}:${a.row}`;
+const areaSeed = (a: GenArea): number => seedOf(areaKey(a));
 
 /** The side of the map a placed coast looks at: the nearest one (of equally near ones the side it lies along). */
 function seaSide(a: GenArea, cols: number, rows: number): Side {
@@ -123,7 +124,8 @@ export interface AreaLayout {
   built: Uint8Array;
   /** Which buildings belong together: 0 = none, the same number = one building, or several placed over each other. */
   group: Uint8Array;
-  props: Prop[];
+  /** `of` = the building it belongs to (areaKey). */
+  props: (Prop & { of: string })[];
   /** The terrain the areas bring, '' where the map keeps its own. */
   cells: string[];
 }
@@ -167,7 +169,7 @@ export function areaLayout(biome: BiomeDef, areas: GenArea[], cols: number, rows
           out.cells[i] = plan.cells[r * a.w + c];
         }
       out.props = out.props.filter((p) => !covered.has(p.row * cols + p.col));
-      out.props.push(...plan.props.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row })));
+      out.props.push(...plan.props.map((p) => ({ ...p, col: a.col + p.col, row: a.row + p.row, of: areaKey(a) })));
     } else {
       const patch = BIOMES.find((x) => x.id === a.kind)!;
       // the landscape's own generator, cut to the patch (one row more on an odd start, so the hexes keep their neighbours)
@@ -240,14 +242,92 @@ export function wallPainter(layout: AreaLayout, terrain: string[], cols: number,
   };
 }
 
-/** The lights of the fires painted in the buildings: unseen ones, since the hearths and candles themselves are on the picture. */
-export function areaLights(terrain: string[], cols: number, rows: number, areas: GenArea[]): Pick<Furniture, 'kind' | 'q' | 'r' | 'light'>[] {
-  return areaLayout(BIOMES[0], areas, cols, rows).props.flatMap((p) => {
-    const light = p.kind === 'hearth' || p.kind === 'candle' ? furnitureById(p.kind)?.light : undefined;
-    // where the DM painted a wall or water, the painter leaves the piece out too (a missing cell is floor)
-    if (!light || !walkable(terrain[p.row]?.[p.col] ?? '.')) return [];
-    return [{ kind: 'glow', ...offsetToAxial(p.col, p.row), light }];
+/** What a piece of a plan is among the movable furniture, and how big; a carpet is a part of the floor and stays on the picture. */
+const MOVABLE: Record<Exclude<PropKind, 'rug' | 'stall'>, number> = {
+  table: 1,
+  longtable: 1,
+  bed: 1,
+  counter: 1,
+  shelf: 1,
+  hearth: 1,
+  altar: 1,
+  pew: 1,
+  throne: 1,
+  candle: 0.5,
+  well: 1,
+  crate: 0.75,
+  barrel: 0.75,
+};
+const STALLS = ['stall', 'stallblue', 'stallgreen'];
+
+/** Does the painter leave this piece to the objects on the map? */
+export const isMovable = (p: Pick<Prop, 'kind'>): boolean => p.kind !== 'rug';
+
+type Piece = Omit<Furniture, 'id'>;
+
+/** The furniture of the placed buildings as objects for the battle map: in the way, but not blocking it, so every room can be reached. */
+export function areaFurniture(terrain: string[], cols: number, rows: number, areas: GenArea[]): Piece[] {
+  return areaLayout(BIOMES[0], areas, cols, rows).props.flatMap((p): Piece[] => {
+    // nothing stands where the DM painted a wall or water (a missing cell is floor)
+    if (p.kind === 'rug' || !walkable(terrain[p.row]?.[p.col] ?? '.')) return [];
+    return [
+      {
+        kind: p.kind === 'stall' ? STALLS[Math.min(2, Math.floor((p.tone ?? 0) * 3))] : p.kind,
+        ...offsetToAxial(p.col, p.row),
+        dx: p.row & 1 ? -0.25 : 0.25, // on the straight grid of the buildings
+        rot: p.rot,
+        size: p.kind === 'stall' ? 1 : MOVABLE[p.kind],
+        effect: p.kind === 'candle' ? 'free' : 'difficult',
+        of: p.of,
+      },
+    ];
   });
+}
+
+/**
+ * What happens to the furniture of the map when a picture is drawn with buildings on it. `new`: another terrain, what was generated for
+ * the old one goes. `place`: the areas are built (again) on the terrain, with fresh furniture. `redraw`: the same map painted again; the
+ * pieces stay as the DM arranged them, only a building from the time when they were a part of the picture (they stood on difficult ground)
+ * gets its own. The DM's own things always stay. The terrain comes back with the ground under such old pieces cleared.
+ */
+export function furnishAreas(
+  terrain: string[],
+  cols: number,
+  rows: number,
+  areas: GenArea[],
+  current: Furniture[],
+  how: 'new' | 'place' | 'redraw',
+): { drop: string[]; add: Piece[]; terrain: string[] } {
+  const keys = new Set(areas.map(areaKey));
+  const { cells } = areaLayout(BIOMES[0], areas, cols, rows);
+  const covered = (f: Furniture) => {
+    const { col, row } = axialToOffset(f.q, f.r);
+    return !!cells[row * cols + col];
+  };
+  const goes = (f: Furniture): boolean => {
+    if (f.kind === 'glow') return how === 'new' || !!f.painted; // the light of a fire on the old picture
+    return !!f.of && (how === 'new' || (how === 'place' && (keys.has(f.of) || covered(f))));
+  };
+  const drop = current.filter(goes).map((f) => f.id);
+  const all = areaFurniture(terrain, cols, rows, areas);
+  if (how !== 'redraw') return { drop, add: all, terrain };
+
+  const at = (p: Piece) => axialToOffset(p.q, p.r);
+  const rubble = (p: Piece) => p.effect !== 'free' && terrain[at(p).row]?.[at(p).col] === ',';
+  const standing = new Set(current.map((f) => f.of));
+  const old = new Set(all.filter((p) => rubble(p) && !standing.has(p.of)).map((p) => p.of));
+  const add = all.filter((p) => old.has(p.of));
+  const clear = new Set(add.filter(rubble).map((p) => at(p).row * cols + at(p).col));
+  // a fire the DM put out or dimmed stays so
+  const glows = new Map(current.filter((f) => f.painted).map((f) => [hexKey(f.q, f.r), f]));
+  return {
+    drop,
+    add: add.map((p) => {
+      const glow = furnitureById(p.kind)?.light ? glows.get(hexKey(p.q, p.r)) : undefined;
+      return glow ? { ...p, light: glow.light ?? furnitureById('glow')!.light, ...(glow.out ? { out: true } : {}) } : p;
+    }),
+    terrain: clear.size ? terrain.map((line, r) => [...line].map((ch, c) => (clear.has(r * cols + c) ? '.' : ch)).join('')) : terrain,
+  };
 }
 
 const walkable = (ch: string): boolean => ch !== '#' && ch !== '~';
