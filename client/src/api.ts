@@ -17,6 +17,7 @@ import type {
   LexiconRef,
   SpellDef,
 } from '@rpg/shared';
+import type { SceneMapView } from './Passages';
 
 /** What the room components need to talk to the server: the adventure code and the logged-in user's session token. */
 export interface Session {
@@ -333,6 +334,8 @@ export const api = {
   /** A scene on a table of its own, to be built (see server/src/scenetable.ts): an existing one, or a new one when no `sceneId` is given. */
   openScene: (code: string, scene: { sceneId?: string; title?: string; atlasMapId?: string }) =>
     call<{ code: string; sceneId: string }>(`/api/rooms/${enc(code)}/scene-table`, { body: scene }),
+  /** The map of a scene, to pick a cell on it (the DM; `code` may be any table of the adventure). */
+  sceneMap: (code: string, sceneId: string) => call<SceneMapView>(`/api/rooms/${enc(code)}/scene-map/${enc(sceneId)}`),
   kickPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/kick`, { body: { userId } }),
   unbanPlayer: (code: string, userId: string) => call<{ ok: true }>(`/api/rooms/${enc(code)}/unban`, { body: { userId } }),
   mergeRoom: async (code: string, file: File): Promise<{ notes: string[]; added: { scenes: number; maps: number; journal: number } }> => {

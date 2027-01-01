@@ -12,14 +12,15 @@
 //   fog        the fog of war
 //   tokens     the tokens, the combat and the spell zones
 //   log        the log and the latest dice throws
+//   places     the scenes the party has left, as they left them (it changes only when they go somewhere else)
 import type { Room } from './rooms';
 
-export const ROOM_PARTS = ['core', 'adventure', 'world', 'grid', 'terrain', 'fog', 'tokens', 'log'] as const;
+export const ROOM_PARTS = ['core', 'adventure', 'world', 'grid', 'terrain', 'fog', 'tokens', 'log', 'places'] as const;
 export type RoomPart = (typeof ROOM_PARTS)[number];
 
 /** The room cut into parts, each one already as JSON text (what the store writes, and compares). */
 export function splitRoom(room: Room): Record<RoomPart, string> {
-  const { adventure, journal, world, battle, log, rolls, ...core } = room;
+  const { adventure, journal, world, battle, log, rolls, places, ...core } = room;
   const { terrain, fog, tokens, combat, zones, ...grid } = battle;
   return {
     core: JSON.stringify(core),
@@ -30,6 +31,7 @@ export function splitRoom(room: Room): Record<RoomPart, string> {
     fog: JSON.stringify(fog ?? null),
     tokens: JSON.stringify({ tokens, combat, zones: zones ?? null }),
     log: JSON.stringify({ log, rolls }),
+    places: JSON.stringify(places ?? null),
   };
 }
 
@@ -56,6 +58,7 @@ export function joinRoom(parts: Partial<Record<RoomPart, string>>): Room {
     },
     log: read('log')?.log ?? [],
     rolls: read('log')?.rolls,
+    ...(read('places') ? { places: read('places') } : {}),
   };
   return room as Room;
 }

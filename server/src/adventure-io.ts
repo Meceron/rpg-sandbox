@@ -14,6 +14,7 @@ import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import {
   ADVENTURE_LIMITS,
   FURNITURE_LIMITS,
+  PASSAGE_LIMITS,
   PIN_KINDS,
   WORLD_LIMITS,
   defaultRulesetId,
@@ -571,6 +572,12 @@ export function mergeAdventure(
         ...(s.battle && !s.battle.atlas ? { battle: { ...s.battle, mapId: mapIds.get(s.battle.mapId) ?? s.battle.mapId } } : {}),
       });
     }
+    const passages = (temp.adventure.passages ?? []).map((p) => ({
+      ...p,
+      id: newId(4),
+      ends: p.ends.map((e) => ({ ...e, sceneId: sceneIds.get(e.sceneId)! })) as typeof p.ends,
+    }));
+    if (passages.length) target.adventure.passages = [...(target.adventure.passages ?? []), ...passages].slice(0, PASSAGE_LIMITS.passages);
     for (const e of temp.journal) target.journal.push({ ...e, id: newId(4) });
     if (!target.adventure.title && temp.adventure.title) target.adventure.title = temp.adventure.title;
     if (!target.adventure.backstory && temp.adventure.backstory) target.adventure.backstory = temp.adventure.backstory;

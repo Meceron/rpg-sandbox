@@ -113,7 +113,7 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [
 /** Cut a room document (as loaded from JSON) into the text of its parts. Old rooms may lack some fields: those become empty parts. */
 function splitJson(room: any): Record<RoomPart, string> {
   if (!room?.code) throw new Error('nincs kódja');
-  const { adventure, journal, world, battle = {}, log, rolls, ...core } = room;
+  const { adventure, journal, world, battle = {}, log, rolls, places, ...core } = room;
   const { terrain, fog, tokens, combat, zones, ...grid } = battle;
   return {
     core: JSON.stringify(core),
@@ -124,6 +124,7 @@ function splitJson(room: any): Record<RoomPart, string> {
     fog: JSON.stringify(fog ?? null),
     tokens: JSON.stringify({ tokens: tokens ?? [], combat, zones: zones ?? null }),
     log: JSON.stringify({ log: log ?? [], rolls }),
+    places: JSON.stringify(places ?? null),
   };
 }
 

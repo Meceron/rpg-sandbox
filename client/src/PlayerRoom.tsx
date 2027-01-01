@@ -8,6 +8,7 @@ import { battleImageUrl } from './BattleTools';
 import { toggleDiceWindow, useDiceTable } from './diceTable';
 import { Icon, type IconName, type Plate } from './icons';
 import { StairsButton } from './Furniture';
+import { PassageNote } from './Passages';
 import { LightPanel } from './LightPanel';
 import { Minimap } from './Minimap';
 import { InitiativePanel, LogPanel, TokenPanel, isOwnTurn, mayRollInitiative } from './Panels';
@@ -229,6 +230,7 @@ export function PlayerRoom(p: PlayerRoomProps) {
         </p>
         <div className="stage-alerts">
           {!free && <StairsButton view={view} send={send} token={own} />}
+          {!free && <PassageNote view={view} token={own} />}
           {own?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={own} canRoll />)}
         </div>
         <Drawer tools={tools} tool={tool} setTool={setTool} empty={empty} setEmpty={setEmpty} />

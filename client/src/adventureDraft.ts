@@ -36,5 +36,5 @@ export function followServer(draft: Adventure, server: Adventure, before: Advent
   return { ...draft, title: kept('title'), backstory: kept('backstory'), currentSceneId: kept('currentSceneId'), scenes };
 }
 
-/** What is sent to be saved: the scenes' maps stay out, they are the server's (and big). */
-export const toSave = (draft: Adventure): Adventure => ({ ...draft, scenes: draft.scenes.map(({ battle: _, ...s }) => s) });
+/** What is sent to be saved: the scenes' maps stay out, they are the server's (and big), and so do the passages (they have messages of their own). */
+export const toSave = ({ passages: _, ...draft }: Adventure): Adventure => ({ ...draft, scenes: draft.scenes.map(({ battle: _, ...s }) => s) });

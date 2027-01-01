@@ -66,6 +66,8 @@ export interface Room {
   /** Need / greed rolls still open. */
   lootRolls?: LootRoll[];
   shop?: Shop;
+  /** The scenes the party has been to, as they left them (see passages.ts). */
+  places?: Record<string, Place>;
   /** The DM's own pictures for the furniture of the battle map (files of the uploads folder). */
   furnitureImages?: FurnitureImage[];
   log: LogEntry[];
@@ -77,6 +79,13 @@ export interface Room {
   workshop?: Workshop;
   /** Not an adventure: the table on which the DM builds a scene of one (see scenetable.ts). Never stored. */
   scene?: SceneTable;
+}
+
+/** A scene the party left: its enemies, doors, chests, explored parts. The heroes and the fight are not in it. */
+export interface Place {
+  /** The version of the scene's map it was played on: when the DM changes the map after that, this is out of date. */
+  made: string;
+  battle: Omit<BattleState, 'terrain' | 'combat' | 'zones' | 'scene'> & { terrain: string[] };
 }
 
 export interface SceneTable {

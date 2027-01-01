@@ -5,6 +5,7 @@ import { sanitizeCoins, type Coins } from './money';
 import { CHEST_LIMITS, type Chest } from './chests';
 import { FURNITURE_LIMITS, sanitizeFurniture, type Furniture } from './furniture';
 import { cleanAmbient, type Ambient } from './light';
+import { cleanPassages, type Passage } from './passages';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { FOG_LIMITS, cleanArc, type VisionArc } from './vision';
@@ -109,6 +110,8 @@ export interface Adventure {
   backstory: string;
   scenes: Scene[];
   currentSceneId: string | null;
+  /** What joins the maps of the scenes (absent = nothing). */
+  passages?: Passage[];
 }
 
 export interface JournalEntry {
@@ -324,10 +327,12 @@ export function sanitizeAdventure(input: unknown, makeId: () => string): Adventu
       done: !!s?.done,
     };
   });
+  const passages = cleanPassages(i.passages, new Set(scenes.map((s) => s.id)), makeId);
   return {
     title: text(i.title, 80).trim(),
     backstory: text(i.backstory, 8000),
     scenes,
     currentSceneId: scenes.some((s) => s.id === i.currentSceneId) ? i.currentSceneId : null,
+    ...(passages.length ? { passages } : {}),
   };
 }

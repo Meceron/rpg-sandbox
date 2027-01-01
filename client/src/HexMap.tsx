@@ -78,6 +78,7 @@ import {
   onScreen,
   speedOf,
   type ClientMsg,
+  PASSAGE_KINDS,
 } from '@rpg/shared';
 import { iconPath } from './icons';
 import { ThinWalls } from './ThinWalls';
@@ -851,6 +852,20 @@ export function HexMap({
           {aim && aimOut && aimAt && <polygon points={hoverPoints(aimAt)} className="hex area-out" pointerEvents="none" />}
 
           {hover && !aim && known(hover) && <polygon points={hoverPoints(hover)} className="hex hover" pointerEvents="none" />}
+
+          {battle.passages.map((p) => (
+            <g key={p.id} pointerEvents="none" className={`passage-mark ${p.secret ? 'secret' : ''}`}>
+              <polygon points={hoverPoints(p)} className="hex" />
+              <g transform={placed(p, upright)}>
+                <text y={8} textAnchor="middle" fontSize={24}>
+                  {PASSAGE_KINDS[p.kind].icon}
+                </text>
+                <text y={SIZE + 12} textAnchor="middle" className="passage-name">
+                  {p.name}
+                </text>
+              </g>
+            </g>
+          ))}
 
           {battle.entrance && known(battle.entrance) && (
             <g pointerEvents="none" className="entrance-mark">

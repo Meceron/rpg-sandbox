@@ -24,6 +24,7 @@ import { BestiaryModal } from './Bestiary';
 import { FoeIdeasDialog, foeLandOf } from './FoeIdeas';
 import { ItemDetail, ItemPickerModal } from './Items';
 import { NewSceneDialog, type NewScene } from './NewScene';
+import { PassageList, hasMap } from './Passages';
 import type { Building } from './SceneBuilder';
 
 type Send = (m: ClientMsg) => void;
@@ -590,6 +591,15 @@ export function AdventureModal({
                       </button>
                     </div>
                   </>
+                )}
+
+                <h4>Átjárók más jelenetekbe</h4>
+                {server.scenes.some((s) => s.id === scene.id && hasMap(view, s)) ? (
+                  <div className="equip">
+                    <PassageList key={scene.id} view={view} send={act} sceneId={scene.id} />
+                  </div>
+                ) : (
+                  <p className="muted small">Barlangbejárat, városkapu, ajtó: akkor tehetsz ide, ha a jelenetnek már van pályája.</p>
                 )}
 
                 <h4>Helyszín a világ térképén</h4>

@@ -130,7 +130,7 @@ export function followLeader(room: Room, leader: Token, byDm: boolean, passed: S
   }
 }
 /** The tokens that go where `leader` goes: its followers, theirs, and so on. */
-function trainOf(room: Room, leader: Token): Token[] {
+export function trainOf(room: Room, leader: Token): Token[] {
   const train = [leader];
   for (const x of train) train.push(...room.battle.tokens.filter((t) => t.follows === x.id && !train.includes(t)));
   return train.slice(1);
