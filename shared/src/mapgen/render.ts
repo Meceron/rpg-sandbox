@@ -6,6 +6,7 @@ import { SQRT3, gridBox } from '../hex';
 import { areaLayout, bridges, isMovable, straightCell, wallPainter, type GenArea } from './areas';
 import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter } from './biomes';
 import { FLOOR_STYLES, floorPattern } from './buildings';
+import { bendAt } from './ways';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
 import { cliffShade, inlandShare, surfLine, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
@@ -60,13 +61,38 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   const sealed = areas?.sealed ?? new Uint8Array(cols * rows); // the other floors, their dark frame too, are cut out straight
   const path = areas?.path;
   const cobbles = areas ? areas.styles.findIndex((l) => l.style === FLOOR_STYLES.yard) : -1;
+  let planks = -1;
   if (areas) {
     const over = bridges(areas, terrain, cols, rows);
     if (over.includes(1)) {
-      const planks = looks.push({ style: FLOOR_STYLES.wood, biome: null }) - 1;
+      planks = looks.push({ style: FLOOR_STYLES.wood, biome: null }) - 1;
       over.forEach((b, i) => b && (look[i] = planks));
     }
   }
+  // the winding roads over every cell; their curve is drawn from their bends, not from the cells
+  const curves: (GenArea[] | undefined)[] = [];
+  for (const a of areas?.curves ?? [])
+    for (let r = a.row; r < a.row + a.h; r++) for (let c = a.col; c < a.col + a.w; c++) (curves[r * cols + c] ??= []).push(a);
+  /** The road cell to draw at a point (hex sizes) of a winding road, -1 beside it. */
+  const onCurve = (over: GenArea[], ux: number, uy: number, wx: number, wy: number): number => {
+    for (let k = over.length - 1; k >= 0; k--) {
+      const a = over[k];
+      const paved = a.kind === 'street';
+      const c = (ux + (paved ? 0 : wx * 0.4)) / SQRT3 + 0.25 - a.col; // cells from the corner of the box
+      const r = (uy + (paved ? 0 : wy * 0.4)) / 1.5 + 0.5 - a.row;
+      const [along, across] = a.w >= a.h ? [c, r] : [r, c];
+      const bend = bendAt(a.bend!, along - 0.5);
+      const wide = Math.min(a.w, a.h) - Math.max(...a.bend!);
+      if (across < bend || across >= bend + wide) continue;
+      const x = Math.max(0, Math.min(Math.max(a.w, a.h) - 1, Math.floor(along)));
+      const first = Math.round(bendAt(a.bend!, x));
+      const y = Math.max(first, Math.min(first + wide - 1, Math.floor(across)));
+      const cell = a.w >= a.h ? (a.row + y) * cols + a.col + x : (a.row + x) * cols + a.col + y;
+      if (path![cell] || areas!.ring[cell]) return cell; // also its gate in a town wall
+    }
+    return -1;
+  };
+  const flat = areas?.flat;
   const wallAt = areas && wallPainter(areas, terrain, cols, rows);
   const pieces = (areas?.props ?? []).filter((p) => !opts.bare || !isMovable(p));
   const props = pieces.filter((p) => cellClass[p.row * cols + p.col] === FLOOR || cellClass[p.row * cols + p.col] === DIFF);
@@ -129,23 +155,37 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
           // the floor and the ground outside come up to the foot of the thin wall
           if (built[cell] || (typeof spot === 'number' && built[spot])) {
             sty[i] = spot === 'outside' ? 0 : look[spot];
+            if (typeof spot === 'number' && areas.curved[spot]) {
+              const way = onCurve(curves[spot]!, ux, uy, wx, wy);
+              sty[i] = way >= 0 ? look[way] : areas.under[spot];
+            }
             cls[i] = FLOOR;
             continue;
           }
         } else if (built[plain] || built[cell] || sealed[plain] || sealed[cell]) cell = plain;
-        // the roads run on the straight grid too: a paved street has a straight edge, a trodden one a wavy edge
-        if (path && !built[plain] && !sealed[plain]) {
+        const over = built[plain] || sealed[plain] ? undefined : curves[plain];
+        if (over && cellClass[plain] !== WATER && !(flat![plain] && path![plain])) {
+          const way = onCurve(over, ux, uy, wx, wy);
+          if (way >= 0 || areas.curved[plain]) {
+            sty[i] = look[plain] === planks ? planks : way >= 0 ? look[way] : areas.under[plain];
+            cls[i] = path![plain] ? cellClass[plain] : FLOOR;
+            continue;
+          }
+        }
+        // the roads and the fields run on the straight grid too: a paved street has a straight edge, the others a wavy edge
+        if (flat && !built[plain] && !sealed[plain]) {
           const w = straightCell(cols, rows, ux + wx * 0.8, uy + wy * 0.8);
           const wavy = w.row * cols + w.col;
-          if (path[plain] && look[plain] === cobbles) cell = plain;
-          else if (path[wavy] && look[wavy] !== cobbles) cell = wavy;
-          else if (path[cell]) cell = path[plain] && !built[wavy] && !sealed[wavy] ? wavy : plain;
+          if (flat[plain] && look[plain] === cobbles) cell = plain;
+          else if (flat[wavy] && look[wavy] !== cobbles) cell = wavy;
+          else if (flat[cell] || areas.curved[cell]) cell = flat[plain] && !built[wavy] && !sealed[wavy] ? wavy : plain;
         }
         sty[i] = look[cell];
-        if (!built[cell] && !sealed[cell] && !path?.[cell]) {
+        if (areas.curved[cell] && cell !== plain) sty[i] = onCurve(curves[cell]!, ux, uy, wx, wy) >= 0 ? look[cell] : areas.under[cell]; // at the foot of a house
+        if (!built[cell] && !sealed[cell] && !path?.[cell] && !flat?.[cell]) {
           // two landscapes melt into each other over about a cell
           const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
-          if (!built[near] && !sealed[near] && !path?.[near]) sty[i] = look[near];
+          if (!built[near] && !sealed[near] && !path?.[near] && !flat?.[near]) sty[i] = look[near];
         }
       }
       cls[i] = cellClass[cell];
@@ -300,7 +340,7 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       const prop = propAt.get(row * cols + col);
       if (prop) {
         const x = (SQRT3 * (col + 0.25) - box.minX) * sx; // on the straight grid of the buildings
-        drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)));
+        drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)), prop.across);
       } else if (cc === WALL) {
         if (st.wall.kind !== 'solid') for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, own ?? biome, t.x, t.y, S * ts, t.h);
       } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, st, p.x, p.y, S, h);

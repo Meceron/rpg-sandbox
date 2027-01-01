@@ -6,7 +6,8 @@ import type { Coins } from './money';
 import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
-import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
+import { axialToOffset, cellCenterFraction, fractionToCell, hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
+import type { MapStyle } from './mapgen/render';
 import type { Ability, Character } from './character';
 import type { Adventure, Scene, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -585,6 +586,7 @@ export interface BattleState {
     /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
     /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
     /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
+    /** how a generated picture is painted */ style?: MapStyle;
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
@@ -761,6 +763,25 @@ export function resampleTerrainRows(rows: string[], cols: number, rowCount: numb
   return out;
 }
 
+/** The grid moves over the same picture: every new cell takes the terrain of the old cell that was at its place on the picture. */
+export function moveTerrainRows(
+  rows: string[],
+  from: { cols: number; rows: number; frame?: PictureFrame | null },
+  to: { cols: number; rows: number; frame?: PictureFrame | null },
+): string[] {
+  return Array.from({ length: to.rows }, (_, row) => {
+    let line = '';
+    for (let col = 0; col < to.cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      const p = cellCenterFraction(to.cols, to.rows, q, r, to.frame);
+      const was = fractionToCell(from.cols, from.rows, p.x, p.y, from.frame);
+      const at = axialToOffset(was.q, was.r);
+      line += rows[at.row]?.[at.col] ?? TERRAIN_CHARS.floor;
+    }
+    return line;
+  });
+}
+
 /** Terrain map -> text rows (the inverse of parseTerrainRows). */
 export function terrainToRows(terrain: Record<string, Terrain>, cols: number, rowCount: number): string[] {
   const rows: string[] = [];
@@ -894,6 +915,8 @@ export type ClientMsg =
       frame?: PictureFrame | null;
       /** The landscape of a generated picture (a biome's id); left out, the same picture keeps its own. */
       land?: string;
+      /** How a generated picture is painted (kept the same way). */
+      style?: MapStyle;
       walls?: ThinWall[];
       /** The unseen lights that belong to the picture: they take the place of the ones there. */
       lights?: Partial<Furniture>[];

@@ -31,7 +31,7 @@ export function moveDuration(move: MoveFx): number {
 export const moveEasing = (move: MoveFx): string => (move.kind === 'push' ? 'cubic-bezier(.2,.8,.3,1)' : 'linear');
 
 /** The keyframes of a token that already stands at the end of its way: offsets from there, in the map's own units. */
-export function moveFrames(move: MoveFx, size: number): Keyframe[] {
+export function moveFrames(move: MoveFx, size: number, turned = false): Keyframe[] {
   const points = move.path.map((h) => hexToPixel(h.q, h.r, size));
   const end = points[points.length - 1];
   const from = points.map((p) => ({ x: p.x - end.x, y: p.y - end.y }));
@@ -46,11 +46,12 @@ export function moveFrames(move: MoveFx, size: number): Keyframe[] {
       { transform: to(home), opacity: 1, offset: 1 },
     ];
   const steps = from.length - 1;
+  const hop = turned ? { x: -HOP, y: 0 } : { x: 0, y: -HOP }; // upwards on the screen
   const frames: Keyframe[] = [{ transform: to(from[0]), offset: 0 }];
   for (let i = 0; i < steps; i++) {
     const a = from[i];
     const b = from[i + 1];
-    frames.push({ transform: to({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - HOP }, 1.08), offset: (i + 0.5) / steps });
+    frames.push({ transform: to({ x: (a.x + b.x) / 2 + hop.x, y: (a.y + b.y) / 2 + hop.y }, 1.08), offset: (i + 0.5) / steps });
     frames.push({ transform: to(b), offset: (i + 1) / steps });
   }
   return frames;

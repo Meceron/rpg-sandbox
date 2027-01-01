@@ -1,7 +1,7 @@
 // Thin walls: straight pieces that stand BETWEEN the cells (a wall cell takes a whole hex, which a small house has no room for). They lie
 // anywhere on the map, so they fit the picture under it. A step or a line of sight goes from the centre of a cell to the centre of another:
 // what it crosses is in its way.
-import { hexKey, hexToPixel, inBounds, neighbors, pixelToHex, type Hex, type PictureFrame, SQRT3 } from './hex';
+import { framePoint, hexKey, hexToPixel, inBounds, neighbors, pixelToHex, type Hex, type PictureFrame, SQRT3 } from './hex';
 
 export const THIN_KINDS = ['wall', 'window', 'door', 'opendoor', 'lockeddoor'] as const;
 export type ThinKind = (typeof THIN_KINDS)[number];
@@ -118,8 +118,8 @@ function awayFrom(w: ThinWall, p: Point): number {
   return Math.hypot(p.x - w.x1 - t * dx, p.y - w.y1 - t * dy);
 }
 
-/** Can a creature on the cell reach the door? (It stands at it, on either side.) */
-export const atThinWall = (w: ThinWall, h: Hex): boolean => awayFrom(w, centre(h)) <= 1.2;
+/** Can a creature on the cell reach the door? It stands at it, on either side: a wall on the middles of one row is a whole row (1.5) from the next. */
+export const atThinWall = (w: ThinWall, h: Hex): boolean => awayFrom(w, centre(h)) <= 1.5;
 
 /** The cells along a wall, both sides. */
 export function cellsAlong(w: ThinWall, cols: number, rows: number): Hex[] {
@@ -213,10 +213,18 @@ export function readUvtt(text: string): UvttMap {
   return { width: size.x, height: size.y, pixels, origin: point(res.map_origin) ?? { x: 0, y: 0 }, image: doc.image, walls, lights };
 }
 
+/** Where a point of the file (in its squares) is on the game's grid, and how big a square is there. */
+export function uvttPlace(map: UvttMap, frame: PictureFrame): { square: number; put: (p: Point) => Point } {
+  const box = { minX: frame.x, minY: frame.y, width: frame.w, height: frame.h };
+  return {
+    square: (frame.turned ? frame.h : frame.w) / map.width,
+    put: (p) => framePoint(box, !!frame.turned, (p.x - map.origin.x) / map.width, (p.y - map.origin.y) / map.height),
+  };
+}
+
 /** The walls of the file on the game's grid: those that stand between two cells of it (the rim of the map stops nobody). */
 export function uvttWalls(map: UvttMap, cols: number, rows: number, frame: PictureFrame): ThinWall[] {
-  const k = frame.w / map.width;
-  const put = (p: Point): Point => ({ x: frame.x + (p.x - map.origin.x) * k, y: frame.y + (p.y - map.origin.y) * k });
+  const { square: k, put } = uvttPlace(map, frame);
   const all = cleanWalls(
     map.walls.map(({ a, b, kind }) => {
       const [p, q] = [put(a), put(b)];

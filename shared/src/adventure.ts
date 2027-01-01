@@ -9,7 +9,11 @@ import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { looseSheet, type SystemSheet } from './system';
 import { FOG_LIMITS, cleanArc, type VisionArc } from './vision';
+import type { MapStyle } from './mapgen/render';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
+
+/** A style from outside (a message, a file) -> one of the two, or undefined. */
+export const cleanStyle = (v: unknown): MapStyle | undefined => (v === 'cartoon' || v === 'realistic' ? v : undefined);
 
 export interface Hint {
   id: string;
@@ -65,6 +69,8 @@ export interface SceneBattle extends MapThings {
   atlas: boolean;
   /** The landscape of the generated picture (a biome's id). */
   land?: string;
+  /** How that picture is painted. */
+  style?: MapStyle;
   opacity: number;
   cols: number;
   rows: number;
@@ -276,6 +282,7 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     mapId: b.mapId,
     atlas: !!b.atlas && !!b.mapId,
     ...(typeof b.land === 'string' && b.land && b.mapId ? { land: b.land.slice(0, 40) } : {}),
+    ...(cleanStyle(b.style) && b.mapId ? { style: cleanStyle(b.style) } : {}),
     opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
     cols,
     rows,

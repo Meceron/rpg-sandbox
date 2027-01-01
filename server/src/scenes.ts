@@ -66,6 +66,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     opacity: bg?.opacity ?? 1,
     frame: bg?.frame,
     land: bg?.land,
+    style: bg?.style,
     walls: b.walls,
     cols: b.cols,
     rows: b.rows,
@@ -111,7 +112,14 @@ export function applySceneBattle(room: Room, s: SceneBattle, building = false): 
   else delete b.ambient;
   b.background =
     s.mapId && mapOk
-      ? { mapId: s.mapId, opacity: s.opacity, ...(s.atlas ? { atlas: true } : {}), ...(s.frame ? { frame: s.frame } : {}), ...(s.land ? { land: s.land } : {}) }
+      ? {
+          mapId: s.mapId,
+          opacity: s.opacity,
+          ...(s.atlas ? { atlas: true } : {}),
+          ...(s.frame ? { frame: s.frame } : {}),
+          ...(s.land ? { land: s.land } : {}),
+          ...(s.style ? { style: s.style } : {}),
+        }
       : null;
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
   if (s.visionFt !== undefined) {

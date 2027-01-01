@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { hexKey, mergeCatalogs, offsetToAxial, sanitizeAdventure, sanitizeSceneBattle, terrainToRows } from '@rpg/shared';
 import { addMap, addPlayer, catalogOf, createRoom, getCatalog, handleMessage, setCatalog, UserError, type Actor, type Room } from '../src/rooms';
 import { buildView } from '../src/roomView';
+import { applySceneBattle, snapshotBattle } from '../src/scenes';
 
 const dm: Actor = { role: 'dm', playerId: null };
 
@@ -218,4 +219,23 @@ test('the landscape of a generated picture stays with it: another look, a saved 
   } finally {
     done();
   }
+});
+
+test('the landscape and the style of a generated picture stay with it, also in a scene', () => {
+  const { room } = table();
+  const map = addMap(room, 'Generált pálya', 'swamp.jpg');
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, land: 'swamp', style: 'realistic' });
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.5 });
+  const look = (x: { land?: string; style?: string } | null | undefined) => [x?.land, x?.style];
+  const kept = ['swamp', 'realistic'];
+  assert.deepEqual(look(room.battle.background), kept);
+  const scene = sanitizeSceneBattle(JSON.parse(JSON.stringify(snapshotBattle(room))))!;
+  assert.deepEqual(look(scene), kept);
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
+  applySceneBattle(room, scene);
+  assert.deepEqual(look(room.battle.background), kept);
+  // another picture has a look of its own, and a made-up style is none
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: room.world.maps[0].id, style: 'oil' as never });
+  assert.equal(room.battle.background!.style, undefined);
+  assert.equal(room.battle.background!.land, undefined);
 });

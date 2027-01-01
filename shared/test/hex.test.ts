@@ -381,7 +381,7 @@ test('facing: visibleFrom with a cone sees a part of what all around sees', () =
 });
 
 // ---------- a hex grid drawn on the picture ----------
-import { cleanFrame, detectHexGrid, gridOnPicture } from '../src/index';
+import { cleanFrame, detectHexGrid, framePoint, gridOnPicture, moveTerrainRows, offScreen, onScreen, pictureBox, sizeOnScreen } from '../src/index';
 
 /** A busy picture (noise, planks, blotches) with faint grid lines on it: distance to the nearest edge decides what is a line. */
 function gridPicture(w: number, h: number, size: number, x0: number, y0: number, kind: 'hex' | 'flat' | 'square' | 'none') {
@@ -435,16 +435,69 @@ test('detectHexGrid finds a faint hex grid, and the game grid lies on it', () =>
   }
 });
 
-test('detectHexGrid: flat-top hexes are told apart, a square grid or a plain texture is no hex grid', () => {
-  const flat = detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'flat'))!;
-  assert.equal(flat.flat, true);
-  assert.equal(gridOnPicture(flat, 500, 460), null);
+test('detectHexGrid: a square grid or a plain texture is no hex grid', () => {
   assert.equal(detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'square')), null);
   assert.equal(detectHexGrid(gridPicture(500, 460, 50, 11, 8, 'none')), null);
 });
 
+test('flat-top hexes: the picture lies turned under the grid, every cell on a drawn hex', () => {
+  const [w, h, size, x0, y0] = [700, 480, 50, 11, 8];
+  const found = detectHexGrid(gridPicture(w, h, size, x0, y0, 'flat'))!;
+  assert.equal(found.flat, true);
+  const g = gridOnPicture(found, w, h)!;
+  assert.equal(g.frame.turned, true);
+  assert.ok(g.rows > g.cols, 'the rows go across the wide picture');
+  const R = size / Math.sqrt(3);
+  let on = 0;
+  for (let row = 0; row < g.rows; row++)
+    for (let col = 0; col < g.cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      const f = cellCenterFraction(g.cols, g.rows, q, r, g.frame);
+      const [px, py] = [f.y * h - y0, f.x * w - x0]; // (the test draws them as corner-top hexes with x and y changed)
+      const c = pixelToHex(px, py, R);
+      const m = hexToPixel(c.q, c.r, R);
+      assert.ok(Math.hypot(px - m.x, py - m.y) < size * 0.07, `cell ${col},${row} is off by ${Math.hypot(px - m.x, py - m.y)}`);
+      if (f.x <= 0 || f.x >= 1 || f.y <= 0 || f.y >= 1) continue;
+      on++;
+      assert.deepEqual(fractionToCell(g.cols, g.rows, f.x, f.y, g.frame), { q, r });
+    }
+  assert.ok(on > 0.85 * g.cols * g.rows);
+  // the screen shows the map turned back: what is right of it on the picture is right of it on the screen
+  const at = (fx: number, fy: number) => onScreen(framePoint(pictureBox(g.cols, g.rows, g.frame), true, fx, fy), true);
+  const [a, right, below] = [at(0.2, 0.2), at(0.6, 0.2), at(0.2, 0.6)];
+  assert.ok(right.x > a.x && Math.abs(right.y - a.y) < 1e-9);
+  assert.ok(below.y > a.y && Math.abs(below.x - a.x) < 1e-9);
+  assert.deepEqual(offScreen(onScreen({ x: 3, y: 5 }, true), true), { x: 3, y: 5 });
+  assert.equal(sizeOnScreen(g.cols, g.rows, g.frame), `${g.rows} × ${g.cols}`);
+});
+
+test('the terrain is read off a turned picture at the right place, and goes with the picture onto another grid', () => {
+  // water along the left edge of the picture
+  const [w, h] = [600, 420];
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([...(i % w < 150 ? [40, 90, 190] : [115, 128, 58]), 255], i * 4);
+  const turned = gridOnPicture({ size: 40, flat: true, x: 20, y: 20, clarity: 0 }, w, h)!;
+  const upright = gridOnPicture({ size: 40, flat: false, x: 20, y: 20, clarity: 0 }, w, h)!;
+  const wrong = (rows: string[], g: typeof turned) => {
+    let n = 0;
+    for (let row = 0; row < g.rows; row++)
+      for (let col = 0; col < g.cols; col++) {
+        const { q, r } = offsetToAxial(col, row);
+        const { x } = cellCenterFraction(g.cols, g.rows, q, r, g.frame);
+        if (Math.abs(x * w - 150) > 45 && x > 0 && (rows[row][col] === '~') !== x * w < 150) n++;
+      }
+    return n;
+  };
+  const read = detectTerrain({ data, width: w, height: h }, turned.cols, turned.rows, { frame: turned.frame });
+  assert.ok(read.join('').includes('~'));
+  assert.equal(wrong(read, turned), 0);
+  assert.equal(wrong(moveTerrainRows(read, turned, upright), upright), 0);
+});
+
 test('cleanFrame takes only finite, sensible rectangles', () => {
   assert.deepEqual(cleanFrame({ x: -0.5, y: 0, w: 30, h: 20, extra: 1 }), { x: -0.5, y: 0, w: 30, h: 20 });
+  assert.deepEqual(cleanFrame({ x: 0, y: 0, w: 30, h: 20, turned: true }), { x: 0, y: 0, w: 30, h: 20, turned: true });
+  assert.deepEqual(cleanFrame({ x: 0, y: 0, w: 30, h: 20, turned: 'yes' }), { x: 0, y: 0, w: 30, h: 20 });
   for (const bad of [null, 'x', {}, { x: 0, y: 0, w: 0, h: 20 }, { x: NaN, y: 0, w: 30, h: 20 }, { x: '1', y: 0, w: 30, h: 20 }])
     assert.equal(cleanFrame(bad), undefined);
 });

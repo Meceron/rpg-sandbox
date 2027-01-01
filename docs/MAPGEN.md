@@ -38,7 +38,7 @@ A barlangban a víz saját medret váj, körben járható parttal, így nem vág
 
 ## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
 
-Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, egy berendezett épület (**ház, fogadó, bolt, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, variant?, roads? }`), minden más ebből következik:
+Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, folyó, fal vagy szántóföld, egy berendezett épület (**ház, fogadó, bolt, kovácsműhely, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, door?, shape?, variant?, plan?, roads?, winding?, river?, wall?, fields?, bend? }`), minden más ebből következik:
 
 - `areaLayout`: mezőnként a kinézet, az épület-mezők, a bútorok és a hozott terep. A részletek (szobák, a folt széle) a terület **fajtájából és helyéből** jönnek, nem a térkép seedjéből, ezért egy más seeddel újrarajzolt kép is illik a rácson lévő terepre.
 - `stampAreas`: a területeket egy (generált vagy kézzel festett) terepre teszi. Minden épület körül egy mező szabad marad, és ami elzáródna, azt ösvény, gázló, végső esetben ajtó köti a fő területhez. A DM szándékosan elzárt, távoli zsebéhez nem nyúl.
@@ -51,6 +51,16 @@ Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`,
   - **Újrarajzolás:** minden úgy marad, ahogy a DM elrendezte, a törölt bútor nem jön vissza. Egy régebbi térképen, ahol a bútor még a kép része volt (a mezője nehéz terep), ekkor lesz belőle tárgy.
   - Egy pályán legfeljebb 600 tárgy lehet; ha több lenne, a generátor kiírja, hány nem fért el.
 - **Fények:** az épületek tűzhelye (40 láb) és gyertyája (10) félhomályban és sötétben tényleg világít, és a tárggyal együtt mozog; a DM el is olthatja.
+
+### Alaprajz és bejárat (`BuildingForm`)
+
+A lerakott épületek listájában két választó: a **bejárat** oldala (dél, észak, kelet, nyugat; a piacnak nincs) és az **alaprajz**.
+
+- **Alakok** (`shapesOf`): ház, fogadó, bolt és kovácsműhely: **L alak** (`l`), ennek tükörképe (`j`), **U alak, udvarral** (`u`); templom: **kereszt** (`cross`). A vár és a piac téglalap marad.
+- **Szárnyak** (`winged`): a hátsó tömb az épület szokásos alaprajza, elé kerül egy vagy két szárny, saját ajtóval a házból és az udvarról. Ház: kamra, háló; fogadó: különterem, istálló; bolt: lakás, raktár; műhely: lakás, szenes. Az U alak udvara kövezett (nagyobb méretnél kúttal), a műhelyé döngölt föld. Az L alak kihagyott sarkában (`cells` = `''`) a táj marad.
+- **Méret** (`leastSize`): egy szárnyas épületnek több hely kell; ha a lerakott kisebb, a választáskor megnő (`fitArea`), különben a helye nem változik.
+- **Kelet, nyugat** (`door`): ugyanaz az alaprajz elfordítva (`sideways`), a bútorokkal együtt. Észak továbbra is a `flip`, a régi receptek miatt.
+- **Szintek:** a szárnyas épületnek a hátsó tömbje, a keresztnek a hosszháza kap pincét, emeletet (`mainBlock`).
 
 ### Emelet és pince (`floors.ts`)
 
@@ -66,9 +76,19 @@ A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadóná
 
 ## Utak és települések (`town.ts`)
 
-- **Falu** (legalább 30 × 20 mező, kattintásra 38 × 26) és **Városnegyed** (legalább 34 × 31, kattintásra 56 × 44): egy lépésben utcák, piactér és körülötte fogadó, templom, bolt és házak. A faluban földutak, a negyedben kövezett utcák, sűrűbb házsor és több bolt van; nagyobb méretnél több párhuzamos utca és keresztutca.
-- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak, mert az épületek ajtaja északra vagy délre néz.
+- **Falu** (legalább 30 × 20 mező, kattintásra 38 × 26) és **Városnegyed** (legalább 34 × 31, kattintásra 56 × 44): egy lépésben utcák, piactér és körülötte fogadó, templom, bolt és házak, a tértől a lehető legtávolabb kovácsműhely (a legkisebb méretnél kimaradhat, ha nem jut mellette hely a házaknak). A faluban földutak, a negyedben kövezett utcák, sűrűbb házsor és több bolt van; nagyobb méretnél több párhuzamos utca és keresztutca.
+- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak (alapból kanyarognak, lásd lent), a legtöbb ajtó északra vagy délre néz; a sarokházak egy része a keresztutcára nyílik. A házak, a fogadó, a műhely és a templom egy része szárnyas vagy kereszt alakú, ahol elfér.
+- **Régi települések:** a `plan: 2` jelöli az új elrendezést. A korábban mentett receptben ez nincs benne, ezért ugyanazt a falut adja, mint eddig (teszt őrzi a `maptown.test.ts`-ben); a **🎲 Másik elrendezés** már az újból ad.
 - A település egyetlen bejegyzés a receptben. A listában: **🎲 Másik elrendezés** (`variant`), **🛣 Kivezető utak** (`roads`: a főutca a pálya keleti és nyugati, a keresztutca a déli széléig megy), **🧩 Szétszedés** (a részeire cseréli, ugyanazzal a képpel; utána minden ház külön levehető és megfordítható).
+- **Ami még kérhető hozzá** (kapcsolók a listában, `TownExtras`; a lerakott új település utcái alapból kanyarognak, a többi kikapcsolva indul). Ahol nem fér el, a kapcsoló szürke, és a súgója megmondja a szükséges méretet:
+  - **〰 Kanyargós utcák** (`winding`): az utcák és a keresztutcák hajlanak, a házak sora követi őket.
+  - **🏞 Folyó** (`river`): északról délre átfolyik a településen, és kifut a pálya két széléig; az utcák hídon mennek át fölötte.
+  - **🪵 Cölöpfal / 🏯 Városfal** (`wall`): fal a házak körül, kapu (ajtó) ott, ahol út vezet ki, rés, ahol a folyó átmegy; tornyok a sarkokon, a kapuknál és közben.
+  - **🌾 Szántóföldek** (`fields`): szántás, vetemény és búza a házak (vagy a fal) körül, köztük szabad mezsgye. A búza nehéz terep, a többi szabadon járható. Havas tájon csak szántás van.
+  - A fal és a földek a település köré kerülnek, a házak a helyükön maradnak, amíg a tájon van hely (`switchExtra`); ha nincs, a település lesz kisebb. Az elrendezést a házak részének (`townMargin` nélkül) a helye dönti el.
+  - Ezek nélkül a recept ugyanazt a térképet adja, mint eddig (teszt őrzi).
+- **Kanyargó út, folyó** (`ways.ts`): a terület ekkor is téglalap (a befoglaló doboz), a `GenArea.bend` négymezőnként tárolja, milyen messze van az út a doboz szélétől. A terep egész mezőkben követi, a kép sima ívet rajzol.
+- **Egyenként is lerakható:** folyó, szántóföld, cölöpfal, városfal. A falon a lerakott utak kaput nyitnak; út nélkül délen kap egyet.
 - **Tisztás** (`clearing`): a terepet szabaddá teszi pár fával, a táj kinézete marad. Ami víz a település alá esik, eltűnik.
 - **Földút** (`road`, hullámos szélű) és **Kövezett utca** (`street`, egyenes szélű): kézzel is húzható, egy mező szélestől. Épületen nem megy át, legfeljebb odáig vezet. Ahol a két oldalán víz van, a kép **hidat** rajzol (`bridges`).
 - Ha út hagyja el a pálya alját, ott a csapat belépési pontja.
@@ -76,6 +96,8 @@ A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadóná
 ## Stílus: rajzfilmes és realisztikus
 
 A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
+
+A kalandban a háttérkép a **tájat és a stílust is megjegyzi** (`background.land`, `background.style`, a jelenet pályája is viszi), a generátor panelje ezekkel nyílik: a mocsaras jelenet újrarajzolva is ugyanolyan mocsár marad. Ha az új terep fala egy lényre vagy ládára kerülne, az a legközelebbi szabad mezőre lép (`outOfWalls`).
 
 - **Rajzfilmes** (`render.ts`): kontúr a terepek határán, lapos, gömbszerűen árnyalt sprite-ok, tiszta színek.
 - **Realisztikus** (`render-real.ts`): nincs kontúr, a terepek zajos, puha átmenettel olvadnak egymásba; többléptékű textúrájú talaj (foltok, csupasz föld, fűszálak); a víz a parton átlátszó, iszapos fenékkel, a közepén sötét, csillanásokkal; a fák több száz lombfoltból állnak, hosszú lágy árnyékkal; a sziklák lapokra bontottak; a színek kissé fakítottak. Lassabb: a 60×45-ös játszható kép néhány másodperc.

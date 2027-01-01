@@ -16,14 +16,17 @@ import {
   generateMap,
   generateTerrain,
   genOptionsOf,
+  leastSize,
   offsetNeighbors,
   pictureCell,
   planBuilding,
   renderMap,
   renderOptionsOf,
   sanitizeGenSettings,
+  shapesOf,
   stampAreas,
   wallPainter,
+  type BuildingForm,
   type GenArea,
 } from '../src/index';
 
@@ -70,7 +73,7 @@ test('every building is whole in every size: its rooms are joined through its ow
     for (let w = b.minW; w <= b.minW + 14; w++)
       for (let h = b.minH; h <= b.minH + 10; h++)
         for (const flip of [false, true]) {
-          const p = planBuilding(b.id, w, h, w * 31 + h, flip);
+          const p = planBuilding(b.id, w, h, w * 31 + h, { flip });
           const rows = Array.from({ length: h }, (_, r) => p.cells.slice(r * w, (r + 1) * w).join(''));
           const what = `${b.id} ${w}x${h}${flip ? ' flipped' : ''}`;
           for (const shift of [0, 1]) {
@@ -312,4 +315,99 @@ test('a placed coast looks at the nearest side of the map, and its sea reaches t
   assert.equal(column(put({ col: 28, row: 0, w: 12, h: rows }), cols - 1), rows, 'the east side');
   const bay = put({ col: 4, row: 10, w: 14, h: 11 });
   assert.ok(wet(bay.join('')) > 5, 'away from the rim it is a bay of its own');
+});
+
+/** Every way a building can stand but the plain ones (a rectangle with its door to the south or the north). */
+const formsOf = (kind: string): BuildingForm[] =>
+  [undefined, ...shapesOf(kind)].flatMap((shape) =>
+    [{}, { flip: true }, { door: 'e' as const }, { door: 'w' as const }].flatMap((side) =>
+      kind === 'market' || (!shape && !('door' in side)) ? [] : [{ ...side, ...(shape ? { shape } : {}) }],
+    ),
+  );
+
+test('a building of any shape with its door on any side: closed walls, every room reached from outside, furnished', () => {
+  for (const b of BUILDINGS)
+    for (const form of formsOf(b.id)) {
+      const least = leastSize(b, form);
+      for (let w = least.w; w <= least.w + 12; w += w < least.w + 4 ? 1 : 3)
+        for (let h = least.h; h <= least.h + 9; h += h < least.h + 4 ? 1 : 3) {
+          const p = planBuilding(b.id, w, h, w * 31 + h, form);
+          const rows = Array.from({ length: h }, (_, r) => p.cells.slice(r * w, (r + 1) * w).map((ch) => ch || ' '));
+          const what = `${b.id} ${w}x${h} ${JSON.stringify(form)}\n${rows.map((l) => l.join('')).join('\n')}`;
+          assert.deepEqual([p.w, p.h, p.cells.length, p.floors.length], [w, h, w * h, w * h], what);
+          const door = { n: rows[0], s: rows[h - 1], w: rows.map((l) => l[0]), e: rows.map((l) => l[w - 1]) };
+          const front = door[form.door ?? (form.flip ? 'n' : 's')];
+          if (!form.shape) assert.ok(front.includes('+'), what);
+          else if (form.shape !== 'cross') assert.ok(!front.every((ch) => ch === '#'), `the wings stand at the front: ${what}`);
+          // with ground around it, on even and odd rows: all in one piece through the doors, and nothing but doors leads into the rooms
+          for (const shift of [1, 2]) {
+            const around = (ch: string) => [
+              ...Array.from({ length: shift }, () => '.'.repeat(w + 2)),
+              ...rows.map((l) => `.${l.map((x) => (x === ' ' ? '.' : x === '+' ? ch : x)).join('')}.`),
+              '.'.repeat(w + 2),
+            ];
+            assert.equal(pieces(around('+')).length, 1, what);
+            const rooms = pieces(around('#')).length - 1;
+            assert.ok(rooms >= 1 + (form.shape === 'u' ? 2 : form.shape && form.shape !== 'cross' ? 1 : 0), `${rooms} closed rooms: ${what}`);
+          }
+          const doors = new Set(p.cells.flatMap((ch, i) => (ch === '+' ? [i - 1, i + 1, i - w, i + w] : [])));
+          assert.ok(p.props.length >= 3, what);
+          assert.equal(
+            new Set(p.props.filter((q) => q.kind !== 'rug').map((q) => q.row * w + q.col)).size,
+            p.props.filter((q) => q.kind !== 'rug').length,
+            what,
+          );
+          for (const q of p.props) {
+            assert.equal(rows[q.row][q.col], '.', what);
+            assert.equal(q.rot % 90, 0);
+            if (form.shape && ['bed', 'forge', 'well'].includes(q.kind) && b.id === 'smithy') assert.ok(!doors.has(q.row * w + q.col), what);
+          }
+        }
+    }
+});
+
+test('a building turned to the east or west is the same one: its pieces turn with it', () => {
+  const s = planBuilding('smithy', 12, 9, 1);
+  const forge = (door: 'e' | 'w') => planBuilding('smithy', 9, 12, 1, { door }).props.find((p) => p.kind === 'forge')!;
+  const at = s.props.find((p) => p.kind === 'forge')!;
+  assert.deepEqual([at.col, at.row, at.rot], [4, 1, 0]);
+  assert.deepEqual([forge('e').col, forge('e').row, forge('e').rot], [1, 4, 270]); // its back to the west wall, its front to the east
+  assert.deepEqual([forge('w').col, forge('w').row, forge('w').rot], [7, 4, 90]);
+});
+
+test('the ground in the corner of a building with a wing stays the landscape; only what is known is kept of a form', () => {
+  const a: GenArea = { kind: 'house', col: 5, row: 4, w: 10, h: 9, shape: 'l' };
+  const { cells, built } = areaLayout(FOREST, [{ kind: 'road', col: 0, row: 12, w: 30, h: 1 }, a], 30, 20);
+  assert.equal(built[12 * 30 + 5], 0);
+  assert.equal(cells[12 * 30 + 5], '.', 'the road goes on in it');
+  assert.equal(cells[12 * 30 + 14], '#');
+  const clean = (x: object) => fitArea({ col: 0, row: 0, w: 1, h: 1, ...x } as GenArea, 60, 45);
+  assert.deepEqual(clean({ kind: 'castle', door: 'e', flip: true, shape: 'l' }), { kind: 'castle', col: 0, row: 0, w: 16, h: 18, door: 'e' });
+  assert.deepEqual(clean({ kind: 'temple', shape: 'cross', door: 'x' }), { kind: 'temple', col: 0, row: 0, w: 11, h: 12, shape: 'cross' });
+  assert.deepEqual(clean({ kind: 'market', shape: 'u', door: 'w' }), { kind: 'market', col: 0, row: 0, w: 8, h: 7 });
+  assert.deepEqual(clean({ kind: 'forest', shape: 'u', door: 'w' }), { kind: 'forest', col: 0, row: 0, w: 4, h: 4 });
+  assert.equal(fitArea({ kind: 'inn', col: 0, row: 0, w: 15, h: 9, shape: 'l' }, 40, 11), null);
+});
+
+test('a smithy has its forge, which shines, and its tools; every kind of building stands on a map in every form', () => {
+  const all = areaFurniture([], 30, 20, [{ kind: 'smithy', col: 2, row: 2, w: 12, h: 9 }]);
+  for (const kind of ['forge', 'anvil', 'grindstone', 'workbench', 'weaponrack', 'sacks', 'barrel'])
+    assert.ok(
+      all.some((f) => f.kind === kind),
+      kind,
+    );
+  assert.equal(furnitureById('forge')!.light, 40);
+  for (const b of BUILDINGS)
+    for (const form of formsOf(b.id)) {
+      const a: GenArea = { kind: b.id, col: 9, row: 6, w: b.w, h: b.h, ...form };
+      const t = generateMap({ biome: 'swamp', cols: 50, rows: 38, seed: 2, areas: [a] });
+      assert.equal(pieces(t.terrain).length, 1, JSON.stringify(a));
+      const { cells } = areaLayout(FOREST, [a], 50, 38);
+      cells.forEach((ch, i) => ch && assert.equal(t.terrain[Math.floor(i / 50)][i % 50], ch, `${JSON.stringify(a)}: nothing is broken through`));
+      for (const f of areaFurniture(t.terrain, 50, 38, [a]))
+        assert.deepEqual(
+          sanitizeFurniture({ ...f, id: 'a' }, () => 'b'),
+          { ...f, id: 'a' },
+        );
+    }
 });

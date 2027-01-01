@@ -12,6 +12,7 @@ import {
   acOf,
   mainTrack,
   GRID_LIMITS,
+  sizeOnScreen,
 } from '@rpg/shared';
 
 import { api } from './api';
@@ -489,13 +490,17 @@ export function GridTools({ view, send, background, generator }: { view: RoomVie
     setRows(view.battle.rows);
   }, [view.battle.cols, view.battle.rows]);
 
+  // a map with flat-top hexes is shown turned: what is across on the screen are its rows
+  const turned = !!view.battle.background?.frame?.turned;
+  const across = <NumInput width={52} value={cols} min={4} max={GRID_LIMITS.maxCols} onCommit={setCols} />;
+  const down = <NumInput width={52} value={rows} min={4} max={GRID_LIMITS.maxRows} onCommit={setRows} />;
+
   return (
     <section className="panel">
       <h3>Pálya és háttér</h3>
       <h4>Pálya mérete</h4>
       <div className="btn-row">
-        <NumInput width={52} value={cols} min={4} max={GRID_LIMITS.maxCols} onCommit={setCols} />×
-        <NumInput width={52} value={rows} min={4} max={GRID_LIMITS.maxRows} onCommit={setRows} />
+        {turned ? down : across}×{turned ? across : down}
         <button
           onClick={() => send({ type: 'resizeGrid', cols, rows })}
           disabled={cols === view.battle.cols && rows === view.battle.rows}
@@ -503,9 +508,7 @@ export function GridTools({ view, send, background, generator }: { view: RoomVie
         >
           Alkalmaz
         </button>
-        <span className="muted small">
-          most: {view.battle.cols} × {view.battle.rows}
-        </span>
+        <span className="muted small">most: {sizeOnScreen(view.battle.cols, view.battle.rows, view.battle.background?.frame)}</span>
       </div>
       {background}
       {generator}

@@ -198,6 +198,28 @@ export interface PictureFrame {
   y: number;
   w: number;
   h: number;
+  /**
+   * The picture has flat-top hexes. The grid stays as it is everywhere in the game; it is the picture that lies on it turned a quarter to
+   * the left (`w` and `h` are its sides as it lies there), and the screen turns the whole map back (see onScreen). So the rules, the
+   * walls, the fog and the light know nothing of it.
+   */
+  turned?: true;
+}
+
+/** A point of the grid's geometry -> where the screen shows it, and back: a turned map is shown a quarter to the right. */
+export const onScreen = (p: { x: number; y: number }, turned: boolean): { x: number; y: number } => (turned ? { x: -p.y, y: p.x } : p);
+export const offScreen = (p: { x: number; y: number }, turned: boolean): { x: number; y: number } => (turned ? { x: p.y, y: -p.x } : p);
+
+/** The size of a grid as its DM sees it: cells across x cells down. */
+export const sizeOnScreen = (cols: number, rows: number, frame?: PictureFrame | null): string => (frame?.turned ? `${rows} × ${cols}` : `${cols} × ${rows}`);
+
+/** A point of the picture (fractions of its width and height) in unit geometry, and back. */
+export function framePoint(b: GridBox, turned: boolean, fx: number, fy: number): { x: number; y: number } {
+  return turned ? { x: b.minX + fy * b.width, y: b.minY + (1 - fx) * b.height } : { x: b.minX + fx * b.width, y: b.minY + fy * b.height };
+}
+function frameFraction(b: GridBox, turned: boolean, p: { x: number; y: number }): { x: number; y: number } {
+  const [u, v] = [(p.x - b.minX) / b.width, (p.y - b.minY) / b.height];
+  return turned ? { x: 1 - v, y: u } : { x: u, y: v };
 }
 
 /** The rectangle of the picture under a grid: its own frame, or the grid's bounding box. */
@@ -208,22 +230,20 @@ export function pictureBox(cols: number, rows: number, frame?: PictureFrame | nu
 /** A frame from outside (a message, a file) -> a usable one, or undefined. */
 export function cleanFrame(v: unknown): PictureFrame | undefined {
   if (!v || typeof v !== 'object') return undefined;
-  const { x, y, w, h } = v as Record<string, unknown>;
+  const { x, y, w, h, turned } = v as Record<string, unknown>;
   const ok = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
-  return ok(x, -1000, 1000) && ok(y, -1000, 1000) && ok(w, 1, 1000) && ok(h, 1, 1000) ? { x, y, w, h } : undefined;
+  return ok(x, -1000, 1000) && ok(y, -1000, 1000) && ok(w, 1, 1000) && ok(h, 1, 1000) ? { x, y, w, h, ...(turned === true ? { turned } : {}) } : undefined;
 }
 
 /** Where a hex centre lies on the picture, as fractions (0..1) of its width and height. */
 export function cellCenterFraction(cols: number, rows: number, q: number, r: number, frame?: PictureFrame | null): { x: number; y: number } {
-  const b = pictureBox(cols, rows, frame);
-  const p = hexToPixel(q, r, 1);
-  return { x: (p.x - b.minX) / b.width, y: (p.y - b.minY) / b.height };
+  return frameFraction(pictureBox(cols, rows, frame), !!frame?.turned, hexToPixel(q, r, 1));
 }
 
 /** The hex under a point of the picture (fractions of width / height), clamped into the grid. */
 export function fractionToCell(cols: number, rows: number, fx: number, fy: number, frame?: PictureFrame | null): Hex {
-  const b = pictureBox(cols, rows, frame);
-  const h = pixelToHex(b.minX + fx * b.width, b.minY + fy * b.height, 1);
+  const p = framePoint(pictureBox(cols, rows, frame), !!frame?.turned, fx, fy);
+  const h = pixelToHex(p.x, p.y, 1);
   const { col, row } = axialToOffset(h.q, h.r);
   return offsetToAxial(Math.min(cols - 1, Math.max(0, col)), Math.min(rows - 1, Math.max(0, row)));
 }

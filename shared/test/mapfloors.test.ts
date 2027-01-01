@@ -19,6 +19,7 @@ import {
   genOptionsOf,
   groundOnly,
   landOf,
+  leastSize,
   layOut,
   levelsOf,
   offsetNeighbors,
@@ -31,6 +32,7 @@ import {
   sanitizeAreas,
   sanitizeFurniture,
   sanitizeGenSettings,
+  shapesOf,
   stairsEnd,
   stampAreas,
   stillThere,
@@ -72,7 +74,7 @@ test('every floor of every building is one piece, on even and odd rows, with its
         for (const flip of [false, true]) {
           const levels = levelsOf(b.id);
           const floors = levels.map((l) => ({ level: l.level, col: 0, row: 0 }));
-          const s = planStoreys(b.id, w, h, w * 31 + h, flip, floors, 'x:0:0');
+          const s = planStoreys(b.id, w, h, w * 31 + h, { flip }, floors, 'x:0:0');
           assert.equal(s.floors.length, levels.length);
           const plans: BuildingPlan[] = [s.ground, ...s.floors.map((f) => f.plan)];
           const ends = plans.flatMap((p) => p.props.filter((x) => x.link));
@@ -95,8 +97,43 @@ test('every floor of every building is one piece, on even and odd rows, with its
         }
 });
 
+test('the floors of a building with wings lie over and under its main block, those of one turned aside turn with it', () => {
+  for (const b of BUILDINGS)
+    for (const shape of [undefined, ...shapesOf(b.id)])
+      for (const side of [{}, { flip: true }, { door: 'e' as const }, { door: 'w' as const }]) {
+        const levels = levelsOf(b.id);
+        if (!levels.length) continue;
+        const form = { ...side, shape };
+        const least = leastSize(b, form);
+        for (const more of [0, 1, 4, 9]) {
+          const [w, h] = [least.w + more, least.h + (more % 5)];
+          const s = planStoreys(
+            b.id,
+            w,
+            h,
+            more,
+            form,
+            levels.map((l) => ({ level: l.level, col: 0, row: 0 })),
+            'x:0:0',
+          );
+          const what = `${b.id} ${w}x${h} ${JSON.stringify(form)}`;
+          assert.equal(s.floors.length, levels.length, what);
+          const frame = floorFrame({ kind: b.id, w, h, ...form });
+          const plans = [s.ground, ...s.floors.map((f) => f.plan)];
+          assert.equal(plans.flatMap((p) => p.props.filter((x) => x.link)).length, levels.length * 2, what);
+          for (const [n, p] of plans.entries()) {
+            const lines = Array.from({ length: p.h }, (_, r) => p.cells.slice(r * p.w, (r + 1) * p.w).join(''));
+            for (const e of p.props) assert.equal(p.cells[e.row * p.w + e.col], '.', what);
+            if (!n) continue;
+            assert.deepEqual([p.w + 2, p.h + 2], [frame.w, frame.h], what);
+            assert.equal(reach(lines, lines.join('').search(/[.+]/)).size, count(lines), what);
+          }
+        }
+      }
+});
+
 test('a building without floors is what it always was', () => {
-  for (const b of BUILDINGS) assert.deepEqual(planStoreys(b.id, b.w, b.h, 5, false, [], 'x:0:0').ground, planBuilding(b.id, b.w, b.h, 5, false));
+  for (const b of BUILDINGS) assert.deepEqual(planStoreys(b.id, b.w, b.h, 5, {}, [], 'x:0:0').ground, planBuilding(b.id, b.w, b.h, 5));
 });
 
 test('the floors lie in a strip beside the landscape, which keeps all of its cells', () => {
@@ -106,7 +143,7 @@ test('the floors lie in a strip beside the landscape, which keeps all of its cel
   ] as const) {
     assert.deepEqual(landOf(on.areas, on.cols, on.rows), land);
     const annex = annexOf(on.areas, on.cols, on.rows)!;
-    const frames = on.areas.flatMap((a) => (a.floors ?? []).map((f) => ({ ...f, ...floorFrame(a.kind, a) })));
+    const frames = on.areas.flatMap((a) => (a.floors ?? []).map((f) => ({ ...f, ...floorFrame(a) })));
     const taken = new Set<number>();
     for (const f of frames)
       for (let r = f.row; r < f.row + f.h; r++)

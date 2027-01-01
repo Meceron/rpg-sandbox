@@ -8,7 +8,7 @@ import type { RgbaImage } from './terrainDetect';
 export interface HexGridFound {
   /** Distance of two neighbouring hex centres, in pixels of the picture. */
   size: number;
-  /** true = the hexes stand on an edge ("flat-top"): the game's grid stands on a corner and can not follow it. */
+  /** true = the hexes stand on an edge ("flat-top"): the picture lies turned under the game's grid (PictureFrame.turned). */
   flat: boolean;
   /** The centre of one of the hexes, in pixels of the picture. */
   x: number;
@@ -300,10 +300,14 @@ export function detectHexGrid(img: RgbaImage): HexGridFound | null {
 
 /**
  * The game's grid that lies on a drawn one: its columns and rows, and where the picture goes under it. Null when the grid can not be
- * followed (flat-top hexes, or more cells than a battle map may have).
+ * followed (more cells than a battle map may have, or too few).
  */
 export function gridOnPicture(found: HexGridFound, width: number, height: number): { cols: number; rows: number; frame: PictureFrame } | null {
-  if (found.flat) return null;
+  if (found.flat) {
+    // turned a quarter to the left the same hexes stand on a corner
+    const on = gridOnPicture({ ...found, flat: false, x: found.y, y: width - found.x }, height, width);
+    return on && { ...on, frame: { ...on.frame, turned: true } };
+  }
   const { size } = found;
   const R = size / SQRT3;
   const sliver = size * 0.06; // a cell that shows less than this of itself at the edge is not worth a column

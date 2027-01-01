@@ -174,6 +174,21 @@ test('workshop: a change made elsewhere comes onto the table, a deleted map clos
   });
 });
 
+test('workshop: a creature that a newly generated terrain would bury gets out of the wall, on the map too', () => {
+  bench(({ atlas, shops, mapId }) => {
+    const room = shops.open('azeroth', mapId, ED);
+    prepare(shops, room);
+    const { q, r } = room.battle.tokens[0];
+    atlas.update(mapId, { battle: { terrain: Array.from({ length: 18 }, (_, i) => (i > 8 && i < 12 ? '.........###' : '')) } });
+    shops.changed('azeroth');
+    const now = room.battle.tokens[0];
+    assert.notDeepEqual([now.q, now.r], [q, r]);
+    assert.notEqual(room.battle.terrain[`${now.q},${now.r}`], 'wall');
+    const kept = atlas.get(mapId)!.battle!.tokens![0];
+    assert.deepEqual([kept.q, kept.r], [now.q, now.r]);
+  });
+});
+
 test('workshop: a new picture lies on the grid as a DM would put it there; what needs an adventure is refused', () => {
   bench(({ atlas, shops, mapId }) => {
     const room = shops.open('azeroth', mapId, ED);

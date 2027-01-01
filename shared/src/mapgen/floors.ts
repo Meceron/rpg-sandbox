@@ -4,7 +4,19 @@
 // on every floor without knowing of floors, and the ground around the building stays free.
 //
 // Like the ground floor, a floor is a plan made from its size, the stairs and a seed; the recipe only stores where it lies.
-import { buildingById, keepDepth, planBuilding, type BuildingKind, type BuildingPlan, type FloorKind, type Prop, type PropKind } from './buildings';
+import {
+  buildingById,
+  keepDepth,
+  mainBlock,
+  planBuilding,
+  sideways,
+  type BuildingForm,
+  type BuildingKind,
+  type BuildingPlan,
+  type FloorKind,
+  type Prop,
+  type PropKind,
+} from './buildings';
 import { hash2 } from './noise';
 
 /** Below the ground (-1), above it (1, 2). */
@@ -22,6 +34,7 @@ const LEVELS: Record<BuildingKind, Partial<Record<Level, string>>> = {
   house: { [-1]: 'Pince', 1: 'Emelet' },
   inn: { [-1]: 'Pince', 1: 'Emelet', 2: '2. emelet' },
   shop: { [-1]: 'Pince', 1: 'Emelet' },
+  smithy: { [-1]: 'Pince', 1: 'Emelet' },
   market: {},
   temple: { [-1]: 'Kripta' },
   castle: { [-1]: 'Tömlöc', 1: 'Lakótorony emelete' },
@@ -38,17 +51,20 @@ const below = (level: Level): Level | 0 => (level === 2 ? 1 : 0);
 type Size = { w: number; h: number };
 export type Rect = Size & { col: number; row: number };
 
-/** The part of a building that has other floors, counted from its corner: all of it, of a castle the keep. */
-function core(kind: string, { w, h }: Size, flip?: boolean): Rect {
-  if (kind !== 'castle') return { col: 0, row: 0, w, h };
+/** The part of a building that has other floors, counted from its corner: all of it, of a castle the keep, none of the wings. (Not for a door to the east or west.) */
+function core(kind: BuildingKind, { w, h }: Size, { flip, shape }: BuildingForm): Rect {
+  if (kind !== 'castle') {
+    const main = mainBlock(kind, w, h, shape);
+    return flip ? { ...main, row: h - main.h } : main;
+  }
   const deep = keepDepth(h) + 1;
   return { col: 5, row: flip ? h - deep : 0, w: w - 10, h: deep };
 }
 
 /** The size of a floor with its frame. */
-export function floorFrame(kind: string, size: Size): Size {
-  const c = core(kind, size);
-  return { w: c.w + 2, h: c.h + 2 };
+export function floorFrame({ kind, w, h, door, shape }: BuildingForm & Size & { kind: string }): Size {
+  const c = core(kind as BuildingKind, door ? { w: h, h: w } : { w, h }, { shape });
+  return door ? { w: c.h + 2, h: c.w + 2 } : { w: c.w + 2, h: c.h + 2 };
 }
 
 /** The floors of an area cleaned up: known ones, each once, in order, none without the one below it. (Only a place in the map's strip counts, see areaLayout.) */
@@ -297,6 +313,7 @@ const USES: Record<BuildingKind, Use[]> = {
   house: ['bed', 'study', 'bed'],
   inn: ['bed'],
   shop: ['bed', 'store'],
+  smithy: ['bed', 'store'],
   market: ['store'],
   temple: ['store'],
   castle: ['bed', 'study', 'bed', 'store'],
@@ -331,10 +348,15 @@ export interface Storeys {
   floors: { floor: GenFloor; plan: BuildingPlan }[];
 }
 
-export function planStoreys(kind: BuildingKind, w: number, h: number, seed: number, flip: boolean | undefined, floors: GenFloor[], key: string): Storeys {
-  const ground = planBuilding(kind, w, h, seed, flip);
+export function planStoreys(kind: BuildingKind, w: number, h: number, seed: number, form: BuildingForm, floors: GenFloor[], key: string): Storeys {
+  const { door, shape } = form;
+  if (door) {
+    const s = planStoreys(kind, h, w, seed, { shape }, floors, key);
+    return { ground: sideways(s.ground, door), floors: s.floors.map((f) => ({ ...f, plan: sideways(f.plan, door) })) };
+  }
+  const ground = planBuilding(kind, w, h, seed, form);
   if (!floors.length) return { ground, floors: [] };
-  const c = core(kind, { w, h }, flip);
+  const c = core(kind, { w, h }, form);
   const has = (l: Level) => floors.some((f) => f.level === l);
   const stair = (up: boolean, cell: Cell, to: Level): Prop => ({ kind: up ? 'stairsup' : 'stairsdown', ...cell, rot: 0, link: `${key}:${to}` });
   const withStairs = (plan: BuildingPlan, list: Prop[]): BuildingPlan => ({

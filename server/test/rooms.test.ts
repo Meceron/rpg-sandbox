@@ -4,6 +4,7 @@ import {
   axialToOffset,
   distance,
   fractionToCell,
+  hexKey,
   mergeCatalogs,
   offsetToAxial,
   parseTerrainRows,
@@ -27,6 +28,7 @@ import {
   getCatalog,
   getCharacterBook,
   handleMessage,
+  makeToken,
   setCatalog,
   UserError,
   type Actor,
@@ -693,6 +695,26 @@ test('terrain rows: the DM replaces the whole terrain from text, with limits', (
   assert.deepEqual(terrainToRows(room.battle.terrain, 20, 14), rows, 'replaced, the old water is gone');
   assert.throws(() => handleMessage(room, dm, { type: 'setTerrainRows', rows: Array(200).fill('.') }), /terep/);
   assert.throws(() => handleMessage(room, dm, { type: 'setTerrainRows', rows: ['x'.repeat(500)] }), /terep/);
+});
+
+test('terrain rows: a creature or a chest that a new wall would bury gets out to the nearest free cell, the others stay', () => {
+  const { room, pc } = setup();
+  const at = (col: number, row: number) => offsetToAxial(col, row);
+  handleMessage(room, dm, { type: 'setTerrainRows', rows: [] });
+  Object.assign(pc, at(5, 5));
+  const other = makeToken(room, { name: 'Murloc', kind: 'npc', ...at(6, 5) });
+  const far = makeToken(room, { name: 'Gnoll', kind: 'npc', ...at(15, 10) });
+  room.battle.tokens.push(other, far);
+  handleMessage(room, dm, { type: 'saveChest', chest: { ...at(5, 6), name: 'Láda' } });
+  const wall = (row: number) => (row === 5 || row === 6 ? '.....##.............' : '....................');
+  handleMessage(room, dm, { type: 'setTerrainRows', rows: Array.from({ length: 14 }, (_, i) => wall(i)) });
+  const where = [pc, other, room.battle.chests![0]];
+  for (const x of where) {
+    assert.notEqual(room.battle.terrain[hexKey(x.q, x.r)], 'wall');
+    assert.ok(distance(x, at(5, 5)) <= 3, 'not far from where it stood');
+  }
+  assert.notEqual(hexKey(pc.q, pc.r), hexKey(other.q, other.r));
+  assert.deepEqual({ q: far.q, r: far.r }, at(15, 10));
 });
 
 test('walking: players need a path of passable cells; walls block even outside combat', () => {
