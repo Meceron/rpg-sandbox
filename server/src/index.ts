@@ -177,6 +177,7 @@ const furnitureUploadLimit = perMinuteLimit(30);
 const furnitureImageLimit = perMinuteLimit(600);
 const mapImageLimit = perMinuteLimit(600);
 const sceneTableLimit = perMinuteLimit(60, 'Túl sok jelenetet nyitsz meg egyszerre, várj egy percet.');
+const sceneMapLimit = perMinuteLimit(120, 'Túl sok pályát kérsz le egyszerre, várj egy percet.');
 const heroPictureLimit = perMinuteLimit(30);
 const heroNamesLimit = perMinuteLimit(API_BURST, 'Túl sok kérés, várj egy percet.'); // asked at each opening of the home page
 const MAX_ACCOUNTS = Number(process.env.MAX_ACCOUNTS ?? 1000);
@@ -989,7 +990,7 @@ app.post('/api/rooms/:code/scene-table', sceneTableLimit, (req, res) => {
 });
 
 // The map of a scene as its DM picks a cell on it (the two ends of a passage). Asked for on any table of the adventure.
-app.get('/api/rooms/:code/scene-map/:sceneId', (req, res) => {
+app.get('/api/rooms/:code/scene-map/:sceneId', sceneMapLimit, (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
   const table = tableOf(String(req.params.code));
