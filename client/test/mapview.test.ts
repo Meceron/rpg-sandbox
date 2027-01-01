@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { centredOn, glide, offerMover, publishView, showOnMap, visibleRect, watchView, zoomedAt, type MapRect } from '../src/mapView';
+import { broughtInto, centredOn, glide, offerMover, openingView, publishView, showOnMap, visibleRect, watchView, zoomedAt, type MapRect } from '../src/mapView';
 
 const box = { x: -10, y: -20, w: 200, h: 100 };
 
@@ -72,4 +72,36 @@ test('notches of the wheel one after the other are one even movement: the speed 
   const running = steps.slice(12, 36);
   expect(Math.max(...running)).toBeLessThan(Math.min(...running) * 2);
   expect(Math.max(...steps.map((s, i) => Math.abs(s - (steps[i - 1] ?? 0))))).toBeLessThan(0.013);
+});
+
+const big = { x: 0, y: 0, w: 4000, h: 2000 }; // in a window of 1000 x 500 a cell of 55 units is 14 pixels wide
+const middleOf = (v: { tx: number; ty: number; k: number }, b: MapRect) => {
+  const r = visibleRect(v, b, 1000, 500)!;
+  return [Math.round(r.x + r.w / 2), Math.round(r.y + r.h / 2)];
+};
+const cellWidth = (v: { tx: number; ty: number; k: number }, b: MapRect) => (1000 / visibleRect(v, b, 1000, 500)!.w) * 32 * Math.sqrt(3);
+
+test('a new place opens whole, whatever part of the old one was looked at', () => {
+  expect(openingView(big, 1000, 500, null, 15)).toEqual({ tx: 0, ty: 0, k: 1 });
+});
+
+test('a player opens a big map at the hero, close enough to see it; a small map whole', () => {
+  const hero = { x: 3000, y: 300 };
+  const v = openingView(big, 1000, 500, hero, 15);
+  expect(middleOf(v, big)).toEqual([3000, 300]);
+  expect(cellWidth(v, big)).toBeCloseTo(44);
+  expect(openingView(big, 1000, 500, hero, 2).k).toBe(2); // never closer than the wheel goes
+  expect(openingView({ x: 0, y: 0, w: 1000, h: 500 }, 1000, 500, hero, 15)).toEqual({ tx: 0, ty: 0, k: 1 });
+});
+
+test('whoever jumps to the edge of the screen or beyond is brought into the middle, one well on it leaves the map still', () => {
+  const near = centredOn({ tx: 0, ty: 0, k: 4 }, big, 1000, 1000); // 1000 x 500 units are seen
+  expect(broughtInto(near, big, 1000, 500, { x: 1100, y: 950 }, 15)).toBe(near);
+  const edge = broughtInto(near, big, 1000, 500, { x: 1480, y: 1000 }, 15); // on the screen, but at its very edge: under the buttons
+  expect(edge.k).toBe(4);
+  expect(middleOf(edge, big)).toEqual([1480, 1000]);
+  // the whole of a big map on the screen: the creature is there, but too small to find
+  const far = broughtInto({ tx: 0, ty: 0, k: 1 }, big, 1000, 500, { x: 2000, y: 1900 }, 15);
+  expect(middleOf(far, big)).toEqual([2000, 1900]);
+  expect(cellWidth(far, big)).toBeCloseTo(44);
 });

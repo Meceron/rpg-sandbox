@@ -23,7 +23,7 @@ export const generated =
     const layout = generateMap({ biome, cols, rows, seed, ...biome.gen });
     const { file } = await paintMap(layout.terrain, layout.cols, layout.rows, { biome, seed, style, treeScale: 1, decor: 1, areas: [] });
     const up = await uploadRoomMap(session, file, { name: GENERATED_NAME });
-    send({ type: 'setBattleBackground', mapId: up.id, cols: layout.cols, rows: layout.rows, feetPerHex: 5, opacity: 1, land: biome.id });
+    send({ type: 'setBattleBackground', mapId: up.id, cols: layout.cols, rows: layout.rows, feetPerHex: 5, opacity: 1, land: biome.id, style });
     send({ type: 'setTerrainRows', rows: layout.terrain });
     send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
     return 'A pálya kész. Másikat a Jelenet fülön, a Kép és rács panelen generálhatsz.';

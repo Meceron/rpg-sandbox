@@ -218,6 +218,7 @@ export function RoomScreen({
       rulesetId={view.rulesetId}
       isDm={isDm}
       playerId={view.you.playerId}
+      heroId={ownHeroId}
       selectedId={selectedId}
       targetId={targetId}
       onTarget={(id) => {

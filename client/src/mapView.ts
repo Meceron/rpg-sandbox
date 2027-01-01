@@ -62,8 +62,35 @@ export function glide(v: Pan, to: Pan, ms: number, speed: number): { view: Pan; 
   };
 }
 
+/** On the whole of a big map the cells are only dots: under FAINT pixels a cell, the view goes closer, to CLEAR pixels. */
+const FAINT = 28;
+const CLEAR = 44;
+/** The same place, but a creature in a cell can be seen. */
+function closeEnough(v: Pan, box: MapRect, width: number, height: number, maxK: number): Pan {
+  const cell = Math.sqrt(3) * MAP_CELL * Math.min(width / box.w, height / box.h);
+  return cell > 0 && cell * v.k < FAINT ? { ...v, k: Math.max(v.k, Math.min(maxK, CLEAR / cell)) } : v;
+}
+
+/** How a place opens: whole, or when that is too small to see the player's hero (`at`), closer, with the hero in the middle. */
+export function openingView(box: MapRect, width: number, height: number, at: { x: number; y: number } | null, maxK: number): Pan {
+  const whole = { tx: 0, ty: 0, k: 1 };
+  const close = at ? closeEnough(whole, box, width, height, maxK) : whole;
+  return at && close !== whole ? centredOn(close, box, at.x, at.y) : whole;
+}
+
+/** The view for a creature that got far away at once: the same one while it is well on the screen (not under the panels at its edges). */
+export function broughtInto(v: Pan, box: MapRect, width: number, height: number, at: { x: number; y: number }, maxK: number): Pan {
+  const r = visibleRect(v, box, width, height);
+  if (!r) return v;
+  const close = closeEnough(v, box, width, height, maxK);
+  const inside = (p: number, from: number, size: number) => p > from + size * 0.2 && p < from + size * 0.8;
+  return close === v && inside(at.x, r.x, r.w) && inside(at.y, r.y, r.h) ? v : centredOn(close, box, at.x, at.y);
+}
+
 let rect: MapRect | null = null;
-let mover: ((x: number, y: number) => void) | null = null;
+/** Moves the map to a point; `gently`: only when that is not well on the screen. */
+type Mover = (x: number, y: number, gently?: boolean) => void;
+let mover: Mover | null = null;
 const listeners = new Set<(r: MapRect | null) => void>();
 
 export function publishView(r: MapRect | null): void {
@@ -77,7 +104,7 @@ export function watchView(cb: (r: MapRect | null) => void): () => void {
   return () => void listeners.delete(cb);
 }
 /** The map on the screen offers itself to be moved (until the returned function is called). */
-export function offerMover(fn: (x: number, y: number) => void): () => void {
+export function offerMover(fn: Mover): () => void {
   mover = fn;
   return () => {
     if (mover !== fn) return;
@@ -86,7 +113,5 @@ export function offerMover(fn: (x: number, y: number) => void): () => void {
   };
 }
 export const showOnMap = (x: number, y: number): void => mover?.(x, y);
-/** The same, but the map stays where it is while the point is on the screen. */
-export const showIfAway = (x: number, y: number): void => {
-  if (rect && (x < rect.x || y < rect.y || x > rect.x + rect.w || y > rect.y + rect.h)) showOnMap(x, y);
-};
+/** The same, but the map stays where it is while the point is well on the screen, and goes closer when it is too small to see there. */
+export const showIfAway = (x: number, y: number): void => mover?.(x, y, true);

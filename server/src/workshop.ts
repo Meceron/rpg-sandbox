@@ -30,6 +30,7 @@ import {
   layOutMap,
   newCode,
   setCharacterBook,
+  outOfWalls,
 } from './rooms';
 import { enemiesOf } from './scenes';
 
@@ -192,8 +193,11 @@ export class Workshops {
     const map = this.mapOf(t);
     if (!map) return false;
     // (in a trial fight the changed map waits for its end)
-    if (map.battle !== t.base && !t.room.battle.combat.active) this.lay(t, map);
-    else this.follow(t, map);
+    if (map.battle !== t.base && !t.room.battle.combat.active) {
+      const redrawn = map.battle!.terrain.join('\n') !== t.base?.terrain.join('\n');
+      this.lay(t, map);
+      if (redrawn && outOfWalls(t.room)) this.save(t.room);
+    } else this.follow(t, map);
     return true;
   }
 

@@ -34,6 +34,7 @@ import {
   type WaterForm,
 } from '@rpg/shared';
 import { api, uploadRoomMap, type Session } from './api';
+import { landOf as landShown } from './FoeIdeas';
 import { AreaPlacer } from './AreaPlacer';
 import { NumInput } from './Panels';
 
@@ -154,6 +155,7 @@ export function MapGenPanel({
   boxed,
   open,
   initial,
+  look,
   size,
   painted,
   areaKey,
@@ -167,6 +169,8 @@ export function MapGenPanel({
   open?: boolean;
   /** The recipe to start from (a stored one), and the sizes to use without one. */
   initial: { saved: MapGenSettings | null; cols: number; rows: number; feet: number };
+  /** What the picture under the grid shows now (an adventure's): the panel goes on with that landscape and style. */
+  look?: { land?: string; style?: MapStyle };
   /** The size is somebody else's (the adventure's grid, set in the DM tools): the panel has no size fields and follows it. */
   size?: { cols: number; rows: number };
   /** The hand-painted terrain of the grid: the preview shows the areas on it instead of on a generated map. */
@@ -178,7 +182,7 @@ export function MapGenPanel({
   children: (kit: GenKit) => ReactNode;
 }) {
   const { saved } = initial;
-  const [biomeId, setBiomeId] = useState(saved?.biome ?? BIOMES[0].id);
+  const [biomeId, setBiomeId] = useState(saved?.biome ?? biomeById(look?.land ?? '')?.id ?? BIOMES[0].id);
   const biome: BiomeDef = biomeById(biomeId) ?? BIOMES[0];
   // the size here is the landscape's; the strip of the floors comes on top (see layOut)
   const start = saved ? landOf(saved.areas ?? [], saved.cols, saved.rows) : initial;
@@ -194,10 +198,26 @@ export function MapGenPanel({
   const [difficult, setDifficult] = useState<number | null>(saved?.difficult ?? null);
   const [water, setWater] = useState<number | null>(saved?.water ?? null);
   const [waterForm, setWaterForm] = useState<WaterForm | undefined>(saved?.waterForm); // undefined = the biome's own mix
-  const [style, setStyle] = useState<MapStyle>(saved?.style ?? 'cartoon'); // the look: cartoon or realistic
+  const [style, setStyle] = useState<MapStyle>(saved?.style ?? look?.style ?? 'cartoon'); // the look: cartoon or realistic
+  // another picture came under the grid (a scene was started, or its first map is ready): the next drawing is like that one
+  const lookKey = `${look?.land ?? ''}/${look?.style ?? ''}`;
+  const [lookSeen, setLookSeen] = useState(lookKey);
+  if (lookSeen !== lookKey) {
+    setLookSeen(lookKey);
+    const shown = biomeById(look?.land ?? '');
+    if (shown && shown.id !== biomeId) pickBiome(shown.id);
+    if (look?.style) setStyle(look.style);
+  }
   const [treeScale, setTreeScale] = useState(saved?.treeScale ?? 1); // size of the trees / rocks
   const [decorOn, setDecorOn] = useState(saved?.decorOn ?? true); // flowers, fallen trees, bones ...
   const [decorDensity, setDecorDensity] = useState(saved?.decorDensity ?? 1);
+  /** Another landscape, with its own shares of walls and water. */
+  function pickBiome(id: string) {
+    setBiomeId(id);
+    setWall(null);
+    setDifficult(null);
+    setWater(null);
+  }
   const [rawAreas, setRawAreas] = useState<GenArea[]>(() => {
     const list = saved?.areas ?? (areaKey ? readStored(areaKey) : []);
     return Array.isArray(list) ? ownAreas(list as GenArea[]) : [];
@@ -338,15 +358,7 @@ export function MapGenPanel({
       <div className="row">
         <label>
           Biom
-          <select
-            value={biomeId}
-            onChange={(e) => {
-              setBiomeId(e.target.value);
-              setWall(null);
-              setDifficult(null);
-              setWater(null);
-            }}
-          >
+          <select value={biomeId} onChange={(e) => pickBiome(e.target.value)}>
             {BIOMES.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.icon} {b.name}
@@ -556,7 +568,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
   const setPicture = async (file: File, grid?: { cols: number; rows: number }): Promise<void> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, land: biome.id });
+    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, land: biome.id, style: settings.style });
   };
   /** The furniture of the buildings onto the grid, after its picture and terrain. */
   const furnish = (made: Furnished): string => {
@@ -653,6 +665,7 @@ export function BattleMapGenerator({ view, send, session }: { view: RoomView; se
       painted={b.terrainRows.some((line) => /[^.]/.test(line)) ? b.terrainRows : undefined}
       areaKey={`rpg:genareas:${view.scene?.id ?? session.code}`}
       initial={{ saved: null, cols: b.cols, rows: b.rows, feet: b.feetPerHex ?? 5 }}
+      look={{ land: landShown(view, b.background), style: b.background?.style }}
     >
       {(kit) => <BattleButtons kit={kit} view={view} send={send} session={session} />}
     </MapGenPanel>

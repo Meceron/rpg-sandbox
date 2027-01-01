@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
-import { MAP_CELL, centredOn, glide, offerMover, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
-import { CellLayer, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
+import { MAP_CELL, broughtInto, centredOn, glide, offerMover, openingView, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
+import { CellLayer, aroundGrid, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt, pieceCentre } from './Furniture';
 import {
@@ -74,6 +74,8 @@ interface Props {
   rulesetId: string;
   isDm: boolean;
   playerId: string | null;
+  /** The player's own hero on the map: the view opens at it. */
+  heroId?: string | null;
   selectedId: string | null;
   /** The target of an attack (drawn with a red ring). */
   targetId?: string | null;
@@ -163,6 +165,7 @@ export function HexMap({
   rulesetId,
   isDm,
   playerId,
+  heroId,
   selectedId,
   targetId,
   onTarget,
@@ -276,6 +279,9 @@ export function HexMap({
   const pic = pictureBox(cols, rows, battle.background?.frame);
   const { cells, box } = useCells(cols, rows);
   const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
+  // The view is measured in "the whole map fits", so a big map has to be allowed much further in: up to where about five columns
+  // or three and a half rows fill it, the same closeness on every map (a small one still zooms four times).
+  const maxZoom = Math.max(4, cols / 5, rows / 3.5);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   // The view (pan and zoom) is not a state: a movement changes it in every frame, and no frame of it renders this (big) component.
@@ -376,7 +382,11 @@ export function HexMap({
       SIZE + 1,
     );
   }, [lightKey, fogKey, isDm, cells]);
-  const veil = useMemo(() => [...darkBlocks, ...fogBlocks], [darkBlocks, fogBlocks]);
+  const veil = useMemo(() => {
+    const at = { x: pic.minX * SIZE - 1, y: pic.minY * SIZE - 1, w: pic.width * SIZE + 2, h: pic.height * SIZE + 2 };
+    const beyond = url && !isDm && fogKey !== null ? [{ ...at, id: 'beyond', parts: new Map([['fog-hidden', aroundGrid(cols, rows, SIZE, at)]]) }] : [];
+    return [...darkBlocks, ...fogBlocks, ...beyond];
+  }, [darkBlocks, fogBlocks, url, isDm, fogKey, cols, rows, pic.minX, pic.minY, pic.width, pic.height]);
   // What the player does not know is hidden by the fog, and that is drawn in one with the ground: so what lies on the ground (over it) is
   // left out there, else it would show on the black.
   const [unknown, remembered] = useMemo(() => {
@@ -403,8 +413,31 @@ export function HexMap({
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show reads refs and the size of the map
   }, [box]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- setView reads refs and the size of the map
-  useEffect(() => offerMover((x, y) => setView(centredOn(viewRef.current, box, x, y))), [box]);
+  // The view means a part of this map: on another one it may be far from anything. So a new place opens anew: for a player also when only
+  // the picture is another, and when their hero gets there. A player's hero must be seen at once, even on a big map.
+  const hero = isDm ? null : tokens.find((t) => t.id === heroId);
+  const placeId = isDm ? null : (battle.background?.mapId ?? null);
+  const openedAt = useRef<{ box: MapRect; placeId: string | null; heroId?: string } | null>(null);
+  useLayoutEffect(() => {
+    const was = openedAt.current;
+    const same = was?.box === box && was.placeId === placeId;
+    openedAt.current = { box, placeId, heroId: hero?.id ?? (same ? was.heroId : undefined) };
+    if (same && openedAt.current.heroId === was.heroId) return; // (a fallen hero does not move the map)
+    const svg = svgRef.current!;
+    setView(openingView(box, svg.clientWidth, svg.clientHeight, hero ? hexToPixel(hero.q, hero.r, SIZE) : null, maxZoom));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for a place: where the hero stood when it opened
+  }, [box, placeId, hero?.id]);
+  useEffect(
+    () =>
+      offerMover((x, y, gently) => {
+        const svg = svgRef.current!;
+        if (!gently) return setView(centredOn(viewRef.current, box, x, y));
+        const to = broughtInto(viewRef.current, box, svg.clientWidth, svg.clientHeight, { x, y }, maxZoom);
+        if (to !== viewRef.current) setView(to);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setView reads refs and the size of the map
+    [box, maxZoom],
+  );
   useEffect(() => stopMoving, []);
   // A pan's frame: the newest pointer position is shown once per animation frame.
   const panTo = (v: View) => {
@@ -447,10 +480,6 @@ export function HexMap({
   useEffect(() => {
     setPending(new Map());
   }, [terrain]);
-
-  // The view is measured in "the whole map fits", so a big map has to be allowed much further in: up to where about five columns
-  // or three and a half rows fill it, the same closeness on every map (a small one still zooms four times).
-  const maxZoom = Math.max(4, cols / 5, rows / 3.5);
 
   // Wheel zoom (needs a non-passive listener to prevent page scroll).
   useEffect(() => {
