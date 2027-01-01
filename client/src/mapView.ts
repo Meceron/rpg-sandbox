@@ -1,4 +1,4 @@
-// What part of the battle map is on the screen. The map says it (on every frame of a pan, without rendering anything), the minimap
+// What part of the battle map is on the screen (as it is shown there: a map with flat-top hexes lies turned in the game's own geometry). The map says it (on every frame of a pan, without rendering anything), the minimap
 // draws its frame by it and asks the map to show another place.
 
 /** The size of a hex (its corner radius) in map units. */
@@ -11,6 +11,13 @@ export interface MapRect {
   w: number;
   h: number;
 }
+/** A rectangle of the grid as the screen shows it, and back (see PictureFrame.turned). */
+export const rectOnScreen = (r: MapRect, turned: boolean): MapRect => (turned ? { x: -(r.y + r.h), y: r.x, w: r.h, h: r.w } : r);
+export const rectOffScreen = (r: MapRect, turned: boolean): MapRect => (turned ? { x: r.y, y: -(r.x + r.w), w: r.h, h: r.w } : r);
+/** What turns a drawing of the grid the way the screen shows it, and what turns an upright thing (a face, a word) back in it. */
+export const TURN = 'rotate(90)';
+export const UPRIGHT = 'rotate(-90)';
+
 /** The map's pan and zoom, as the transform of its drawing. */
 export interface Pan {
   tx: number;
@@ -88,7 +95,7 @@ export function broughtInto(v: Pan, box: MapRect, width: number, height: number,
 }
 
 let rect: MapRect | null = null;
-/** Moves the map to a point; `gently`: only when that is not well on the screen. */
+/** Moves the map to a point of the grid; `gently`: only when that is not well on the screen. */
 type Mover = (x: number, y: number, gently?: boolean) => void;
 let mover: Mover | null = null;
 const listeners = new Set<(r: MapRect | null) => void>();

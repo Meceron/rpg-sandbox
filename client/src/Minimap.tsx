@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, pictureBox, hexKey, type BattleView, type GridBox, type Terrain } from '@rpg/shared';
 import { aroundGrid } from './mapGround';
-import { MAP_CELL, showOnMap, watchView, type MapRect } from './mapView';
+import { MAP_CELL, TURN, UPRIGHT, rectOnScreen, showOnMap, watchView, type MapRect } from './mapView';
 
 /** The same units as the big map's (the corner radius of a hex). */
 const SIZE = MAP_CELL;
@@ -19,11 +19,12 @@ const Ground = memo(function Ground({
   viewBox,
   imageUrl,
   fogKey,
+  turned,
   minX,
   minY,
   width,
   height,
-}: Record<'terrainKey' | 'viewBox', string> & Size & { imageUrl: string | null; fogKey: string | null } & GridBox) {
+}: Record<'terrainKey' | 'viewBox', string> & Size & { turned: boolean; imageUrl: string | null; fogKey: string | null } & GridBox) {
   const parts = useMemo(() => {
     const terrain = parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows);
     const out = {} as Record<Terrain, string>;
@@ -52,14 +53,17 @@ const Ground = memo(function Ground({
     if (states && imageUrl) out[0] += aroundGrid(cols, rows, SIZE, { x: minX * SIZE, y: minY * SIZE, w: width * SIZE, h: height * SIZE });
     return out;
   }, [fogKey, imageUrl, cols, rows, minX, minY, width, height]);
+  const up = rectOnScreen({ x: minX * SIZE, y: minY * SIZE, w: width * SIZE, h: height * SIZE }, turned); // the picture itself stays upright
   return (
     <svg className={`minimap-ground ${imageUrl ? 'has-bg' : ''}`} viewBox={viewBox} aria-hidden>
-      {imageUrl && <image href={imageUrl} x={minX * SIZE} y={minY * SIZE} width={width * SIZE} height={height * SIZE} preserveAspectRatio="none" />}
-      {(Object.keys(parts) as Terrain[]).map((t) => (
-        <path key={t} d={parts[t]} fill={TERRAINS[t].color} className={`hex t-${t}`} />
-      ))}
-      {remembered && <path d={remembered} fillOpacity={0.55} className="minimap-fog" />}
-      {hidden && <path d={hidden} className="minimap-fog" />}
+      <g transform={turned ? TURN : undefined}>
+        {imageUrl && <image href={imageUrl} x={up.x} y={up.y} width={up.w} height={up.h} transform={turned ? UPRIGHT : undefined} preserveAspectRatio="none" />}
+        {(Object.keys(parts) as Terrain[]).map((t) => (
+          <path key={t} d={parts[t]} fill={TERRAINS[t].color} className={`hex t-${t}`} />
+        ))}
+        {remembered && <path d={remembered} fillOpacity={0.55} className="minimap-fog" />}
+        {hidden && <path d={hidden} className="minimap-fog" />}
+      </g>
     </svg>
   );
 });
@@ -82,7 +86,7 @@ export function Minimap({
   fog?: boolean;
 }) {
   const { cols, rows, tokens } = battle;
-  const svg = useRef<SVGSVGElement>(null);
+  const grid = useRef<SVGGElement>(null);
   const frame = useRef<SVGRectElement>(null);
   const pointing = useRef(false); // the map moves because of a click here: the frame goes with the pointer at once
   useEffect(() => {
@@ -114,10 +118,12 @@ export function Minimap({
       clearTimeout(timer);
     };
   }, []);
+  const turned = !!battle.background?.frame?.turned; // flat-top hexes: drawn in the grid's geometry, shown turned like the big map
   const box = gridBox(cols, rows);
-  const viewBox = `${box.minX * SIZE} ${box.minY * SIZE} ${box.width * SIZE} ${box.height * SIZE}`;
+  const shown = rectOnScreen({ x: box.minX * SIZE, y: box.minY * SIZE, w: box.width * SIZE, h: box.height * SIZE }, turned);
+  const viewBox = `${shown.x} ${shown.y} ${shown.w} ${shown.h}`;
   const go = (e: PointerEvent) => {
-    const m = svg.current?.getScreenCTM();
+    const m = grid.current?.getScreenCTM();
     if (!m) return;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     pointing.current = true;
@@ -132,12 +138,12 @@ export function Minimap({
         cols={cols}
         rows={rows}
         viewBox={viewBox}
+        turned={turned}
         imageUrl={imageUrl}
         fogKey={fog && battle.fog ? battle.fog.rows.join('\n') : null}
         {...pictureBox(cols, rows, battle.background?.frame)}
       />
       <svg
-        ref={svg}
         className="minimap-marks"
         viewBox={viewBox}
         role="img"
@@ -149,12 +155,14 @@ export function Minimap({
         }}
         onPointerMove={(e) => e.buttons & 1 && go(e)}
       >
-        {tokens
-          .filter((t) => !t.dead)
-          .map((t) => {
-            const p = hexToPixel(t.q, t.r, SIZE);
-            return <circle key={t.id} cx={p.x} cy={p.y} r={t.id === selectedId ? dot * 1.5 : dot} className={`${t.kind} ${t.hidden ? 'dim' : ''}`} />;
-          })}
+        <g ref={grid} transform={turned ? TURN : undefined}>
+          {tokens
+            .filter((t) => !t.dead)
+            .map((t) => {
+              const p = hexToPixel(t.q, t.r, SIZE);
+              return <circle key={t.id} cx={p.x} cy={p.y} r={t.id === selectedId ? dot * 1.5 : dot} className={`${t.kind} ${t.hidden ? 'dim' : ''}`} />;
+            })}
+        </g>
         <rect ref={frame} className="minimap-frame" />
       </svg>
     </div>

@@ -4,7 +4,7 @@ import { type Hex, SQRT3, distance, hexKey, hexToPixel, inBounds, neighbors, off
 import { furnitureById, type Furniture } from './furniture';
 import { blocksSight, terrainAt, type Terrain } from './types';
 import { visibleFrom } from './vision';
-import { wallBetween, type ThinWall, type UvttMap } from './walls';
+import { uvttPlace, wallBetween, type ThinWall, type UvttMap } from './walls';
 
 /** The light there is without any lamp. */
 export const AMBIENTS = { dim: 'Félhomály', dark: 'Sötét' } as const;
@@ -124,11 +124,11 @@ export const darkSenses = (senses: string[] | undefined): number =>
 
 /** The lights of a Universal VTT file on the game's grid: unseen lights, since the lamps themselves are painted on the picture. */
 export function uvttLights(map: UvttMap, cols: number, rows: number, frame: PictureFrame, walls: ThinWall[]): Pick<Furniture, 'kind' | 'q' | 'r' | 'light'>[] {
-  const k = frame.w / map.width;
+  const { square: k, put } = uvttPlace(map, frame);
   const squares = SQRT3 / k; // a hex is as wide as a square of the file, up to rounding
   const best = new Map<string, Pick<Furniture, 'kind' | 'q' | 'r' | 'light'>>();
   for (const l of map.lights) {
-    const p = { x: frame.x + (l.x - map.origin.x) * k, y: frame.y + (l.y - map.origin.y) * k };
+    const p = put(l);
     const h = pixelToHex(p.x, p.y, 1);
     // a lamp on a wall must not end up on the other side of it: the nearest cell it shines on
     const away = (c: Hex) => {

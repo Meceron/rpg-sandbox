@@ -118,15 +118,17 @@ export function ZoneShape({
   );
 }
 
-export function Rising({ float: f, size, onDone }: { float: Placed; size: number; onDone: () => void }) {
+export function Rising({ float: f, size, upright, onDone }: { float: Placed; size: number; upright?: string; onDone: () => void }) {
   const delay = { animationDelay: `${f.delay}ms` };
   const crit = f.crit ? ' crit' : '';
   return (
     <g transform={`translate(${f.x} ${f.y})`}>
       {(f.kind === 'damage' || f.kind === 'heal') && <circle r={size * (f.crit ? 1 : 0.68)} className={`fx-flash ${f.kind}${crit}`} style={delay} />}
-      <text className={`fx-num ${f.kind}${crit}`} textAnchor="middle" style={delay} onAnimationEnd={onDone}>
-        {words(f)}
-      </text>
+      <g transform={upright}>
+        <text className={`fx-num ${f.kind}${crit}`} textAnchor="middle" style={delay} onAnimationEnd={onDone}>
+          {words(f)}
+        </text>
+      </g>
     </g>
   );
 }
