@@ -8,12 +8,15 @@ import { BIOMES, FOREST, type BiomeDef, type BiomeStyle, type RGB, type Scatter 
 import { FLOOR_STYLES, floorPattern } from './buildings';
 import { bendAt } from './ways';
 import { fbm, hash2, seedOf, valueNoise } from './noise';
+import { paintPhoto, type PhotoSet } from './render-photo';
 import { paintGroundReal, REAL_GRADE, wallReal, difficultReal, scatterReal } from './render-real';
 import { cliffShade, inlandShare, surfLine, DIFF, FLOOR, Paint, WALL, WATER, classOf, clamp01, distanceField, mix, pick2 } from './paint';
 import { drawProp } from './props';
 
-/** The two looks of the renderer. */
-export type MapStyle = 'cartoon' | 'realistic';
+/** The looks of the renderer. */
+export const MAP_STYLES = ['cartoon', 'realistic', 'photo'] as const;
+export type MapStyle = (typeof MAP_STYLES)[number];
+export const isMapStyle = (v: unknown): v is MapStyle => (MAP_STYLES as readonly unknown[]).includes(v);
 
 export interface RenderOptions {
   biome: BiomeDef | string;
@@ -25,8 +28,10 @@ export interface RenderOptions {
   treeScale?: number;
   /** The decoration layer (flowers, fallen trees, bones ...): 0 = off, 1 = normal, up to 2 = twice as many. */
   decor?: number;
-  /** 'cartoon' (default): outlines, flat ball-shaded sprites. 'realistic': soft borders, textured ground, leaf-dab trees, soft shadows. */
+  /** 'cartoon' (default): outlines, flat ball-shaded sprites. 'realistic': soft borders, textured ground, leaf-dab trees, soft shadows.
+   *  'photo': photographed ground, everything lit by one sun; it needs `textures`, without them the map is drawn as 'realistic'. */
   style?: MapStyle;
+  textures?: PhotoSet;
   /** The placed areas of the map: other landscapes and buildings, painted in their own look over the terrain given. */
   areas?: GenArea[];
   /** Leave the movable furniture of the buildings off: on the battle map they are objects (see areaFurniture). */
@@ -42,6 +47,7 @@ export interface RenderedMap {
 
 export function renderMap(terrain: string[], cols: number, rows: number, opts: RenderOptions): RenderedMap {
   const biome = typeof opts.biome === 'string' ? (BIOMES.find((b) => b.id === opts.biome) ?? FOREST) : opts.biome;
+  const textures = opts.style === 'photo' ? opts.textures : undefined;
   const seed = seedOf(opts.seed);
   const box = gridBox(cols, rows);
   const S = Math.max(4, opts.hexPx);
@@ -184,7 +190,9 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
         if (areas.curved[cell] && cell !== plain) sty[i] = onCurve(curves[cell]!, ux, uy, wx, wy) >= 0 ? look[cell] : areas.under[cell]; // at the foot of a house
         if (!built[cell] && !sealed[cell] && !path?.[cell] && !flat?.[cell]) {
           // two landscapes melt into each other over about a cell
-          const near = cellAt(ux + wx + (hash2(x, y, seed + 71) - 0.5) * 0.9, uy + wy + (hash2(x, y, seed + 72) - 0.5) * 0.9);
+          // (in patches on a photographed ground, where single stray pixels would show as noise)
+          const stray = (k: number) => (textures ? valueNoise(ux * 2.6, uy * 2.6, seed + k) : hash2(x, y, seed + k)) - 0.5;
+          const near = cellAt(ux + wx + stray(71) * 0.9, uy + wy + stray(72) * 0.9);
           if (!built[near] && !sealed[near] && !path?.[near] && !flat?.[near]) sty[i] = look[near];
         }
       }
@@ -202,7 +210,10 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   // ---- 3. the ground: texture, water depth, soft shade along every border
   const data = new Uint8ClampedArray(W * H * 4);
   const solidLook = looks.map((l) => l.style.wall.kind === 'solid'); // caves, mines, buildings: the walls are painted into the ground, no sprites
-  if (opts.style === 'realistic') {
+  const real = opts.style === 'realistic' || opts.style === 'photo';
+  if (textures) {
+    // painted below, together with the trees and the rocks
+  } else if (real) {
     paintGroundReal({ W, H, cls, dEdge, dShore, minX: box.minX, minY: box.minY, sx, sy, seed, S, styles: looks.map((l) => l.style), sty, data });
   } else {
     const aoReach = 0.42 * S;
@@ -294,7 +305,6 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
   }
 
   // ---- 4. sprites: shadows of the walls first, then everything in row order (lower rows lie over upper ones)
-  const real = opts.style === 'realistic';
   const paint = new Paint(W, H, data, real ? REAL_GRADE : undefined);
   const centre = (col: number, row: number) => ({ x: (SQRT3 * (col + (row & 1) * 0.5) - box.minX) * sx, y: (1.5 * row - box.minY) * sy });
   const jitter = (col: number, row: number, k: number, amp: number) => (hash2(col, row, seed + 100 + k) - 0.5) * 2 * amp;
@@ -317,8 +327,11 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
     });
   };
 
+  const hidden =
+    textures && paintPhoto({ W, H, S, seed, cols, rows, cls, sty, looks, look, cellClass, dShore, textures, data, treeScale: ts, decor, centre, treesOf });
+
   const shadowTint: RGB = [10, 18, 12];
-  for (let row = 0; row < rows; row++)
+  for (let row = 0; row < rows && !textures; row++)
     for (let col = 0; col < cols; col++) {
       const st = looks[look[row * cols + col]].style;
       if (st.wall.kind === 'solid' || cellClass[row * cols + col] !== WALL) continue;
@@ -341,6 +354,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
       if (prop) {
         const x = (SQRT3 * (col + 0.25) - box.minX) * sx; // on the straight grid of the buildings
         drawProp(paint, prop.kind, x, p.y, S, prop.tone === undefined ? h : (k) => (k === 1 ? prop.tone! : h(k)), prop.across);
+      } else if (textures && (cc === WALL || cc === DIFF)) {
+        continue; // painted with the ground
       } else if (cc === WALL) {
         if (st.wall.kind !== 'solid') for (const t of treesOf(col, row)) (real ? wallReal : drawWall)(paint, own ?? biome, t.x, t.y, S * ts, t.h);
       } else if (cc === DIFF) (real ? difficultReal : drawDifficult)(paint, st, p.x, p.y, S, h);
@@ -352,7 +367,8 @@ export function renderMap(terrain: string[], cols: number, rows: number, opts: R
             if (h(30 + n * 7 + k) >= Math.min(1, sc.density * 1.4 * decor)) continue;
             const ox = (h(40 + n * 7 + k) - 0.5) * 1.1 * S;
             const oy = (h(50 + n * 7 + k) - 0.5) * 0.95 * S;
-            if (classAt(p.x + ox, p.y + oy) !== cc) continue;
+            if (classAt(p.x + ox, p.y + oy) !== cc || hidden?.(p.x + ox, p.y + oy)) continue;
+            if (textures && own && sc.kind === 'pebble') continue; // real stones lie there
             if (st.inland && cc !== WATER && (sc.kind === 'flower' ? !onGrass(p.x + ox, p.y + oy) : BEACH.has(sc.kind) && onGrass(p.x + ox, p.y + oy)))
               continue;
             const size = sc.kind === 'boat' ? S * 1.8 : PROPS.has(sc.kind) ? S * 1.35 : S;

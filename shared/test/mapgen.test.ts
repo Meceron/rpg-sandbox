@@ -7,6 +7,9 @@ import {
   generateTerrain,
   offsetNeighbors,
   renderMap,
+  hash2,
+  PHOTO_TEXTURES,
+  type PhotoSet,
   fractionToCell,
   axialToOffset,
   sanitizeGenSettings,
@@ -192,6 +195,69 @@ test('the realistic style: same size and terrain, a different picture, determini
   }
 });
 
+/** Small made-up photographs: a repeating texture of spots, each in its own colour. */
+const photos = Object.fromEntries(
+  Object.keys(PHOTO_TEXTURES).map((name, k) => {
+    const n = 32;
+    const data = new Uint8ClampedArray(n * n * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      const v = hash2(i, k, 9);
+      data.set([60 + 90 * v, 90 + 60 * v, 50 + 8 * k, 255 * v], i);
+    }
+    return [name, { n, data }];
+  }),
+) as PhotoSet;
+
+test('the photo style: every biome, its own picture, deterministic; without the photographs the map is drawn as realistic', () => {
+  for (const b of BIOMES) {
+    const t = generateTerrain({ biome: b.id, cols: 16, rows: 12, seed: 6 });
+    const draw = (style: 'photo' | 'realistic', textures?: PhotoSet) =>
+      renderMap(t.terrain, t.cols, t.rows, { biome: b.id, seed: 6, hexPx: 10, style, textures });
+    const real = draw('realistic');
+    const photo = draw('photo', photos);
+    assert.equal(photo.width, real.width);
+    assert.equal(photo.height, real.height);
+    assert.notDeepEqual(photo.data, real.data, b.id);
+    assert.deepEqual(draw('photo', photos).data, photo.data, 'deterministic');
+    assert.ok(
+      photo.data.every((v, i) => i % 4 !== 3 || v === 255),
+      'opaque',
+    );
+    assert.deepEqual(draw('photo').data, real.data, 'no photographs');
+    assert.deepEqual(draw('realistic', photos).data, real.data, 'the photographs belong to the photo style only');
+  }
+});
+
+test('the photo style: a tree, a rock and a cave wall cast a shadow away from the sun (to the south-east)', () => {
+  for (const [biome, far] of [
+    ['forest', 1.5],
+    ['meadow', 1.15],
+    ['cave', 1.15],
+  ] as const) {
+    const cols = 15;
+    const rows = 11;
+    const rowsTxt = Array.from({ length: rows }, (_, r) => (r === 5 ? '.......#.......' : '.'.repeat(cols)));
+    const draw = (txt: string[]) => renderMap(txt, cols, rows, { biome, seed: 3, hexPx: 16, style: 'photo', decor: 0, textures: photos });
+    const [img, open] = [draw(rowsTxt), draw(rowsTxt.map(() => '.'.repeat(cols)))];
+    const x0 = ((7.5 + 0.5) / (cols + 0.5)) * img.width;
+    const y0 = ((5 * 1.5 + 1) / (1.5 * rows + 0.5)) * img.height;
+    /** How much darker the ground around a point (hex sizes from the wall) is than without the wall. */
+    const darker = (dx: number, dy: number) => {
+      const sum = (i: typeof img) => {
+        let s = 0;
+        for (let y = -3; y <= 3; y++)
+          for (let x = -3; x <= 3; x++) {
+            const o = (Math.round(y0 + dy * 16 + y) * i.width + Math.round(x0 + dx * 16 + x)) * 4;
+            s += i.data[o] + i.data[o + 1] + i.data[o + 2];
+          }
+        return s;
+      };
+      return sum(open) / sum(img);
+    };
+    assert.ok(darker(far * 0.7, far * 0.72) > darker(-far * 0.9, -far * 0.9) + 0.1, biome);
+  }
+});
+
 test('the realistic style has no outlines: along a terrain border the colour changes smoothly', () => {
   // left half water, right half open ground; the biggest step between two neighbouring pixels on a middle row
   const cols = 14;
@@ -270,6 +336,7 @@ test('generator settings: cleaned from anything, and the options they give match
   assert.equal(s.style, 'cartoon');
   assert.equal(s.wall, undefined, 'a missing share stays the biome default');
   assert.deepEqual(sanitizeGenSettings(s), s, 'cleaning is idempotent');
+  assert.equal(sanitizeGenSettings({ biome: 'cave', style: 'photo' })!.style, 'photo');
   assert.deepEqual(generateTerrain(genOptionsOf(s)), generateTerrain({ biome: 'cave', cols: s.cols, rows: s.rows, seed: '42', water: 0.8 }));
   assert.equal(renderOptionsOf({ ...s, decorOn: false }, 9).decor, 0, 'decor off = no decor');
 });

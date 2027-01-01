@@ -4,7 +4,7 @@
 import { ANNEX, landOf, sanitizeAreas, type GenArea } from './areas';
 import { GRID_LIMITS } from '../hex';
 import { biomeById } from './biomes';
-import type { RenderOptions, MapStyle } from './render';
+import { isMapStyle, type RenderOptions, type MapStyle } from './render';
 import { GEN_LIMITS, type GenOptions } from './terrain';
 import type { WaterForm } from './water';
 
@@ -76,7 +76,7 @@ export function sanitizeGenSettings(input: unknown): MapGenSettings | null {
   }
   const out: MapGenSettings = {
     biome: s.biome,
-    style: s.style === 'realistic' ? 'realistic' : 'cartoon',
+    style: isMapStyle(s.style) ? s.style : 'cartoon',
     seed: seed || '1',
     ...grid,
     feetPerHex: Math.round(num(s.feetPerHex, 1, 100, 5)),

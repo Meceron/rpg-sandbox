@@ -93,14 +93,18 @@ A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadóná
 - **Földút** (`road`, hullámos szélű) és **Kövezett utca** (`street`, egyenes szélű): kézzel is húzható, egy mező szélestől. Épületen nem megy át, legfeljebb odáig vezet. Ahol a két oldalán víz van, a kép **hidat** rajzol (`bridges`).
 - Ha út hagyja el a pálya alját, ott a csapat belépési pontja.
 
-## Stílus: rajzfilmes és realisztikus
+## Stílus: rajzfilmes, realisztikus és hiperrealisztikus
 
-A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
+A **Stílus** választó három kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic' | 'photo'` a `renderMap`-ben, az alap a rajzfilmes). Mindegyiket ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
 
 A kalandban a háttérkép a **tájat és a stílust is megjegyzi** (`background.land`, `background.style`, a jelenet pályája is viszi), a generátor panelje ezekkel nyílik: a mocsaras jelenet újrarajzolva is ugyanolyan mocsár marad. Azt is viszi, hogy van-e rajta település (`background.town`, `hasTown`): az ellenfél-ajánlónak az ilyen pálya település, a generátornak továbbra is a tája számít. Ha az új terep fala egy lényre vagy ládára kerülne, az a legközelebbi szabad mezőre lép (`outOfWalls`).
 
 - **Rajzfilmes** (`render.ts`): kontúr a terepek határán, lapos, gömbszerűen árnyalt sprite-ok, tiszta színek.
 - **Realisztikus** (`render-real.ts`): nincs kontúr, a terepek zajos, puha átmenettel olvadnak egymásba; többléptékű textúrájú talaj (foltok, csupasz föld, fűszálak); a víz a parton átlátszó, iszapos fenékkel, a közepén sötét, csillanásokkal; a fák több száz lombfoltból állnak, hosszú lágy árnyékkal; a sziklák lapokra bontottak; a színek kissé fakítottak. Lassabb: a 60×45-ös játszható kép néhány másodperc.
+- **Hiperrealisztikus** (`render-photo.ts`, `style: 'photo'`): a talaj fotókból készült textúra, és mindennek magassága van. A talaj, a fák, a sziklák, a nád és a falak egy közös magasságtérképre kerülnek, azt egyetlen nap világítja meg északnyugatról: a lejtők világosak vagy sötétek, a magas dolgok valódi árnyékot vetnek. A virágok, rönkök, csontok és a bútorok a realisztikus stílus rajzai. Részletesebb kép (legfeljebb 36 px/hexa), egy 40×30-as pálya néhány másodperc, ezért a böngésző külön szálon rajzolja (`client/src/mapPainter.ts`, `paintWorker.ts`).
+  - A fotók a `client/public/textures/map` mappában vannak (16 textúra, színkép és magasságkép, együtt kb. 1,7 MB), mind a [Poly Haven](https://polyhaven.com/license) CC0 textúrái; a forrásokat az ottani `README.md` sorolja fel. Újra a `scripts/fetch-map-textures.mts` készíti el őket.
+  - Melyik táj melyik fotóból és milyen színnel készül: a `LANDS` táblázat. Új biomnak is ide érdemes sort írni; e nélkül a biom saját színeit kapja, földdel.
+  - Fotók nélkül (`textures` hiányzik, például tesztben vagy szerveren) a `renderMap` a realisztikus stílusban rajzol.
 
 ## Fák mérete és díszek
 
@@ -110,7 +114,7 @@ A kalandban a háttérkép a **tájat és a stílust is megjegyzi** (`background
 ## Hogyan működik
 
 1. `generateTerrain` (`terrain.ts`): folyó két gázlóval → tavak (vagy a kért folyó / tavak, `water.ts`) → falak → nehéz terep (a falak és a víz mellé gyűlik). A rétegek **arányra** (nem küszöbre) készülnek, így a „fal 30%" tényleg ~30%. Ami nem a legnagyobb járható darab, azt a biom „zsebe" tölti ki (erdő: fa, mocsár: víz): a térkép mindig egy összefüggő darab. A belépő az alsó sorok nyílt mezőjén áll.
-2. `renderMap` (`render.ts`): RGBA képpontok, DOM nélkül. A böngésző canvasra teszi (előnézet 7 px/hexa, játszható kép legfeljebb 26 px/hexa, JPEG ≤ 8 MB), és a szokásos kép-feltöltéssel kerül az atlaszba.
+2. `renderMap` (`render.ts`): RGBA képpontok, DOM nélkül. A böngésző canvasra teszi (előnézet 7 px/hexa, játszható kép legfeljebb 26 px/hexa, hiperrealisztikusan 36, JPEG ≤ 8 MB), és a szokásos kép-feltöltéssel kerül az atlaszba.
 
 ## Új biom
 

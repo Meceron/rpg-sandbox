@@ -119,6 +119,7 @@ export function NewSceneDialog({
                   Rajz
                   <select value={style} onChange={(e) => setStyle(e.target.value as MapStyle)}>
                     <option value="realistic">Realisztikus</option>
+                    <option value="photo">Hiperrealisztikus</option>
                     <option value="cartoon">Rajzfilmes</option>
                   </select>
                 </label>

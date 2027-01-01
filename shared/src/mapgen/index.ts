@@ -7,5 +7,6 @@ export * from './ways';
 export * from './town';
 export * from './areas';
 export * from './render';
+export { PHOTO_TEXTURES, type PhotoName, type PhotoSet, type PhotoTexture } from './render-photo';
 export * from './settings';
 export type { WaterForm } from './water';

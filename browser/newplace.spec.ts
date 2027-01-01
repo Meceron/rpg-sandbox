@@ -89,3 +89,29 @@ test('the generator goes on with the landscape and the style of the scene', asyn
   await command(page, 'Pálya, háttér');
   await panelHasLook();
 });
+
+test('a new scene in the photo style: the photographs load, and the map is drawn beside the page', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  const photos: number[] = [];
+  page.on('response', (r) => void (r.url().includes('/textures/map/') && photos.push(r.status())));
+  await login(page, DEMO_DM, env().demoPassword);
+  const { code } = await post(page, '/api/rooms', { name: 'Fotó-próba', rulesetId: 'dnd5e-wow' });
+  await page.goto(`/#${code}`);
+  await page.reload();
+  await dmMode(page, 'Jelenetek');
+  await command(page, 'Kaland');
+  await page.getByRole('button', { name: '+ Új jelenet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Új jelenet' });
+  await dialog.getByLabel('A jelenet neve').fill('Rét');
+  await dialog.locator('.place-details select').first().selectOption('meadow');
+  await dialog.getByLabel('Méret').selectOption('small');
+  await dialog.locator('label', { hasText: 'Rajz' }).locator('select').last().selectOption('photo');
+  await dialog.getByRole('button', { name: 'Létrehozás és építés' }).click();
+  await expect(page.locator('.builder-note')).toContainText('A pálya kész', { timeout: 45_000 });
+  await dmMode(page, 'Jelenet');
+  await command(page, 'Kép és rács');
+  await expect(page.locator('.map-generator:visible').locator('label', { hasText: 'Stílus' }).locator('select')).toHaveValue('photo');
+  expect(photos.length).toBeGreaterThan(0);
+  expect(photos.every((s) => s === 200)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('foto.png') });
+});
