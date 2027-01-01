@@ -9,6 +9,7 @@ import {
   AMBIENTS,
   VISION_ARCS,
   acOf,
+  getRuleset,
   isDoor,
   speedOf,
   type BattleView,
@@ -126,8 +127,10 @@ export interface DmRoomProps {
 }
 
 /** The selected creature: its picture, hit points, and the two things the DM does to it all the time. */
-function UnitCard({ token, target, send }: { token: TokenView; target: TokenView | null; send: Send }) {
+function UnitCard({ view, token, target, send }: { view: RoomView; token: TokenView; target: TokenView | null; send: Send }) {
   const [amount, setAmount] = useState(5);
+  const { system } = getRuleset(view.rulesetId); // a system described as data has no AC, but may have more tracks than the hit points
+  const Tracks = system && rulesUiFor(view.rulesetId).TokenEffects;
   const hit = (d: number) => send({ type: 'updateToken', id: token.id, patch: { hp: Math.max(0, token.hp! + d) } });
   return (
     <div className="unit-card">
@@ -140,10 +143,13 @@ function UnitCard({ token, target, send }: { token: TokenView; target: TokenView
           {token.hidden && <span className="chip small">rejtett</span>}
         </h2>
         <HpBar token={token} />
+        {Tracks && <Tracks view={view} token={token} compact />}
         <div className="unit-line">
-          <span>
-            AC <b>{acOf(token) ?? '?'}</b>
-          </span>
+          {!system && (
+            <span>
+              AC <b>{acOf(token) ?? '?'}</b>
+            </span>
+          )}
           <span>
             <b>{speedOf(token)}</b> láb
           </span>
@@ -239,7 +245,7 @@ export function DmRoom(p: DmRoomProps) {
       ),
     },
     { id: 'walls', name: 'Vékony falak', node: <ThinWallTools onStart={() => setBrush(null)} /> },
-    { id: 'newtoken', name: 'Új token', node: <NewTokenTools send={send} /> },
+    { id: 'newtoken', name: 'Új token', node: <NewTokenTools send={send} system={getRuleset(view.rulesetId).system} /> },
     {
       id: 'chests',
       name: 'Ládák',
@@ -623,7 +629,7 @@ export function DmRoom(p: DmRoomProps) {
           ) : (
             <>
               {selected ? (
-                <UnitCard key={selected.id} token={selected} target={target} send={send} />
+                <UnitCard key={selected.id} view={view} token={selected} target={target} send={send} />
               ) : (
                 <p className="muted">Kattints egy lényre a térképen vagy a csapatban.</p>
               )}

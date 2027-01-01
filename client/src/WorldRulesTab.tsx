@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { registerModules, type LexiconKind, type LexiconRef } from '@rpg/shared';
+import { modules, registerModules, type LexiconKind, type LexiconRef } from '@rpg/shared';
 import { api, type WorldBooks } from './api';
 import { clearSpellCache } from './Spells';
 
@@ -87,6 +87,8 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
     }
   };
 
+  // a world only for systems described as data has nothing to do with the subclasses of D&D
+  const subclassed = !world.rules.length || world.rules.some((r) => !modules.get('rules', r)?.system);
   const byId = new Map(data.lexicons.map((l) => [l.id, l]));
   // only the books written for a rule system this world can be played with
   const fits = (l: Book) => !world.rules.length || !l.rules.length || l.rules.some((r) => world.rules.includes(r));
@@ -123,11 +125,15 @@ export function WorldRulesTab({ worldId, onChanged }: { worldId: string; onChang
         úgy játszik, mint eddig.
       </p>
 
-      <h4>Beállítások</h4>
-      <label className="inline">
-        <input type="checkbox" checked={world.subclasses} disabled={busy} onChange={(e) => void setSubclasses(e.target.checked)} /> Alosztályok engedélyezve
-      </label>
-      <p className="muted small">Kikapcsolva a lap és a szintlépés nem kínál alosztályt, és a képességeik sem számítanak. A korábbi választás megmarad.</p>
+      {subclassed && (
+        <>
+          <h4>Beállítások</h4>
+          <label className="inline">
+            <input type="checkbox" checked={world.subclasses} disabled={busy} onChange={(e) => void setSubclasses(e.target.checked)} /> Alosztályok engedélyezve
+          </label>
+          <p className="muted small">Kikapcsolva a lap és a szintlépés nem kínál alosztályt, és a képességeik sem számítanak. A korábbi választás megmarad.</p>
+        </>
+      )}
 
       <h4>A világ könyvei ({books.length})</h4>
       {!books.length && <p className="muted small">Nincs saját lista: a szabálykönyv és a telepített csomagok adják a tartalmat.</p>}

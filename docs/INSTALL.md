@@ -64,6 +64,6 @@ A „Warcraft portál” téma képei nincsenek a repóban és a Docker image-be
 
 ## Profil és szabálykönyvek a keretrendszerben
 
-A Docker image `HEXA_PROFILE=framework` profillal indul: nincs benne WoW-adat és importált könyv, a világ az „Üres homokozó”. A kínált szabálykönyvek a telepített csomagokból dolgoznak: **D&D 5e** (minden, amit másik preset nem tart magáénak), **2014 szabályok**, **2024 szabályok**, **D&D 5e – World of Warcraft** (a `wow-…` csomagok). A világ zip a „Világ” listán jelenik meg; a világ saját könyveit a **Szabályok** fülön lehet megadni ([WORLD.md](WORLD.md)). A fejlesztői példány `full` profillal, minden modullal fut.
+A Docker image `HEXA_PROFILE=framework` profillal indul: nincs benne WoW-adat és importált könyv, a világ az „Üres homokozó”. A kínált szabálykönyvek a telepített csomagokból dolgoznak: **D&D 5e** (minden, amit másik preset nem tart magáénak), **2014 szabályok**, **2024 szabályok**, **D&D 5e – World of Warcraft** (a `wow-…` csomagok). A világ zip a „Világ” listán jelenik meg; a világ saját könyveit a **Könyvek** fülön lehet megadni ([WORLD.md](WORLD.md)). A fejlesztői példány `full` profillal, minden modullal fut.
 
 Az admin-folyamatot a `npm run test:e2e` **install.e2e.ts**-e járja végig egy valódi szerveren.

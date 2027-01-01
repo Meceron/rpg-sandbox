@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { acOf, catalogImageUrl, getRuleset, portraitUrl, raceLabel, speedOf, type Catalog, type RoomView, type TokenView } from '@rpg/shared';
+import { acOf, catalogImageUrl, getRuleset, portraitUrl, raceLabel, speedOf, systemLine, type Catalog, type RoomView, type TokenView } from '@rpg/shared';
 import { api } from './api';
 import { useImageKey } from './imageKey';
 import { rulesUiFor } from './rules';
@@ -58,7 +58,7 @@ export function PartyFrames({
   const isDm = view.you.role === 'dm';
   const { tokens, combat } = view.battle;
   const heroes = tokens.filter((t) => t.kind === 'pc' && !t.summon && t.id !== without); // a summon is no hero of the party
-  const conditions = getRuleset(view.rulesetId).conditions;
+  const { conditions, system } = getRuleset(view.rulesetId); // a system described as data has no AC
   const Effects = rulesUiFor(view.rulesetId).TokenEffects; // the buffs on a hero (Bless, Elemental Weapon ...), short
 
   return (
@@ -70,8 +70,9 @@ export function PartyFrames({
         const cls = catalog?.classes.find((k) => k.id === sheet?.classId)?.name;
         const about = [
           // (a player gets only their own sheets, so nothing is said of the others')
-          [race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(', ') || (isDm ? 'karakterlap nélkül' : t.name),
-          `AC ${acOf(t) ?? '?'}, sebesség ${speedOf(t)} láb`,
+          (sheet && systemLine(sheet)) ??
+            ([race, cls, sheet ? `${sheet.level}. szint` : null].filter(Boolean).join(', ') || (isDm ? 'karakterlap nélkül' : t.name)),
+          `${system ? '' : `AC ${acOf(t) ?? '?'}, `}sebesség ${speedOf(t)} láb`,
           owner ? `${owner.name} játssza (${owner.online ? 'itt van' : 'nincs itt'})` : 'nincs játékosa',
         ].join('\n');
         const states = conditions.filter((c) => t.conditions.includes(c.id));

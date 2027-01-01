@@ -58,5 +58,8 @@ export class SqliteBook implements CharacterBook {
 
   byOwner = (userId: string) => [...this.cache.values()].filter((c) => c.ownerId === userId);
 
+  /** How many characters were made for a rulebook. */
+  withRuleset = (rulesetId: string): number => [...this.cache.values()].filter((c) => c.rulesetId === rulesetId).length;
+
   flush = () => undefined;
 }

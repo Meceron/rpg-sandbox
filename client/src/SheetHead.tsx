@@ -1,4 +1,4 @@
-import { raceLabel, type Catalog, type Character } from '@rpg/shared';
+import { raceLabel, systemLine, type Catalog, type Character } from '@rpg/shared';
 import { Avatar } from './Portrait';
 
 /** The top of the sheet's window: whose sheet it is; with nobody chosen, the window's own title. */
@@ -17,17 +17,18 @@ export function SheetHead({
   onClose: () => void;
 }) {
   const kind = c && catalog && [raceLabel(c, catalog), catalog.classes.find((k) => k.id === c.classId)?.name].filter(Boolean).join(' ');
+  const line = c && systemLine(c); // a system described as data says itself what its heroes are: no race, level or XP of 5e
   return (
     <div className="modal-head">
       {c ? (
         <div className="cs-who">
           <span className="cs-face">
             <Avatar file={c.portrait} name={c.name} size={60} />
-            <b aria-hidden>{c.level}</b>
+            {line == null && <b aria-hidden>{c.level}</b>}
           </span>
           <div>
             <h2>{c.name}</h2>
-            <span>{[kind, `${c.level}. szint`, `${c.xp} XP`, book].filter(Boolean).join(', ')}</span>
+            <span>{[...(line != null ? [line] : [kind, `${c.level}. szint`, `${c.xp} XP`]), book].filter(Boolean).join(', ')}</span>
           </div>
         </div>
       ) : (

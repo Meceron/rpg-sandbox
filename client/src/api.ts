@@ -15,6 +15,8 @@ import type {
   PackKind,
   LexiconKind,
   LexiconRef,
+  RuleSystem,
+  SavedSystem,
   SpellDef,
 } from '@rpg/shared';
 
@@ -268,6 +270,11 @@ export const api = {
   // data packs (world editors): worlds and lexicons from .zip files
   packs: () => call<{ packs: PackInfo[]; max: number }>('/api/packs'),
   createWorld: (body: { name: string; description: string; rules: string[] }) => call<PackInfo>('/api/worlds', { body }),
+  // the rule systems made in the world editor
+  systems: () => call<SavedSystem[]>('/api/systems'),
+  createSystem: (body: { name: string; description: string; from?: string }) => call<SavedSystem>('/api/systems', { body }),
+  saveSystem: (id: string, rev: number, module: RuleSystem) => call<SavedSystem>(`/api/systems/${enc(id)}`, { method: 'PUT', body: { rev, module } }),
+  deleteSystem: (id: string) => call<{ ok: true }>(`/api/systems/${enc(id)}`, { method: 'DELETE' }),
   worldBooks: () => call<WorldBooks>('/api/world-books'),
   saveWorldBooks: (worldId: string, books: LexiconRef[]) => call<WorldBooks>(`/api/world-books/${enc(worldId)}`, { method: 'PUT', body: { books } }),
   saveWorldSubclasses: (worldId: string, allowed: boolean) =>

@@ -8,13 +8,15 @@ import { Icon, type IconName } from './icons';
 import { NewWorldDialog } from './NewWorldDialog';
 import { PacksTab } from './PacksTab';
 import { TopBar } from './TopBar';
+import { SystemsTab } from './systems/SystemsTab';
 import { WorldMaps } from './WorldMaps';
 import { WorldRulesTab } from './WorldRulesTab';
 
-type Tab = 'maps' | 'rules' | 'hero' | 'items' | 'monsters' | 'spells' | 'packs';
+type Tab = 'maps' | 'system' | 'rules' | 'hero' | 'items' | 'monsters' | 'spells' | 'packs';
 const TABS: [Tab, string, IconName][] = [
   ['maps', 'Térképek', 'map'],
-  ['rules', 'Szabályok', 'book'],
+  ['system', 'Szabályrendszer', 'd20'],
+  ['rules', 'Könyvek', 'book'],
   ['items', 'Tárgyak', 'sack'],
   ['monsters', 'Bestiary', 'claw'],
   ['spells', 'Varázslatok', 'star'],
@@ -30,7 +32,7 @@ export function WorldEditor({ auth, onClose, onLoggedOut }: { auth: AuthState; o
   const [chosen, setWorld] = useState('azeroth');
   const world = worlds.some((x) => x.id === chosen) ? chosen : (worlds.find((x) => x.id === 'azeroth')?.id ?? worlds[0]?.id ?? 'azeroth'); // the chosen world may have been removed
   setEditorWorld(world);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<{ rules?: string } | null>(null);
   return (
     <div className="world-editor">
       <TopBar
@@ -46,7 +48,7 @@ export function WorldEditor({ auth, onClose, onLoggedOut }: { auth: AuthState; o
                 </option>
               ))}
             </select>
-            <button onClick={() => setCreating(true)} title="Új, üres világ: saját térképekkel és szabálykönyvekkel">
+            <button onClick={() => setCreating({})} title="Új, üres világ: saját térképekkel és szabálykönyvekkel">
               <Icon name="plus" /> Új világ
             </button>
           </>
@@ -64,9 +66,10 @@ export function WorldEditor({ auth, onClose, onLoggedOut }: { auth: AuthState; o
       />
       {creating && (
         <NewWorldDialog
-          onClose={() => setCreating(false)}
+          rules={creating.rules}
+          onClose={() => setCreating(null)}
           onCreated={(id) => {
-            setCreating(false);
+            setCreating(null);
             setModulesVersion((v) => v + 1);
             setWorld(id);
             setTab('rules'); // what it is made of comes next
@@ -74,6 +77,7 @@ export function WorldEditor({ auth, onClose, onLoggedOut }: { auth: AuthState; o
         />
       )}
       {tab === 'maps' && <WorldMaps key={world} auth={auth} onLeave={onClose} onLoggedOut={onLoggedOut} />}
+      {tab === 'system' && <SystemsTab onChanged={() => setModulesVersion((v) => v + 1)} onNewWorld={(rules) => setCreating({ rules })} />}
       {tab === 'rules' && <WorldRulesTab key={world} worldId={world} onChanged={() => setModulesVersion((v) => v + 1)} />}
       {tab === 'items' && <CatalogEditor kind="items" />}
       {tab === 'monsters' && <CatalogEditor kind="monsters" />}

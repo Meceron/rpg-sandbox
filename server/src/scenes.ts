@@ -1,8 +1,11 @@
 import {
-  type Scene,
   type SceneBattle,
-  cleanArc,
   type SceneToken,
+  type SystemTokenExt,
+  cleanSheet,
+  getRuleset,
+  type Scene,
+  cleanArc,
   sanitizeSceneBattle,
   terrainToRows,
   parseTerrainRows,
@@ -29,16 +32,20 @@ export const enemiesOf = (room: Room): SceneToken[] =>
       hidden: t.hidden,
       q: t.q,
       r: t.r,
+      ...(getRuleset(room.rulesetId).system && t.ext?.sheet ? { sheet: structuredClone((t.ext as SystemTokenExt).sheet) } : {}),
     }));
 
 /** Put saved enemies on the table, each on its own cell (a cell that is taken twice or outside the grid is left out). */
 export function placeEnemies(room: Room, tokens: SceneToken[]): void {
   const b = room.battle;
+  const { system } = getRuleset(room.rulesetId);
   const taken = new Set<string>();
-  for (const { q, r, ...t } of tokens) {
+  for (const { q, r, sheet, ...t } of tokens) {
     if (!inBounds(b.cols, b.rows, q, r) || taken.has(hexKey(q, r))) continue;
     taken.add(hexKey(q, r));
-    b.tokens.push(makeToken(room, { ...t, kind: 'npc', q, r }));
+    const token = makeToken(room, { ...t, kind: 'npc', q, r });
+    if (system && sheet) token.ext = { sheet: cleanSheet(system, sheet) };
+    b.tokens.push(token);
   }
 }
 

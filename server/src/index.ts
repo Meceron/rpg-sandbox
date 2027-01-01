@@ -13,6 +13,7 @@ import {
   hasRuleset,
   listRulesets,
   modules,
+  type SystemDef,
   isMundane,
   type ClientMsg,
   type ServerMsg,
@@ -57,6 +58,7 @@ import {
   setAtlas,
   setPictureSource,
   attachedIds,
+  getCharacterBook,
   catalogOf,
   newId,
   refreshCharacterTokens,
@@ -89,6 +91,8 @@ import { ADVENTURE_FILE_LIMITS, AdventureFileError, exportAdventure, importAdven
 import { packImages, loadPacks } from './packs';
 import { themeAssetsDir } from './themepacks';
 import { loadWorldBooks } from './worldbooks';
+import { RuleSystems } from './systems';
+import { systemEdited } from './rules/generic';
 import { backupData, backupDue } from './backup';
 import { deletePortrait, readPortrait, savePortrait } from './portraits';
 import { Tickets } from './tickets';
@@ -97,6 +101,7 @@ import { MAX_IMAGE_BYTES, MIME_BY_EXT, detectImage, imageProblem, isSafeImageNam
 import { adminRoutes } from './routes/admin';
 import { catalogRoutes } from './routes/catalog';
 import { packsRoutes } from './routes/packs';
+import { systemsRoutes } from './routes/systems';
 import { atlasRoutes } from './routes/atlas';
 
 await loadModuleEngines(); // the rule engines the module folders ship (the built-in 5e one registered itself)
@@ -105,6 +110,11 @@ const DATA_DIR = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = process.env.CLIENT_DIST ?? path.resolve(__dirname, '../../client/dist');
 
+const ruleSystems = new RuleSystems(DATA_DIR, (id) => ({
+  adventures: store.all().filter((r) => r.rulesetId === id).length,
+  characters: characterBook.withRuleset(id),
+}));
+ruleSystems.load(); // the rule systems made in the world editor (before the worlds that are played with them)
 const packReport = loadPacks(DATA_DIR); // the worlds and lexicons installed from zip files (before the catalog is read)
 loadWorldBooks(DATA_DIR); // the books the editors put together for a world
 if (packReport.loaded.length) console.log(`Csomagok: ${packReport.loaded.join(', ')}`);
@@ -994,6 +1004,27 @@ function atlasChanged(worldId: string): void {
   for (const room of gone) dropTable(room, 'Ezt a térképet közben törölték vagy szabad térképpé alakították.');
 }
 
+/**
+ * A rule system was edited: every table that plays it counts with the new rules at once. The heroes and the enemies get what their sheets
+ * give now, and the open pages the new description.
+ */
+function systemChanged(id: string, before: SystemDef): void {
+  const open = [...conns.keys()].map(tableOf).filter((r): r is Room => !!r);
+  for (const room of new Set([...store.all(), ...open])) {
+    if (room.rulesetId !== id) continue;
+    within(room, () => {
+      systemEdited(room, before);
+      for (const characterId of attachedIds(room)) {
+        const c = getCharacterBook().get(characterId);
+        if (c) refreshCharacterTokens(room, c);
+      }
+    });
+    touch(room);
+    for (const c of conns.get(room.code) ?? []) send(c.ws, { type: 'system', modules: ruleSystems.modulesOf(id) });
+    broadcast(room);
+  }
+}
+
 /** Close a table where something is prepared: whoever sits at it is told why. */
 function dropTable(room: Room, message: string): void {
   workshops.close(room);
@@ -1048,6 +1079,8 @@ const ctx = {
   worlds,
   workshops,
   atlasChanged,
+  ruleSystems,
+  systemChanged,
   worldCatalog,
   characterBook,
   importedCatalog: () => importedCatalog,
@@ -1145,6 +1178,8 @@ function removeAccount(userId: string, username: string): void {
 adminRoutes(app, ctx);
 
 packsRoutes(app, ctx);
+
+systemsRoutes(app, ctx);
 
 catalogRoutes(app, ctx);
 
@@ -1296,6 +1331,9 @@ function onConnect(room: Room, actor: Actor, ws: WebSocket): void {
     }
     broadcast(room);
   });
+  // the page may have been loaded before the last change of the table's own rule system
+  const system = ruleSystems.modulesOf(room.rulesetId);
+  if (system.length) send(ws, { type: 'system', modules: system });
   broadcast(room);
 }
 

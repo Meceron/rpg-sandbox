@@ -1,6 +1,6 @@
 // The home page, a character select: the adventures at the left, the heroes at the right, and between them the one who sets out.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getRuleset, modules, portraitUrl, type Character } from '@rpg/shared';
+import { getRuleset, modules, portraitUrl, systemLine, type Character } from '@rpg/shared';
 import { api, clearAuth, forgetLegacy, legacyDmRooms, setAuth, Unauthorized, type AuthState, type RoomSummary } from './api';
 import { AccountModal } from './AccountModal';
 import { BuildFooter } from './BuildFooter';
@@ -131,7 +131,8 @@ export function Home({ auth, onOpenRoom, onLoggedOut }: { auth: AuthState; onOpe
     const world = c.worldId && c.worldId !== 'sandbox' ? modules.get('world', c.worldId)?.name : '';
     return (world ? world + ', ' : '') + rulesetName(c.rulesetId);
   };
-  const aboutHero = (c: Character) => [[names[c.id]?.race, names[c.id]?.className].filter(Boolean).join(' '), `${c.level}. szint`].filter(Boolean).join(', ');
+  const aboutHero = (c: Character) =>
+    systemLine(c) ?? [[names[c.id]?.race, names[c.id]?.className].filter(Boolean).join(' '), `${c.level}. szint`].filter(Boolean).join(', ');
 
   const removeRoom = async (r: RoomSummary) => {
     const who = r.players ? `\n${r.players} játékos is csatlakozott hozzá; nekik is eltűnik.` : '';
@@ -274,7 +275,11 @@ A karaktereid és a tokenjeid lekerülnek a pályáról; a karaktereid megmaradn
   );
 
   // who stands at the fire, and what is said of them
-  const look = hero ? lookOf(names[hero.id]?.className ?? '') : room?.role === 'dm' ? { kind: 'teller' as const, color: '#7a2a1c' } : lookOf('');
+  const look = hero
+    ? lookOf(names[hero.id]?.className || systemLine(hero) || '')
+    : room?.role === 'dm'
+      ? { kind: 'teller' as const, color: '#7a2a1c' }
+      : lookOf('');
   const title = hero?.name ?? room?.name ?? `Üdv, ${auth.user.username}!`;
   const lines = hero
     ? [

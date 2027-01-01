@@ -116,12 +116,14 @@ test('a fresh install: the admin comes from the environment, installs the world 
         'preset:dnd5e-2024',
         'preset:dnd5e-open',
         'preset:dnd5e-wow-open',
+        'preset:magus',
         'rules:dicepool',
         'rules:dnd5e',
+        'rules:magus',
         'world:sandbox',
       ]);
       const presets = ((await admin.http('/api/rulesets')).data as Json[]).map((r) => r.id).sort();
-      assert.deepEqual(presets, ['dicepool-demo', 'dnd5e-2014', 'dnd5e-2024', 'dnd5e-open', 'dnd5e-wow-open']);
+      assert.deepEqual(presets, ['dicepool-demo', 'dnd5e-2014', 'dnd5e-2024', 'dnd5e-open', 'dnd5e-wow-open', 'magus']);
       // a request that names no rule set gets the open 5e one (the WoW preset the default used to be is not there)
       assert.deepEqual(
         (await admin.http('/api/catalog')).data.races.map((r: Json) => r.id).sort(),

@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { modules, registerModules } from '@rpg/shared';
 import { api } from './api';
 
-/** The world editor's "+ Új világ": a name, a description and the rule system it is for. */
-export function NewWorldDialog({ onCreated, onClose }: { onCreated: (worldId: string) => void; onClose: () => void }) {
+/** The world editor's "+ Új világ": a name, a description and the rule system it is for (`rules`: the one chosen beforehand). */
+export function NewWorldDialog({ rules: wanted, onCreated, onClose }: { rules?: string; onCreated: (worldId: string) => void; onClose: () => void }) {
   const systems = modules.list('rules');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [rules, setRules] = useState(systems.some((r) => r.id === 'dnd5e') ? 'dnd5e' : '');
+  const [rules, setRules] = useState(wanted ?? (systems.some((r) => r.id === 'dnd5e') ? 'dnd5e' : ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,9 +60,7 @@ export function NewWorldDialog({ onCreated, onClose }: { onCreated: (worldId: st
               <option value="">Bármelyik</option>
             </select>
           </label>
-          <p className="muted small">
-            Üres atlasszal indul. A könyveit a Szabályok, a térképeit a 🗺 Térképek fülön adod hozzá; törölni a Csomagok fülön lehet.
-          </p>
+          <p className="muted small">Üres atlasszal indul. A könyveit a Könyvek, a térképeit a Térképek fülön adod hozzá; törölni a Csomagok fülön lehet.</p>
           {error && <p className="error">{error}</p>}
           <div className="btn-row">
             <button className="primary" type="submit" disabled={busy || !name.trim()}>
