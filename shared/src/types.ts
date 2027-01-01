@@ -585,6 +585,7 @@ export interface BattleState {
     /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
     /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
     /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
+    /** there is a settlement on that landscape */ town?: boolean;
     /** how a generated picture is painted */ style?: MapStyle;
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
@@ -912,6 +913,8 @@ export type ClientMsg =
       frame?: PictureFrame | null;
       /** The landscape of a generated picture (a biome's id); left out, the same picture keeps its own. */
       land?: string;
+      /** There is a settlement on it (kept the same way). */
+      town?: boolean;
       /** How a generated picture is painted (kept the same way). */
       style?: MapStyle;
       walls?: ThinWall[];

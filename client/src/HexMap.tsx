@@ -15,7 +15,7 @@ import {
   zoomedAt,
   type MapRect,
 } from './mapView';
-import { CellLayer, aroundGrid, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
+import { CellLayer, aroundGrid, beyondInks, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt, pieceCentre } from './Furniture';
 import {
@@ -409,11 +409,14 @@ export function HexMap({
       SIZE + 1,
     );
   }, [lightKey, fogKey, isDm, cells]);
+  const { ambient } = battle;
   const veil = useMemo(() => {
     const at = { x: pic.minX * SIZE - 1, y: pic.minY * SIZE - 1, w: pic.width * SIZE + 2, h: pic.height * SIZE + 2 };
-    const beyond = url && !isDm && fogKey !== null ? [{ ...at, id: 'beyond', parts: new Map([['fog-hidden', aroundGrid(cols, rows, SIZE, at)]]) }] : [];
+    // the picture goes on beyond the cells: no lamp shines there and nobody explores it
+    const covers = beyondInks(ambient, fogKey !== null, isDm);
+    const beyond = url && covers.length ? [{ ...at, id: 'beyond', parts: new Map(covers.map((ink) => [ink, aroundGrid(cols, rows, SIZE, at)])) }] : [];
     return [...darkBlocks, ...fogBlocks, ...beyond];
-  }, [darkBlocks, fogBlocks, url, isDm, fogKey, cols, rows, pic.minX, pic.minY, pic.width, pic.height]);
+  }, [darkBlocks, fogBlocks, url, isDm, fogKey, ambient, cols, rows, pic.minX, pic.minY, pic.width, pic.height]);
   // What the player does not know is hidden by the fog, and that is drawn in one with the ground: so what lies on the ground (over it) is
   // left out there, else it would show on the black.
   const [unknown, remembered] = useMemo(() => {

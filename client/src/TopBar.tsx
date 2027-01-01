@@ -68,6 +68,17 @@ export function RoomBar({ view, send, username, online, newMap, open, onLeave, o
   );
 }
 
+/** The players' throws as system notifications while the DM is on another tab (see DiceToasts): the browser has to be asked once. */
+function AskNotify() {
+  const [asked, setAsked] = useState<NotificationPermission | 'none'>(typeof Notification === 'undefined' ? 'none' : Notification.permission);
+  if (asked !== 'default') return null;
+  return (
+    <button onClick={() => void Notification.requestPermission().then(setAsked)} title="Rendszerértesítés a játékosok dobásairól, ha másik lapon vagy">
+      <Icon name="bell" /> Értesítés kérése
+    </button>
+  );
+}
+
 /** What does not belong on the map all the time: the way out, the invitation, who is here, the look, the account. */
 function Menu({ view, username, onLeave, onLogout }: Pick<RoomBarProps, 'view' | 'username' | 'onLeave' | 'onLogout'>) {
   const [open, setOpen] = useState(false);
@@ -114,6 +125,7 @@ function Menu({ view, username, onLeave, onLogout }: Pick<RoomBarProps, 'view' |
             ))}
           </span>
           <ThemePicker />
+          {view.you.role === 'dm' && <AskNotify />}
           <button onClick={onLogout}>
             <Icon name="play" /> Kilépés ({username})
           </button>

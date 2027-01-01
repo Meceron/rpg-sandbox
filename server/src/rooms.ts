@@ -909,6 +909,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       } else if (!same) delete b.walls; // they stood on the old picture
       const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
       const land = msg.land === undefined ? (same ? b.background?.land : undefined) : String(msg.land).slice(0, 40);
+      const town = msg.town === undefined ? same && !!b.background?.town : msg.town === true;
       const style = msg.style === undefined ? (same ? b.background?.style : undefined) : cleanStyle(msg.style);
       b.background = {
         mapId: map.id,
@@ -916,6 +917,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         ...(table || linked ? { atlas: true } : {}),
         ...(frame ? { frame } : {}),
         ...(land ? { land } : {}),
+        ...(town ? { town } : {}),
         ...(style ? { style } : {}),
       };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);

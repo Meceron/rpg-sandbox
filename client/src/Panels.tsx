@@ -96,6 +96,15 @@ export const mayRollInitiative = ({ you, battle: { tokens } }: RoomView): boolea
 export const isOwnTurn = ({ you, battle: { combat, tokens } }: RoomView): boolean =>
   combat.active && tokens.some((t) => t.id === combat.turnTokenId && t.kind === 'pc' && t.ownerId === you.playerId);
 
+/** The DM starts the fight. While nobody has an initiative yet, a question comes first: some let their players roll for themselves. */
+export function startFight({ battle: { tokens } }: RoomView, send: Send): void {
+  if (tokens.length && tokens.every((t) => t.initiative === null)) {
+    if (!confirm('Még senkinek nincs kezdeményezése. Dobjon a gép a hősöknek és a felderített ellenségeknek, és induljon a harc?')) return;
+    send({ type: 'rollInitiative' });
+  }
+  send({ type: 'startCombat' });
+}
+
 export function InitiativePanel({
   view,
   send,
@@ -159,7 +168,7 @@ export function InitiativePanel({
           <>
             <button onClick={() => send({ type: 'rollInitiative' })}>🎲 Dobás (hiányzóknak)</button>
             {!combat.active ? (
-              <button className="primary" onClick={() => send({ type: 'startCombat' })}>
+              <button className="primary" onClick={() => startFight(view, send)}>
                 ⚔ Harc indítása
               </button>
             ) : (

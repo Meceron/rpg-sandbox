@@ -21,7 +21,7 @@ import { api } from './api';
 import { AtlasImportModal, atlasTree, kindIcon } from './AtlasImport';
 import { followServer, toSave } from './adventureDraft';
 import { BestiaryModal } from './Bestiary';
-import { FoeIdeasDialog, landOf } from './FoeIdeas';
+import { FoeIdeasDialog, foeLandOf } from './FoeIdeas';
 import { ItemDetail, ItemPickerModal } from './Items';
 import { NewSceneDialog, type NewScene } from './NewScene';
 import type { Building } from './SceneBuilder';
@@ -814,7 +814,7 @@ export function AdventureModal({
           view={view}
           monsters={monsters}
           already={foesOf(scene)}
-          land={landOf(view, scene.battle ?? (scene.atlasMapId ? { mapId: scene.atlasMapId, atlas: true } : null))}
+          land={foeLandOf(view, scene.battle ?? (scene.atlasMapId ? { mapId: scene.atlasMapId, atlas: true } : null))}
           action="A jelenethez"
           onAccept={(foes) => editScene(scene.id, (s) => s.encounters.push(...foes))}
           onClose={() => setFoeIdeas(false)}

@@ -9,6 +9,7 @@ import {
   biomeById,
   generateMap,
   groundOnly,
+  hasTown,
   landOf,
   layOut,
   onGround,
@@ -565,10 +566,19 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
   const painted = b.terrainRows.some((line) => /[^.]/.test(line));
   const ours = !!mine && b.background?.mapId === mine.id;
 
-  /** Upload the picture as our map of the adventure (the same one again while it exists) and put it under the grid. */
-  const setPicture = async (file: File, grid?: { cols: number; rows: number }): Promise<void> => {
+  /** Upload the picture, drawn with these areas, as our map of the adventure (the same one again while it exists) and put it under the grid. */
+  const setPicture = async (file: File, areas: GenArea[], grid?: { cols: number; rows: number }): Promise<void> => {
     const up = await uploadRoomMap(session, file, mine ? { mapId: mine.id } : { name: GENERATED_NAME });
-    send({ type: 'setBattleBackground', mapId: up.id, feetPerHex: settings.feetPerHex, opacity: 1, ...grid, land: biome.id, style: settings.style });
+    send({
+      type: 'setBattleBackground',
+      mapId: up.id,
+      feetPerHex: settings.feetPerHex,
+      opacity: 1,
+      ...grid,
+      land: biome.id,
+      town: hasTown(areas),
+      style: settings.style,
+    });
   };
   /** The furniture of the buildings onto the grid, after its picture and terrain. */
   const furnish = (made: Furnished): string => {
@@ -583,7 +593,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       const on = { cols: b.cols, rows: b.rows, areas: onGround(onGrid, drawn, b.terrainRows) };
       const made = furnishAreas(b.terrainRows, b.cols, b.rows, on.areas, b.furniture, 'redraw');
       const { file, size } = await paint(made.terrain, on);
-      await setPicture(file);
+      await setPicture(file, on.areas);
       if (made.terrain !== b.terrainRows) send({ type: 'setTerrainRows', rows: made.terrain }); // (the ground under the furniture of an older map)
       return `A háttér kész a festett terepből: ${b.cols} × ${b.rows} hexa, ${size}.${furnish(made)}`;
     });
@@ -596,7 +606,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       const { cols, rows } = onGrid;
       const terrain = placeAreas(b.terrainRows, onGrid, biome);
       const { file, size } = await paint(terrain, onGrid);
-      await setPicture(file, cols === b.cols && rows === b.rows ? undefined : { cols, rows });
+      await setPicture(file, onGrid.areas, cols === b.cols && rows === b.rows ? undefined : { cols, rows });
       send({ type: 'setTerrainRows', rows: terrain });
       const made = furnish(furnishAreas(terrain, cols, rows, onGrid.areas, b.furniture, 'place'));
       drew(onGrid);
@@ -609,7 +619,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
     if ((painted || b.background) && !ours && !confirm('A harci pálya terepe és háttere lecserélődik a generáltra. Folytatod?')) return;
     work(async () => {
       const { file, size } = await paint(layout.terrain, fresh);
-      await setPicture(file, { cols: layout.cols, rows: layout.rows });
+      await setPicture(file, fresh.areas, { cols: layout.cols, rows: layout.rows });
       send({ type: 'setTerrainRows', rows: layout.terrain });
       send({ type: 'setEntrance', cell: fractionToCell(layout.cols, layout.rows, layout.entrance.x, layout.entrance.y) });
       const made = furnish(furnishAreas(layout.terrain, layout.cols, layout.rows, fresh.areas, b.furniture, 'new'));

@@ -31,7 +31,7 @@ import { LightPanel } from './LightPanel';
 import { BattleMapGenerator } from './MapGenerator';
 import { PinCommands, PinForm, PinStage, type PinsState } from './MapPins';
 import { Minimap } from './Minimap';
-import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPanel } from './Panels';
+import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPanel, startFight } from './Panels';
 import { HpBar, PartyFrames, TokenFace } from './Party';
 import { Command, Drawer, TurnOrder, useTableKey, type ToolPanel } from './RoomParts';
 import { rulesUiFor, type Targeting } from './rules';
@@ -512,10 +512,11 @@ export function DmRoom(p: DmRoomProps) {
   };
 
   const turn = battle.combat.active ? battle.tokens.find((t) => t.id === battle.combat.turnTokenId) : undefined;
-  // a trial fight on the world editor's table: everybody rolls, then it starts
+  // a trial fight where something is prepared: everybody rolls, then it starts
   const fight = () => {
+    if (!editor) return startFight(view, send);
     const waiting = battle.tokens.filter((t) => t.initiative === null).map((t) => t.id);
-    if (editor && waiting.length) send({ type: 'rollInitiative', ids: waiting });
+    if (waiting.length) send({ type: 'rollInitiative', ids: waiting });
     send({ type: 'startCombat' });
   };
   const hint = targeting.picking

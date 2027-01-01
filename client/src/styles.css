@@ -2010,10 +2010,6 @@ svg.map.has-bg .hex.t-difficult {
 .dice-toast b {
   color: var(--gold);
 }
-.dice-notify {
-  font-size: 12px;
-  opacity: 0.85;
-}
 
 /* attacks */
 .ring-target {

@@ -6,6 +6,7 @@ import type { PinKind } from './world';
 import type { MapThings, SceneToken } from './adventure';
 import type { FurnitureImage } from './furniture';
 import type { VisionArc } from './vision';
+import { hasTown } from './mapgen/areas';
 import type { MapGenSettings } from './mapgen/settings';
 
 export type AtlasKind = 'free' | 'battle';
@@ -175,9 +176,18 @@ export interface AtlasMapBrief {
   kind: AtlasKind;
   /** The landscape of a generated map (a biome's id). */
   land?: string;
+  /** There is a settlement on it. */
+  town?: boolean;
 }
 
-export const atlasBrief = ({ id, name, parentId, kind, gen }: AtlasMap): AtlasMapBrief => ({ id, name, parentId, kind, ...(gen ? { land: gen.biome } : {}) });
+export const atlasBrief = ({ id, name, parentId, kind, gen }: AtlasMap): AtlasMapBrief => ({
+  id,
+  name,
+  parentId,
+  kind,
+  ...(gen ? { land: gen.biome } : {}),
+  ...(hasTown(gen?.areas ?? []) ? { town: true } : {}),
+});
 
 export interface AtlasRoomView {
   locationId: string | null;

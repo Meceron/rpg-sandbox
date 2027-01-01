@@ -1,10 +1,21 @@
 // The window of the suggested enemies: for the list of a scene, or straight onto the map.
-import type { EncounterEntry, MonsterDef, RoomView } from '@rpg/shared';
+import { TOWN, type EncounterEntry, type MonsterDef, type RoomView } from '@rpg/shared';
 import { rulesUiFor } from './rules';
 
-/** The landscape of a generated picture: a map of the world tells its own, the others carry it. */
-export const landOf = (view: RoomView, on: { mapId: string; atlas?: boolean; land?: string } | null | undefined): string | undefined =>
-  on?.atlas ? view.atlas.maps.find((m) => m.id === on.mapId)?.land : on?.land;
+interface Generated {
+  land?: string;
+  town?: boolean;
+}
+/** A map of the world tells what was generated, the other pictures carry it. */
+const generatedOf = (view: RoomView, on: ({ mapId: string; atlas?: boolean } & Generated) | null | undefined): Generated | null | undefined =>
+  on?.atlas ? view.atlas.maps.find((m) => m.id === on.mapId) : on;
+
+/** The landscape of a generated picture. */
+export const landOf = (...on: Parameters<typeof generatedOf>): string | undefined => generatedOf(...on)?.land;
+
+/** Where the enemies of a generated map live: a settlement counts as one, whatever landscape is around it. */
+export const homeOfFoes = (map: Generated | null | undefined): string | undefined => (map?.town ? TOWN : map?.land);
+export const foeLandOf = (...on: Parameters<typeof generatedOf>): string | undefined => homeOfFoes(generatedOf(...on));
 
 export function FoeIdeasDialog({
   view,
@@ -19,7 +30,7 @@ export function FoeIdeasDialog({
   monsters: MonsterDef[] | null;
   /** The enemies who are there already. */
   already: { cr: string; count: number }[];
-  /** The landscape of the map, where it is known (see landOf). */
+  /** The landscape of the map, where it is known (see foeLandOf). */
   land?: string;
   /** What the button of a suggestion says. */
   action: string;
