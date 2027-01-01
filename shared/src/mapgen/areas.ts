@@ -84,6 +84,8 @@ export const AREA_KINDS: AreaKind[] = [
   ...TOWNS.map((t) => ({ ...t, group: 'town' as const })),
 ];
 export const areaKindById = (id: string): AreaKind | undefined => AREA_KINDS.find((k) => k.id === id);
+/** Is there a settlement among the areas: then the people of a town live there, not the creatures of the landscape around it. */
+export const hasTown = (areas: GenArea[]): boolean => areas.some((a) => !!townById(a.kind));
 
 /** An area pushed inside the grid, at least as big as its kind needs; null when the grid is too small for it. */
 export function fitArea(a: GenArea, cols: number, rows: number): GenArea | null {

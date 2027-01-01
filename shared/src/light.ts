@@ -14,6 +14,8 @@ export const cleanAmbient = (v: unknown): Ambient | undefined => (v === 'dim' ||
 /** The light of a cell: 0 = dark (nobody sees there), 1..3 = dim, ever brighter, 4 = bright. */
 export const BRIGHT = 4;
 const DIM_AMBIENT = 2;
+/** The light of a cell no lamp reaches. */
+export const unlit = (ambient: Ambient): number => (ambient === 'dim' ? DIM_AMBIENT : 0);
 
 export interface LitMap {
   cols: number;
@@ -60,7 +62,7 @@ export function lampLight(m: LitMap, lamps: Lamp[]): Map<string, number> {
  * 0); `night`: the ones seen by darkvision, which are dim to those eyes. */
 export function lightRows(m: LitMap, lamps: Map<string, number>, known?: Set<string>, night?: Set<string>): string[] | null {
   if (!m.ambient) return null;
-  const least = m.ambient === 'dim' ? DIM_AMBIENT : 0;
+  const least = unlit(m.ambient);
   const rows: string[] = [];
   for (let row = 0; row < m.rows; row++) {
     let line = '';

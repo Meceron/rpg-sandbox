@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ATLAS_LIMITS, atlasNameFromFile, fractionToCell, generateTerrain, parseTerrainRows } from '@rpg/shared';
+import { ATLAS_LIMITS, atlasBrief, atlasNameFromFile, fractionToCell, generateTerrain, parseTerrainRows, type AtlasMap } from '@rpg/shared';
 import { closeDb } from '../src/db';
 import { AtlasError, AtlasStore, atlasMapView, normalizeTerrainRows, sanitizeCrop } from '../src/atlas';
 
@@ -187,4 +187,14 @@ test('atlas: the furniture of a generated building is kept with its place in the
       ],
     );
   });
+});
+
+test('the brief of a generated map tells its landscape and whether a settlement stands on it', () => {
+  const brief = (kinds: string[]) => {
+    const areas = kinds.map((kind) => ({ kind, col: 0, row: 0, w: 38, h: 26 }));
+    const { land, town } = atlasBrief({ id: 'm', name: 'Falu', parentId: null, kind: 'battle', gen: { biome: 'meadow', areas } } as unknown as AtlasMap);
+    return { land, town };
+  };
+  assert.deepEqual(brief(['road', 'village']), { land: 'meadow', town: true });
+  assert.deepEqual(brief(['house']), { land: 'meadow', town: undefined }); // a lone house is still in the wild
 });

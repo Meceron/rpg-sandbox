@@ -263,12 +263,11 @@ interface Toast {
   roll: DiceRollEntry;
 }
 
-/** Notifications for the DM: every throw of a player pops up (with its purpose and result); with the tab in the background it is a system notification, when allowed. */
+/** Notifications for the DM: every throw of a player pops up (with its purpose and result); with the tab in the background it is a system notification, when allowed (asked for in the menu, see TopBar). */
 export function DiceToasts({ view }: { view: RoomView }) {
   const isDm = view.you.role === 'dm';
   const seen = useRef<number | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [perm, setPerm] = useState<NotificationPermission | 'none'>(typeof Notification === 'undefined' ? 'none' : Notification.permission);
 
   useEffect(() => {
     const latest = view.rolls.at(-1)?.id ?? 0;
@@ -309,11 +308,6 @@ export function DiceToasts({ view }: { view: RoomView }) {
           <span>{t.roll.text}</span>
         </div>
       ))}
-      {perm === 'default' && (
-        <button className="dice-notify" onClick={() => void Notification.requestPermission().then(setPerm)} title="Rendszerértesítés, ha másik lapon vagy">
-          🔔 Értesítés kérése
-        </button>
-      )}
     </div>
   );
 }

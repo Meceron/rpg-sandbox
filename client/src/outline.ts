@@ -14,7 +14,7 @@ export interface OutlinePlace {
   where: string;
   /** '' = nobody to fight. */
   foes: FoeLevel | '';
-  /** The landscape of a generated map of the world. */
+  /** The landscape of a generated map of the world (or TOWN). */
   land?: string;
 }
 

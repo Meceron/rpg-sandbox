@@ -59,6 +59,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     opacity: bg?.opacity ?? 1,
     frame: bg?.frame,
     land: bg?.land,
+    town: bg?.town,
     style: bg?.style,
     walls: b.walls,
     cols: b.cols,
@@ -111,6 +112,7 @@ export function applySceneBattle(room: Room, s: SceneBattle, building = false): 
           ...(s.atlas ? { atlas: true } : {}),
           ...(s.frame ? { frame: s.frame } : {}),
           ...(s.land ? { land: s.land } : {}),
+          ...(s.town ? { town: true } : {}),
           ...(s.style ? { style: s.style } : {}),
         }
       : null;

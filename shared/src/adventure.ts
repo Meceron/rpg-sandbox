@@ -66,6 +66,8 @@ export interface SceneBattle extends MapThings {
   atlas: boolean;
   /** The landscape of the generated picture (a biome's id). */
   land?: string;
+  /** There is a settlement on that landscape. */
+  town?: boolean;
   /** How that picture is painted. */
   style?: MapStyle;
   opacity: number;
@@ -277,6 +279,7 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     mapId: b.mapId,
     atlas: !!b.atlas && !!b.mapId,
     ...(typeof b.land === 'string' && b.land && b.mapId ? { land: b.land.slice(0, 40) } : {}),
+    ...(b.town === true && b.mapId ? { town: true } : {}),
     ...(cleanStyle(b.style) && b.mapId ? { style: cleanStyle(b.style) } : {}),
     opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
     cols,

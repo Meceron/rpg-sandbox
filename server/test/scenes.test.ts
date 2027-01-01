@@ -224,16 +224,19 @@ test('the landscape of a generated picture stays with it: another look, a saved 
 test('the landscape and the style of a generated picture stay with it, also in a scene', () => {
   const { room } = table();
   const map = addMap(room, 'Generált pálya', 'swamp.jpg');
-  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, land: 'swamp', style: 'realistic' });
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, land: 'swamp', town: true, style: 'realistic' });
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.5 });
-  const look = (x: { land?: string; style?: string } | null | undefined) => [x?.land, x?.style];
-  const kept = ['swamp', 'realistic'];
+  const look = (x: { land?: string; town?: boolean; style?: string } | null | undefined) => [x?.land, x?.town, x?.style];
+  const kept = ['swamp', true, 'realistic'];
   assert.deepEqual(look(room.battle.background), kept);
   const scene = sanitizeSceneBattle(JSON.parse(JSON.stringify(snapshotBattle(room))))!;
   assert.deepEqual(look(scene), kept);
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
   applySceneBattle(room, scene);
   assert.deepEqual(look(room.battle.background), kept);
+  // drawn again without the settlement
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, land: 'swamp', town: false });
+  assert.deepEqual(look(room.battle.background), ['swamp', undefined, 'realistic']);
   // another picture has a look of its own, and a made-up style is none
   handleMessage(room, dm, { type: 'setBattleBackground', mapId: room.world.maps[0].id, style: 'oil' as never });
   assert.equal(room.battle.background!.style, undefined);

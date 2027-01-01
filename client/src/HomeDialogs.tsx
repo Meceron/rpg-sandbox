@@ -6,6 +6,7 @@ import { atlasTree, kindIcon } from './AtlasImport';
 import { Icon } from './icons';
 import type { FoeLevel, Outline, OutlinePlace } from './outline';
 import { PartySize } from './PartySize';
+import { homeOfFoes } from './FoeIdeas';
 import { rulesUiFor } from './rules';
 
 export interface RulesetInfo {
@@ -71,7 +72,7 @@ export function NewAdventureDialog({
         title,
         where: known(where) ? where : '',
         foes: withFoes ? foes : '',
-        land: tree.find(({ map }) => `map:${map.id}` === where)?.map.land,
+        land: homeOfFoes(tree.find(({ map }) => `map:${map.id}` === where)?.map),
       })),
     });
   return (

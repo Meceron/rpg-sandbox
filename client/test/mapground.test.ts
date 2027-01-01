@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { hexCorners, hexToPixel, offsetToAxial } from '@rpg/shared';
-import { aroundGrid, joinBlocks, sortCells, type GroundCell } from '../src/mapGround';
+import { aroundGrid, beyondInks, joinBlocks, sortCells, type GroundCell } from '../src/mapGround';
 
 const cell = (col: number, row: number): GroundCell => ({
   col,
@@ -70,4 +70,12 @@ test('the edge of the picture outside the cells is covered for who sees the fog:
     // turned the same way as the cells, else the two would leave a line where they overlap
     expect(Math.sign(winding(-39, -39, rings))).toBe(Math.sign(winding(centres[0].x, centres[0].y, [cellRings[0]])));
   }
+});
+
+test('beyond the cells the picture is as dark as an unlit, unexplored cell', () => {
+  expect(beyondInks('dark', true, true)).toEqual(['dark-0', 'fog-hidden']);
+  expect(beyondInks('dim', false, true)).toEqual(['dark-2']);
+  expect(beyondInks(undefined, true, true)).toEqual(['fog-hidden']);
+  expect(beyondInks('dark', true, false)).toEqual(['fog-hidden']); // (the players' fog is black by itself)
+  expect(beyondInks(undefined, false, true)).toEqual([]);
 });

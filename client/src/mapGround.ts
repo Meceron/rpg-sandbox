@@ -2,7 +2,7 @@
 // again for every step of a zoom made it stutter. So the whole of it is one drawing on a layer of its own (a "sheet"), which the browser
 // draws once; a movement only slides and scales that layer, like a picture in a game. When the map stands still close by, the part on
 // the screen gets a second, sharp sheet over it.
-import { TERRAINS, hexToPixel, offsetToAxial, type Terrain } from '@rpg/shared';
+import { TERRAINS, hexToPixel, offsetToAxial, unlit, type Ambient, type Terrain } from '@rpg/shared';
 import { TURN, UPRIGHT, rectOffScreen, rectOnScreen, visibleRect, type MapRect, type Pan } from './mapView';
 
 /** A cell, as far as its drawing needs it. */
@@ -106,6 +106,11 @@ export function aroundGrid(cols: number, rows: number, size: number, at: MapRect
   for (let row = rows - 1; row >= 0; row--) for (const nth of [2, 1]) corner(cols - 1, row, nth);
   const [x0, y0, x1, y1] = [at.x, at.y, at.x + at.w, at.y + at.h];
   return `M${x0},${y0}L${x1},${y0}L${x1},${y1}L${x0},${y1}ZM${edge.join('L')}Z`;
+}
+/** What covers the picture beyond the cells: what an unlit, unexplored cell has. A player's fog hides it all, whatever the light. */
+export function beyondInks(ambient: Ambient | undefined, fog: boolean, isDm: boolean): string[] {
+  const dark = ambient && !(fog && !isDm) ? [`dark-${unlit(ambient)}`] : [];
+  return [...dark, ...(fog ? ['fog-hidden'] : [])];
 }
 /** The blocks as one outline per ink. */
 export function joinBlocks(blocks: Block[]): Map<string, string> {
