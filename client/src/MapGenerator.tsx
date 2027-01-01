@@ -20,7 +20,6 @@ import {
   FURNITURE_LIMITS,
   furnishAreas,
   furnitureLight,
-  renderMap,
   fractionToCell,
   sanitizeGenSettings,
   GENERATED_NAME,
@@ -37,6 +36,7 @@ import {
 import { api, uploadRoomMap, type Session } from './api';
 import { landOf as landShown } from './FoeIdeas';
 import { AreaPlacer } from './AreaPlacer';
+import { paintPicture } from './mapPainter';
 import { NumInput } from './Panels';
 
 export { GENERATED_NAME };
@@ -44,10 +44,10 @@ export { GENERATED_NAME };
 const randomSeed = (): string => String(Math.floor(Math.random() * 1_000_000));
 const pct = (v: number): number => Math.round(v * 100);
 
-/** The hex size (px) of the playing picture: big enough to look good when zoomed, small enough for the browser and the 8 MB upload limit. */
-export function playHexPx(cols: number, rows: number): number {
+/** The hex size (px) of the playing picture: big enough to look good when zoomed, small enough for the browser and the 8 MB upload limit. The photo style has finer detail to show. */
+export function playHexPx(cols: number, rows: number, style: MapStyle = 'cartoon'): number {
   const area = SQRT3 * (cols + 0.5) * (1.5 * rows + 0.5); // picture area in hex sizes squared
-  return Math.max(10, Math.min(26, Math.floor(Math.sqrt(12_000_000 / area))));
+  return Math.max(10, Math.min(style === 'photo' ? 36 : 26, Math.floor(Math.sqrt(12_000_000 / area))));
 }
 
 function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
@@ -62,7 +62,7 @@ export async function paintMap(
   look: { biome: BiomeDef; seed: string; treeScale: number; decor: number; style: MapStyle; areas: GenArea[] },
 ): Promise<{ file: File; size: string }> {
   await new Promise((res) => setTimeout(res, 30)); // let the "drawing" note appear before the heavy work
-  const img = renderMap(terrain, cols, rows, { ...look, bare: true, hexPx: playHexPx(cols, rows) });
+  const img = await paintPicture(terrain, cols, rows, { ...look, bare: true, hexPx: playHexPx(cols, rows, look.style) });
   const el = document.createElement('canvas');
   el.width = img.width;
   el.height = img.height;
@@ -199,7 +199,7 @@ export function MapGenPanel({
   const [difficult, setDifficult] = useState<number | null>(saved?.difficult ?? null);
   const [water, setWater] = useState<number | null>(saved?.water ?? null);
   const [waterForm, setWaterForm] = useState<WaterForm | undefined>(saved?.waterForm); // undefined = the biome's own mix
-  const [style, setStyle] = useState<MapStyle>(saved?.style ?? look?.style ?? 'cartoon'); // the look: cartoon or realistic
+  const [style, setStyle] = useState<MapStyle>(saved?.style ?? look?.style ?? 'cartoon'); // the look: cartoon, realistic or photo
   // another picture came under the grid (a scene was started, or its first map is ready): the next drawing is like that one
   const lookKey = `${look?.land ?? ''}/${look?.style ?? ''}`;
   const [lookSeen, setLookSeen] = useState(lookKey);
@@ -266,15 +266,20 @@ export function MapGenPanel({
   // the preview: the very same renderer at a small hex size (debounced while a slider moves)
   useEffect(() => {
     if (!showPreview) return;
-    const t = setTimeout(() => {
+    let current = true;
+    const draw = async () => {
+      const img = await paintPicture(shown.terrain, shown.cols, shown.rows, { biome, seed, hexPx: 7, treeScale, decor, style, areas: shown.areas });
       const el = canvas.current;
-      if (!el) return;
-      const img = renderMap(shown.terrain, shown.cols, shown.rows, { biome, seed, hexPx: 7, treeScale, decor, style, areas: shown.areas });
+      if (!current || !el) return;
       el.width = img.width;
       el.height = img.height;
       el.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
-    }, 120);
-    return () => clearTimeout(t);
+    };
+    const t = setTimeout(() => void draw().catch((e: Error) => current && setError(e.message)), 120);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
   }, [showPreview, shown, biome, seed, treeScale, decor, style]);
 
   /** The recipe as the panel holds it now (stored with the map). */
@@ -372,10 +377,11 @@ export function MapGenPanel({
           <select
             value={style}
             onChange={(e) => setStyle(e.target.value as MapStyle)}
-            title="Rajzfilmes: körvonalak, lapos színek. Realisztikus: puha átmenetek, textúrás talaj, lombtömeg, lágy árnyékok."
+            title="Rajzfilmes: körvonalak, lapos színek. Realisztikus: puha átmenetek, textúrás talaj, lombtömeg, lágy árnyékok. Hiperrealisztikus: fotókból készült talaj, valódi napfény és árnyék; lassabban készül el."
           >
             <option value="cartoon">🎨 Rajzfilmes</option>
             <option value="realistic">🌿 Realisztikus</option>
+            <option value="photo">📷 Hiperrealisztikus</option>
           </select>
         </label>
         {!size && (

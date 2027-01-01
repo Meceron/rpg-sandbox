@@ -8,11 +8,11 @@ import { cleanAmbient, type Ambient } from './light';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { FOG_LIMITS, cleanArc, type VisionArc } from './vision';
-import type { MapStyle } from './mapgen/render';
+import { isMapStyle, type MapStyle } from './mapgen/render';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
 /** A style from outside (a message, a file) -> one of the two, or undefined. */
-export const cleanStyle = (v: unknown): MapStyle | undefined => (v === 'cartoon' || v === 'realistic' ? v : undefined);
+export const cleanStyle = (v: unknown): MapStyle | undefined => (isMapStyle(v) ? v : undefined);
 
 export interface Hint {
   id: string;
