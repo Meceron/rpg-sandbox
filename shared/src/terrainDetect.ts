@@ -186,7 +186,7 @@ export function detectTerrain(img: RgbaImage, cols: number, rows: number, opts: 
     outside[Math.min(mh - 1, Math.max(0, Math.floor(y / f))) * mw + Math.min(mw - 1, Math.max(0, Math.floor(x / f)))] === 1;
 
   // 3) per cell: share of rock samples -> wall, share of blue samples -> water
-  const hexW = (SQRT3 * w) / pictureBox(cols, rows, o.frame).width; // hex width in picture pixels
+  const hexW = (SQRT3 * (o.frame?.turned ? h : w)) / pictureBox(cols, rows, o.frame).width; // hex width in picture pixels
   /** The average colour around a point, over a good third of a hex. */
   const average = (x: number, y: number) => {
     const reach = hexW * 0.2;

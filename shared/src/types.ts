@@ -5,7 +5,7 @@ import type { Coins } from './money';
 import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
-import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
+import { axialToOffset, cellCenterFraction, fractionToCell, hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
 import type { MapStyle } from './mapgen/render';
 import type { Ability, Character } from './character';
 import type { Adventure, Scene, JournalEntry } from './adventure';
@@ -760,6 +760,25 @@ export function resampleTerrainRows(rows: string[], cols: number, rowCount: numb
     out.push(line);
   }
   return out;
+}
+
+/** The grid moves over the same picture: every new cell takes the terrain of the old cell that was at its place on the picture. */
+export function moveTerrainRows(
+  rows: string[],
+  from: { cols: number; rows: number; frame?: PictureFrame | null },
+  to: { cols: number; rows: number; frame?: PictureFrame | null },
+): string[] {
+  return Array.from({ length: to.rows }, (_, row) => {
+    let line = '';
+    for (let col = 0; col < to.cols; col++) {
+      const { q, r } = offsetToAxial(col, row);
+      const p = cellCenterFraction(to.cols, to.rows, q, r, to.frame);
+      const was = fractionToCell(from.cols, from.rows, p.x, p.y, from.frame);
+      const at = axialToOffset(was.q, was.r);
+      line += rows[at.row]?.[at.col] ?? TERRAIN_CHARS.floor;
+    }
+    return line;
+  });
 }
 
 /** Terrain map -> text rows (the inverse of parseTerrainRows). */

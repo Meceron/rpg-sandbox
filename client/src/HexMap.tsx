@@ -1,6 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lockAim, useAim } from './aimStore';
-import { MAP_CELL, broughtInto, centredOn, glide, offerMover, openingView, publishView, visibleRect, zoomedAt, type MapRect } from './mapView';
+import {
+  MAP_CELL,
+  TURN,
+  UPRIGHT,
+  broughtInto,
+  rectOnScreen,
+  centredOn,
+  glide,
+  offerMover,
+  openingView,
+  publishView,
+  visibleRect,
+  zoomedAt,
+  type MapRect,
+} from './mapView';
 import { CellLayer, aroundGrid, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt, pieceCentre } from './Furniture';
@@ -60,6 +74,8 @@ import {
   portraitUrl,
   catalogImageUrl,
   facingAngle,
+  offScreen,
+  onScreen,
   speedOf,
   type ClientMsg,
 } from '@rpg/shared';
@@ -128,7 +144,7 @@ interface View {
   ty: number;
   k: number;
 }
-const transformOf = (v: View) => `translate(${v.tx} ${v.ty}) scale(${v.k})`;
+const transformOf = (v: View, turned: boolean) => `translate(${v.tx} ${v.ty}) scale(${v.k})${turned ? ` ${TURN}` : ''}`;
 
 function useCells(cols: number, rows: number) {
   return useMemo(() => {
@@ -151,6 +167,12 @@ function useCells(cols: number, rows: number) {
     const pad = 12;
     return { cells, box: { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad } };
   }, [cols, rows]);
+}
+
+/** The middle of a cell, for something that is drawn upright there. */
+function placed(h: Hex, upright?: string): string {
+  const { x, y } = hexToPixel(h.q, h.r, SIZE);
+  return `translate(${x} ${y})${upright ? ` ${upright}` : ''}`;
 }
 
 function hoverPoints(h: Hex): string {
@@ -277,7 +299,12 @@ export function HexMap({
   const ruleset = getRuleset(rulesetId);
   const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
   const pic = pictureBox(cols, rows, battle.background?.frame);
-  const { cells, box } = useCells(cols, rows);
+  // flat-top hexes: the cells, the tokens and all that is drawn on the map stay in the grid's geometry and are turned together. The view
+  // (and so `box`, and where the pointer is on the screen) is of the map as the screen shows it.
+  const turned = !!battle.background?.frame?.turned;
+  const upright = turned ? UPRIGHT : undefined;
+  const { cells, box: gridRect } = useCells(cols, rows);
+  const box = useMemo(() => rectOnScreen(gridRect, turned), [gridRect, turned]);
   const points = useMemo(() => new Map(cells.map((c) => [c.key, c.points])), [cells]);
   // The view is measured in "the whole map fits", so a big map has to be allowed much further in: up to where about five columns
   // or three and a half rows fill it, the same closeness on every map (a small one still zooms four times).
@@ -300,7 +327,7 @@ export function HexMap({
   };
   /** Show the map at the view, and tell the minimap. */
   const show = (still = false) => {
-    const transform = transformOf(viewRef.current);
+    const transform = transformOf(viewRef.current, turned);
     gRef.current?.setAttribute('transform', transform);
     underRef.current?.setAttribute('transform', transform);
     layer.current?.paint(viewRef.current, still);
@@ -346,10 +373,10 @@ export function HexMap({
   const opacity = battle.background?.opacity ?? 1;
 
   useLayoutEffect(() => {
-    const ground = new CellLayer(groundRef.current!, box, cells.length);
+    const ground = new CellLayer(groundRef.current!, box, cells.length, turned);
     layer.current = ground;
     return () => ground.destroy();
-  }, [cells, box]);
+  }, [cells, box, turned]);
   const groundBlocks = useMemo(() => sortCells(cells, (c) => terrain[c.key] ?? 'floor', 'seg', SIZE), [cells, terrain]);
   // Keyed by the fog's TEXT: every server message brings a new object, the picture only changes when the text does.
   const fogKey = battle.fog ? battle.fog.rows.join('\n') : null;
@@ -424,19 +451,20 @@ export function HexMap({
     openedAt.current = { box, placeId, heroId: hero?.id ?? (same ? was.heroId : undefined) };
     if (same && openedAt.current.heroId === was.heroId) return; // (a fallen hero does not move the map)
     const svg = svgRef.current!;
-    setView(openingView(box, svg.clientWidth, svg.clientHeight, hero ? hexToPixel(hero.q, hero.r, SIZE) : null, maxZoom));
+    setView(openingView(box, svg.clientWidth, svg.clientHeight, hero ? onScreen(hexToPixel(hero.q, hero.r, SIZE), turned) : null, maxZoom));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for a place: where the hero stood when it opened
   }, [box, placeId, hero?.id]);
   useEffect(
     () =>
-      offerMover((x, y, gently) => {
+      offerMover((gridX, gridY, gently) => {
+        const { x, y } = onScreen({ x: gridX, y: gridY }, turned);
         const svg = svgRef.current!;
         if (!gently) return setView(centredOn(viewRef.current, box, x, y));
         const to = broughtInto(viewRef.current, box, svg.clientWidth, svg.clientHeight, { x, y }, maxZoom);
         if (to !== viewRef.current) setView(to);
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setView reads refs and the size of the map
-    [box, maxZoom],
+    [box, maxZoom, turned],
   );
   useEffect(() => stopMoving, []);
   // A pan's frame: the newest pointer position is shown once per animation frame.
@@ -488,7 +516,7 @@ export function HexMap({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (drag.current?.moved && drag.current.mode === 'pan') return; // one movement at a time
-      const at = pointFromEvent(e);
+      const at = shownPoint(e);
       if (!at) return;
       const step = maxZoom > 8 ? 1.2 : 1.12; // a big map has a longer way to go
       // a notch of a wheel is one step, the fine movements of a touchpad are parts of one
@@ -506,8 +534,13 @@ export function HexMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs and the size of the map
   }, [maxZoom, box]);
 
-  /** The pointer's place in map units. */
-  const pointFromEvent = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
+  /** The pointer's place on the grid, in map units. */
+  const pointFromEvent = (e: { clientX: number; clientY: number }) => {
+    const p = shownPoint(e);
+    return p && offScreen(p, turned);
+  };
+  /** The same on the map as the screen shows it. */
+  const shownPoint = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const holder = svgRef.current?.parentElement?.getBoundingClientRect();
     const seen = seenNow();
     if (!holder?.width || !seen) return null;
@@ -718,7 +751,7 @@ export function HexMap({
       <div ref={groundRef} className="map-cells" />
       {/* what lies on the ground */}
       <svg className={`map-under ${animate ? 'anim' : ''}`} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}>
-        <g ref={underRef} transform={transformOf(viewRef.current)}>
+        <g ref={underRef} transform={transformOf(viewRef.current, turned)}>
           {paintPreview &&
             [...paintPreview].map(([key, t]) => <polygon key={key} points={points.get(key)} fill={TERRAINS[t].color} className={`hex preview t-${t}`} />)}
 
@@ -735,7 +768,7 @@ export function HexMap({
                     q={at.q}
                     r={at.r}
                     dx={at.q === f.q && at.r === f.r ? f.dx : 0}
-                    rot={f.rot}
+                    rot={turned ? f.rot - 90 : f.rot}
                     size={f.size}
                     out={f.out}
                     cell={SIZE}
@@ -755,7 +788,16 @@ export function HexMap({
           )}
           {ghost && hover && (
             <g pointerEvents="none">
-              <FurniturePiece kind={ghost.kind} url={pictureOf(ghost)} q={hover.q} r={hover.r} rot={ghost.rot} size={ghost.size} cell={SIZE} ghost />
+              <FurniturePiece
+                kind={ghost.kind}
+                url={pictureOf(ghost)}
+                q={hover.q}
+                r={hover.r}
+                rot={turned ? ghost.rot - 90 : ghost.rot}
+                size={ghost.size}
+                cell={SIZE}
+                ghost
+              />
             </g>
           )}
 
@@ -810,14 +852,11 @@ export function HexMap({
           {battle.entrance && known(battle.entrance) && (
             <g pointerEvents="none" className="entrance-mark">
               <polygon points={hoverPoints(battle.entrance)} className="hex entrance" />
-              <text
-                x={hexToPixel(battle.entrance.q, battle.entrance.r, SIZE).x}
-                y={hexToPixel(battle.entrance.q, battle.entrance.r, SIZE).y + 7}
-                textAnchor="middle"
-                fontSize={22}
-              >
-                📍
-              </text>
+              <g transform={placed(battle.entrance, upright)}>
+                <text y={7} textAnchor="middle" fontSize={22}>
+                  📍
+                </text>
+              </g>
             </g>
           )}
         </g>
@@ -875,12 +914,17 @@ export function HexMap({
             <path data-ink="fog-hidden" className="fog-hidden" />
           </g>
         </defs>
-        <g ref={gRef} transform={transformOf(viewRef.current)}>
+        <g ref={gRef} transform={transformOf(viewRef.current, turned)}>
           {battle.chests.map((c) => {
-            const p = hexToPixel(c.q, c.r, SIZE);
             return (
-              <g key={c.id} pointerEvents="none" className={`chest-mark ${c.opened ? 'opened' : ''}`} opacity={c.revealed === false ? 0.7 : 1}>
-                <ChestShape x={p.x} y={p.y} size={SIZE * 1.7} open={c.opened} />
+              <g
+                key={c.id}
+                transform={placed(c, upright)}
+                pointerEvents="none"
+                className={`chest-mark ${c.opened ? 'opened' : ''}`}
+                opacity={c.revealed === false ? 0.7 : 1}
+              >
+                <ChestShape x={0} y={0} size={SIZE * 1.7} open={c.opened} />
               </g>
             );
           })}
@@ -888,12 +932,11 @@ export function HexMap({
           {/* the illusion of Invoke Duplicity: a faint double of its cleric */}
           {tokens.map((t) => {
             if (!t.duplicate) return null;
-            const p = hexToPixel(t.duplicate.q, t.duplicate.r, SIZE);
             return (
-              <g key={`dup-${t.id}`} pointerEvents="none" className="duplicate-mark" opacity={0.75}>
+              <g key={`dup-${t.id}`} transform={placed(t.duplicate, upright)} pointerEvents="none" className="duplicate-mark" opacity={0.75}>
                 <title>{`${t.name} illúziója`}</title>
-                <circle cx={p.x} cy={p.y} r={SIZE * 0.6} fill={t.color} fillOpacity={0.3} stroke={t.color} strokeWidth={2} strokeDasharray="5 4" />
-                <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize={20}>
+                <circle r={SIZE * 0.6} fill={t.color} fillOpacity={0.3} stroke={t.color} strokeWidth={2} strokeDasharray="5 4" />
+                <text y={7} textAnchor="middle" fontSize={20}>
                   🎭
                 </text>
               </g>
@@ -904,6 +947,7 @@ export function HexMap({
             <TokenGlyph
               key={t.id}
               t={t}
+              turned={turned}
               selected={t.id === selectedId}
               target={t.id === targetId}
               imageKey={imageKey}
@@ -925,6 +969,7 @@ export function HexMap({
               <TokenGlyph
                 key={`gone-${g.id}`}
                 t={g}
+                turned={turned}
                 selected={false}
                 target={false}
                 imageKey={imageKey}
@@ -955,7 +1000,7 @@ export function HexMap({
                 <Flying key={shot.key} shot={shot} size={SIZE} onDone={() => setShots((list) => list.filter((x) => x.key !== shot.key))} />
               ))}
               {floats.map((f) => (
-                <Rising key={f.key} float={f} size={SIZE} onDone={() => setFloats((list) => list.filter((x) => x.key !== f.key))} />
+                <Rising key={f.key} float={f} size={SIZE} upright={upright} onDone={() => setFloats((list) => list.filter((x) => x.key !== f.key))} />
               ))}
             </g>
           )}
@@ -1025,6 +1070,7 @@ function Claw({ x, R, fresh, delay }: { x: number; R: number; fresh: boolean; de
 
 function TokenGlyph({
   t,
+  turned,
   selected,
   target,
   imageKey,
@@ -1040,6 +1086,8 @@ function TokenGlyph({
   onGone,
 }: {
   t: TokenView;
+  /** The map is turned (flat-top hexes): the token is turned back. */
+  turned: boolean;
   selected: boolean;
   target: boolean;
   imageKey?: string;
@@ -1090,7 +1138,7 @@ function TokenGlyph({
     if (!motion || motion.move.path.length < 2) return;
     moving.current?.cancel();
     moving.current =
-      anim.current?.animate(moveFrames(motion.move, SIZE), {
+      anim.current?.animate(moveFrames(motion.move, SIZE, turned), {
         duration: moveDuration(motion.move),
         delay: motion.delay,
         easing: moveEasing(motion.move),
@@ -1139,109 +1187,113 @@ function TokenGlyph({
       pointerEvents="none"
     >
       <g ref={anim}>
-        {turn && <circle r={R + 6} className="ring-turn" />}
-        {selected && <circle r={R + 3} className="ring-sel" />}
-        {target && <circle r={R + 8} className="ring-target" />}
-        {/* the way the hero looks: an arrowhead just outside the token, pointing where it faces */}
-        {facing !== null && (
-          <g transform={`rotate(${facingAngle(facing)})`} className="facing-arrow">
-            <title>Ebbe néz</title>
-            <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
-          </g>
-        )}
-        {/* a token with a picture has no disc and no rim of its own: the picture brings its frame, and the map shows through its clear parts */}
-        {face ? <circle r={R} fill="none" /> : <circle r={R} fill={t.color} className={`body ${t.kind}`} />}
-        {face && (
-          <>
-            <clipPath id={`face-${t.id}`}>
-              <circle r={R} />
-            </clipPath>
-            <image
-              className="face"
-              href={face}
-              x={-R}
-              y={-R}
-              width={R * 2}
-              height={R * 2}
-              preserveAspectRatio="xMidYMid slice"
-              clipPath={`url(#face-${t.id})`}
-              onError={() => setBroken(picture)}
-            />
-          </>
-        )}
-        {!face && (
-          <text className="tok-initials" dy=".35em" textAnchor="middle">
-            {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
-          </text>
-        )}
-        {t.dead && (
-          <text className="tok-skull" dy=".36em" textAnchor="middle">
-            ☠
-          </text>
-        )}
-        {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
-        {dying &&
-          !t.stable &&
-          Array.from({ length: Math.min(3, fails) }, (_, k) => <Claw key={k} x={(k - 1) * R * 0.55} R={R} fresh={k >= clawsAtFirst} delay={hit?.delay ?? 0} />)}
-        {dying && !t.stable && (
-          <g transform={`translate(0 ${R + 12})`}>
-            {[0, 1, 2].map((k) => (
-              <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
-            ))}
-          </g>
-        )}
-        {dying && t.stable && (
-          <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
-            🩹
-          </text>
-        )}
-        {hpPct !== null && (
-          <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
-            <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
-            <rect className="hp-fill" width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
-          </g>
-        )}
-        {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
-        {face && (
-          <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
-            {t.name}
-          </text>
-        )}
-        {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
-        {combat && !t.dead && (turn || t.reactionUsed) && (
-          <g transform={`translate(${R + 6} ${-6})`}>
-            {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
-            {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
-            <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
-          </g>
-        )}
-        {/* the light it carries */}
-        {t.carries && (
-          <g transform={`translate(${-R * 0.86} ${R * 0.5})`} className="tok-light" data-carries={t.carries}>
-            <circle r="7" />
-            <path d={iconPath('flame')} transform="scale(.5) translate(-12 -11.5)" />
-          </g>
-        )}
-        {/* conditions: a badge each in a row above the token, with the turns left when timed */}
-        {conds.map((c, i) => {
-          const left = t.conditionTurns?.[c.id];
-          return (
-            <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
-              <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
-              <text className="cond-icon" dy=".36em" textAnchor="middle">
-                {c.icon}
-              </text>
-              {left !== undefined && (
-                <g transform="translate(5.5 5.5)">
-                  <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
-                  <text className="cond-left" dy=".36em" textAnchor="middle">
-                    {left}
-                  </text>
-                </g>
-              )}
+        <g transform={turned ? UPRIGHT : undefined}>
+          {turn && <circle r={R + 6} className="ring-turn" />}
+          {selected && <circle r={R + 3} className="ring-sel" />}
+          {target && <circle r={R + 8} className="ring-target" />}
+          {/* the way the hero looks: an arrowhead just outside the token, pointing where it faces */}
+          {facing !== null && (
+            <g transform={`rotate(${facingAngle(facing) + (turned ? 90 : 0)})`} className="facing-arrow">
+              <title>Ebbe néz</title>
+              <path d={`M${R + 11} 0 L${R + 1} -7 L${R + 4} 0 L${R + 1} 7 Z`} />
             </g>
-          );
-        })}
+          )}
+          {/* a token with a picture has no disc and no rim of its own: the picture brings its frame, and the map shows through its clear parts */}
+          {face ? <circle r={R} fill="none" /> : <circle r={R} fill={t.color} className={`body ${t.kind}`} />}
+          {face && (
+            <>
+              <clipPath id={`face-${t.id}`}>
+                <circle r={R} />
+              </clipPath>
+              <image
+                className="face"
+                href={face}
+                x={-R}
+                y={-R}
+                width={R * 2}
+                height={R * 2}
+                preserveAspectRatio="xMidYMid slice"
+                clipPath={`url(#face-${t.id})`}
+                onError={() => setBroken(picture)}
+              />
+            </>
+          )}
+          {!face && (
+            <text className="tok-initials" dy=".35em" textAnchor="middle">
+              {t.dead ? '' : t.down && !dying ? '✕' : initials(t.name)}
+            </text>
+          )}
+          {t.dead && (
+            <text className="tok-skull" dy=".36em" textAnchor="middle">
+              ☠
+            </text>
+          )}
+          {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
+          {dying &&
+            !t.stable &&
+            Array.from({ length: Math.min(3, fails) }, (_, k) => (
+              <Claw key={k} x={(k - 1) * R * 0.55} R={R} fresh={k >= clawsAtFirst} delay={hit?.delay ?? 0} />
+            ))}
+          {dying && !t.stable && (
+            <g transform={`translate(0 ${R + 12})`}>
+              {[0, 1, 2].map((k) => (
+                <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
+              ))}
+            </g>
+          )}
+          {dying && t.stable && (
+            <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
+              🩹
+            </text>
+          )}
+          {hpPct !== null && (
+            <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
+              <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
+              <rect className="hp-fill" width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
+            </g>
+          )}
+          {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
+          {face && (
+            <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
+              {t.name}
+            </text>
+          )}
+          {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
+          {combat && !t.dead && (turn || t.reactionUsed) && (
+            <g transform={`translate(${R + 6} ${-6})`}>
+              {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
+              {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
+              <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
+            </g>
+          )}
+          {/* the light it carries */}
+          {t.carries && (
+            <g transform={`translate(${-R * 0.86} ${R * 0.5})`} className="tok-light" data-carries={t.carries}>
+              <circle r="7" />
+              <path d={iconPath('flame')} transform="scale(.5) translate(-12 -11.5)" />
+            </g>
+          )}
+          {/* conditions: a badge each in a row above the token, with the turns left when timed */}
+          {conds.map((c, i) => {
+            const left = t.conditionTurns?.[c.id];
+            return (
+              <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
+                <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
+                <text className="cond-icon" dy=".36em" textAnchor="middle">
+                  {c.icon}
+                </text>
+                {left !== undefined && (
+                  <g transform="translate(5.5 5.5)">
+                    <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
+                    <text className="cond-left" dy=".36em" textAnchor="middle">
+                      {left}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </g>
       </g>
     </g>
   );

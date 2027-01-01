@@ -4,7 +4,7 @@ import { atlasImageUrl, detectTerrain, fitGrid, mapImageUrl, resampleTerrainRows
 import { uploadRoomMap, type Session } from './api';
 import { NumInput } from './Panels';
 import { importUvtt } from './uvttImport';
-import { gridOnPicture, type HexGridFound, type PictureFrame } from '@rpg/shared';
+import { cellCenterFraction, fractionToCell, gridOnPicture, moveTerrainRows, sizeOnScreen, type Hex, type HexGridFound, type PictureFrame } from '@rpg/shared';
 
 type Send = (m: ClientMsg) => void;
 
@@ -65,22 +65,35 @@ export async function applyAsBattleMap(
   feet: number,
   opacity = 1,
   follow = true,
-  /** The painted terrain to stretch over the new grid (the picture stays, only its grid changes). */
-  painted?: { rows: string[]; cols: number; count: number },
+  /** The grid the picture had: what was prepared on it (the painted terrain, the entry point) goes along onto the new one. */
+  was?: { rows: string[]; cols: number; count: number; frame?: PictureFrame; entrance: Hex | null },
 ): Promise<string> {
   if (!map.image) throw new Error('Ehhez a térképhez nincs kép.');
   const img = await loadImage(map.url ?? mapImageUrl(session.code, map.id, map.image, getImageKey()));
   const drawn = follow ? await drawnGrid(img) : null;
   const on = drawn && gridOnPicture(drawn.found, drawn.width, drawn.height);
+  const carry = (to: { cols: number; rows: number; frame?: PictureFrame }) => {
+    if (!was) return;
+    const from = { cols: was.cols, rows: was.count, frame: was.frame };
+    if (was.rows.some((r) => r))
+      send({
+        type: 'setTerrainRows',
+        rows: from.frame || to.frame ? moveTerrainRows(was.rows, from, to) : resampleTerrainRows(was.rows, was.cols, was.count, to.cols, to.rows),
+      });
+    if (was.entrance) {
+      const at = cellCenterFraction(from.cols, from.rows, was.entrance.q, was.entrance.r, from.frame);
+      send({ type: 'setEntrance', cell: fractionToCell(to.cols, to.rows, at.x, at.y, to.frame) });
+    }
+  };
   if (on) {
     send({ type: 'setBattleBackground', mapId: map.id, rows: on.rows, cols: on.cols, frame: on.frame, feetPerHex: feet, opacity });
-    return `A pálya a képre rajzolt rácsot követi: ${on.cols} × ${on.rows} mező.`;
+    carry(on);
+    return `A pálya a képre rajzolt rácsot követi: ${sizeOnScreen(on.cols, on.rows, on.frame)} mező${on.frame.turned ? ', fekvő hatszögekkel' : ''}.`;
   }
   const g = fitGrid(img.naturalWidth / img.naturalHeight, rows); // never more columns than a grid may have
   send({ type: 'setBattleBackground', mapId: map.id, rows: g.rows, cols: g.cols, feetPerHex: feet, opacity });
-  if (painted) send({ type: 'setTerrainRows', rows: resampleTerrainRows(painted.rows, painted.cols, painted.count, g.cols, g.rows) });
+  carry(g);
   if (!follow) return '';
-  if (drawn?.found.flat) return 'A képen fekvő (lapos tetejű) hatszögek vannak, a játék rácsa álló: exportáld a térképet álló hatszögekkel vagy rács nélkül.';
   return drawn
     ? 'A képre rajzolt rács túl sűrű vagy túl ritka, a pálya a sorszám szerint készült.'
     : 'A képen nem látszik hatszögrács, a pálya a sorszám szerint készült.';
@@ -117,7 +130,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
   const [gridNote, setGridNote] = useState('');
   const [prevRows, setPrevRows] = useState<string[] | null>(null); // the terrain before the last detection, for the undo
 
-  /** Put `map` under the grid; on the world editor's table the painted terrain is stretched along with a new grid. */
+  /** Put `map` under the grid; on the world editor's table what was prepared goes along onto a new grid. */
   const lay = async (map: { id: string; image: string | null; url?: string }) => {
     const { cols, rows, terrainRows } = view.battle;
     const note = await applyAsBattleMap(
@@ -128,7 +141,7 @@ export function BattleBackgroundTools({ view, send, session }: { view: RoomView;
       feet,
       bg?.opacity ?? 1,
       follow,
-      table && !bg?.frame && terrainRows.some((r) => r) ? { rows: terrainRows, cols, count: rows } : undefined,
+      table ? { rows: terrainRows, cols, count: rows, frame: bg?.frame, entrance: view.battle.entrance ?? null } : undefined,
     );
     setGridNote(note);
   };

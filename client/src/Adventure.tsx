@@ -13,6 +13,7 @@ import {
   emptyScene,
   COINS,
   coinValue,
+  sizeOnScreen,
 } from '@rpg/shared';
 import { NumInput } from './Panels';
 import { rulesUiFor } from './rules';
@@ -566,7 +567,7 @@ export function AdventureModal({
                         🎬 Jelenet indítása
                       </button>
                       <span className="small">
-                        {scene.battle.cols}×{scene.battle.rows} mező, {scene.battle.feetPerHex} láb/mező
+                        {sizeOnScreen(scene.battle.cols, scene.battle.rows, scene.battle.frame).replaceAll(' ', '')} mező, {scene.battle.feetPerHex} láb/mező
                         {scene.battle.chests?.length ? `, ${scene.battle.chests.length} láda` : ''}
                       </span>
                       <button

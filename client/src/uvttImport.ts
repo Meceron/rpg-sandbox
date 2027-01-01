@@ -1,5 +1,5 @@
 // A Universal VTT file (Dungeon Alchemist, Dungeondraft ...) onto the battle map: its picture, its grid, its walls and doors.
-import { gridOnPicture, readUvtt, uvttLights, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
+import { gridOnPicture, readUvtt, sizeOnScreen, uvttLights, uvttWalls, type ClientMsg, type HexGridFound } from '@rpg/shared';
 import { uploadRoomMap, type Session } from './api';
 import { drawnGrid, loadImage } from './BattleTools';
 import { jpegSize, type SmallPicture } from '@rpg/shared';
@@ -78,9 +78,11 @@ export async function importUvtt(send: (m: ClientMsg) => void, session: Session,
     const size = w / map.width;
     const drawn = await drawnGrid(img);
     const k = drawn ? w / drawn.width : 1;
-    const fits = drawn && !drawn.found.flat && Math.abs(drawn.found.size * k - size) < size * 0.02;
+    const fits = drawn && Math.abs(drawn.found.size * k - size) < size * 0.02;
     // (without one: like Dungeon Alchemist draws it, so the map with and without the grid lie the same)
-    const found: HexGridFound = { size, flat: false, x: fits ? drawn.found.x * k : size / 2, y: fits ? drawn.found.y * k : size * 0.04, clarity: 0 };
+    const found: HexGridFound = fits
+      ? { size, flat: drawn.found.flat, x: drawn.found.x * k, y: drawn.found.y * k, clarity: 0 }
+      : { size, flat: false, x: size / 2, y: size * 0.04, clarity: 0 };
     const grid = gridOnPicture(found, w, h);
     if (!grid) throw new Error('A térkép túl nagy vagy túl kicsi a harci pályához.');
     const walls = uvttWalls(map, grid.cols, grid.rows, grid.frame);
@@ -90,8 +92,7 @@ export async function importUvtt(send: (m: ClientMsg) => void, session: Session,
     send({ type: 'setBattleBackground', mapId: up.id, ...grid, feetPerHex: 5, opacity, walls, lights });
     send({ type: 'setTerrainRows', rows: [] }); // what was painted belonged to the old map
     const doors = walls.filter((x) => x.kind !== 'wall').length;
-    const flat = drawn?.found.flat ? ' A képen fekvő hatszögek vannak, a játék rácsa álló: a kettő nem esik egybe.' : '';
-    return `Kész: ${grid.cols} × ${grid.rows} mező, ${walls.length - doors} faldarab, ${doors} ajtó, ${lights.length} fény.${lights.length ? ' A fények akkor látszanak, ha a Köd fülön félhomályt vagy sötétet állítasz.' : ''}${flat}`;
+    return `Kész: ${sizeOnScreen(grid.cols, grid.rows, grid.frame)} mező, ${walls.length - doors} faldarab, ${doors} ajtó, ${lights.length} fény.${lights.length ? ' A fények akkor látszanak, ha a Köd fülön félhomályt vagy sötétet állítasz.' : ''}`;
   } finally {
     URL.revokeObjectURL(url);
   }

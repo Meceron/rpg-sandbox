@@ -12,6 +12,7 @@ import {
   inBounds,
   offsetToAxial,
   reachable,
+  onScreen,
   readUvtt,
   sightBlocked,
   stepBlocked,
@@ -122,5 +123,13 @@ test('readUvtt: walls and doors land where the picture shows them, the rim of th
   );
   assert.ok(Math.abs(walls[2].x1 - 4.5 * k) < 1e-3 && Math.abs(walls[2].y2 - 5 * k) < 1e-3);
   assert.ok(cellsAlong(walls[2], 10, 9).length >= 2);
+  // on a picture with flat-top hexes the same walls lie turned with it: 10 squares across are 10 * k of the frame's height
+  const turned = uvttWalls(map, 9, 12, { x: 0, y: -k / 2, w: 8 * k, h: 10 * k, turned: true });
+  const shown = (w: ThinWall) => [onScreen({ x: w.x1, y: w.y1 }, true), onScreen({ x: w.x2, y: w.y2 }, true)];
+  const [p] = shown(turned.find((w) => w.kind === 'door')!);
+  const [far] = shown(turned.find((w) => w.kind === 'wall')!);
+  assert.ok(Math.abs(p.x - far.x) < 1e-3 || Math.abs(p.y - far.y) < 1e-3, 'the door is in line with the wall, as in the file');
+  const corner = onScreen({ x: 0, y: -k / 2 + 10 * k }, true); // the upper left corner of the picture
+  assert.ok(Math.abs(p.x - corner.x - 5 * k) < 1e-3, 'five squares from the left');
   for (const bad of ['', '{}', '[1]', 'null', '{"resolution":{"map_size":{"x":3,"y":3},"pixels_per_grid":50}}']) assert.throws(() => readUvtt(bad), /VTT|kép/);
 });

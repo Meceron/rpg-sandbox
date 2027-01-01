@@ -3,7 +3,7 @@
 // draws once; a movement only slides and scales that layer, like a picture in a game. When the map stands still close by, the part on
 // the screen gets a second, sharp sheet over it.
 import { TERRAINS, hexToPixel, offsetToAxial, type Terrain } from '@rpg/shared';
-import { visibleRect, type MapRect, type Pan } from './mapView';
+import { TURN, UPRIGHT, rectOffScreen, rectOnScreen, visibleRect, type MapRect, type Pan } from './mapView';
 
 /** A cell, as far as its drawing needs it. */
 export interface GroundCell {
@@ -123,9 +123,11 @@ export interface Under {
 }
 interface Sheet {
   svg: SVGSVGElement;
+  /** What is drawn goes in here: on a turned map it is turned. */
+  root: SVGGElement;
   /** The screen's pixels per map unit it is drawn at. */
   scale: number;
-  /** The part of the map that is on it. */
+  /** The part of the map that is on it, as the screen shows it. */
   at: MapRect;
   /** The blocks on it, and what they were drawn from. */
   drawn: Map<string, { from: string; g: SVGGElement }>;
@@ -148,12 +150,15 @@ export class CellLayer {
 
   /**
    * @param holder the element that shows it, as big as the map's window
+   * @param box the whole map, as the screen shows it
    * @param count how many cells the map has
+   * @param turned the cells and the picture's place are given in the grid's geometry, the screen shows them turned
    */
   constructor(
     private readonly holder: HTMLElement,
     private readonly box: MapRect,
     private readonly count: number,
+    private readonly turned = false,
   ) {}
 
   destroy(): void {
@@ -172,8 +177,9 @@ export class CellLayer {
 
   private sheet(scale: number, at: MapRect, dpr: number): Sheet {
     const svg = svgEl('svg', { preserveAspectRatio: 'none' });
+    const root = svg.appendChild(svgEl('g', this.turned ? { transform: TURN } : {}));
     this.holder.append(svg);
-    const s: Sheet = { svg, scale, at, drawn: new Map() };
+    const s: Sheet = { svg, root, scale, at, drawn: new Map() };
     this.resize(s, scale, at, dpr);
     return s;
   }
@@ -184,7 +190,7 @@ export class CellLayer {
     s.svg.style.width = `${(at.w * scale) / dpr}px`;
     s.svg.style.height = `${(at.h * scale) / dpr}px`;
     // inside the map the drawing has no holes: told so, the browser does not draw what is under it at all
-    s.svg.style.background = covers(this.under?.at ?? this.box, at) ? (this.inks.bottom?.fill ?? '') : '';
+    s.svg.style.background = covers(this.under ? rectOnScreen(this.under.at, this.turned) : this.box, at) ? (this.inks.bottom?.fill ?? '') : '';
     this.fill(s);
   }
 
@@ -194,11 +200,12 @@ export class CellLayer {
   }
 
   /** Bring a sheet's drawing up to date: what has not changed on it stays, so the browser need not draw that again. */
-  private fill({ svg, at, drawn }: Sheet): void {
+  private fill({ root, at: shown, drawn }: Sheet): void {
+    const at = rectOffScreen(shown, this.turned);
     const put = (id: string, from: string, make: () => SVGElement[]) => {
       const old = drawn.get(id);
       if (old?.from === from) return;
-      const g = old?.g ?? svg.appendChild(svgEl('g'));
+      const g = old?.g ?? root.appendChild(svgEl('g'));
       g.replaceChildren(...make());
       drawn.set(id, { from, g });
     };
@@ -208,7 +215,17 @@ export class CellLayer {
     put('under', JSON.stringify([under, this.inks.bottom]), () => {
       if (!under) return [];
       const { x, y, w, h } = under.at;
-      const image = svgEl('image', { href: under.url, x, y, width: w, height: h, opacity: under.opacity, preserveAspectRatio: 'none' });
+      const up = rectOnScreen(under.at, this.turned); // the picture itself stays upright
+      const image = svgEl('image', {
+        href: under.url,
+        x: up.x,
+        y: up.y,
+        width: up.w,
+        height: up.h,
+        opacity: under.opacity,
+        preserveAspectRatio: 'none',
+        ...(this.turned ? { transform: UPRIGHT } : {}),
+      });
       return [this.stroke('bottom', `M${x} ${y}h${w}v${h}h${-w}z`), image];
     });
     const seen = this.blocks.filter((b) => touches(b, at));
@@ -227,7 +244,7 @@ export class CellLayer {
     const veil = joinBlocks(this.veil.filter((b) => touches(b, at)));
     put('veil', look + JSON.stringify([...veil]), () => [...veil].map(([ink, d]) => this.stroke(ink, d)));
     const top = drawn.get('veil')!.g;
-    if (svg.lastChild !== top) svg.append(top); // over the blocks that came later
+    if (root.lastChild !== top) root.append(top); // over the blocks that came later
   }
 
   /** Show what the window shows at a view; `still`: the map stands there, else it is on its way. */
