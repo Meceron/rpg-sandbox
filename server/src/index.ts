@@ -80,6 +80,7 @@ import {
   wildFormList,
 } from './rooms';
 import { buildView } from './roomView';
+import { sceneMap } from './passages';
 import { heroNames, roomSummary } from './homeView';
 import { loadCatalog } from './catalog';
 import { lexiconStatus } from './import/tools';
@@ -985,6 +986,20 @@ app.post('/api/rooms/:code/scene-table', sceneTableLimit, (req, res) => {
     if (e instanceof UserError) return res.status(400).json({ error: e.message });
     throw e;
   }
+});
+
+// The map of a scene as its DM picks a cell on it (the two ends of a passage). Asked for on any table of the adventure.
+app.get('/api/rooms/:code/scene-map/:sceneId', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const table = tableOf(String(req.params.code));
+  const room = table && homeOf(table);
+  if (!room || actorIn(room, user)?.role !== 'dm') return res.status(404).json({ error: 'Nincs ilyen kaland.' });
+  const scene = room.adventure.scenes.find((s) => s.id === req.params.sceneId);
+  const map = scene && sceneMap(room, scene);
+  if (!map) return res.status(404).json({ error: 'Ennek a jelenetnek még nincs pályája.' });
+  const image = map.mapId ? (map.atlas ? atlasImageFile(room, map.mapId) : (room.world.maps.find((m) => m.id === map.mapId)?.file ?? null)) : null;
+  res.json({ ...map, image });
 });
 
 /** The atlas of a world was changed outside the tables: the ones that show its maps follow. */

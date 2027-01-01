@@ -31,6 +31,7 @@ import { ShopModal } from './Shop';
 import { LootRollWindow } from './Chests';
 import type { Furnishing } from './Furniture';
 import type { Building } from './SceneBuilder';
+import { PassageDialog } from './Passages';
 import { WorldMapModal } from './WorldMap';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { MAP_CELL, showIfAway } from './mapView';
@@ -47,7 +48,7 @@ export type TableEditor = DmEditor & {
 };
 
 /** What the DM's next click on the map puts there. */
-export type Placing = 'chest' | 'entrance' | { monsterId: string; name: string; count: number; hidden: boolean; rollHp: boolean } | null;
+export type Placing = 'chest' | 'entrance' | 'passage' | { monsterId: string; name: string; count: number; hidden: boolean; rollHp: boolean } | null;
 
 export function RoomScreen({
   session,
@@ -86,6 +87,7 @@ export function RoomScreen({
   const [rulesOpen, setRulesOpen] = useState(false);
   const [placing, setPlacing] = useState<Placing>(null); // the DM's next click on the map puts this there
   const [furnishing, setFurnishing] = useState<Furnishing | null>(null); // the DM is arranging the furniture
+  const [passageAt, setPassageAt] = useState<{ q: number; r: number } | null>(null); // a new passage opens here
   const [doorCell, setDoorCell] = useState<{ q: number; r: number } | null>(null); // the lock dialog of a door
   const [adventureOpen, setAdventureOpen] = useState(!!startScene);
   const [worldOpen, setWorldOpen] = useState(false);
@@ -255,17 +257,22 @@ export function RoomScreen({
                 send({ type: 'setEntrance', cell: { q, r } });
                 setPlacing(null);
               }
-            : placing
-              ? (q, r) =>
-                  send({
-                    type: 'spawnMonster',
-                    monsterId: placing.monsterId,
-                    count: placing.count,
-                    hidden: placing.hidden,
-                    rollHp: placing.rollHp,
-                    at: { q, r },
-                  })
-              : null
+            : placing === 'passage'
+              ? (q, r) => {
+                  setPassageAt({ q, r });
+                  setPlacing(null);
+                }
+              : placing
+                ? (q, r) =>
+                    send({
+                      type: 'spawnMonster',
+                      monsterId: placing.monsterId,
+                      count: placing.count,
+                      hidden: placing.hidden,
+                      rollHp: placing.rollHp,
+                      at: { q, r },
+                    })
+                : null
       }
       roomCode={view.code}
       furnishing={
@@ -380,6 +387,9 @@ export function RoomScreen({
         />
       )}
       {rulesOpen && <RulesSearchModal view={view} items={items} monsters={isDm ? monsters : null} onClose={() => setRulesOpen(false)} />}
+      {passageAt && view.sceneOnTable && (
+        <PassageDialog view={view} send={send} sceneId={view.sceneOnTable} cell={passageAt} onClose={() => setPassageAt(null)} />
+      )}
       {doorCell && <DoorDialog view={view} send={send} cell={doorCell} onClose={() => setDoorCell(null)} />}
       {rewardOpen && isDm && <RewardModal view={view} send={send} onClose={() => setRewardOpen(false)} />}
       {sheetsOpen && (

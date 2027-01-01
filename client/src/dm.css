@@ -371,16 +371,16 @@
   width: 100%;
   height: 100%;
 }
-.minimap .hex {
+:is(.minimap, .cell-picker) .hex {
   stroke: none;
 }
 .minimap-fog {
   fill: #04050a;
 }
-.minimap .has-bg .hex {
+:is(.minimap, .cell-picker) .has-bg .hex {
   fill-opacity: 0.35;
 }
-.minimap .has-bg .hex.t-floor {
+:is(.minimap, .cell-picker) .has-bg .hex.t-floor {
   fill: transparent;
 }
 .minimap-marks {

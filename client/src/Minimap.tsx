@@ -12,7 +12,7 @@ const FRAME_MS = 120;
 const boxAt = (p: { x: number; y: number }) => `M${Math.round(p.x - 28.5)} ${Math.round(p.y - 25)}h57v50h-57z`;
 
 /** The ground: one path per terrain type, drawn again only when the terrain changes; the box is the picture's place (numbers, so that memo sees no change). */
-const Ground = memo(function Ground({
+export const Ground = memo(function Ground({
   terrainKey,
   cols,
   rows,

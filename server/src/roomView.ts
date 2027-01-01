@@ -45,6 +45,7 @@ import {
 } from './room-core';
 import { atlasMapById, mapFileOf, atlasMaps, engineFor, atlasImageFile, worldOf, attachedIds } from './rooms';
 import { mapsInUse, sceneBrief } from './scenes';
+import { passageViews, sceneOnTable } from './passages';
 import { shopView } from './shop';
 
 // ---------- per-client views ----------
@@ -256,7 +257,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       if (explored.has(k) || neighbors({ q, r }).some((n) => explored.has(hexKey(n.q, n.r)))) known[k] = v;
     }
   }
-  const { terrain: _full, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
+  const { terrain: _full, scene: _scene, ...battleRest } = b; // the terrain goes out as text rows, not as an object per cell
   const turn = b.combat.turnTokenId;
   const bgFile = !b.background
     ? null
@@ -268,6 +269,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     // a player knows the thin walls beside the cells their heroes have seen
     ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
     furniture: (b.furniture ?? []).filter((f) => dm || (f.kind !== 'glow' && (!hideFromPlayers || explored.has(hexKey(f.q, f.r))))),
+    passages: passageViews(room, dm).filter((p) => dm || !hideFromPlayers || explored.has(hexKey(p.q, p.r))),
     light: b.ambient ? lightRows(litMap(room), lampsOf(room), hideFromPlayers ? visible : undefined, night) : null,
     chests: (b.chests ?? []).filter((c) => dm || c.revealed).map((c) => (dm ? c : { id: c.id, q: c.q, r: c.r, name: c.name, opened: c.opened })),
     // trailing floor is the default and left out: an empty row costs nothing on the wire (parseTerrainRows reads missing cells as floor)
@@ -337,6 +339,7 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
       .filter((c): c is Character => !!c),
     // The adventure never leaves the DM's view; players only get what was shared into the journal.
     adventure: dm ? { ...room.adventure, scenes: room.adventure.scenes.map(sceneBrief) } : null,
+    ...(dm && sceneOnTable(room) ? { sceneOnTable: sceneOnTable(room)!.id } : {}),
     journal: room.journal,
     world: worldView(room, dm),
     atlas: atlasView(room, dm),

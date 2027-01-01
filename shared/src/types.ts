@@ -3,6 +3,7 @@ import type { HeroAbility } from './heroAbility';
 import type { HandItem } from './hands';
 import type { Coins } from './money';
 import type { Furniture, FurnitureImage } from './furniture';
+import type { Passage, PassageView } from './passages';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { axialToOffset, cellCenterFraction, fractionToCell, hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
@@ -607,6 +608,8 @@ export interface BattleState {
   furniture?: Furniture[];
   /** The light there is without lamps; absent = day (see light.ts). */
   ambient?: Ambient;
+  /** The scene whose map this is, and which version of that map (see passages.ts of the server). */
+  scene?: { id: string; made: string };
 }
 
 /** A lock on a door: how hard it is to pick, and the name of the key that opens it (an item of the hero's character), if there is one. */
@@ -711,7 +714,9 @@ export interface FogView {
 /** Fog of war is on by default for a battle map that has a picture or lies in the dark; the DM can switch it either way. */
 export const fogEnabled = (b: Pick<BattleState, 'fog' | 'background' | 'ambient'>): boolean => b.fog?.enabled ?? (!!b.background || b.ambient === 'dark');
 
-export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests' | 'furniture'> {
+export interface BattleView extends Omit<BattleState, 'tokens' | 'fog' | 'terrain' | 'zones' | 'locks' | 'chests' | 'furniture' | 'scene'> {
+  /** The passages to other scenes (a player: the ones that are not secret, where the heroes have been). */
+  passages: PassageView[];
   /** The furniture (a player: only where the heroes have been). */
   furniture: Furniture[];
   /** The DM: every chest; a player: the ones found, without their contents. */
@@ -863,6 +868,8 @@ export interface RoomView {
   characters: Character[];
   /** DM only (null for players). */
   adventure: Adventure | null;
+  /** DM only: the scene whose map is on the table, as far as it is known. */
+  sceneOnTable?: string;
   /** What the DM shared with the table; visible to everyone. */
   journal: JournalEntry[];
   /** Maps: the DM sees everything, players only shared maps with revealed pins. */
@@ -1090,6 +1097,11 @@ export type ClientMsg =
   | { type: 'saveSceneBattle'; sceneId?: string }
   /** DM: put the table back into the battle saved in a scene. */
   | { type: 'startSceneBattle'; sceneId: string }
+  /** DM: join two scenes, or change what joins them (`id`). */
+  | { type: 'savePassage'; passage: Omit<Passage, 'id'> & { id?: string } }
+  | { type: 'removePassage'; id: string }
+  /** DM: the whole party goes through a passage of the map on the table, to the scene at its other end. */
+  | { type: 'usePassage'; id: string }
   /** DM: give a scene's loot item to a character (added to their equipment). */
   | { type: 'awardLoot'; sceneId: string; lootId: string; characterId: string } // money loot: 'party' shares it equally
   /** Money moves: DM gives (to) or takes (from); a player pays out of their own purse (from), to another hero (to) or away. */

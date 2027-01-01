@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { FURNITURE_LIMITS, inBounds, isStairs, sanitizeFurniture, stairsEnd, type ClientMsg, type FurnitureImage } from '@rpg/shared';
 import { type Actor, type Room, UserError, heroCells } from './room-core';
+import { keepingPlaces } from './passages';
 import { discover } from './rooms';
 
 const newId = () => randomBytes(4).toString('hex');
@@ -65,7 +66,9 @@ export function furnitureMessage(room: Room, actor: Actor, msg: ClientMsg): bool
       room.furnitureImages = (room.furnitureImages ?? []).filter((x) => x.file !== msg.file);
       // the things drawn with it go too, on the table and in the saved scenes
       if (b.furniture) b.furniture = b.furniture.filter((x) => x.image !== msg.file);
-      for (const s of room.adventure.scenes) if (s.battle?.furniture) s.battle.furniture = s.battle.furniture.filter((x) => x.image !== msg.file);
+      keepingPlaces(room, () => {
+        for (const s of room.adventure.scenes) if (s.battle?.furniture) s.battle.furniture = s.battle.furniture.filter((x) => x.image !== msg.file);
+      });
       return true;
     }
     default:

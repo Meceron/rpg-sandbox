@@ -29,6 +29,7 @@ import { FurnitureEdit, FurnitureTools, StairsButton, furnitureName, type Furnis
 import { Icon, type IconName, type Plate } from './icons';
 import { LightPanel } from './LightPanel';
 import { BattleMapGenerator } from './MapGenerator';
+import { PassageButtons, PassageList } from './Passages';
 import { PinCommands, PinForm, PinStage, type PinsState } from './MapPins';
 import { Minimap } from './Minimap';
 import { GridTools, InitiativePanel, LogPanel, NewTokenTools, NumInput, TokenPanel, startFight } from './Panels';
@@ -93,6 +94,7 @@ const SHAPE_TILES: Record<BrushShape, [string, IconName]> = {
   rect: ['Téglalap', 'rect'],
   fill: ['Kitöltés', 'fill'],
 };
+const NO_SCENE = 'Ez a pálya nem tartozik jelenethez. Indíts el egy jelenetet a Kaland ablakban, vagy mentsd el ezt jelenetnek.';
 const DOOR_HINT = 'Kész ajtón: jobb klikk nyitja és csukja, Shift + jobb klikk reteszeli, Alt + jobb klikk a zárát állítja.';
 
 export interface DmRoomProps {
@@ -245,6 +247,21 @@ export function DmRoom(p: DmRoomProps) {
       name: 'Ládák',
       node: <ChestTools view={view} send={send} items={p.items} picking={placing === 'chest'} setPicking={(on) => setPlacing(on ? 'chest' : null)} />,
     },
+    ...(world
+      ? []
+      : [
+          {
+            id: 'passages',
+            name: 'Átjárók',
+            node: (
+              <section className="panel">
+                <h3>🚪 Átjárók</h3>
+                <p className="muted small">Ezek kötik össze ezt a pályát a kaland többi jelenetével. Ha egy hős rálép, nálad megjelenik az átlépés gombja.</p>
+                {view.sceneOnTable ? <PassageList view={view} send={send} sceneId={view.sceneOnTable} live={!editor} /> : <p>{NO_SCENE}</p>}
+              </section>
+            ),
+          },
+        ]),
     ...(editor
       ? [
           editor.kind === 'map'
@@ -267,6 +284,21 @@ export function DmRoom(p: DmRoomProps) {
       disabled={tool !== id && (empty[id] || (extra.needsToken && !selected))}
       onClick={() => toggle(id)}
     />
+  );
+
+  const passageCommands = () => (
+    <>
+      <Command
+        name="Új átjáró"
+        icon="door"
+        plate="gold"
+        title={view.sceneOnTable ? 'Kattints arra a mezőre, ahol a barlangbejárat, kapu vagy ajtó van, aztán válaszd ki, hová vezet' : NO_SCENE}
+        on={placing === 'passage'}
+        disabled={!view.sceneOnTable}
+        onClick={() => setPlacing(placing === 'passage' ? null : 'passage')}
+      />
+      {panel('passages', 'Átjárók', 'link', 'steel', { badge: battle.passages.length, title: 'A pálya átjárói más jelenetekbe: módosítás, törlés, átlépés' })}
+    </>
   );
 
   const offMap = view.characters.filter((c) => !battle.tokens.some((t) => t.characterId === c.id));
@@ -497,6 +529,7 @@ export function DmRoom(p: DmRoomProps) {
           }
           onClick={() => send({ type: 'saveSceneBattle' })}
         />
+        {passageCommands()}
       </>
     ),
     map: () => (
@@ -506,6 +539,7 @@ export function DmRoom(p: DmRoomProps) {
         {world
           ? panel('info', 'Adatok', 'scroll', 'wood', { title: 'Név, fajta, hová tartozik, leírás, törlés' })
           : panel('info', 'Szövegek', 'scroll', 'wood', { title: 'A jelenet neve, a történet és a felolvasandó szöveg' })}
+        {!world && passageCommands()}
       </>
     ),
     pins: () => world && <PinCommands pins={world.pins} />,
@@ -525,25 +559,27 @@ export function DmRoom(p: DmRoomProps) {
       ? 'Kattints egy mezőre, oda kerül a láda.'
       : placing === 'entrance'
         ? 'Kattints egy mezőre, ott lép be a csapat.'
-        : placing
-          ? `Kattints egy mezőre, oda kerül: ${placing.count > 1 ? `${placing.count}× ` : ''}${placing.name}. (Esc: elég)`
-          : mode === 'terrain'
-            ? brush
-              ? `${BRUSH_SHAPES[p.brushShape].hint}${isDoor(brush) ? ` ${DOOR_HINT}` : ''}`
-              : wallTool === 'erase'
-                ? 'Kattints egy vékony falra vagy ajtóra, és eltűnik. (Esc: elég)'
-                : wallTool
-                  ? `Húzz egy vonalat a térképen, oda kerül: ${THIN_NAMES[wallTool].toLowerCase()}. (Esc: elég)`
-                  : 'Válassz terepet, aztán fess vele a térképen.'
-            : mode === 'furniture'
-              ? furnishing?.place
-                ? `Kattints a térképre, oda kerül: ${furnitureName(view, furnishing.place)}. (Esc: elég)`
-                : 'Válassz tárgyat, vagy húzd odébb, ami már a pályán van.'
-              : turn
-                ? `${turn.name} van soron.`
-                : world && !battle.backgroundImage
-                  ? 'Ehhez a térképhez még nincs kép: a Térkép fülön tölthetsz fel vagy generálhatsz egyet.'
-                  : '';
+        : placing === 'passage'
+          ? 'Kattints arra a mezőre, ahol az átjáró van.'
+          : placing
+            ? `Kattints egy mezőre, oda kerül: ${placing.count > 1 ? `${placing.count}× ` : ''}${placing.name}. (Esc: elég)`
+            : mode === 'terrain'
+              ? brush
+                ? `${BRUSH_SHAPES[p.brushShape].hint}${isDoor(brush) ? ` ${DOOR_HINT}` : ''}`
+                : wallTool === 'erase'
+                  ? 'Kattints egy vékony falra vagy ajtóra, és eltűnik. (Esc: elég)'
+                  : wallTool
+                    ? `Húzz egy vonalat a térképen, oda kerül: ${THIN_NAMES[wallTool].toLowerCase()}. (Esc: elég)`
+                    : 'Válassz terepet, aztán fess vele a térképen.'
+              : mode === 'furniture'
+                ? furnishing?.place
+                  ? `Kattints a térképre, oda kerül: ${furnitureName(view, furnishing.place)}. (Esc: elég)`
+                  : 'Válassz tárgyat, vagy húzd odébb, ami már a pályán van.'
+                : turn
+                  ? `${turn.name} van soron.`
+                  : world && !battle.backgroundImage
+                    ? 'Ehhez a térképhez még nincs kép: a Térkép fülön tölthetsz fel vagy generálhatsz egyet.'
+                    : '';
 
   return (
     <>
@@ -593,6 +629,7 @@ export function DmRoom(p: DmRoomProps) {
           {hint}
         </p>
         <div className="stage-alerts">
+          {!p.free && !editor && <PassageButtons view={view} send={send} />}
           {!p.free && mode === 'play' && <StairsButton view={view} send={send} token={selected} />}
           {selected?.hp !== undefined && ui.tokenAlerts?.map((A, i) => <A key={i} view={view} send={send} token={selected} canRoll />)}
         </div>

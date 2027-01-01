@@ -111,7 +111,8 @@ import { chestMessage, giveItem } from './chests';
 import { furnitureMessage } from './furniture';
 import { shopMessage } from './shop';
 import './modules'; // loads the rule / world / lexicon modules into the registry
-import { snapshotBattle, applySceneBattle, placeEnemies, tidySceneMaps } from './scenes';
+import { snapshotBattle, placeEnemies, tidySceneMaps } from './scenes';
+import { dropLostPlaces, enterScene, onScene, passageMessage, leaving } from './passages';
 import { followLeader, goOverStairs, PENALTY_ROOM, walkOptions, walkAlong, setFollows } from './movement';
 
 /** The rules engine of a room: the code of its rule system (see rules/engine.ts); a system without an engine plays with no rules. */
@@ -506,6 +507,7 @@ export function layOutMap(room: Room, map: AtlasMap, cfg: AtlasBattle): void {
   b.combat = { active: false, round: 0, turnTokenId: null };
   for (const t of b.tokens) t.initiative = null;
   resetMovement(room);
+  delete b.scene;
   const monsters = cfg.tokens?.length ? new Set(catalogOf(room.rulesetId, room.worldId).monsters.map((m) => m.id)) : null;
   // an enemy whose bestiary entry this adventure does not have stands there with its own numbers
   if (monsters)
@@ -517,7 +519,7 @@ export function layOutMap(room: Room, map: AtlasMap, cfg: AtlasBattle): void {
 }
 
 /** The party moves to an atlas map. A battle map becomes the hex battle (resumed if the party was already there). */
-function travel(room: Room, mapId: string | null, fresh: boolean): void {
+export function travel(room: Room, mapId: string | null, fresh: boolean): void {
   const here = room.atlas;
   if (mapId === null) {
     here.locationId = null;
@@ -538,8 +540,10 @@ function travel(room: Room, mapId: string | null, fresh: boolean): void {
   const cfg = map.battle!;
   const resume = !fresh && !!b.background?.atlas && b.background.mapId === map.id;
   if (!resume) {
+    const left = leaving(room);
     layOutMap(room, map, cfg);
     gatherHeroes(room, cfg.entrance.x, cfg.entrance.y);
+    left();
   }
   addLog(room, `🧭 A csapat ide érkezett: ${map.name}${resume ? ' (folytatják)' : ''}.`);
 }
@@ -660,6 +664,7 @@ const NOT_ON_A_WORKSHOP = new Set<ClientMsg['type']>([
   'saveAdventure',
   'saveSceneBattle',
   'startSceneBattle',
+  'usePassage',
   'dropSceneBattle',
   'awardLoot',
   'spawnEncounter',
@@ -683,6 +688,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
   if (chestMessage(room, actor, msg)) return;
   if (furnitureMessage(room, actor, msg)) return;
   if (shopMessage(room, actor, msg)) return;
+  if (passageMessage(room, actor, msg)) return;
   // the messages of the room's rule system (attack, cast, ...) and its open "rule" channel
   const engine = engineFor(room);
   const own = engine.messages[msg.type] as ((room: Room, actor: Actor, msg: ClientMsg) => void) | undefined;
@@ -892,6 +898,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (msg.mapId === null) {
         if (table) throw new UserError('A világ térképének a képe csak másikra cserélhető.');
         b.background = null;
+        delete b.scene;
         return;
       }
       // on the world editor's table the one picture is that of the atlas map itself
@@ -902,6 +909,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const same =
         b.background?.mapId === map.id && (table ? table.file === map.file : linked || !b.background.atlas) && msg.cols === undefined && msg.rows === undefined;
       if (table) table.file = map.file;
+      if (b.background?.mapId !== map.id) delete b.scene; // another place from now on
       if (msg.walls !== undefined) {
         const walls = cleanWalls(msg.walls);
         if (walls.length) b.walls = walls;
@@ -1219,7 +1227,9 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
     case 'saveAdventure': {
       ensureDm(actor);
       const old = new Map(room.adventure.scenes.map((s) => [s.id, s]));
-      room.adventure = sanitizeAdventure(msg.adventure, () => newId(4));
+      // (the passages have messages of their own: a window that does not send them leaves them as they are)
+      const passages = msg.adventure?.passages ?? room.adventure.passages;
+      room.adventure = sanitizeAdventure({ ...msg.adventure, passages }, () => newId(4));
       // what the editor does not write stays as it is here: the saved map of a scene, and what was given out or told meanwhile
       for (const s of room.adventure.scenes) {
         const was = old.get(s.id);
@@ -1229,6 +1239,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         for (const l of s.loot) l.awardedTo ??= was.loot.find((x) => x.id === l.id)?.awardedTo ?? null;
         for (const h of s.hints) h.revealed ||= !!was.hints.find((x) => x.id === h.id)?.revealed;
       }
+      dropLostPlaces(room);
       tidySceneMaps(room);
       // a link to a global map that no longer exists is dropped
       for (const s of room.adventure.scenes) if (s.atlasMapId && !atlasMapById(room, s.atlasMapId)) delete s.atlasMapId;
@@ -1251,6 +1262,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
       if (!scene) throw new UserError('Nincs ilyen jelenet.');
       delete scene.battle;
+      delete room.places?.[scene.id];
       tidySceneMaps(room, scene.id);
       return;
     }
@@ -1285,7 +1297,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const sceneMap = scene.atlasMapId ? atlasMapById(room, scene.atlasMapId) : null;
       if (sceneMap?.kind === 'battle' && !(b.background?.atlas && b.background.mapId === sceneMap.id)) {
         if (scene.battle)
-          applySceneBattle(room, scene.battle); // the scene's own copy of the map
+          enterScene(room, scene); // the scene's own copy of the map
         else travel(room, sceneMap.id, false);
       }
       for (const e of scene.encounters) spawnMonsters(room, e.monsterId, e.count, e.hidden, false, scene.at);
@@ -1300,6 +1312,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       if (msg.sceneId && !scene) throw new UserError('Nincs ilyen jelenet.');
       if (scene) {
         scene.battle = snapshot;
+        onScene(room, scene);
         addLog(room, `📋 A pálya elmentve a(z) „${scene.title}” jelenetbe.`, true);
         return;
       }
@@ -1315,6 +1328,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         created.title = `${room.adventure.scenes.length + 1}. jelenet`;
       }
       room.adventure.scenes.push(created);
+      onScene(room, created);
       addLog(room, `📋 Új jelenet a pályából: „${created.title}” (${snapshot.tokens.length} ellenség).`, true);
       return;
     }
@@ -1323,12 +1337,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       ensureDm(actor);
       const scene = room.adventure.scenes.find((s) => s.id === msg.sceneId);
       if (!scene?.battle) throw new UserError('Ebben a jelenetben nincs elmentett pálya.');
-      applySceneBattle(room, scene.battle);
-      // on a map of the world the party is there on the world's maps too
-      if (scene.battle.atlas) {
-        room.atlas.locationId = scene.battle.mapId;
-        for (const p of atlasPath({ maps: atlasMaps(room) }, scene.battle.mapId)) if (!room.atlas.visited.includes(p.id)) room.atlas.visited.push(p.id);
-      } else room.atlas.locationId = null;
+      enterScene(room, scene);
       room.adventure.currentSceneId = scene.id;
       addLog(room, `🎬 Jelenet: ${scene.title}.`);
       return;
