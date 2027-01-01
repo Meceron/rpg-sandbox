@@ -2,7 +2,7 @@
 // again for every step of a zoom made it stutter. So the whole of it is one drawing on a layer of its own (a "sheet"), which the browser
 // draws once; a movement only slides and scales that layer, like a picture in a game. When the map stands still close by, the part on
 // the screen gets a second, sharp sheet over it.
-import { TERRAINS, type Terrain } from '@rpg/shared';
+import { TERRAINS, hexToPixel, offsetToAxial, type Terrain } from '@rpg/shared';
 import { visibleRect, type MapRect, type Pan } from './mapView';
 
 /** A cell, as far as its drawing needs it. */
@@ -85,6 +85,27 @@ export function sortCells(cells: GroundCell[], inkOf: (c: GroundCell) => string 
     h: b.y1 - b.y0,
     parts: new Map([...b.parts].map(([k, v]) => [k, v.join('')])),
   }));
+}
+/**
+ * Everything of the rectangle `at` that is outside the cells. The picture is a rectangle, the grid's edge is jagged: what shows of the picture
+ * between the two would tell a player where a river or a road meets the edge of a land they have not seen.
+ */
+export function aroundGrid(cols: number, rows: number, size: number, at: MapRect): string {
+  const edge: string[] = [];
+  /** A corner of a cell (1: upper right, then clockwise by 60 degrees). */
+  const corner = (col: number, row: number, nth: number) => {
+    const { q, r } = offsetToAxial(col, row);
+    const { x, y } = hexToPixel(q, r, size);
+    const angle = (Math.PI / 180) * (60 * nth - 90);
+    edge.push(`${(x + size * Math.cos(angle)).toFixed(2)},${(y + size * Math.sin(angle)).toFixed(2)}`);
+  };
+  // the other way around than the rectangle and the cells: that makes it a hole, which a cell's outline may overlap
+  for (let col = cols - 1; col >= 0; col--) for (const nth of [1, 0, 5]) corner(col, 0, nth);
+  for (let row = 0; row < rows; row++) for (const nth of [5, 4]) corner(0, row, nth);
+  for (let col = 0; col < cols; col++) for (const nth of [4, 3, 2]) corner(col, rows - 1, nth);
+  for (let row = rows - 1; row >= 0; row--) for (const nth of [2, 1]) corner(cols - 1, row, nth);
+  const [x0, y0, x1, y1] = [at.x, at.y, at.x + at.w, at.y + at.h];
+  return `M${x0},${y0}L${x1},${y0}L${x1},${y1}L${x0},${y1}ZM${edge.join('L')}Z`;
 }
 /** The blocks as one outline per ink. */
 export function joinBlocks(blocks: Block[]): Map<string, string> {

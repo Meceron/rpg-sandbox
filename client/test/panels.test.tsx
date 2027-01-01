@@ -232,7 +232,8 @@ test('Minimap: a player’s covers what they have not explored and dims what the
   const [dim, black] = covers(true);
   expect(dim).toContain('fill-opacity="0.55"');
   expect(black).not.toContain('fill-opacity');
-  for (const path of [dim, black]) expect(path?.match(/M/g)).toHaveLength(1); // one cell each
+  expect(dim?.match(/M/g)).toHaveLength(1); // one cell
+  expect(black?.match(/M/g)).toHaveLength(3); // one cell, and the picture's edge around the cells (a rectangle with a hole)
   expect(dim).not.toBe(black);
 });
 

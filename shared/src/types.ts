@@ -6,6 +6,7 @@ import type { Furniture, FurnitureImage } from './furniture';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
+import type { MapStyle } from './mapgen/render';
 import type { Ability, Character } from './character';
 import type { Adventure, Scene, JournalEntry } from './adventure';
 import type { PinPatch, WorldView } from './world';
@@ -584,6 +585,7 @@ export interface BattleState {
     /** true = the map is an atlas map, not one of the adventure's own */ atlas?: boolean;
     /** where the picture lies; absent = stretched over the grid */ frame?: PictureFrame;
     /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
+    /** how a generated picture is painted */ style?: MapStyle;
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
@@ -891,6 +893,8 @@ export type ClientMsg =
       frame?: PictureFrame | null;
       /** The landscape of a generated picture (a biome's id); left out, the same picture keeps its own. */
       land?: string;
+      /** How a generated picture is painted (kept the same way). */
+      style?: MapStyle;
       walls?: ThinWall[];
       /** The unseen lights that belong to the picture: they take the place of the ones there. */
       lights?: Partial<Furniture>[];

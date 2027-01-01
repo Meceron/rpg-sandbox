@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { TERRAINS, gridBox, hexToPixel, offsetToAxial, parseTerrainRows, pictureBox, hexKey, type BattleView, type GridBox, type Terrain } from '@rpg/shared';
+import { aroundGrid } from './mapGround';
 import { MAP_CELL, showOnMap, watchView, type MapRect } from './mapView';
 
 /** The same units as the big map's (the corner radius of a hex). */
@@ -47,8 +48,10 @@ const Ground = memo(function Ground({
           const { q, r } = offsetToAxial(col, row);
           out[state] += boxAt(hexToPixel(q, r, SIZE));
         }
+    // and so is the picture's edge beyond the cells
+    if (states && imageUrl) out[0] += aroundGrid(cols, rows, SIZE, { x: minX * SIZE, y: minY * SIZE, w: width * SIZE, h: height * SIZE });
     return out;
-  }, [fogKey, cols, rows]);
+  }, [fogKey, imageUrl, cols, rows, minX, minY, width, height]);
   return (
     <svg className={`minimap-ground ${imageUrl ? 'has-bg' : ''}`} viewBox={viewBox} aria-hidden>
       {imageUrl && <image href={imageUrl} x={minX * SIZE} y={minY * SIZE} width={width * SIZE} height={height * SIZE} preserveAspectRatio="none" />}

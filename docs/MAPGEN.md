@@ -97,6 +97,8 @@ A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadóná
 
 A **Stílus** választó két kinézetet ad ugyanazokra a biomokra és ugyanarra a terepre (`style: 'cartoon' | 'realistic'` a `renderMap`-ben, az alap a rajzfilmes). Mindkettőt ugyanaz a fény (északnyugat) és ugyanaz a sprite-méret jellemzi, így egy stílusban a térképek egységesek.
 
+A kalandban a háttérkép a **tájat és a stílust is megjegyzi** (`background.land`, `background.style`, a jelenet pályája is viszi), a generátor panelje ezekkel nyílik: a mocsaras jelenet újrarajzolva is ugyanolyan mocsár marad. Ha az új terep fala egy lényre vagy ládára kerülne, az a legközelebbi szabad mezőre lép (`outOfWalls`).
+
 - **Rajzfilmes** (`render.ts`): kontúr a terepek határán, lapos, gömbszerűen árnyalt sprite-ok, tiszta színek.
 - **Realisztikus** (`render-real.ts`): nincs kontúr, a terepek zajos, puha átmenettel olvadnak egymásba; többléptékű textúrájú talaj (foltok, csupasz föld, fűszálak); a víz a parton átlátszó, iszapos fenékkel, a közepén sötét, csillanásokkal; a fák több száz lombfoltból állnak, hosszú lágy árnyékkal; a sziklák lapokra bontottak; a színek kissé fakítottak. Lassabb: a 60×45-ös játszható kép néhány másodperc.
 

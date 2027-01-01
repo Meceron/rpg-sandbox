@@ -10,6 +10,7 @@ import {
   type Furniture,
   atThinWall,
   cleanFrame,
+  cleanStyle,
   cleanWalls,
   isThinDoor,
   stepBlocked,
@@ -410,6 +411,14 @@ export function nearestFree(room: Room, q: number, r: number, count: number, ign
     }
   }
   return out;
+}
+
+/** Whoever (and whatever treasure) a new terrain would bury in a wall gets out to the nearest free cell; true = somebody had to. */
+export function outOfWalls(room: Room): boolean {
+  const b = room.battle;
+  const buried = [...b.tokens, ...(b.chests ?? [])].filter((x) => terrainAt(b.terrain, x.q, x.r) === 'wall');
+  for (const x of buried) Object.assign(x, nearestFree(room, x.q, x.r, 1)[0]);
+  return buried.length > 0;
 }
 
 export function freeSpot(room: Room): { q: number; r: number } | null {
@@ -900,12 +909,14 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       } else if (!same) delete b.walls; // they stood on the old picture
       const frame = msg.frame === undefined ? (same ? b.background?.frame : undefined) : cleanFrame(msg.frame);
       const land = msg.land === undefined ? (same ? b.background?.land : undefined) : String(msg.land).slice(0, 40);
+      const style = msg.style === undefined ? (same ? b.background?.style : undefined) : cleanStyle(msg.style);
       b.background = {
         mapId: map.id,
         opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1),
         ...(table || linked ? { atlas: true } : {}),
         ...(frame ? { frame } : {}),
         ...(land ? { land } : {}),
+        ...(style ? { style } : {}),
       };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);
@@ -930,6 +941,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         throw new UserError('Érvénytelen terep.');
       b.terrain = parseTerrainRows(msg.rows, b.cols, b.rows);
       tidyLocks(b);
+      outOfWalls(room);
       return;
     }
 
