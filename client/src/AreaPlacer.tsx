@@ -14,10 +14,15 @@ import {
   nextVariant,
   shapesOf,
   pictureCell,
+  switchExtra,
   switchFloor,
+  townById,
+  townLeast,
+  windRiver,
   type AreaKind,
   type BuildingShape,
   type GenArea,
+  type TownExtras,
 } from '@rpg/shared';
 
 type Cell = { col: number; row: number };
@@ -26,17 +31,19 @@ type Cell = { col: number; row: number };
 export function areaOf(kind: string, from: Cell, to: Cell, cols: number, rows: number): GenArea | null {
   const k = areaKindById(kind);
   if (!k) return null;
-  const extra = k.group === 'town' ? { plan: 2 as const, roads: true } : {};
+  const extra = k.group === 'town' ? { plan: 2 as const, roads: true, winding: true } : {};
+  const done = (a: GenArea | null) => (a?.kind === 'river' ? windRiver(a) : a);
   const w = Math.abs(from.col - to.col) + 1;
   const h = Math.abs(from.row - to.row) + 1;
-  if (w < 3 && h < 3) return fitArea({ kind, col: from.col - Math.floor(k.w / 2), row: from.row - Math.floor(k.h / 2), w: k.w, h: k.h, ...extra }, cols, rows);
-  return fitArea({ kind, col: Math.min(from.col, to.col), row: Math.min(from.row, to.row), w, h, ...extra }, cols, rows);
+  if (w < 3 && h < 3)
+    return done(fitArea({ kind, col: from.col - Math.floor(k.w / 2), row: from.row - Math.floor(k.h / 2), w: k.w, h: k.h, ...extra }, cols, rows));
+  return done(fitArea({ kind, col: Math.min(from.col, to.col), row: Math.min(from.row, to.row), w, h, ...extra }, cols, rows));
 }
 
 const GROUPS: { group: AreaKind['group']; label: string; aria: string }[] = [
   { group: 'town', label: 'Település:', aria: 'Lerakható települések' },
   { group: 'land', label: 'Táj:', aria: 'Lerakható tájak' },
-  { group: 'road', label: 'Út:', aria: 'Lerakható utak' },
+  { group: 'road', label: 'Út, folyó, fal:', aria: 'Lerakható utak, folyók, falak, szántóföldek' },
   { group: 'building', label: 'Épület:', aria: 'Lerakható épületek' },
 ];
 
@@ -58,14 +65,36 @@ export function withShape({ shape: _, ...a }: GenArea, shape: BuildingShape | ''
   return fitArea({ ...a, ...(shape ? { shape } : {}) }, land.cols, land.rows);
 }
 
+/** What a settlement can have, as the buttons of the list name it. */
+const EXTRAS: { id: keyof TownExtras; label: (a: GenArea) => string; title: string }[] = [
+  { id: 'winding', label: () => '〰 Kanyargós utcák', title: 'Az utcák hajlanak, a házak követik őket' },
+  {
+    id: 'river',
+    label: () => '🏞 Folyó',
+    title: 'Folyó folyik át rajta északról délre, a pálya két széléig; az utcák hídon mennek át fölötte',
+  },
+  {
+    id: 'wall',
+    label: (a) => (a.kind === 'village' ? '🪵 Cölöpfal' : '🏯 Városfal'),
+    title: 'Fal a házak körül, kapukkal ott, ahol út vezet ki',
+  },
+  { id: 'fields', label: () => '🌾 Szántóföldek', title: 'Szántóföldek a házak körül. A magas búza nehéz terep, a többin szabadon lehet járni' },
+];
+
 /** What the hint says of the kind picked. */
 function hintOf(k: AreaKind, cols: number, rows: number): string {
   const least = `legalább ${k.minW} × ${k.minH}`;
   if (cols < k.minW || rows < k.minH) return `${k.icon} ${k.name}: ${least} mezős pálya kell hozzá, ez csak ${cols} × ${rows}.`;
+  if (k.id === 'river')
+    return `${k.icon} ${k.name}: húzd ki a képen, hol folyjon; kattintásra a pálya tetejétől az aljáig ér. Az utat utána rakd le, az lesz a híd.`;
+  if (k.id === 'field') return `${k.icon} ${k.name}: kattints a képre, vagy húzd ki a méretét (${least}). A helye dönti el, mi terem rajta.`;
+  if (k.id === 'palisade' || k.id === 'townwall')
+    return `${k.icon} ${k.name}: húzd körbe, amit bekerítsen (${least}). Ahol út megy át rajta, ott kapu lesz; út nélkül délen kap egyet.`;
   if (k.group === 'road')
     return `${k.icon} ${k.name}: húzd végig a képen, keletre–nyugatra vagy északra–délre. Víz fölött híd lesz belőle, épületen nem megy át.`;
   const size = `kattints a képre (${Math.min(cols, k.w)} × ${Math.min(rows, k.h)} mező), vagy húzd ki a méretét (${least})`;
-  if (k.group === 'town') return `${k.icon} ${k.name}: ${size}. Utcák, piactér, fogadó, bolt, kovácsműhely, templom és házak kerülnek rá egyszerre.`;
+  if (k.group === 'town')
+    return `${k.icon} ${k.name}: ${size}. Utcák, piactér, fogadó, bolt, kovácsműhely, templom és házak kerülnek rá egyszerre; lerakás után a listában kaphat folyót, falat és szántóföldeket is.`;
   return `${k.icon} ${k.name}: ${size}.`;
 }
 
@@ -250,6 +279,22 @@ export function AreaPlacer({
                 })}
                 {k.group === 'town' && (
                   <>
+                    {EXTRAS.map(({ id, label, title }) => {
+                      const next = switchExtra(a, id, land.cols, land.rows);
+                      const least = townLeast(townById(a.kind)!, { ...a, [id]: true });
+                      return (
+                        <button
+                          key={id}
+                          className={`small chip ${a[id] ? 'on' : ''}`}
+                          aria-pressed={!!a[id]}
+                          disabled={!next}
+                          title={next ? title : `Nem fér el: így legalább ${least.w} × ${least.h} mezős táj kell hozzá`}
+                          onClick={() => next && replace(i, [next])}
+                        >
+                          {label(a)}
+                        </button>
+                      );
+                    })}
                     <button
                       className="small"
                       title="Ugyanitt, ugyanekkora településnek más utcái és házai lesznek"

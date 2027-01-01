@@ -90,6 +90,22 @@ test('the world editor: a village in one click, laid out anew, taken apart, appl
   const first = await picture();
   await list.getByRole('button', { name: /Másik elrendezés/ }).click();
   await expect.poll(async () => (await picture()) !== first).toBe(true);
+  // what a village can have besides; on this map the fields and the wall do not fit around it together
+  const extra = (name: RegExp) => list.first().getByRole('button', { name });
+  await expect(extra(/Kanyargós utcák/)).toHaveAttribute('aria-pressed', 'true');
+  for (const name of [/Folyó/, /Cölöpfal/]) {
+    const before = await picture();
+    await extra(name).click();
+    await expect(extra(name)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await picture()) !== before).toBe(true);
+    await page.waitForTimeout(500);
+    await page.locator('.map-generator').screenshot({ path: test.info().outputPath(`extra-${name.source}.png`) });
+    await extra(name).click();
+    await expect(extra(name)).toHaveAttribute('aria-pressed', 'false');
+  }
+  await extra(/Szántóföldek/).click();
+  await expect(extra(/Szántóföldek/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(extra(/Cölöpfal/)).toBeDisabled();
   await page.locator('.map-generator').screenshot({ path: test.info().outputPath('village.png') });
   await list.getByRole('button', { name: /Szétszedés/ }).click();
   for (const part of ['Fogadó', 'Piac', 'Templom', 'Bolt']) await expect(list.filter({ hasText: part })).toHaveCount(1);

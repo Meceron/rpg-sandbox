@@ -38,7 +38,7 @@ A barlangban a víz saját medret váj, körben járható parttal, így nem vág
 
 ## Területek és épületek (`areas.ts`, `buildings.ts`, `props.ts`)
 
-Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, egy berendezett épület (**ház, fogadó, bolt, kovácsműhely, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, door?, shape?, variant?, plan?, roads? }`), minden más ebből következik:
+Egy térképre a biomon felül **területek** rakhatók (`MapGenSettings.areas`, legfeljebb 120): egy másik táj foltja (bármelyik biom), egy tisztás, egy **út**, folyó, fal vagy szántóföld, egy berendezett épület (**ház, fogadó, bolt, kovácsműhely, piac, templom, vár**) vagy egy egész **település**. A recept csak téglalapokat tárol (`{ kind, col, row, w, h, flip?, door?, shape?, variant?, plan?, roads?, winding?, river?, wall?, fields?, bend? }`), minden más ebből következik:
 
 - `areaLayout`: mezőnként a kinézet, az épület-mezők, a bútorok és a hozott terep. A részletek (szobák, a folt széle) a terület **fajtájából és helyéből** jönnek, nem a térkép seedjéből, ezért egy más seeddel újrarajzolt kép is illik a rácson lévő terepre.
 - `stampAreas`: a területeket egy (generált vagy kézzel festett) terepre teszi. Minden épület körül egy mező szabad marad, és ami elzáródna, azt ösvény, gázló, végső esetben ajtó köti a fő területhez. A DM szándékosan elzárt, távoli zsebéhez nem nyúl.
@@ -77,9 +77,18 @@ A lerakott épületek listájában a **⬇ Pince**, **⬆ Emelet** (a fogadóná
 ## Utak és települések (`town.ts`)
 
 - **Falu** (legalább 30 × 20 mező, kattintásra 38 × 26) és **Városnegyed** (legalább 34 × 31, kattintásra 56 × 44): egy lépésben utcák, piactér és körülötte fogadó, templom, bolt és házak, a tértől a lehető legtávolabb kovácsműhely (a legkisebb méretnél kimaradhat, ha nem jut mellette hely a házaknak). A faluban földutak, a negyedben kövezett utcák, sűrűbb házsor és több bolt van; nagyobb méretnél több párhuzamos utca és keresztutca.
-- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak, a legtöbb ajtó északra vagy délre néz; a sarokházak egy része a keresztutcára nyílik. A házak, a fogadó, a műhely és a templom egy része szárnyas vagy kereszt alakú, ahol elfér.
+- `planTown(kind, w, h, seed)` csak **részek listáját** adja (tisztás, utcák, piac, épületek), az `areaParts` ebből közönséges területeket csinál, így minden más (terep, kép, fények, falak) külön kód nélkül működik. Az utcák kelet–nyugatiak (alapból kanyarognak, lásd lent), a legtöbb ajtó északra vagy délre néz; a sarokházak egy része a keresztutcára nyílik. A házak, a fogadó, a műhely és a templom egy része szárnyas vagy kereszt alakú, ahol elfér.
 - **Régi települések:** a `plan: 2` jelöli az új elrendezést. A korábban mentett receptben ez nincs benne, ezért ugyanazt a falut adja, mint eddig (teszt őrzi a `maptown.test.ts`-ben); a **🎲 Másik elrendezés** már az újból ad.
 - A település egyetlen bejegyzés a receptben. A listában: **🎲 Másik elrendezés** (`variant`), **🛣 Kivezető utak** (`roads`: a főutca a pálya keleti és nyugati, a keresztutca a déli széléig megy), **🧩 Szétszedés** (a részeire cseréli, ugyanazzal a képpel; utána minden ház külön levehető és megfordítható).
+- **Ami még kérhető hozzá** (kapcsolók a listában, `TownExtras`; a lerakott új település utcái alapból kanyarognak, a többi kikapcsolva indul). Ahol nem fér el, a kapcsoló szürke, és a súgója megmondja a szükséges méretet:
+  - **〰 Kanyargós utcák** (`winding`): az utcák és a keresztutcák hajlanak, a házak sora követi őket.
+  - **🏞 Folyó** (`river`): északról délre átfolyik a településen, és kifut a pálya két széléig; az utcák hídon mennek át fölötte.
+  - **🪵 Cölöpfal / 🏯 Városfal** (`wall`): fal a házak körül, kapu (ajtó) ott, ahol út vezet ki, rés, ahol a folyó átmegy; tornyok a sarkokon, a kapuknál és közben.
+  - **🌾 Szántóföldek** (`fields`): szántás, vetemény és búza a házak (vagy a fal) körül, köztük szabad mezsgye. A búza nehéz terep, a többi szabadon járható. Havas tájon csak szántás van.
+  - A fal és a földek a település köré kerülnek, a házak a helyükön maradnak, amíg a tájon van hely (`switchExtra`); ha nincs, a település lesz kisebb. Az elrendezést a házak részének (`townMargin` nélkül) a helye dönti el.
+  - Ezek nélkül a recept ugyanazt a térképet adja, mint eddig (teszt őrzi).
+- **Kanyargó út, folyó** (`ways.ts`): a terület ekkor is téglalap (a befoglaló doboz), a `GenArea.bend` négymezőnként tárolja, milyen messze van az út a doboz szélétől. A terep egész mezőkben követi, a kép sima ívet rajzol.
+- **Egyenként is lerakható:** folyó, szántóföld, cölöpfal, városfal. A falon a lerakott utak kaput nyitnak; út nélkül délen kap egyet.
 - **Tisztás** (`clearing`): a terepet szabaddá teszi pár fával, a táj kinézete marad. Ami víz a település alá esik, eltűnik.
 - **Földút** (`road`, hullámos szélű) és **Kövezett utca** (`street`, egyenes szélű): kézzel is húzható, egy mező szélestől. Épületen nem megy át, legfeljebb odáig vezet. Ahol a két oldalán víz van, a kép **hidat** rajzol (`bridges`).
 - Ha út hagyja el a pálya alját, ott a csapat belépési pontja.

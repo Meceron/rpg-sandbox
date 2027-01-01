@@ -2,7 +2,7 @@
 // A plan is made from its size and seed alone, so the generator and the painter always agree on it. The furniture stands on
 // plain floor: on the battle map it is made of objects the DM can move (areaFurniture), and those slow whoever climbs over.
 import type { BiomeStyle } from './biomes';
-import { hash2, mulberry32 } from './noise';
+import { hash2, mulberry32, valueNoise } from './noise';
 
 export type BuildingKind = 'house' | 'inn' | 'shop' | 'smithy' | 'market' | 'temple' | 'castle';
 
@@ -249,6 +249,94 @@ export const FLOOR_STYLES: Record<FloorKind, BiomeStyle> = {
   },
 };
 
+/** The town walls: how they look, and half their thickness on the picture (hex sizes). */
+export const RAMPARTS: Record<string, { style: BiomeStyle; half: number }> = {
+  palisade: {
+    half: 0.24,
+    style: {
+      ...FLOOR_STYLES.dirt,
+      wall: {
+        kind: 'solid',
+        ground: [116, 84, 54],
+        colors: [
+          [62, 44, 28],
+          [158, 120, 80],
+        ],
+        accent: [96, 88, 56],
+      },
+    },
+  },
+  townwall: {
+    half: 0.42,
+    style: {
+      ...FLOOR_STYLES.yard,
+      wall: {
+        kind: 'solid',
+        ground: [128, 124, 122],
+        colors: [
+          [60, 58, 62],
+          [176, 172, 168],
+        ],
+        accent: [96, 104, 92],
+      },
+    },
+  },
+};
+
+const PLOUGHED: BiomeStyle = {
+  ...FLOOR_STYLES.dirt,
+  floor: 'furrows',
+  ground: [
+    [112, 82, 54],
+    [130, 98, 64],
+  ],
+  patch: [98, 72, 48],
+  floorScatter: [],
+};
+const GREENS: BiomeStyle = {
+  ...PLOUGHED,
+  ground: [
+    [96, 108, 54],
+    [116, 122, 62],
+  ],
+  patch: [120, 98, 62],
+  floorScatter: [
+    {
+      kind: 'tuft',
+      colors: [
+        [84, 134, 58],
+        [142, 176, 84],
+      ],
+      density: 0.7,
+    },
+  ],
+};
+const WHEAT: BiomeStyle = {
+  ...PLOUGHED,
+  ground: [
+    [186, 154, 74],
+    [204, 172, 90],
+  ],
+  patch: [170, 138, 66],
+  difficult: {
+    kind: 'reeds',
+    ground: [188, 154, 72],
+    colors: [
+      [198, 162, 70],
+      [236, 206, 116],
+    ],
+  },
+};
+/** What grows on a field; it stands high enough on the last one to be difficult ground. The furrows run east, or south with `Down`. */
+export const CROPS: { id: string; style: BiomeStyle; high?: boolean }[] = [
+  { id: 'ploughed', style: PLOUGHED },
+  { id: 'greens', style: GREENS },
+  { id: 'wheat', style: WHEAT, high: true },
+  { id: 'ploughedDown', style: { ...PLOUGHED, floor: 'furrowsdown' } },
+  { id: 'greensDown', style: { ...GREENS, floor: 'furrowsdown' } },
+  { id: 'wheatDown', style: { ...WHEAT, floor: 'furrowsdown' }, high: true },
+];
+
 /** The dark around a floor that is not the ground floor: it lies on the same map, but nothing leads there except its stairs. */
 export const VOID_STYLE: BiomeStyle = {
   ...FLOOR_STYLES.stone,
@@ -273,6 +361,10 @@ const frac = (v: number): number => v - Math.floor(v);
 
 /** The pattern of a made floor as a brightness factor at a point (hex sizes): the seams are dark, every plank / slab has its own tone. */
 export function floorPattern(kind: NonNullable<BiomeStyle['floor']>, x: number, y: number, seed: number): number {
+  if (kind === 'furrows' || kind === 'furrowsdown') {
+    const [across, along] = kind === 'furrows' ? [y, x] : [x, y];
+    return 0.92 + 0.2 * Math.sin((across + 0.12 * (valueNoise(along * 0.8, across * 0.8, seed + 63) - 0.5)) * ((Math.PI * 2) / 0.5));
+  }
   const [len, wid, seam] = kind === 'planks' ? [2.6, 0.3, 0.035] : kind === 'slabs' ? [0.87, 0.75, 0.03] : [0.34, 0.28, 0.05];
   const row = Math.floor(y / wid);
   const shift = kind === 'slabs' ? (row & 1) * 0.5 : hash2(row, 5, seed + 61);
