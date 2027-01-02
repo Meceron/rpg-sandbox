@@ -88,3 +88,40 @@ export async function tell(page: Page, build: (ids: Record<string, string>) => o
     build(Object.fromEntries(tokens.map((t) => [t.name, t.id]))),
   );
 }
+
+/** Call the server as the person of the page. */
+export const post = (page: Page, path: string, body: object = {}) =>
+  page.evaluate(
+    async ([to, json]) => {
+      const { token } = JSON.parse(localStorage.getItem('rpg:auth')!) as { token: string };
+      const res = await fetch(to, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: json });
+      return (await res.json()) as { code: string };
+    },
+    [path, JSON.stringify(body)] as const,
+  );
+
+/** A new adventure of the signed-in DM with a generated village (44 x 32 cells) on its map; its code. */
+export async function villageTable(page: Page, name: string): Promise<string> {
+  const { code } = await post(page, '/api/rooms', { name, rulesetId: 'dnd5e-wow' });
+  await page.goto(`/#${code}`);
+  await page.reload();
+  await expect(page.locator('svg.map')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Izometrikus nézet' })).toHaveCount(0); // a bare grid has nothing to raise
+  await tell(page, () => [{ type: 'resizeGrid', cols: 44, rows: 32 }]);
+  page.on('dialog', (d) => void d.accept());
+  await dmMode(page, 'Terep');
+  await command(page, 'Pálya, háttér');
+  const styles = page.locator('.map-generator:visible');
+  await styles.locator('summary', { hasText: 'épületek' }).click();
+  const placer = page.locator('.area-placer:visible');
+  await placer.getByRole('button', { name: /Falu/ }).first().click();
+  const canvas = placer.locator('.area-canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: box.width * 0.5, y: box.height * 0.5 } });
+  await expect(placer.locator('.area-list li')).toHaveCount(1);
+  await page.getByRole('button', { name: /Új terep \+ háttér/ }).click();
+  await expect(styles).toContainText('Új terep és háttér kész', { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  return code;
+}
