@@ -15,6 +15,7 @@ import {
 } from '@rpg/shared';
 import { loadMonsters } from './monsterStore';
 import { HexMap } from './HexMap';
+import { IsoMap } from './iso/IsoMap';
 import { DmRoom, type DmEditor, type DmWindow } from './DmRoom';
 import { PlayerRoom } from './PlayerRoom';
 import { showPanel } from './showPanel';
@@ -23,7 +24,7 @@ import { battleImageUrl } from './BattleTools';
 import { DoorDialog } from './DoorDialog';
 import { FreeMap } from './FreeMap';
 import { BestiaryModal, foesOnMap } from './Bestiary';
-import { FoeIdeasDialog, foeLandOf } from './FoeIdeas';
+import { FoeIdeasDialog, foeLandOf, landOf } from './FoeIdeas';
 import { RulesSearchModal } from './RulesSearch';
 import { CharactersModal } from './Characters';
 import { RewardModal } from './Reward';
@@ -34,7 +35,8 @@ import type { Building } from './SceneBuilder';
 import { PassageDialog } from './Passages';
 import { WorldMapModal } from './WorldMap';
 import { DiceToasts, DiceTray } from './DiceTray';
-import { MAP_CELL, showIfAway } from './mapView';
+import { MAP_CELL, closeCentre, showIfAway } from './mapView';
+import { useAim } from './aimStore';
 import { useRoom } from './useRoom';
 import { useImageKey } from './imageKey';
 
@@ -95,6 +97,10 @@ export function RoomScreen({
   const [monsters, setMonsters] = useState<MonsterDef[] | null>(null);
   const [items, setItems] = useState<ItemDef[] | null>(null);
   const role = view?.you.role;
+  // the isometric view of a generated map, and where the map that it takes the place of was looking
+  const [iso, setIso] = useState<{ centre: [number, number] | null } | null>(null);
+  const aim = useAim();
+  const back = useRef<[number, number] | null>(null);
 
   // the world editor's table lives in the server's memory: after a restart there is a new one to sit down at
   const tell = useRef(editor);
@@ -158,6 +164,14 @@ export function RoomScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: once for a message, not when another creature is picked later
   }, [fx]);
 
+  // what is done on the map (painting, placing, aiming) is done from above: the isometric view is back when that is over
+  const isoOn = !!iso && !brush && !furnishing && !placing && !picking && !aim;
+  const isoWas = useRef(false);
+  useEffect(() => {
+    if (isoWas.current && !isoOn && back.current) showIfAway(...back.current);
+    isoWas.current = isoOn;
+  }, [isoOn]);
+
   if (status === 'denied')
     return (
       <div className="landing">
@@ -212,9 +226,10 @@ export function RoomScreen({
     setSheetsOpen(true);
   };
 
-  const map = free ? (
-    <FreeMap view={view} send={send} session={session} />
-  ) : (
+  const imageUrl = battleImageUrl(session, view.battle);
+  const land = landOf(view, view.battle.background);
+  const spatial = !free && !!imageUrl && !!land && !view.battle.background?.frame; // only a generated map tells what is on it
+  const flatMap = (
     <HexMap
       battle={view.battle}
       rulesetId={view.rulesetId}
@@ -288,8 +303,35 @@ export function RoomScreen({
       onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
       send={send}
       onPaint={(cells) => send({ type: 'paint', cells })}
-      imageUrl={battleImageUrl(session, view.battle)}
+      imageUrl={imageUrl}
+      hud={
+        spatial && (
+          <button
+            className="chip btn-mini"
+            title="A pálya térben, négy irányból nézhető; lépni és harcolni felülnézetben lehet"
+            onClick={() => setIso({ centre: closeCentre(view.battle.cols, view.battle.rows) })}
+          >
+            Izometrikus nézet
+          </button>
+        )
+      }
     />
+  );
+  const map = free ? (
+    <FreeMap view={view} send={send} session={session} />
+  ) : spatial && isoOn ? (
+    <IsoMap
+      battle={view.battle}
+      isDm={isDm}
+      land={land}
+      imageUrl={imageUrl}
+      heroId={ownHeroId}
+      centre={iso.centre}
+      onView={(at) => (back.current = at)}
+      onLeave={() => setIso(null)}
+    />
+  ) : (
+    flatMap
   );
 
   return (

@@ -11,6 +11,7 @@ import {
   atThinWall,
   cleanFrame,
   cleanStyle,
+  cleanBuilt,
   cleanWalls,
   isThinDoor,
   stepBlocked,
@@ -919,6 +920,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
       const land = msg.land === undefined ? (same ? b.background?.land : undefined) : String(msg.land).slice(0, 40);
       const town = msg.town === undefined ? same && !!b.background?.town : msg.town === true;
       const style = msg.style === undefined ? (same ? b.background?.style : undefined) : cleanStyle(msg.style);
+      const built = msg.built === undefined ? (same ? b.background?.built : undefined) : cleanBuilt(msg.built);
       b.background = {
         mapId: map.id,
         opacity: clampFloat(msg.opacity, 0.2, 1, b.background?.opacity ?? 1),
@@ -927,6 +929,7 @@ function applyMessage(room: Room, actor: Actor, msg: ClientMsg, passed: Set<stri
         ...(land ? { land } : {}),
         ...(town ? { town } : {}),
         ...(style ? { style } : {}),
+        ...(built ? { built } : {}),
       };
       if (msg.feetPerHex !== undefined) b.feetPerHex = clampInt(msg.feetPerHex, 1, 100, 5);
       if (msg.cols !== undefined || msg.rows !== undefined) resizeBattle(room, msg.cols ?? b.cols, msg.rows ?? b.rows);

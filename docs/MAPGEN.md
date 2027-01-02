@@ -106,6 +106,14 @@ A kalandban a háttérkép a **tájat és a stílust is megjegyzi** (`background
   - Melyik táj melyik fotóból és milyen színnel készül: a `LANDS` táblázat. Új biomnak is ide érdemes sort írni; e nélkül a biom saját színeit kapja, földdel.
   - Fotók nélkül (`textures` hiányzik, például tesztben vagy szerveren) a `renderMap` a realisztikus stílusban rajzol.
 
+## Izometrikus nézet (`client/src/iso`)
+
+A generált pálya térben is nézhető (lásd [FEATURES.md](FEATURES.md)). Egyetlen three.js jelenet van, a négy nézet ugyanaz a jelenet másik sarokból; csak akkor rajzolódik, ha változott valami. A three.js (kb. 150 KB tömörítve) a nézet első megnyitásakor töltődik be.
+
+- **Mi honnan tudható:** a rácson a fal és a fa ugyanaz a terep, ezért a háttérrel együtt az épületek helye is eltárolódik (`background.built`, a jelenet pályája is viszi): téglalapok a fajtájukkal, `open` = nincs teteje (udvar, piac, városfal, emelet). A `builtOf` (`mapgen/built.ts`) számolja a receptből, atlasz-térképnél a szerver a tárolt receptből. Régebbi pályán, ahol ez nincs meg, a `measureBuilt` a házak bútoraiból találja meg a szobákat és a falakat. A játékos csak azokat az épületeket kapja meg, amelyekből a hősök már láttak valamit; a ház ismeretlen részét fal zárja le.
+- **`isoPlan.ts`:** a geometria rajzolás nélkül (falszakaszok, magas és alacsony fal, tetők, a szárny nyeregteteje befut a főépületébe). **`isoHouses.ts`:** a falak, tetők és minden bútorfajta modellje; új bútorfajtához ide kell modell. **`isoWild.ts`:** fák, fenyők, száraz fák, sziklák, tömör szikla, bokrok, a biom `wall.kind` és `difficult.kind` értéke szerint; a színüket a képről kapják. **`isoGround.ts`:** a talaj maga a háttérkép, a ráfestett fákat a közeli talaj takarja le.
+- Nagy erdőben a fák lombja ritkább levélkártyákból áll, hogy a pálya gyenge gépen is mozogjon.
+
 ## Fák mérete és díszek
 
 - **Fák mérete:** csak a képet érinti, a terepet nem. A kisebb fák több is jut egy mezőre (50–60%-nál három), így a kis fás erdő sűrű marad; a nagyobbak ráléphetnek a szomszéd mezőre is (a járhatóságot mindig a terep adja, nem a kép).

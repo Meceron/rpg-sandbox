@@ -21,6 +21,8 @@ export default defineConfig({
   use: {
     ...(channel === 'chromium' ? {} : { channel }),
     headless: true,
+    // the isometric view draws with WebGL: without a graphics card the processor does it
+    launchOptions: { args: ['--enable-unsafe-swiftshader'] },
     viewport: { width: 1400, height: 900 },
     locale: 'hu-HU',
     trace: 'retain-on-failure',

@@ -25,7 +25,10 @@ import {
   cellsAlong,
   type Character,
   lightRows,
+  offsetToAxial,
   nightSight,
+  builtOf,
+  type BuiltPart,
 } from '@rpg/shared';
 import {
   getCatalog,
@@ -49,6 +52,16 @@ import { passageViews, sceneOnTable } from './passages';
 import { shopView } from './shop';
 
 // ---------- per-client views ----------
+/** The buildings on the table's picture: noted with it, or, on a generated map of the atlas, worked out of its recipe (once for a recipe). */
+const builtByRecipe = new WeakMap<object, BuiltPart[]>();
+function builtShown(room: Room): BuiltPart[] | undefined {
+  const { background: bg, cols, rows } = room.battle;
+  if (!bg?.atlas) return bg?.built;
+  const gen = atlasMapById(room, bg.mapId)?.gen;
+  if (!gen?.areas?.length || gen.cols !== cols || gen.rows !== rows) return undefined;
+  if (!builtByRecipe.has(gen)) builtByRecipe.set(gen, builtOf(gen.biome, gen.areas, cols, rows));
+  return builtByRecipe.get(gen);
+}
 /**
  * The pictures of the monsters by id, made once per catalog (a view is made for every client on every change, and catalogOf filters
  * anew each time). The whole catalog is asked: a monster's id is unique in it, and the token's entry came from it.
@@ -264,8 +277,19 @@ export function buildView(room: Room, actor: Actor, online: Set<string>): RoomVi
     : b.background.atlas
       ? atlasImageFile(room, b.background.mapId)
       : (room.world.maps.find((m) => m.id === b.background!.mapId)?.file ?? null);
+  const houses = b.background && builtShown(room);
+  // a player knows the buildings their heroes have seen a part of
+  const seen = ({ col, row, w, h }: BuiltPart) => {
+    for (let r = row; r < row + h; r++)
+      for (let c = col; c < col + w; c++) {
+        const at = offsetToAxial(c, r);
+        if (explored.has(hexKey(at.q, at.r))) return true;
+      }
+    return false;
+  };
   const battle: BattleView = {
     ...battleRest,
+    ...(houses ? { background: { ...b.background!, built: hideFromPlayers ? houses.filter(seen) : houses } } : {}),
     // a player knows the thin walls beside the cells their heroes have seen
     ...(b.walls && hideFromPlayers ? { walls: b.walls.filter((w) => cellsAlong(w, b.cols, b.rows).some((c) => explored.has(hexKey(c.q, c.r)))) } : {}),
     furniture: (b.furniture ?? []).filter((f) => dm || (f.kind !== 'glow' && (!hideFromPlayers || explored.has(hexKey(f.q, f.r))))),

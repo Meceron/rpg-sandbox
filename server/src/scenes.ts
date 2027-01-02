@@ -61,6 +61,7 @@ export function snapshotBattle(room: Room): SceneBattle {
     land: bg?.land,
     town: bg?.town,
     style: bg?.style,
+    built: bg?.built,
     walls: b.walls,
     cols: b.cols,
     rows: b.rows,
@@ -114,6 +115,7 @@ export function applySceneBattle(room: Room, s: SceneBattle, building = false): 
           ...(s.land ? { land: s.land } : {}),
           ...(s.town ? { town: true } : {}),
           ...(s.style ? { style: s.style } : {}),
+          ...(s.built ? { built: structuredClone(s.built) } : {}),
         }
       : null;
   b.fog = { ...(b.fog ?? { visionFt: FOG_LIMITS.defaultFt }), explored: [] }; // a place the party has not seen yet
@@ -169,6 +171,6 @@ export function tidySceneMaps(room: Room, sceneId?: string): void {
 /** A scene as the DM's screen needs it: its saved map only in numbers and creatures, not cell by cell (every change on the table sends the view). */
 export const sceneBrief = (s: Scene): Scene => {
   if (!s.battle) return s;
-  const { walls: _w, locks: _l, furniture: _f, ...battle } = s.battle;
+  const { walls: _w, locks: _l, furniture: _f, built: _b, ...battle } = s.battle;
   return { ...s, battle: { ...battle, terrain: [] } };
 };

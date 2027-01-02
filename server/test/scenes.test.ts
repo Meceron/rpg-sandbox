@@ -242,3 +242,28 @@ test('the landscape and the style of a generated picture stay with it, also in a
   assert.equal(room.battle.background!.style, undefined);
   assert.equal(room.battle.background!.land, undefined);
 });
+
+test('the buildings of a generated picture stay with it and with its scene; a player learns only of those their heroes have seen', () => {
+  const room: Room = createRoom('SCN009', 'Teszt', 'dnd5e-wow', 'u-dm');
+  const p = addPlayer(room, 'Arthas', 'u-arthas');
+  const map = addMap(room, 'Generált', 'gen.jpg');
+  const near = { kind: 'house', n: 1, col: 4, row: 2, w: 5, h: 5 };
+  const far = { kind: 'inn', n: 2, col: 30, row: 20, w: 8, h: 8 };
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, cols: 44, rows: 32, land: 'forest', built: [near, far, { kind: 'x y' } as never] });
+  assert.deepEqual(room.battle.background?.built, [near, far]);
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: map.id, opacity: 0.7 }); // another look only
+  assert.deepEqual(room.battle.background?.built, [near, far]);
+  handleMessage(room, dm, { type: 'addToken', token: { name: 'Arthas', kind: 'pc', ownerId: p.id, ...offsetToAxial(2, 4) } });
+  room.battle.fog = { visionFt: 30, explored: [] };
+  const seen = (actor: Actor) => buildView(room, actor, new Set()).battle.background?.built;
+  assert.deepEqual(seen(dm), [near, far]);
+  assert.deepEqual(seen({ role: 'player', playerId: p.id }), [near]);
+
+  const saved = snapshotBattle(room);
+  assert.deepEqual(saved.built, [near, far]);
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: null });
+  applySceneBattle(room, saved);
+  assert.deepEqual(room.battle.background?.built, [near, far]);
+  handleMessage(room, dm, { type: 'setBattleBackground', mapId: addMap(room, 'Más', 'mas.jpg').id });
+  assert.equal(room.battle.background?.built, undefined);
+});

@@ -7,6 +7,7 @@ import {
   GEN_LIMITS,
   SQRT3,
   biomeById,
+  builtOf,
   generateMap,
   groundOnly,
   hasTown,
@@ -584,6 +585,7 @@ function BattleButtons({ kit, view, send, session }: { kit: GenKit; view: RoomVi
       land: biome.id,
       town: hasTown(areas),
       style: settings.style,
+      built: builtOf(biome.id, areas, grid?.cols ?? b.cols, grid?.rows ?? b.rows),
     });
   };
   /** The furniture of the buildings onto the grid, after its picture and terrain. */
