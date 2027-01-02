@@ -585,7 +585,7 @@ svg.map {
   stroke: #333;
   stroke-width: 1;
 }
-svg.map.anim .claw.fresh path {
+:is(svg.map, .iso-over).anim .claw.fresh path {
   stroke-dasharray: 1;
   animation: claw-draw 0.3s ease-out both;
 }
@@ -698,7 +698,7 @@ svg.map.anim .claw.fresh path {
     transform: scale(1.5);
   }
 }
-svg.map.anim .hp-fill {
+:is(svg.map, .iso-over).anim .hp-fill {
   transition: width 0.4s ease;
 }
 .map-hud .anim-toggle.off {

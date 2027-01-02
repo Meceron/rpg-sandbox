@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { lockAim, useAim } from './aimStore';
+import { lockAim } from './aimStore';
 import {
   MAP_CELL,
   TURN,
@@ -18,73 +18,44 @@ import {
 import { CellLayer, aroundGrid, beyondInks, readInks, sortCells, terrainInks, type GroundCell, type Inks } from './mapGround';
 import { ChestShape } from './ChestIcon';
 import { FurniturePiece, type Furnishing, draftOf, pieceAt, pieceCentre } from './Furniture';
-import {
-  CRIT_SHAKE,
-  FALL,
-  type FxBatch,
-  type Hit,
-  LUNGE_MS,
-  type MoveFx,
-  type Burst,
-  type Pulse,
-  SHAKE,
-  type Timeline,
-  atCell,
-  batchTimeline,
-  FLIGHT_MS,
-  lungeFrames,
-  moveDuration,
-  moveEasing,
-  moveFrames,
-  useAnimations,
-} from './mapfx';
-import { Bursting, Flying, type Placed, Pulsing, Rising, type Shot, ZoneShape } from './MapFxLayer';
+import { CRIT_SHAKE, FALL, type FxBatch, type Hit, LUNGE_MS, type MoveFx, SHAKE, lungeFrames, moveDuration, moveEasing, moveFrames } from './mapfx';
+import { Bursting, Flying, Pulsing, Rising, ZoneShape } from './MapFxLayer';
 import {
   type BattleView,
-  AMBIENTS,
   type Furniture,
   furnitureImageUrl,
-  groundCost,
   type Hex,
   type Terrain,
   type TokenView,
   SQRT3,
   TERRAINS,
-  zoneStepCost,
   type ZoneView,
-  isDoor,
-  areaCells,
-  areaBounds,
   fillCells,
   lineCells,
   rectCells,
   type BrushShape,
-  distance,
-  getRuleset,
   hexCorners,
   hexKey,
   hexToPixel,
   inBounds,
   offsetToAxial,
   pictureBox,
-  parseTerrainRows,
   pixelToHex,
-  reachable,
   terrainAt,
   portraitUrl,
   catalogImageUrl,
   facingAngle,
   offScreen,
   onScreen,
-  speedOf,
   type ClientMsg,
   PASSAGE_KINDS,
 } from '@rpg/shared';
-import { iconPath } from './icons';
 import { ThinWalls } from './ThinWalls';
+import { AnimButton, Carried, Conditions, DeathSaves, Economy, HpBar, MapChips } from './tokenMarks';
+import { useMapFx } from './useMapFx';
+import { useMapPlay } from './useMapPlay';
 
 const SIZE = MAP_CELL;
-const NOTHING: Timeline = { bursts: [], pulses: [], strikes: [], moves: new Map(), hits: [] };
 
 interface Props {
   battle: BattleView;
@@ -214,94 +185,27 @@ export function HexMap({
   fx,
 }: Props) {
   const { cols, rows, tokens, combat } = battle;
-  const [animate, toggleAnimate] = useAnimations();
-  // what happened before this map was opened (or the animations were switched on) is not played
-  const [since, setSince] = useState(fx?.n ?? 0);
-  const live = animate && fx && fx.n > since ? fx : null;
-  const timeline = useMemo(
-    () => (live ? batchTimeline(live, (id) => tokens.find((t) => t.id === id) ?? null) : NOTHING),
-    // where they stood when the batch arrived
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- where the tokens stood when the batch arrived, not where they stand later
-    [live],
-  );
-  // tokens that show up later fade in, the ones that leave fade out
-  const [opened, setOpened] = useState(false);
-  useEffect(() => setOpened(true), []);
-  const [ghosts, setGhosts] = useState<TokenView[]>([]);
-  // the numbers rising from the tokens; they stay until their own animation ends
-  const [floats, setFloats] = useState<Placed[]>([]);
-  const [shots, setShots] = useState<Shot[]>([]);
-  const [bursts, setBursts] = useState<Burst[]>([]);
-  const [pulses, setPulses] = useState<(Pulse & { x: number; y: number })[]>([]);
-  // the areas that ended: they fade out before they go
-  const [oldZones, setOldZones] = useState<ZoneView[]>([]);
-  const lastZones = useRef(battle.zones);
-  useLayoutEffect(() => {
-    const before = lastZones.current ?? [];
-    lastZones.current = battle.zones;
-    const gone = animate ? before.filter((p) => !(battle.zones ?? []).some((z) => z.id === p.id)) : [];
-    if (gone.length) setOldZones((list) => [...list.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
-  }, [battle.zones, animate]);
-  const lastTokens = useRef(tokens);
-  const shown = useRef(0);
-  useLayoutEffect(() => {
-    const before = lastTokens.current;
-    lastTokens.current = tokens;
-    const gone = animate ? before.filter((p) => !tokens.some((t) => t.id === p.id)) : [];
-    if (gone.length) setGhosts((g) => [...g.filter((x) => !gone.some((y) => y.id === x.id)), ...gone]);
-    if (!live || live.n === shown.current) return;
-    shown.current = live.n;
-    const where = (id: string) => {
-      const t = tokens.find((x) => x.id === id) ?? before.find((x) => x.id === id);
-      return t ? hexToPixel(t.q, t.r, SIZE) : null;
-    };
-    const placed = timeline.hits.flatMap((h) => {
-      const at = where(h.id);
-      return at ? [{ ...h, ...at }] : [];
-    });
-    if (placed.length) setFloats((list) => [...list, ...placed]);
-    const flying = timeline.strikes.flatMap((s, nth) => {
-      const from = where(s.id);
-      const to = where(s.targetId);
-      return s.style !== 'melee' && from && to ? [{ ...s, from, to, nth }] : [];
-    });
-    // an area aimed at a point: one bolt flies there before it goes off
-    for (const [nth, b] of timeline.bursts.entries()) {
-      if (!b.flight) continue;
-      flying.push({
-        type: 'strike',
-        id: '',
-        targetId: '',
-        style: 'magic',
-        result: 'hit',
-        ...(b.damageType ? { damageType: b.damageType } : {}),
-        key: `${b.key}-f${nth}`,
-        delay: 0,
-        land: FLIGHT_MS,
-        from: hexToPixel(b.flight.from.q, b.flight.from.r, SIZE),
-        to: hexToPixel(b.flight.to.q, b.flight.to.r, SIZE),
-        nth: 1, // straight, not bent aside
-      });
-    }
-    if (flying.length) setShots((list) => [...list, ...flying]);
-    if (timeline.bursts.length) setBursts((list) => [...list, ...timeline.bursts]);
-    const rings = timeline.pulses.flatMap((p) => {
-      const at = where(p.id);
-      return at ? [{ ...p, ...at }] : [];
-    });
-    if (rings.length) setPulses((list) => [...list, ...rings]);
-  }, [tokens, animate, live, timeline]);
-  /** The jump of a token that just attacked in melee. */
-  const lungeOf = (t: TokenView) => {
-    const s = timeline.strikes.find((x) => x.id === t.id && x.style === 'melee');
-    const target = s && tokens.find((x) => x.id === s.targetId);
-    return s && target ? { key: s.key, delay: s.delay, from: hexToPixel(t.q, t.r, SIZE), to: hexToPixel(target.q, target.r, SIZE) } : undefined;
-  };
-  // the terrain arrives as text rows; parse it only when the text really changed (every server message is a fresh object)
-  const terrainKey = battle.terrainRows.join('\n');
-  const terrain = useMemo(() => parseTerrainRows(terrainKey ? terrainKey.split('\n') : [], cols, rows), [terrainKey, cols, rows]);
-  const ruleset = getRuleset(rulesetId);
-  const feet = battle.feetPerHex ?? ruleset.hexFeet; // the map's own scale wins over the ruleset's
+  const { animate, toggleAnimate, live, timeline, opened, ghosts, floats, shots, bursts, pulses, oldZones, done, lungeOf } = useMapFx(battle, fx);
+  const {
+    ruleset,
+    feet,
+    terrain,
+    hover,
+    setHover,
+    aim,
+    aimCaster,
+    aimAt,
+    aimOut,
+    aimCells,
+    aimHits,
+    reachKeys,
+    unknown,
+    remembered,
+    known,
+    dist,
+    showFacing,
+    ...act
+  } = useMapPlay({ battle, rulesetId, isDm, playerId, selectedId, onTarget, onPickTarget, onSelect, onOpen, onMove, onToggleDoor, onDoorMenu, onPickCell });
   const pic = pictureBox(cols, rows, battle.background?.frame);
   // flat-top hexes: the cells, the tokens and all that is drawn on the map stay in the grid's geometry and are turned together. The view
   // (and so `box`, and where the pointer is on the screen) is of the map as the screen shows it.
@@ -421,15 +325,6 @@ export function HexMap({
     const beyond = url && covers.length ? [{ ...at, id: 'beyond', parts: new Map(covers.map((ink) => [ink, aroundGrid(cols, rows, SIZE, at)])) }] : [];
     return [...darkBlocks, ...fogBlocks, ...beyond];
   }, [darkBlocks, fogBlocks, url, isDm, fogKey, ambient, cols, rows, pic.minX, pic.minY, pic.width, pic.height]);
-  // What the player does not know is hidden by the fog, and that is drawn in one with the ground: so what lies on the ground (over it) is
-  // left out there, else it would show on the black.
-  const [unknown, remembered] = useMemo(() => {
-    if (isDm || fogKey === null) return [null, null];
-    const rowsText = fogKey.split('\n');
-    const now = (state: string) => new Set(cells.filter((c) => (rowsText[c.row]?.[c.col] ?? '0') === state).map((c) => c.key));
-    return [now('0'), now('1')];
-  }, [isDm, fogKey, cells]);
-  const known = (c: { q: number; r: number }) => !unknown?.has(hexKey(c.q, c.r));
   const knownPart = (z: ZoneView): ZoneView => (unknown ? { ...z, cells: z.cells.filter(known) } : z);
   useLayoutEffect(() => {
     if (!inks) return;
@@ -495,7 +390,6 @@ export function HexMap({
     show();
     frame.current = requestAnimationFrame(zoomFrame);
   };
-  const [hover, setHover] = useState<Hex | null>(null);
   const [pending, setPending] = useState<Map<string, Terrain>>(new Map());
   const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; mode: 'pan' | 'paint' | 'furniture' } | null>(null);
   // a piece of furniture being dragged: where it would go, and where on it the pointer took hold
@@ -505,11 +399,6 @@ export function HexMap({
     if (drag.current?.mode !== 'furniture') setCarried(null); // the server has answered (what others do meanwhile does not end a drag)
   }, [battle.furniture]);
   const arranging = !!furnishing && !paintBrush && !onPickCell;
-
-  const selected = tokens.find((t) => t.id === selectedId) ?? null;
-  const aim = useAim(); // an area spell is being aimed: the template follows the pointer, a click locks it
-  const aimCaster = aim ? (tokens.find((t) => t.id === aim.casterId) ?? null) : null;
-  const canControl = (t: TokenView) => isDm || (t.kind === 'pc' && t.ownerId === playerId);
 
   // Server confirmed the painting -> drop the local preview.
   useEffect(() => {
@@ -586,21 +475,6 @@ export function HexMap({
     for (let i = 0; i < list.length; i += 6000) onPaint(list.slice(i, i + 6000)); // the server takes at most 8000 cells in one message
   };
 
-  // T targets what the pointer is over, wherever the focus is (but not while typing, nor behind a window)
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
-      if (e.key === 'Escape') return onPickTarget?.('off');
-      if (e.key.toLowerCase() !== 't') return;
-      const tok = hover && atCell(tokens, hover);
-      if (tok) onTarget?.(tok.id);
-      else onPickTarget?.('toggle');
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [hover, tokens, onTarget, onPickTarget]);
-
   const onPointerDown = (e: React.PointerEvent) => {
     svgRef.current?.setPointerCapture(e.pointerId);
     if (zoom.current) stopMoving(); // a press takes hold of the map where it is
@@ -660,10 +534,6 @@ export function HexMap({
     panTo({ ...viewRef.current, tx: d.tx + (e.clientX - d.x) / scale, ty: d.ty + (e.clientY - d.y) / scale });
   };
 
-  /** A point-origin template can only be put within the spell's range. */
-  const aimInRange = (h: Hex): boolean =>
-    !aim || !aimCaster || aim.area.origin === 'self' || aim.rangeFt === null || distance({ q: aimCaster.q, r: aimCaster.r }, h) * feet <= aim.rangeFt;
-
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
@@ -689,69 +559,18 @@ export function HexMap({
     // only the left button selects, moves and aims: the right one targets (onContextMenu)
     if (d.moved || e.button !== 0) return;
     const h = hexFromEvent(e);
-    if (aim && aimCaster) {
-      // aiming: the click chooses the point / direction (never selects or moves)
-      if (h && aimInRange(h)) lockAim(h);
-      return;
-    }
-    if (onPickCell && h) return onPickCell(h.q, h.r);
-    if (arranging) {
+    if (arranging && !(aim && aimCaster)) {
       if (furnishing!.place && h) furnishing!.onPlace(h.q, h.r);
       else furnishing!.onSelect(null);
       return;
     }
-    if (!h) return onSelect(null);
-    const tok = atCell(tokens, h);
-    // a second click takes the DM's selection back; a player's own hero stays selected (it is selected by itself, the first click must not drop it)
-    if (tok) return onSelect(tok.id === selectedId && isDm ? null : tok.id);
-    if (selected && canControl(selected)) onMove(selected.id, h.q, h.r);
-    else onSelect(null);
+    act.click(h);
   };
 
-  // Movement preview for the selected token (what the server will allow on a player's turn).
-  const controlsSelected = !!selected && canControl(selected);
-  const reach = useMemo(() => {
-    if (!selected || !controlsSelected) return null;
-    const isTurn = combat.active && combat.turnTokenId === selected.id;
-    const budget = Math.floor((speedOf(selected) * (1 + (combat.active ? (selected.dashes ?? 0) : 0))) / feet) - (combat.active ? selected.movementUsed : 0);
-    if (combat.active && !isTurn && !isDm) return null;
-    // a spell area that is difficult terrain for this token (Spirit Guardians, Insect Plague ...): a step in it costs double, like on the server
-    const slow = new Set(
-      (battle.zones ?? []).filter((z) => z.difficult && !z.spares?.includes(selected.id)).flatMap((z) => z.cells.map((c) => hexKey(c.q, c.r))),
-    );
-    const ground = groundCost({ terrain, furniture: battle.furniture, walls: battle.walls });
-    return reachable({ q: selected.q, r: selected.r }, Math.max(0, budget), {
-      inBounds: (q, r) => inBounds(cols, rows, q, r),
-      cost: (q, r, from) => {
-        const c = ground(q, r, from);
-        if (c === null) return null;
-        const occ = tokens.find((t) => t.q === q && t.r === r && t.id !== selected.id);
-        return occ && occ.kind !== selected.kind ? null : zoneStepCost(c, slow.has(hexKey(q, r)));
-      },
-    });
-  }, [selected, controlsSelected, combat, feet, isDm, terrain, tokens, cols, rows, battle.zones, battle.furniture, battle.walls]);
-
-  // a narrower field of view than 360: the heroes look somewhere, and an arrow on each token shows where
-  const showFacing = !!battle.fog && battle.fog.arc < 360;
-
-  // the template of an area spell: the cells it covers at the locked cell (or under the pointer)
-  const aimAt = aim ? (aim.locked ?? hover) : null;
-  const aimOut = !!(aim && aimAt && !aimInRange(aimAt));
-  const aimArea = aim?.area;
-  const [casterQ, casterR, atQ, atR] = [aimCaster?.q, aimCaster?.r, aimAt?.q, aimAt?.r];
-  const aimCells = useMemo(() => {
-    if (!aimArea || casterQ === undefined || casterR === undefined || atQ === undefined || atR === undefined) return null;
-    return areaCells(aimArea, { q: casterQ, r: casterR }, { q: atQ, r: atR }, feet, areaBounds(terrain, cols, rows, battle.walls));
-  }, [aimArea, casterQ, casterR, atQ, atR, feet, cols, rows, terrain, battle.walls]);
-  const aimKeys = useMemo(() => new Set((aimCells ?? []).map((h) => hexKey(h.q, h.r))), [aimCells]);
-
-  const occupied = useMemo(() => new Set(tokens.map((t) => hexKey(t.q, t.r))), [tokens]);
   const paintPreview = paintBrush !== null ? pending : null;
 
   const pictureOf = (f: { image?: string }) => (f.image && roomCode ? furnitureImageUrl(roomCode, f.image, imageKey ?? '') : undefined);
   const ghost = arranging && furnishing!.place ? draftOf(furnishing!.place) : null;
-
-  const dist = selected && hover ? distance(selected, hover) : null;
 
   return (
     <div className="map-wrap">
@@ -808,10 +627,9 @@ export function HexMap({
             </g>
           )}
 
-          {reach &&
-            [...reach.keys()]
-              .filter((key) => !occupied.has(key) && !unknown?.has(key))
-              .map((key) => <polygon key={key} points={points.get(key)} className="hex reach" pointerEvents="none" />)}
+          {reachKeys.map((key) => (
+            <polygon key={key} points={points.get(key)} className="hex reach" pointerEvents="none" />
+          ))}
 
           <g pointerEvents="none" className="zones">
             {(battle.zones ?? []).map((z) => (
@@ -826,20 +644,12 @@ export function HexMap({
             {animate &&
               oldZones
                 .filter((o) => !(battle.zones ?? []).some((z) => z.id === o.id))
-                .map((o) => (
-                  <ZoneShape
-                    key={`gone-${o.id}`}
-                    zone={knownPart(o)}
-                    points={points}
-                    size={SIZE}
-                    onGone={() => setOldZones((list) => list.filter((x) => x.id !== o.id))}
-                  />
-                ))}
+                .map((o) => <ZoneShape key={`gone-${o.id}`} zone={knownPart(o)} points={points} size={SIZE} onGone={() => done.zone(o.id)} />)}
           </g>
           {animate && (
             <g pointerEvents="none">
               {bursts.map((b) => (
-                <Bursting key={b.key} burst={b} points={points} onDone={() => setBursts((list) => list.filter((x) => x.key !== b.key))} />
+                <Bursting key={b.key} burst={b} points={points} onDone={() => done.burst(b.key)} />
               ))}
             </g>
           )}
@@ -896,12 +706,7 @@ export function HexMap({
         }}
         onPointerLeave={() => setHover(null)}
         onDoubleClick={(e) => {
-          const h = !aim && !paintBrush && !onPickCell && !arranging ? hexFromEvent(e) : null;
-          const tok = h && atCell(tokens, h);
-          if (tok && onOpen) {
-            onSelect(tok.id);
-            onOpen(tok.id);
-          }
+          if (!paintBrush && !arranging) act.open(hexFromEvent(e));
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -911,14 +716,7 @@ export function HexMap({
             if (drag.current.moved) setView(viewRef.current);
             drag.current = null;
           }
-          const h = hexFromEvent(e);
-          if (!h) return;
-          const tok = !aim && !paintBrush && !onPickCell && atCell(tokens, h);
-          if (tok && onTarget) return onTarget(tok.id);
-          if (!isDoor(terrainAt(terrain, h.q, h.r))) return;
-          const lockedWithLock = terrainAt(terrain, h.q, h.r) === 'lockeddoor' && !!battle.locks?.[`${h.q},${h.r}`];
-          if (onDoorMenu && ((isDm && e.altKey) || (!isDm && lockedWithLock))) onDoorMenu(h.q, h.r);
-          else if (onToggleDoor) onToggleDoor(h.q, h.r, e.shiftKey);
+          act.rightClick(hexFromEvent(e), e, !paintBrush);
         }}
       >
         <defs>
@@ -998,30 +796,25 @@ export function HexMap({
                 turn={false}
                 conditions={ruleset.conditions}
                 facing={null}
-                onGone={() => setGhosts((list) => list.filter((x) => x.id !== g.id))}
+                onGone={() => done.ghost(g.id)}
               />
             ))}
 
-          {aim &&
-            aimCells &&
-            !aimOut &&
-            tokens
-              .filter((t) => !t.dead && aimKeys.has(hexKey(t.q, t.r)))
-              .map((t) => {
-                const p = hexToPixel(t.q, t.r, SIZE);
-                return <circle key={t.id} cx={p.x} cy={p.y} r={SIZE * 0.88} className="area-hit" pointerEvents="none" />;
-              })}
+          {aimHits.map((t) => {
+            const p = hexToPixel(t.q, t.r, SIZE);
+            return <circle key={t.id} cx={p.x} cy={p.y} r={SIZE * 0.88} className="area-hit" pointerEvents="none" />;
+          })}
 
           {animate && (
             <g pointerEvents="none">
               {pulses.map((p) => (
-                <Pulsing key={p.key} pulse={p} x={p.x} y={p.y} size={SIZE} onDone={() => setPulses((list) => list.filter((x) => x.key !== p.key))} />
+                <Pulsing key={p.key} pulse={p} x={p.x} y={p.y} size={SIZE} onDone={() => done.pulse(p.key)} />
               ))}
               {shots.map((shot) => (
-                <Flying key={shot.key} shot={shot} size={SIZE} onDone={() => setShots((list) => list.filter((x) => x.key !== shot.key))} />
+                <Flying key={shot.key} shot={shot} size={SIZE} onDone={() => done.shot(shot.key)} />
               ))}
               {floats.map((f) => (
-                <Rising key={f.key} float={f} size={SIZE} upright={upright} onDone={() => setFloats((list) => list.filter((x) => x.key !== f.key))} />
+                <Rising key={f.key} float={f} size={SIZE} upright={upright} onDone={() => done.float(f.key)} />
               ))}
             </g>
           )}
@@ -1030,63 +823,14 @@ export function HexMap({
       </svg>
 
       <div className="map-hud">
-        {combat.active && <span className="chip">{combat.round}. kör</span>}
-        {battle.fog && (
-          <span className="chip" title="Köd: a játékosok csak azt látják, amit a kalandozóik látnak, és emlékeznek a már felfedezettre.">
-            🌫 köd
-          </span>
-        )}
-        {battle.ambient && (
-          <span
-            className="chip"
-            title="A tüzek és lámpák világítanak. Sötétben a játékosok csak azt látják, ami meg van világítva, vagy amit egy kalandozó sötétlátása elér."
-          >
-            🌙 {AMBIENTS[battle.ambient].toLowerCase()}
-          </span>
-        )}
-        {dist !== null && (
-          <span className="chip">
-            {dist} mező · {dist * feet} láb
-          </span>
-        )}
+        <MapChips battle={battle} dist={dist} feet={feet} />
         {hud}
         <button className="chip btn-mini" onClick={() => setView({ tx: 0, ty: 0, k: 1 })} title="Nézet visszaállítása">
           ⌖
         </button>
-        <button
-          className={`chip btn-mini anim-toggle ${animate ? '' : 'off'}`}
-          aria-pressed={animate}
-          onClick={() => {
-            setSince(fx?.n ?? 0);
-            setFloats([]);
-            setShots([]);
-            setGhosts([]);
-            toggleAnimate();
-          }}
-          title={animate ? 'Animációk kikapcsolása' : 'Animációk bekapcsolása'}
-        >
-          ✨
-        </button>
+        <AnimButton on={animate} toggle={toggleAnimate} />
       </div>
     </div>
-  );
-}
-
-/** One bloody claw scratch (three parallel slashes with a drip), the mark of a failed death save. */
-function Claw({ x, R, fresh, delay }: { x: number; R: number; fresh: boolean; delay: number }) {
-  return (
-    <g transform={`translate(${x} 0) rotate(-22)`} className={`claw${fresh ? ' fresh' : ''}`}>
-      {[-5, 0, 5].map((dx, i) => (
-        <path
-          key={dx}
-          d={`M${dx} ${-R * 0.95} Q${dx + 4} ${-R * 0.1} ${dx - 1} ${R * 0.95}`}
-          strokeWidth={i === 1 ? 2.6 : 1.8}
-          pathLength={1}
-          style={{ animationDelay: `${delay + i * 70}ms` }}
-        />
-      ))}
-      <circle cx="-6" cy={R * 0.95 + 3} r="1.6" className="drip" />
-    </g>
   );
 }
 
@@ -1185,18 +929,7 @@ function TokenGlyph({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the token falls
   }, [fallen]);
   const R = SIZE * 0.68;
-  const hpPct = t.hp !== undefined && t.maxHp ? Math.max(0, Math.min(1, t.hp / t.maxHp)) : null;
-  const states = [
-    t.wild && { id: 'wild', icon: '🐾' },
-    t.dodging && { id: 'dodging', icon: '🌀' },
-    t.disengaged && { id: 'disengaged', icon: '🛡' },
-    t.helpedBy && { id: 'helped', icon: '🤝' },
-  ].filter(Boolean) as { id: string; icon: string }[];
-  const conds = [...conditions.filter((c) => t.conditions.includes(c.id)), ...states].slice(0, 6) as { id: string; icon: string }[];
   const dying = t.kind === 'pc' && !t.dead && !!t.down;
-  const fails = t.deathSaves?.failures ?? 0;
-  const wins = t.deathSaves?.successes ?? 0;
-  const [clawsAtFirst] = useState(fails); // the marks made since the token is on screen are drawn stroke by stroke
   // the token's face: the hero's portrait, or the picture of the monster's bestiary entry
   const picture = !imageKey ? null : t.portrait ? portraitUrl(t.portrait, imageKey) : t.monsterImage ? catalogImageUrl(t.monsterImage, imageKey) : null;
   // a picture that does not load leaves the token as it is without one, not an empty cell
@@ -1251,70 +984,22 @@ function TokenGlyph({
             </text>
           )}
           {/* a dying hero: a claw mark for every failed death save, a pip for every success, a bandage when stable */}
-          {dying &&
-            !t.stable &&
-            Array.from({ length: Math.min(3, fails) }, (_, k) => (
-              <Claw key={k} x={(k - 1) * R * 0.55} R={R} fresh={k >= clawsAtFirst} delay={hit?.delay ?? 0} />
-            ))}
-          {dying && !t.stable && (
-            <g transform={`translate(0 ${R + 12})`}>
-              {[0, 1, 2].map((k) => (
-                <circle key={k} cx={(k - 1) * 8} r="3" className={k < wins ? 'pip-win' : 'pip-empty'} />
-              ))}
-            </g>
-          )}
+          <DeathSaves t={t} R={R} delay={hit?.delay ?? 0} />
           {dying && t.stable && (
             <text className="tok-stable" dy=".35em" textAnchor="middle" y={-R * 0.05}>
               🩹
             </text>
           )}
-          {hpPct !== null && (
-            <g transform={`translate(${-R * 0.8} ${R * 0.95})`}>
-              <rect width={R * 1.6} height="4" rx="2" fill="#000a" />
-              <rect className="hp-fill" width={R * 1.6 * hpPct} height="4" rx="2" fill={hpPct > 0.5 ? '#5cb85c' : hpPct > 0.25 ? '#e6a23c' : '#e0524d'} />
-            </g>
-          )}
-          {hpPct === null && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
+          <HpBar t={t} R={R} y={R * 0.95} />
+          {(t.hp === undefined || !t.maxHp) && t.bloodied && !t.down && <circle r={R} className="bloodied" fill="none" />}
           {face && (
             <text className="tok-name" y={R + (dying && !t.stable ? 24 : 15)} textAnchor="middle">
               {t.name}
             </text>
           )}
-          {/* the economy of the turn: action, bonus action, reaction as three dots at the right (the token whose turn it is; a spent reaction of the others) */}
-          {combat && !t.dead && (turn || t.reactionUsed) && (
-            <g transform={`translate(${R + 6} ${-6})`}>
-              {turn && <circle cy={-6} r="2.6" className={t.actionUsed && !t.attacksLeft ? 'eco-dot used' : 'eco-dot action'} />}
-              {turn && <circle cy={0} r="2.6" className={t.bonusUsed ? 'eco-dot used' : 'eco-dot bonus'} />}
-              <circle cy={6} r="2.6" className={t.reactionUsed ? 'eco-dot used' : 'eco-dot reaction'} />
-            </g>
-          )}
-          {/* the light it carries */}
-          {t.carries && (
-            <g transform={`translate(${-R * 0.86} ${R * 0.5})`} className="tok-light" data-carries={t.carries}>
-              <circle r="7" />
-              <path d={iconPath('flame')} transform="scale(.5) translate(-12 -11.5)" />
-            </g>
-          )}
-          {/* conditions: a badge each in a row above the token, with the turns left when timed */}
-          {conds.map((c, i) => {
-            const left = t.conditionTurns?.[c.id];
-            return (
-              <g key={c.id} transform={`translate(${(i - (conds.length - 1) / 2) * 15} ${-R - 9})`}>
-                <circle r="7.5" fill="#111d" stroke="#fff7" strokeWidth=".7" />
-                <text className="cond-icon" dy=".36em" textAnchor="middle">
-                  {c.icon}
-                </text>
-                {left !== undefined && (
-                  <g transform="translate(5.5 5.5)">
-                    <circle r="4.2" fill="#c9a227" stroke="#000" strokeWidth=".6" />
-                    <text className="cond-left" dy=".36em" textAnchor="middle">
-                      {left}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
+          {combat && <Economy t={t} turn={turn} R={R} />}
+          <Carried t={t} R={R} />
+          <Conditions t={t} all={conditions} y={-R - 9} />
         </g>
       </g>
     </g>

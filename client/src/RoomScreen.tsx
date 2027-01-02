@@ -16,6 +16,8 @@ import {
 import { loadMonsters } from './monsterStore';
 import { HexMap } from './HexMap';
 import { IsoMap } from './iso/IsoMap';
+import type { PlayProps } from './useMapPlay';
+import { setWallTool, useWallTool } from './wallTool';
 import { DmRoom, type DmEditor, type DmWindow } from './DmRoom';
 import { PlayerRoom } from './PlayerRoom';
 import { showPanel } from './showPanel';
@@ -36,7 +38,6 @@ import { PassageDialog } from './Passages';
 import { WorldMapModal } from './WorldMap';
 import { DiceToasts, DiceTray } from './DiceTray';
 import { MAP_CELL, closeCentre, showIfAway } from './mapView';
-import { useAim } from './aimStore';
 import { useRoom } from './useRoom';
 import { useImageKey } from './imageKey';
 
@@ -99,7 +100,8 @@ export function RoomScreen({
   const role = view?.you.role;
   // the isometric view of a generated map, and where the map that it takes the place of was looking
   const [iso, setIso] = useState<{ centre: [number, number] | null } | null>(null);
-  const aim = useAim();
+  const wallTool = useWallTool();
+  useEffect(() => () => setWallTool(null), []); // leaving the table puts the tool down
   const back = useRef<[number, number] | null>(null);
 
   // the world editor's table lives in the server's memory: after a restart there is a new one to sit down at
@@ -164,8 +166,8 @@ export function RoomScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: once for a message, not when another creature is picked later
   }, [fx]);
 
-  // what is done on the map (painting, placing, aiming) is done from above: the isometric view is back when that is over
-  const isoOn = !!iso && !brush && !furnishing && !placing && !picking && !aim;
+  // what is drawn on the map (terrain, furniture, thin walls) is drawn from above: the isometric view is back when that is over
+  const isoOn = !!iso && !brush && !furnishing && !wallTool;
   const isoWas = useRef(false);
   useEffect(() => {
     if (isoWas.current && !isoOn && back.current) showIfAway(...back.current);
@@ -229,66 +231,70 @@ export function RoomScreen({
   const imageUrl = battleImageUrl(session, view.battle);
   const land = landOf(view, view.battle.background);
   const spatial = !free && !!imageUrl && !!land && !view.battle.background?.frame; // only a generated map tells what is on it
+  // what is done on the map is the same on the top-down and on the isometric one
+  const play: PlayProps = {
+    battle: view.battle,
+    rulesetId: view.rulesetId,
+    isDm,
+    playerId: view.you.playerId,
+    selectedId,
+    onTarget: (id) => {
+      if (!canTarget) return;
+      setTargetId(id === targetId ? null : id);
+      setPicking(false);
+    },
+    onPickTarget: (how) => setPicking((p) => how === 'toggle' && canTarget && !p),
+    onSelect: (id) => {
+      if (picking && id) {
+        setTargetId(id);
+        setPicking(false);
+      } else setSelectedId(id);
+    },
+    onOpen: (id) => {
+      const characterId = view.battle.tokens.find((t) => t.id === id)?.characterId;
+      if (characterId && view.characters.some((c) => c.id === characterId)) openSheet(characterId);
+    },
+    onMove: (id, q, r) => send({ type: 'moveToken', id, q, r }),
+    onDoorMenu: (q, r) => setDoorCell({ q, r }),
+    onPickCell:
+      placing === 'chest'
+        ? (q, r) => {
+            send({ type: 'saveChest', chest: { q, r, name: 'Láda' } });
+            setPlacing(null);
+          }
+        : placing === 'entrance'
+          ? (q, r) => {
+              send({ type: 'setEntrance', cell: { q, r } });
+              setPlacing(null);
+            }
+          : placing === 'passage'
+            ? (q, r) => {
+                setPassageAt({ q, r });
+                setPlacing(null);
+              }
+            : placing
+              ? (q, r) =>
+                  send({
+                    type: 'spawnMonster',
+                    monsterId: placing.monsterId,
+                    count: placing.count,
+                    hidden: placing.hidden,
+                    rollHp: placing.rollHp,
+                    at: { q, r },
+                  })
+              : null,
+    onToggleDoor: (q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) }),
+  };
   const flatMap = (
     <HexMap
-      battle={view.battle}
-      rulesetId={view.rulesetId}
-      isDm={isDm}
-      playerId={view.you.playerId}
+      {...play}
       heroId={ownHeroId}
-      selectedId={selectedId}
       targetId={targetId}
-      onTarget={(id) => {
-        if (!canTarget) return;
-        setTargetId(id === targetId ? null : id);
-        setPicking(false);
-      }}
-      onPickTarget={(how) => setPicking((p) => how === 'toggle' && canTarget && !p)}
       pickingTarget={picking}
       imageKey={imageKey}
       fx={fx}
-      onSelect={(id) => {
-        if (picking && id) {
-          setTargetId(id);
-          setPicking(false);
-        } else setSelectedId(id);
-      }}
-      onOpen={(id) => {
-        const characterId = view.battle.tokens.find((t) => t.id === id)?.characterId;
-        if (characterId && view.characters.some((c) => c.id === characterId)) openSheet(characterId);
-      }}
-      onMove={(id, q, r) => send({ type: 'moveToken', id, q, r })}
       paintBrush={isDm ? brush : null}
       brushShape={brushShape}
-      onDoorMenu={(q, r) => setDoorCell({ q, r })}
-      onPickCell={
-        placing === 'chest'
-          ? (q, r) => {
-              send({ type: 'saveChest', chest: { q, r, name: 'Láda' } });
-              setPlacing(null);
-            }
-          : placing === 'entrance'
-            ? (q, r) => {
-                send({ type: 'setEntrance', cell: { q, r } });
-                setPlacing(null);
-              }
-            : placing === 'passage'
-              ? (q, r) => {
-                  setPassageAt({ q, r });
-                  setPlacing(null);
-                }
-              : placing
-                ? (q, r) =>
-                    send({
-                      type: 'spawnMonster',
-                      monsterId: placing.monsterId,
-                      count: placing.count,
-                      hidden: placing.hidden,
-                      rollHp: placing.rollHp,
-                      at: { q, r },
-                    })
-                : null
-      }
       roomCode={view.code}
       furnishing={
         isDm && furnishing
@@ -300,7 +306,6 @@ export function RoomScreen({
             }
           : null
       }
-      onToggleDoor={(q, r, lock) => send({ type: 'toggleDoor', q, r, ...(lock && view.you.role === 'dm' ? { lock: true } : {}) })}
       send={send}
       onPaint={(cells) => send({ type: 'paint', cells })}
       imageUrl={imageUrl}
@@ -308,7 +313,7 @@ export function RoomScreen({
         spatial && (
           <button
             className="chip btn-mini"
-            title="A pálya térben, négy irányból nézhető; lépni és harcolni felülnézetben lehet"
+            title="A pálya térben, négy irányból; lépni és harcolni itt is lehet"
             onClick={() => setIso({ centre: closeCentre(view.battle.cols, view.battle.rows) })}
           >
             Izometrikus nézet
@@ -321,13 +326,19 @@ export function RoomScreen({
     <FreeMap view={view} send={send} session={session} />
   ) : spatial && isoOn ? (
     <IsoMap
-      battle={view.battle}
-      isDm={isDm}
+      {...play}
+      targetId={targetId}
+      pickingTarget={picking}
+      fx={fx}
+      send={send}
       land={land}
       imageUrl={imageUrl}
       heroId={ownHeroId}
       centre={iso.centre}
-      onView={(at) => (back.current = at)}
+      onView={(at) => {
+        back.current = at;
+        setIso((i) => i && { centre: at }); // it comes back where it was left
+      }}
       onLeave={() => setIso(null)}
     />
   ) : (

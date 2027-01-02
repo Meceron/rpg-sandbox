@@ -1,28 +1,33 @@
 // The isometric view of a generated map: one scene in space, looked at from one of its four corners. It is only drawn when something changed.
 // This file brings three.js with it, so it is loaded when the view is first asked for (see IsoMap.tsx).
 import * as T from 'three';
-import { axialToOffset, type Ambient, type ChestView, type Furniture, pixelToHex } from '@rpg/shared';
+import {
+  axialToOffset,
+  type Ambient,
+  type ChestView,
+  type Furniture,
+  type Hex,
+  inBounds,
+  isThinDoor,
+  offsetToAxial,
+  pixelToHex,
+  type ThinWall,
+} from '@rpg/shared';
+import { shotColor, type Burst, type Timeline } from '../mapfx';
 import { MAP_CELL, offerMover, publishView } from '../mapView';
+import { DISC, DISC_UP, Figure, type IsoToken } from './isoFigure';
 import { BACK, depthOf, GroundPicture, LEFT, paintFog, widthOf } from './isoGround';
 import { buildChest, buildFurniture, buildRoof, buildWall } from './isoHouses';
 import { Mesher, type Mat } from './isoMesh';
-import { type Cells, entered, hexAt, readPlan, roofs, type Side, SIDES, TILT, wallPieces, wholeHeight, type Plan } from './isoPlan';
+import { Marks, type Mark } from './isoMarks';
+import { type Cells, entered, R3, readPlan, roofs, type Side, SIDES, TILT, wallPieces, wallZ, wholeHeight, type Plan, type WallPiece } from './isoPlan';
 import { Wilds } from './isoWild';
 
-export interface IsoToken {
-  id: string;
-  name: string;
-  q: number;
-  r: number;
-  color: string;
-  ring: string;
-  face: string | null;
-  faint: boolean;
-  dead: boolean;
-}
+export type { IsoToken, Mark };
 export interface IsoMapData extends Plan {
   furniture: Furniture[];
   chests: ChestView[];
+  walls: ThinWall[];
   /** What the landscape's impassable and difficult cells look like (a biome's wall and difficult kind). */
   wall?: string;
   rough?: string;
@@ -33,10 +38,19 @@ const CLOSEST = 7;
 const OPENING = 24;
 const UP = new T.Vector3(0, 1, 0);
 
-interface Figure {
-  key: string;
-  group: T.Group;
-  to: T.Vector3;
+/** What the pointer can take hold of above the ground: a door, standing between two walls. `place` puts its box (half its sizes) into the world. */
+interface Door {
+  place: T.Matrix4;
+  half: T.Vector3;
+  open: boolean;
+  /** The cell of a door of a house at a point along it, or the door between two cells. */
+  cell?: (x: number, z: number) => Hex;
+  thin?: string;
+}
+/** What is under the pointer. */
+export interface Spot {
+  hex: Hex | null;
+  thin: string | null;
 }
 
 export class IsoScene {
@@ -58,6 +72,10 @@ export class IsoScene {
   private materials: Record<Mat, T.MeshStandardMaterial | T.MeshBasicMaterial>;
   private textures: T.Texture[] = [];
   private figures = new Map<string, Figure>();
+  private leaving = new Set<Figure>();
+  private marks = new Marks();
+  private doors: Door[] = [];
+  private tokensSet = false;
   private cells: Cells | null = null;
   private data: IsoMapData | null = null;
   private tokens: IsoToken[] = [];
@@ -76,7 +94,11 @@ export class IsoScene {
   private stopMover: () => void;
   private watcher: ResizeObserver;
 
-  constructor(private holder: HTMLElement) {
+  /** `onFrame`: a picture was drawn, what lies over it has to follow. */
+  constructor(
+    private holder: HTMLElement,
+    private onFrame: () => void = () => undefined,
+  ) {
     this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
@@ -90,12 +112,12 @@ export class IsoScene {
     this.sun.shadow.mapSize.setScalar(Math.min(4096, this.renderer.capabilities.maxTextureSize));
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.05;
-    this.scene.add(this.sun, this.sun.target, this.sky, this.wild, this.things, this.houses);
+    this.scene.add(this.sun, this.sun.target, this.sky, this.wild, this.things, this.houses, this.marks.group);
     this.materials = this.paints();
     this.hexLines();
     this.watcher = new ResizeObserver(() => this.resize());
     this.watcher.observe(holder);
-    this.stopMover = offerMover((x, y) => this.lookAt(x / MAP_CELL, y / MAP_CELL));
+    this.stopMover = offerMover((x, y, gently) => this.lookAt(x / MAP_CELL, y / MAP_CELL, gently));
     this.resize();
   }
 
@@ -322,7 +344,15 @@ export class IsoScene {
     this.bare = [...bare].sort().join();
     empty(this.houses);
     const m = new Mesher();
-    for (const w of wallPieces(this.cells, this.side, bare)) buildWall(m, w);
+    this.doors = [];
+    for (const w of wallPieces(this.cells, this.side, bare)) {
+      buildWall(m, w);
+      if (w.what === 'door' || w.what === 'open') this.doors.push(doorOf(w));
+    }
+    for (const w of this.data?.walls ?? []) {
+      const door = buildThin(m, w);
+      if (door) this.doors.push(door);
+    }
     for (const r of roofs(this.cells, bare)) buildRoof(m, r);
     m.into(this.houses, this.materials);
     this.renderer.shadowMap.needsUpdate = true;
@@ -347,106 +377,124 @@ export class IsoScene {
     this.draw();
   }
 
-  setTokens(tokens: IsoToken[]): void {
+  /** The creatures now. `animate`: they slide, show up and leave softly; `delay` = when the blow that strikes one down lands. */
+  setTokens(tokens: IsoToken[], animate = false, delay: (id: string) => number = () => 0): void {
     this.tokens = tokens;
     const there = new Set(tokens.map((t) => t.id));
     for (const [id, f] of this.figures)
       if (!there.has(id)) {
-        this.drop(f);
         this.figures.delete(id);
+        if (!animate) this.drop(f);
+        else {
+          this.leaving.add(f);
+          f.leave(() => {
+            this.leaving.delete(f);
+            this.drop(f);
+          });
+        }
       }
     for (const t of tokens) {
-      const { col, row } = axialToOffset(t.q, t.r);
-      const to = new T.Vector3(hexAt(col, row)[0], 0, hexAt(col, row)[1]);
-      const key = [t.name, t.color, t.ring, t.face, t.faint, t.dead].join('|');
-      let f = this.figures.get(t.id);
-      if (f && f.key !== key) {
-        this.drop(f);
-        this.figures.delete(t.id);
-        f = undefined;
+      const f = this.figures.get(t.id);
+      if (f) {
+        const fell = (t.dead && !f.token.dead) || (t.down && !f.token.down);
+        f.set(t, animate);
+        if (fell && animate) f.fall(delay(t.id));
+        continue;
       }
-      if (!f) {
-        f = { key, group: this.figure(t), to };
-        f.group.position.copy(to);
-        this.figures.set(t.id, f);
-        this.scene.add(f.group);
-      }
-      f.to = to;
+      const made = new Figure(t, () => this.draw());
+      if (animate && this.tokensSet) made.appear();
+      this.figures.set(t.id, made);
+      this.scene.add(made.group);
     }
+    this.tokensSet = true;
     if (this.cells && [...this.roofless()].sort().join() !== this.bare) this.build();
     this.draw();
   }
   private drop(f: Figure): void {
-    f.group.traverse((o) => {
-      if (o instanceof T.Mesh) o.geometry.dispose();
-      if (o instanceof T.Mesh || o instanceof T.Sprite) {
-        const mat = o.material as T.SpriteMaterial;
-        mat.map?.dispose();
-        mat.dispose();
-      }
-    });
     this.scene.remove(f.group);
+    f.dispose();
   }
 
-  /** A creature: its round picture standing on a small base, and faintly through whatever is in front of it. */
-  private figure(t: IsoToken): T.Group {
-    const group = new T.Group();
-    const base = new T.Mesh(new T.CylinderGeometry(0.62, 0.66, 0.12, 24), new T.MeshStandardMaterial({ color: t.ring, roughness: 0.6 }));
-    base.position.y = 0.06;
-    const c = Object.assign(document.createElement('canvas'), { width: 192, height: 240 });
-    const ctx = c.getContext('2d')!;
-    const map = new T.CanvasTexture(c);
-    map.colorSpace = T.SRGBColorSpace;
-    const paint = (face: HTMLImageElement | null) => {
-      ctx.clearRect(0, 0, 192, 240);
-      ctx.fillStyle = t.ring;
-      ctx.beginPath();
-      ctx.moveTo(74, 160);
-      ctx.lineTo(118, 160);
-      ctx.lineTo(96, 238);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(96, 92, 88, 0, 7);
-      ctx.fill();
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(96, 92, 79, 0, 7);
-      ctx.clip();
-      ctx.fillStyle = t.color;
-      ctx.fillRect(0, 0, 192, 192);
-      if (face) {
-        const s = Math.max(158 / face.naturalWidth, 158 / face.naturalHeight);
-        ctx.drawImage(face, 96 - (face.naturalWidth * s) / 2, 92 - (face.naturalHeight * s) / 2, face.naturalWidth * s, face.naturalHeight * s);
-      } else {
-        ctx.fillStyle = '#fff';
-        ctx.font = '700 64px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(t.dead ? '☠' : Array.from(t.name.trim()).slice(0, 2).join('').toUpperCase(), 96, 96);
-      }
-      ctx.restore();
-      map.needsUpdate = true;
-      this.draw();
-    };
-    paint(null);
-    if (t.face) {
-      const img = new Image();
-      img.onload = () => !this.gone && paint(img);
-      img.src = t.face;
+  setMarks(marks: readonly Mark[], animate: boolean): void {
+    this.marks.set(marks, animate);
+    this.draw();
+  }
+  burst(b: Burst): void {
+    this.marks.burst(b, shotColor(b.damageType));
+    this.draw();
+  }
+
+  /** What just happened, played by the creatures. */
+  act({ moves, strikes, hits }: Timeline): void {
+    for (const [id, { move, delay }] of moves) this.figures.get(id)?.walk(move, delay);
+    for (const s of strikes) {
+      const [from, to] = [this.figures.get(s.id), this.figures.get(s.targetId)];
+      if (s.style === 'melee' && from && to) from.lunge(to.to.x - from.to.x, to.to.z - from.to.z, s.delay);
     }
-    const opacity = t.dead ? 0.55 : t.faint ? 0.5 : 1;
-    const card = (o: number, through: boolean) => {
-      const s = new T.Sprite(
-        new T.SpriteMaterial({ map, transparent: true, opacity: o, depthTest: !through, depthWrite: false, toneMapped: false, alphaTest: through ? 0 : 0.05 }),
-      );
-      s.center.set(0.5, 0);
-      s.scale.set(1.76, 2.2, 1);
-      s.position.y = 0.1;
-      s.renderOrder = through ? 2 : 3;
-      return s;
-    };
-    group.add(base, card(0.35 * opacity, true), card(opacity, false));
-    return group;
+    for (const h of hits) if (h.kind === 'damage') this.figures.get(h.id)?.shake(h.crit, h.delay);
+    this.draw();
+  }
+
+  // ---------- between the window and the world ----------
+
+  /** Pixels for one unit. */
+  private get grain(): number {
+    return Math.max(1, this.holder.clientHeight) / this.high;
+  }
+  /** Where a place of the world is in the window (pixels from its upper left corner). */
+  private onWindow(p: T.Vector3): { x: number; y: number } {
+    const v = p.clone().project(this.camera);
+    return { x: ((v.x + 1) / 2) * this.holder.clientWidth, y: ((1 - v.y) / 2) * this.holder.clientHeight };
+  }
+  /** A place on the ground in the window, and how big the disc of a creature (radius `R` of its marks) is drawn there. */
+  spot(x: number, z: number, R: number): { x: number; y: number; k: number } {
+    return { ...this.onWindow(new T.Vector3(x, 0.1, z)), k: (DISC * this.grain) / R };
+  }
+  /** The middle of a creature's picture over its place. */
+  get rise(): number {
+    return DISC_UP * this.grain;
+  }
+  /** Where a creature is drawn now (units). */
+  placeOf(id: string): [number, number] | null {
+    const f = this.figures.get(id);
+    return f ? [f.group.position.x, f.group.position.z] : null;
+  }
+
+  /** What is at a place of the window (pixels from its upper left corner): the creature in front, a door, or the ground. `doors`: open ones too. */
+  pick(x: number, y: number, doors = false): Spot {
+    const g = this.grain;
+    let best: { f: Figure; near: number } | null = null;
+    const toViewer = this.camera.position.clone().sub(this.at);
+    for (const f of this.figures.values()) {
+      const at = this.onWindow(f.group.position.clone().setY(0.1));
+      const [dx, dy] = [(x - at.x) / g, (at.y - y) / g];
+      const on = Math.hypot(dx, dy - DISC_UP) < DISC || (dy > 0 && dy < DISC_UP && Math.abs(dx) < 0.2);
+      const near = f.group.position.dot(toViewer);
+      if (on && (!best || near > best.near)) best = { f, near };
+    }
+    if (best) return { hex: { q: best.f.token.q, r: best.f.token.r }, thin: null };
+    const caster = new T.Raycaster();
+    caster.setFromCamera(new T.Vector2((x / this.holder.clientWidth) * 2 - 1, 1 - (y / Math.max(1, this.holder.clientHeight)) * 2), this.camera);
+    const door = this.doorAt(caster, doors);
+    if (door) return door;
+    const ground = caster.ray.intersectPlane(new T.Plane(UP, 0), new T.Vector3());
+    if (!ground) return { hex: null, thin: null };
+    const h = pixelToHex(ground.x, ground.z, 1);
+    return { hex: inBounds(this.size.cols, this.size.rows, h.q, h.r) ? h : null, thin: null };
+  }
+  private doorAt(caster: T.Raycaster, openToo: boolean): Spot | null {
+    let best: { d: Door; at: T.Vector3; far: number } | null = null;
+    for (const d of this.doors) {
+      if (d.open && !openToo) continue; // one sees through it: the ground behind is meant
+      const ray = caster.ray.clone().applyMatrix4(d.place.clone().invert());
+      const at = ray.intersectBox(new T.Box3(d.half.clone().negate(), d.half), new T.Vector3())?.applyMatrix4(d.place);
+      const far = at?.distanceTo(caster.ray.origin) ?? Infinity;
+      if (at && far < (best?.far ?? Infinity)) best = { d, at, far };
+    }
+    if (!best) return null;
+    const [front] = caster.intersectObjects(this.houses.children, false);
+    if (front && front.distance < best.far - 0.4) return null; // behind a roof or another wall
+    return { hex: best.d.cell?.(best.at.x, best.at.z) ?? null, thin: best.d.thin ?? null };
   }
 
   // ---------- the view ----------
@@ -510,7 +558,13 @@ export class IsoScene {
     this.at.set(LEFT + widthOf(this.size.cols) / 2, 0, BACK + depthOf(this.size.rows) / 2);
     this.draw();
   }
-  lookAt(x: number, z: number): void {
+  /** Another place in the middle; `gently`: only when that is not well in the window. */
+  lookAt(x: number, z: number, gently = false): void {
+    if (gently) {
+      const at = this.onWindow(new T.Vector3(x, 0, z));
+      const inside = (v: number, size: number) => v > size * 0.2 && v < size * 0.8;
+      if (inside(at.x, this.holder.clientWidth) && inside(at.y, this.holder.clientHeight)) return;
+    }
     this.zoom = null;
     this.at.set(x, 0, z);
     this.bound();
@@ -549,13 +603,13 @@ export class IsoScene {
       if (near) this.zoom = null;
       moving = true;
     }
-    for (const f of this.figures.values()) {
-      const far = f.group.position.distanceTo(f.to);
-      if (!far) continue;
-      if (far < 0.02) f.group.position.copy(f.to);
-      else f.group.position.lerp(f.to, part);
-      moving = true;
-    }
+    const [right] = this.axes();
+    for (const f of [...this.figures.values(), ...this.leaving]) if (f.step(now, part, right)) moving = true;
+    const away = (id: string) => {
+      const f = this.figures.get(id);
+      return f ? f.group.position.clone().sub(f.to) : null;
+    };
+    if (this.marks.step(now, away)) moving = true;
     const half = this.high / 2;
     Object.assign(this.camera, { left: -half * this.aspect, right: half * this.aspect, top: half, bottom: -half });
     const a = (this.azimuth * Math.PI) / 180;
@@ -567,6 +621,7 @@ export class IsoScene {
     this.camera.lookAt(this.at);
     this.camera.updateProjectionMatrix();
     this.renderer.render(this.scene, this.camera);
+    this.onFrame();
     const wide = ((half * this.aspect + half / Math.sin(TILT)) / Math.SQRT2) * 0.8 * MAP_CELL;
     publishView({ x: this.at.x * MAP_CELL - wide, y: this.at.z * MAP_CELL - wide, w: wide * 2, h: wide * 2 });
     this.last = moving ? now : 0;
@@ -578,7 +633,8 @@ export class IsoScene {
     cancelAnimationFrame(this.frame);
     this.stopMover();
     this.watcher.disconnect();
-    for (const f of this.figures.values()) this.drop(f);
+    for (const f of [...this.figures.values(), ...this.leaving]) this.drop(f);
+    this.marks.dispose();
     for (const g of [this.wild, this.things, this.houses]) empty(g);
     this.wilds.dispose();
     for (const m of Object.values(this.materials)) m.dispose();
@@ -594,6 +650,39 @@ export class IsoScene {
     this.renderer.forceContextLoss(); // a browser keeps only a few of them
     this.renderer.domElement.remove();
   }
+}
+
+/** The door (or the doors beside each other) in a wall of a house, to be pointed at. */
+function doorOf(w: WallPiece): Door {
+  const flat = w.along === 'x';
+  const [mid, long] = [(w.from + w.to) / 2, (w.to - w.from) / 2];
+  const line = Math.round(flat ? w.at / wallZ(1) : w.at / R3 - 0.25);
+  const along = (v: number) => {
+    const at = Math.max(w.from + 0.1, Math.min(w.to - 0.1, v));
+    return Math.round(flat ? at / R3 - 0.25 : at / wallZ(1));
+  };
+  return {
+    place: new T.Matrix4().makeTranslation(flat ? mid : w.at, w.height / 2, flat ? w.at : mid),
+    half: new T.Vector3(flat ? long : w.half + 0.1, w.height / 2, flat ? w.half + 0.1 : long),
+    open: w.what === 'open',
+    cell: (x, z) => (flat ? offsetToAxial(along(x), line) : offsetToAxial(line, along(z))),
+  };
+}
+
+/** A wall or a door the DM drew between the cells: low, so it hides nobody. */
+function buildThin(m: Mesher, w: ThinWall): Door | null {
+  const long = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+  const door = isThinDoor(w.kind);
+  const open = w.kind === 'opendoor';
+  const high = door ? 1.5 : 1.1;
+  const turn = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+  const place = new T.Matrix4().makeRotationY(turn).setPosition((w.x1 + w.x2) / 2, high / 2, (w.y1 + w.y2) / 2);
+  const was = m.at.clone();
+  m.at.multiply(new T.Matrix4().makeRotationY(turn).setPosition(w.x1, 0, w.y1));
+  if (open) m.at.multiply(new T.Matrix4().makeRotationY(1.35));
+  m.box(long, high, door ? 0.12 : 0.2, long / 2, 0, 0, door ? 'dark' : 'grey', door ? 2.2 : 4);
+  m.at.copy(was);
+  return door ? { place, half: new T.Vector3(long / 2, high / 2, 0.2), open, thin: w.id } : null;
 }
 
 /** The shorter way round. */

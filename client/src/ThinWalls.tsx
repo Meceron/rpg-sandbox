@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useRef, useState, type PointerEvent } from 'react';
 import { THIN_KINDS, THIN_NAMES, gridBox, isThinDoor, type BattleView, type ClientMsg, type ThinWall } from '@rpg/shared';
 import { setWallTool, useWallTool } from './wallTool';
 
@@ -18,7 +18,6 @@ export function ThinWalls({ battle, isDm, size, send }: { battle: BattleView; is
   const g = useRef<SVGGElement>(null);
   const [draft, setDraft] = useState<{ from: Point; to: Point } | null>(null);
   const walls = battle.walls ?? [];
-  useEffect(() => () => setWallTool(null), []); // leaving the table puts the tool down
 
   const at = (e: PointerEvent): Point | null => {
     const m = g.current?.getScreenCTM();
