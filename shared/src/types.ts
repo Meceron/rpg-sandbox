@@ -7,6 +7,7 @@ import type { Passage, PassageView } from './passages';
 import type { Chest, ChestView, LootChoice, LootRollView } from './chests';
 import type { ShopSettings, ShopView } from './shop';
 import { axialToOffset, cellCenterFraction, fractionToCell, hexKey, inBounds, offsetToAxial, type PictureFrame } from './hex';
+import type { BuiltPart } from './mapgen/built';
 import type { MapStyle } from './mapgen/render';
 import type { Ability, Character } from './character';
 import type { Adventure, Scene, JournalEntry } from './adventure';
@@ -588,6 +589,7 @@ export interface BattleState {
     /** the landscape a generated picture shows (a biome's id); that of an atlas map is in its brief */ land?: string;
     /** there is a settlement on that landscape */ town?: boolean;
     /** how a generated picture is painted */ style?: MapStyle;
+    /** the buildings on it (that of an atlas map comes from its recipe) */ built?: BuiltPart[];
   } | null;
   terrain: Record<string, Terrain>; // "q,r" -> terrain (absent = floor)
   tokens: Token[];
@@ -924,6 +926,8 @@ export type ClientMsg =
       town?: boolean;
       /** How a generated picture is painted (kept the same way). */
       style?: MapStyle;
+      /** The buildings on a generated picture (kept the same way). */
+      built?: BuiltPart[];
       walls?: ThinWall[];
       /** The unseen lights that belong to the picture: they take the place of the ones there. */
       lights?: Partial<Furniture>[];

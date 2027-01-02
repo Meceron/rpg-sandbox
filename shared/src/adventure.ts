@@ -9,6 +9,7 @@ import { cleanPassages, type Passage } from './passages';
 import { cleanWalls, type ThinWall } from './walls';
 import { GRID_LIMITS, cleanFrame, type PictureFrame } from './hex';
 import { FOG_LIMITS, cleanArc, type VisionArc } from './vision';
+import { cleanBuilt, type BuiltPart } from './mapgen/built';
 import { isMapStyle, type MapStyle } from './mapgen/render';
 import { TERRAIN_CHARS, parseTerrainRows, sanitizeLocks, type DoorLock } from './types';
 
@@ -71,6 +72,8 @@ export interface SceneBattle extends MapThings {
   town?: boolean;
   /** How that picture is painted. */
   style?: MapStyle;
+  /** The buildings on it. */
+  built?: BuiltPart[];
   opacity: number;
   cols: number;
   rows: number;
@@ -284,6 +287,7 @@ export function sanitizeSceneBattle(input: unknown): SceneBattle | null {
     ...(typeof b.land === 'string' && b.land && b.mapId ? { land: b.land.slice(0, 40) } : {}),
     ...(b.town === true && b.mapId ? { town: true } : {}),
     ...(cleanStyle(b.style) && b.mapId ? { style: cleanStyle(b.style) } : {}),
+    ...(cleanBuilt(b.built) && b.mapId ? { built: cleanBuilt(b.built) } : {}),
     opacity: Math.min(1, Math.max(0.2, Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : 1)),
     cols,
     rows,

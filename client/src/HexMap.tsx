@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lockAim, useAim } from './aimStore';
 import {
   MAP_CELL,
@@ -128,6 +128,8 @@ interface Props {
   send?: (m: ClientMsg) => void;
   /** URL of the map picture the battle is drawn on (null = plain grid). */
   imageUrl?: string | null;
+  /** More buttons beside the map's own ones. */
+  hud?: ReactNode;
   /** What just happened on the map, to animate. */
   fx?: FxBatch;
 }
@@ -208,6 +210,7 @@ export function HexMap({
   onPaint,
   send,
   imageUrl,
+  hud,
   fx,
 }: Props) {
   const { cols, rows, tokens, combat } = battle;
@@ -1046,6 +1049,7 @@ export function HexMap({
             {dist} mező · {dist * feet} láb
           </span>
         )}
+        {hud}
         <button className="chip btn-mini" onClick={() => setView({ tx: 0, ty: 0, k: 1 })} title="Nézet visszaállítása">
           ⌖
         </button>

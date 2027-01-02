@@ -104,6 +104,11 @@ export function publishView(r: MapRect | null): void {
   rect = r;
   listeners.forEach((l) => l(r));
 }
+/** The middle of what the map shows (map units), when that is a part of it and not the whole. */
+export function closeCentre(cols: number, rows: number): [number, number] | null {
+  if (!rect || (rect.w > 0.75 * Math.sqrt(3) * cols * MAP_CELL && rect.h > 0.75 * 1.5 * rows * MAP_CELL)) return null;
+  return [rect.x + rect.w / 2, rect.y + rect.h / 2];
+}
 /** Told of every change, and at once of what there is now. */
 export function watchView(cb: (r: MapRect | null) => void): () => void {
   listeners.add(cb);

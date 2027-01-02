@@ -1,0 +1,36 @@
+/* the isometric view of a generated map */
+.iso-map {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  background: #07080b;
+}
+.iso-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.iso-view:active {
+  cursor: grabbing;
+}
+.iso-view canvas {
+  display: block;
+}
+.iso-note {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 420px;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #000b;
+  text-align: center;
+}
+.iso-hud button.on {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
